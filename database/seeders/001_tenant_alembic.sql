@@ -1,0 +1,42 @@
+-- =====================================================================
+-- 001_tenant_alembic.sql  - first SaaS tenant + its settings/modules
+-- Idempotent: safe to run again (INSERT IGNORE / ON DUPLICATE KEY).
+-- =====================================================================
+SET NAMES utf8mb4;
+
+INSERT IGNORE INTO tenants (id, public_id, code, name, status, plan_code, timezone, locale)
+VALUES (1, UUID(), 'alembic', 'Alembic Digilabs', 'active', 'enterprise', 'Asia/Kolkata', 'en-IN');
+
+INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description) VALUES
+ (1, 'app.base_path',              JSON_QUOTE('/digilabs/dmap'), 'Frontend mount path'),
+ (1, 'api.base_path',              JSON_QUOTE('/api'),           'Backend mount path'),
+ (1, 'auth.max_failed_logins',     '5',     'Lock account after N failed logins'),
+ (1, 'auth.lock_minutes',          '30',    'Lock duration'),
+ (1, 'auth.password_expiry_days',  '90',    'Force password change after N days'),
+ (1, 'auth.password_history_count','5',     'Last N passwords cannot be reused'),
+ (1, 'auth.session_idle_minutes',  '60',    'Idle timeout'),
+ (1, 'auth.max_sessions',          '5',     'Max devices signed in at once; the next login is blocked until one is logged out (D-030)'),
+ (1, 'auth.refresh_token_days',    '7',     'Refresh token lifetime'),
+ (1, 'auth.allowed_email_domains', '["alembic.co.in"]', 'Only these email domains may sign in / be registered (legacy rule); [] = any'),
+ (1, 'upload.max_file_mb',         '500',   'Max single upload size'),
+ (1, 'upload.allowed_extensions',  '["pdf","png","jpg","jpeg","gif","svg","webp","mp4","mov","mp3","wav","zip","psd","ai","indd","xlsx","xls","csv","docx","pptx","html","txt"]', 'Upload allow-list'),
+ (1, 'workflow.creative_lead_can_review', 'true', 'Legacy parity: role 3 had manager routes (confirm)'),
+ (1, 'workflow.pmt_scope',         JSON_QUOTE('requester_division'), 'Legacy parity: requester or colleague in requester division'),
+ (1, 'notify.pmt_review_reminder_enabled', 'false', 'Daily PMT pending-review reminder'),
+ (1, 'notify.environment_mail_block', 'true', 'Block real email outside production'),
+ (1, 'audit.log_reads_of_sensitive', 'true', 'Write data_access_logs for sensitive views'),
+ (1, 'audit.log_api_requests',     'true',  'Write api_request_logs'),
+ (1, 'audit.log_client_events',    'true',  'Accept browser events')
+ON DUPLICATE KEY UPDATE description = VALUES(description);
+
+INSERT INTO tenant_features (tenant_id, feature_code, is_enabled) VALUES
+ (1, 'work_requests', 1), (1, 'change_requests', 1), (1, 'handover', 1),
+ (1, 'leaves', 1), (1, 'work_reports', 1), (1, 'weekly_reports', 1),
+ (1, 'rate_cards', 1), (1, 'feedback', 1), (1, 'field_force', 1),
+ (1, 'doctors', 1), (1, 'master_data_requests', 1), (1, 'reports', 1)
+ON DUPLICATE KEY UPDATE is_enabled = is_enabled;
+
+INSERT IGNORE INTO id_sequences (tenant_id, sequence_name, period_key, next_value) VALUES
+ (1, 'work_request', 'ALL', 1),
+ (1, 'task', 'ALL', 1),
+ (1, 'change_request', 'ALL', 1);

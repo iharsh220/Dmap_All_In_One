@@ -1,0 +1,107 @@
+# RBAC: scoped roles, permissions and manager succession
+
+Legacy DMap authorized by **job title id** (`checkRole([1,2,3])` on `job_role.id`) plus personal ownership checks. The revamp replaces that with **scoped, effective-dated role grants**. Nothing is hard-coded to a user id.
+
+## 1. Four separate ideas
+
+| Idea | Table | Question it answers |
+|---|---|---|
+| Team membership | `division_members` | Which team does this person belong to? (HR fact, effective-dated) |
+| Access scope | `user_role_scopes` | What may this person **see and do**, **where**, **from when to when**? |
+| Operational responsibility | `work_request_managers`, `tasks.responsible_manager_id`, `task_assignments` | Who must act on this record **now**? |
+| Historical identity | actor columns + `audit_logs` + `status_history` | Who actually did it? **Never rewritten** |
+
+Because these are separate, replacing a manager only changes grants and responsibilities. Old approvals still show the old manager's name.
+
+## 2. Roles (system, seeded)
+
+| Code | Allowed scopes | Legacy equivalent |
+|---|---|---|
+| `PLATFORM_ADMIN` | platform | none (SaaS operator) |
+| `TENANT_ADMIN` | tenant | job_role 1 Super Admin |
+| `MANAGER` | tenant, division, project | job_role 2 Creative Manager |
+| `CREATIVE_LEAD` | division, project | job_role 3 Creative Lead |
+| `ARTIST` | division, project | job_role 4 Creative User |
+| `PMT` | tenant, department, division, project | job_roles 5-22 (Marketing, Medical, Legal, CQA, CComm, BE, IBU, Leadership requesters) |
+| `AUDITOR` | tenant, department, division | none (new) |
+| `VIEWER` | tenant, department, division, project | none (new, e.g. leadership read-only) |
+| `FIELD_USER` | division | legacy `sales` users |
+
+Tenants can add custom roles (`roles.tenant_id` set) and give them any permissions. `job_roles.default_role_code` only **suggests** a role when an admin creates a user. It grants nothing by itself.
+
+## 3. Permission matrix (seeded, editable by admin)
+
+✓ = granted. `TENANT_ADMIN` has every permission except `tenant.manage`; `PLATFORM_ADMIN` has all.
+
+| Permission | PMT | MANAGER | CREATIVE_LEAD | ARTIST | AUDITOR | VIEWER | FIELD_USER |
+|---|---|---|---|---|---|---|---|
+| dashboard.view, notification.view_own | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| search.global | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| project.view | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| project.manage | ✓ | | | | | | |
+| work_request.view | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| work_request.create / update_own / cancel / resubmit | ✓ | | | | | | |
+| work_request.accept / defer | | ✓ | ✓ | | | | |
+| work_request.reject / assign_manager | | ✓ | | | | | |
+| task.view | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| task.create / update / assign / reassign / hold | | ✓ | ✓ | | | | |
+| task.cancel | | ✓ | | | | | |
+| task.accept / decline / start / submit | | | | ✓ | | | |
+| review.manager_decide | | ✓ | ✓ | | | | |
+| review.pmt_decide | ✓ | | | | | | |
+| change_request.create / cancel | ✓ | | | | | | |
+| change_request.accept | | ✓ | ✓ | | | | |
+| comment.view / create | ✓ | ✓ | ✓ | ✓ | view | view | |
+| comment.view_internal | | ✓ | ✓ | ✓ | ✓ | | |
+| comment.moderate | | ✓ | | | | | |
+| attachment.view / download | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| attachment.upload | ✓ | ✓ | ✓ | ✓ | | | |
+| attachment.share_with_pmt | | ✓ | ✓ | | | | |
+| feedback.create | ✓ | | | | | | |
+| feedback.view | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| report.view | ✓ | ✓ | ✓ | | ✓ | ✓ | |
+| report.export | ✓ | ✓ | | | ✓ | | |
+| user.view | | ✓ | ✓ | | ✓ | | |
+| leave.view, work_report.view, weekly_report.view, rate_card.view | | ✓ | ✓ | work_report only | ✓ | | |
+| weekly_report.manage | | ✓ | | | | | |
+| work_report.create | | | | ✓ | | | |
+| master_data_request.create | ✓ | ✓ | ✓ | ✓ | | | |
+| audit.view | | ✓ (own scope) | | | ✓ | | |
+| audit.export, security_log.view, settings.view, job.view, role.view | | | | | ✓ | | |
+| field_activity.view, doctor.view | | | | | | | ✓ |
+
+Sensitive permissions (`is_sensitive = 1`: user.manage, access.grant/revoke, role.manage, handover.manage, audit.*, settings.manage, org.manage, migration.run, ...) are admin-only by default.
+
+## 4. How a permission check works (API contract)
+
+A user may perform `P` on record `R` when there is an **active** grant (`revoked_at IS NULL`, `valid_from <= now`, `valid_to IS NULL OR > now`) whose role has `P` and whose scope covers `R`:
+
+| Grant scope | Covers record when |
+|---|---|
+| tenant | `R.tenant_id` = grant tenant |
+| department | division of `R` belongs to that department |
+| division | `R.handling_division_id` **or** `R.requester_division_id` = scope_id (which side depends on role: manager/lead/artist → handling; PMT → requester) |
+| project | `R.project_id` = scope_id |
+
+Extra rules on top of scope:
+
+- **Artist**: sees tasks they are or were assigned to (`task_assignments`), plus records in their division scope only if the tenant enables it (default: own tasks).
+- **PMT**: legacy rule kept: requester **or** colleague in the requester's division (`tenant_settings.workflow.pmt_scope = requester_division`).
+- **Every list, search result, export and attachment download** applies the same filter server-side. Views do not.
+- Denials are written to `security_events` (`SECURITY.PERMISSION_DENIED` / `SECURITY.SCOPE_VIOLATION`).
+
+`v_effective_permissions` expands active grants into `(user, scope, permission)` rows for caching (Redis, invalidated on any grant change).
+
+## 5. Manager succession / handover
+
+1. Admin grants `MANAGER` on the division to the new manager (`ACCESS.GRANTED`). **From that moment** they see every current and historical record of the division (requests, tasks, revisions, attachments, reports, audit rows with `division_id`), because visibility follows the scope, not the person who did the work.
+2. Admin creates a `handovers` row (`from`, `to`, scope, reason). The API lists every pending item of the old manager in that scope into `handover_items`: active `work_request_managers` rows, tasks where `responsible_manager_id` = old manager, open change requests.
+3. On completion, in one transaction: each item's old row is released (`released_at`, `handover_id`), a new row is created for the successor, `tasks.responsible_manager_id` is updated, `status_history` + `ACCESS.HANDOVER_ITEM_TRANSFERRED` are written, and the handover becomes `COMPLETED` (`ACCESS.HANDOVER_COMPLETED`).
+4. If `revoke_source_access = 1`, the old manager's grant for that scope is revoked (`ACCESS.REVOKED`). They keep access only through **another** still-valid grant.
+5. Validation query 10 in `database/validation/001_schema_checks.sql` lists open requests with no active manager (orphaned work).
+
+## 6. Decisions to confirm with the business
+
+- **Creative Lead approval rights**: seeded close to manager (can accept/defer requests, create/assign tasks and approve/reject submissions) because legacy role 3 had the manager routes. Not given: reject request, add/release request managers, cancel task, moderate comments, export reports, edit weekly report, view audit. See `tenant_settings.workflow.creative_lead_can_review`.
+- **PMT cross-division visibility**: seeded as legacy (own division colleagues). If PMT must see other divisions, grant additional division scopes; no code change needed.
+- **Artist visibility** of colleagues' tasks in the same division: off by default.

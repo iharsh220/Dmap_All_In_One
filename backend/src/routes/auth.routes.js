@@ -1,0 +1,50 @@
+'use strict';
+const router = require('express').Router();
+const rateLimit = require('express-rate-limit');
+const env = require('../config/env');
+const h = require('../utils/handler');
+const auth = require('../services/auth.service');
+const audit = require('../services/audit.service');
+const authenticate = require('../middleware/authenticate');
+const { select } = require('../utils/db');
+
+const loginLimiter = rateLimit({
+  windowMs: 60000, limit: env.auth.loginRateLimitPerMin, standardHeaders: 'draft-7', legacyHeaders: false,
+  handler: async (req, res) => {
+    await audit.logSafe('SECURITY.RATE_LIMITED', { details: { route: 'auth/login' } });
+    res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many attempts. Wait a minute.', requestId: req.ctx && req.ctx.requestId } });
+  },
+});
+
+router.post('/auth/login', loginLimiter, h(async (req) => {
+  const b = req.body || {};
+  return auth.login({ tenantCode: b.tenant, email: b.email, password: b.password, logoutSessionId: b.logoutSessionId });
+}));
+
+// one-time invite / set-password links (D-029), no login needed; rate limited like login
+const passwordLink = require('../services/passwordLink.service');
+router.post('/auth/password-link/check', loginLimiter, h((req) => passwordLink.check(req.body || {})));
+router.post('/auth/password-link/use', loginLimiter, h((req) => passwordLink.use(req.body || {})));
+
+router.post('/auth/logout', authenticate, h(async (req) => { await auth.logout(req.user); return { ok: true }; }));
+
+// signed-in devices (max auth.max_sessions, D-030)
+router.get('/auth/sessions', authenticate, h((req) => auth.listSessions(req.user)));
+router.delete('/auth/sessions/:id', authenticate, h((req) => auth.revokeSessions(req.user, req.params.id)));
+
+router.get('/auth/me', authenticate, h(async (req) => {
+  const roles = await select(
+    `SELECT r.code AS role, g.scope_type, g.scope_id, g.valid_from, g.valid_to
+       FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+      WHERE g.user_id = ? AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [req.user.id]);
+  const perms = await select('SELECT DISTINCT permission_code FROM v_effective_permissions WHERE user_id = ?', [req.user.id]);
+  const { id, publicId, name, email, tenantId, mustChangePassword } = req.user;
+  return { id, publicId, name, email, tenantId, mustChangePassword, roles, permissions: perms.map((p) => p.permission_code) };
+}));
+
+router.post('/auth/change-password', authenticate, h(async (req) => {
+  await auth.changePassword(req.user, req.body || {});
+  return { ok: true };
+}));
+
+module.exports = router;

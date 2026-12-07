@@ -1,0 +1,147 @@
+# Decisions log
+
+Format: decision, why, alternatives rejected. Newest at the bottom.
+
+## D-001 Multi-tenant (SaaS) from day one
+**Decision**: `tenants` table + `tenant_id` on every business and log table; Alembic is tenant 1. System roles, permissions and the event catalog are global; settings, features, retention and custom roles are per tenant.
+**Why**: the product is to be built "like a SaaS product". Adding tenancy later means touching every table and query.
+**Rejected**: database-per-tenant (heavier operations for a first version; can still be done later because every row already carries `tenant_id`).
+
+## D-002 Keep MariaDB, design new schema from scratch
+**Why**: requirement 2 (same dialect) and 5 (normalized, not a clone). Verified compatible SQL also runs on MySQL 8.4.
+
+## D-003 Plain SQL migrations as the source of truth, Sequelize models follow
+**Decision**: versioned `.sql` files + one generated import file. Sequelize models (backend phase) mirror the tables and use `sync()` never. A small runner will apply new files and record them in `schema_migrations`.
+**Why**: the user asked for a database file to import directly; triggers/procedures/generated columns are clearer in SQL; phpMyAdmin can import it.
+**Trade-off**: requirement 5 says "Sequelize models and versioned migrations". The SQL files **are** the versioned migrations; the backend phase will wrap each one in a Sequelize/Umzug migration that executes the file.
+
+## D-004 One task identity, revisions for change requests, immutable submissions
+See WORKFLOW.md §1. **Rejected**: copying the task per change (legacy `issue_assignments` duplicated 30 columns and split history).
+
+## D-005 Data-driven state machine
+`workflow_states` / `workflow_transitions` tables instead of `if` chains. The admin screen can show the diagram, and tests can enumerate every transition.
+
+## D-006 Scoped RBAC, separate from job titles and from responsibility
+See RBAC.md §1. Job roles kept only as HR titles with a *suggested* default role.
+
+## D-007 Database-enforced integrity for audit-critical rules
+Triggers for append-only logs, immutable history, current-submission review, comment versions; CHECKs for mandatory reasons. **Why**: the requirement says no duplicate/stale approvals and append-only audit; DB guards also protect against bugs and manual SQL. **Cost**: imports need `DELIMITER` support (all common tools have it).
+
+## D-008 Logs without foreign keys, split by purpose
+Business audit, auth, API, data access, security, errors, client events, jobs and email deliveries each have their own table with suitable indexes and retention. **Why**: different volume (API logs are 100× audit logs) and different retention. `correlation_id` joins them.
+
+## D-009 UTC storage
+All new timestamps are UTC `DATETIME(3)`; display uses `tenants.timezone`. Legacy mixed IST `DATETIME` and UTC `TIMESTAMP`.
+
+## D-010 Status columns as ENUM
+Readable, compact, validated by the DB. Adding a state = migration + seed row (rare, and it should be reviewed anyway).
+
+## D-011 Public UUIDs on main entities
+`public_id` in URLs/APIs to avoid guessable numeric ids. Numeric ids stay internal for joins.
+
+## D-012 Task state `UNASSIGNED` instead of `DRAFT`
+A task with no active artist (never assigned, or the artist declined) waits on the manager. "Draft" was misleading for the decline case.
+
+## D-013 Elasticsearch removed
+FULLTEXT indexes on the searchable text columns + scope filter (requirement 2).
+
+## D-014 Optional future hardening (not done)
+- Ship `audit_logs` to write-once external storage (tamper evidence against DBAs).
+- Range partitioning of `api_request_logs` / `client_events` by month if volume needs it (requires dropping FKs on those tables, which they already lack).
+
+## D-015 Workflow writes use explicit SQL through Sequelize
+Sequelize gives the connection pool, transactions and parameter binding. Workflow services write plain parameterised SQL (`utils/db.js`) instead of model methods, so that row locks (`FOR UPDATE`), `WHERE row_version = ?` and the order of inserts that the DB triggers check stay exact and visible. Simple admin CRUD (next step) will use models.
+
+## D-016 Opaque session tokens instead of JWT
+Login returns a random 256-bit token. Only its sha256 is stored, in `user_sessions`. Each request reads the session, so logout, admin revoke, idle timeout and password change take effect **immediately**, which a stateless JWT cannot do. The cost is one indexed lookup per request; Redis can cache it later. `JWT_*` keys in `.env.example` are kept for a possible mobile/SSO flow but are not used.
+
+## D-017 Password policy
+At least 10 characters, with letters and digits, and not one of the last N passwords (`auth.password_history_count`, default 5). Expiry comes from `auth.password_expiry_days`. An expired or temporary password still allows sign-in, but only the change-password call works until the password is changed. That way nobody gets locked out without a reset flow.
+
+## D-018 Denials are logged after rollback
+A refused action throws an error that carries its `SECURITY.*` event. The error handler writes that event once the transaction has rolled back, so the denial is recorded even though the change was not.
+
+## D-019 Who gets notified
+From `workflow_transitions.notify_target`:
+- **pmt**: the requester.
+- **manager**: the request's managers and the task's responsible manager. If nobody has accepted yet, every MANAGER of the handling division.
+- **artist**: the current assignee.
+- **all_parties**: all of the above.
+
+The actor is never notified about their own action. Each notification gets one `outbox_jobs` row, deduplicated per event, entity, row version and recipient.
+
+## D-020 Only company email domains (legacy rule kept)
+`tenant_settings.auth.allowed_email_domains` = `["alembic.co.in"]`. Legacy allowed registration only for `@alembic.co.in`. The new code applies the rule at **login** too, and `auth.service.assertEmailAllowed()` is there for user creation and registration. A refused login gives the same generic 401 and is logged as `AUTH.LOGIN_FAILED` with reason `other` and `email_domain_not_allowed`. Each SaaS tenant sets its own list; `[]` means any domain.
+
+## D-021 Connection collation = table collation
+MariaDB clients often default to `utf8mb4_general_ci`, while the tables are `utf8mb4_unicode_ci`. Comparing a column with a `@variable` then fails with `#1267 Illegal mix of collations`. The build file, the templates and the patches start with `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci`, and the API connects with charset `utf8mb4_unicode_ci`.
+
+## D-022 Admin writes need tenant scope
+Creating or changing users, grants, master data and handovers needs the permission at tenant (or platform) scope. A division-scoped grant only gives read access (`user.view`: members of your divisions). This keeps "admin" a deliberate, organization-wide role. If the business later wants division admins, add a custom role and relax `requireTenantScope` per action.
+
+## D-023 Temporary password is returned once by the API
+The mail worker does not exist yet, so a new user's (or reset) temporary password is returned once in the response, for the admin to hand over. It is never stored in plain text or logged: the redaction covers it and a test checks it. The user must change it at first login. When the mail worker is ready, switch to an invite link (`user_tokens.purpose = 'invite'`) and stop returning the password.
+
+## D-024 The last Admin cannot be removed
+The last active TENANT_ADMIN cannot be deactivated, deleted, or have that grant revoked (`422 LAST_ADMIN`). Admins also cannot deactivate, delete or reset themselves. This makes sure an organization can never lock itself out.
+
+## D-025 Files: local disk now, checked by content, served only through the API
+Files are stored on the server disk (`UPLOAD_DIR`, outside `public_html`) under a random key. The DB keeps the original name and sha256. Each upload is checked by its first bytes, not only by its extension. Downloads always go through the API (permission + scope + visibility) and are sent as attachments, never rendered inline. "Creative side" (who sees internal comments and unshared files) means holding `comment.view_internal` on the record. Virus scanning and S3 / Azure storage are left for later; the columns already exist.
+
+## D-026 Workers poll the database (no Redis)
+The outbox and the scheduled jobs are run by a worker that reads the DB:
+- `SELECT … FOR UPDATE SKIP LOCKED` for outbox rows;
+- a conditional UPDATE on `next_run_at` plus a unique `run_key` for cron slots.
+
+By default it runs inside the API process (`WORKERS_IN_API=true`); `npm run worker` / `worker:once` (cPanel cron) are optional. Reason: cPanel has no Redis, the volume is small (hundreds of mails a day), and the outbox already makes delivery safe. The architecture's Redis / BullMQ line is therefore replaced. Redis can be added later as a faster trigger without changing tables or handlers.
+
+## D-027 Leaves stay records (no approval), access by permission
+The legacy leave module only records leaves and emails the employee + managers + a fixed CC; there is no approve / reject step, so the revamp keeps that model (docs/LEAVES.md).
+
+Access is no longer tied to job role ids 1 / 2 / 3. It uses permissions:
+- `leave.apply` (new): own leaves;
+- `leave.view`: team view, KPIs, export;
+- `leave.manage`: write team leaves; at tenant scope also the checker remark.
+
+"Team" = the members (`division_members`) of the divisions the grant covers. An approval flow can be added later as a status column without changing the API shape.
+
+## D-029 Invite / set-password links by email (replaces D-023 when asked)
+- `POST /admin/users` with `sendInvite: true` returns **no password**. The user gets an email with a one-time link (7 days).
+- `POST /admin/users/:id/send-password-link` sends a new link:
+  - `invite` if the user never signed in;
+  - otherwise `password_reset` (24 hours).
+- The user opens `/set-password?token=…` on the frontend, which calls `POST /auth/password-link/check` and then `POST /auth/password-link/use { token, newPassword }`.
+
+Rules:
+- Only the sha256 of the token is stored.
+- A newer link closes older ones. A link works once and is checked under a row lock.
+- Using a link closes all sessions.
+- Password policy and history apply.
+- The old password keeps working until the link is used.
+
+The email is sent **at request time, not through the outbox**, so the plain token is never written to the DB (outbox / notifications are readable by admins).
+- If sending fails, or mail is disabled or not in the allow list, the answer says `sent: false` + `reason`, and the admin sends a new link.
+- Every send is logged as `USER.INVITE_SENT` (masked address, result).
+- Bad / used / expired links are logged as `AUTH.TOKEN_INVALID`.
+
+The temporary-password way (D-023) still works when `sendInvite` is not given. The frontend should use invites.
+
+## D-028 No activity single sign-on
+The legacy field "activity SSO" (`open_activity` / `sso_check`, table `activity_access`) is not used any more (user, 2026-12-07), so it is not rebuilt or migrated. Activities keep a plain `activity_link`.
+
+Still open (user will decide later):
+- weekly report PPT or Excel only;
+- pivot Excel at launch or later;
+- field-user login by SAP / employee code.
+
+## Open questions (business must confirm)
+
+| # | Question | Current default in DB |
+|---|---|---|
+| Q1 | May PMT see work requests of **other** divisions? | No: own division (legacy rule). Extra division grants make it possible without code changes |
+| Q2 | May a Creative Lead approve/reject submissions like a manager? | Yes (legacy role 3 used manager routes); setting `workflow.creative_lead_can_review` |
+| Q3 | Manager handover: who chooses the successor, admin only or also the outgoing manager? | Admin only (`handover.manage` is sensitive) |
+| Q4 | Cancelling an IN_PROGRESS work request: cancel its open tasks automatically? | Yes per legacy `projectCancellationService`, to verify |
+| Q5 | Can a manager **reject** a PMT change request (legacy issue status `rejected`)? | Allowed (transition `change_request.reject`), to confirm |
+| Q6 | Should artists see colleagues' tasks in their division? | No |
+| Q7 | Legacy task status `rejected`: what did it mean in practice? | Mapped to MANAGER_REWORK / UNASSIGNED, to verify on data |

@@ -1,0 +1,36 @@
+{
+  "name": "dmap-allinone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DMap All-in-One revamp (vanilla JS frontend, Express + Sequelize backend, MariaDB)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:build": "node scripts/build-database.js",
+    "db:seed:master": "node database/legacy-migration/generate-master-data-seed.js",
+    "test:db": "node tests/integration/database.test.js",
+    "test:api": "node tests/integration/api.test.js",
+    "test": "npm run test:db && npm run test:api",
+    "start": "node backend/src/server.js",
+    "dev": "node --watch backend/src/server.js",
+    "worker": "node backend/src/worker/index.js",
+    "worker:once": "node backend/src/worker/index.js --once",
+    "postman:build": "node scripts/generate-postman.js",
+    "migrate:check-files": "node scripts/check-legacy-files.js"
+  },
+  "devDependencies": {
+    "mysql-memory-server": "^1.18.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.1",
+    "nodemailer": "^10.6.4",
+    "sequelize": "^6.37.8"
+  }
+}

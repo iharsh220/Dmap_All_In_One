@@ -1,0 +1,34 @@
+'use strict';
+const router = require('express').Router();
+const rateLimit = require('express-rate-limit');
+const env = require('../config/env');
+const authenticate = require('../middleware/authenticate');
+const idempotency = require('../middleware/idempotency');
+const audit = require('../services/audit.service');
+const { E } = require('../utils/errors');
+
+router.use(require('./health.routes'));
+router.use(require('./auth.routes'));
+
+// everything below needs a signed-in user
+router.use(authenticate);
+router.use(rateLimit({
+  windowMs: 60000, limit: env.apiRateLimitPerMin, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `u${req.user.id}`,
+  handler: async (req, res) => {
+    await audit.logSafe('SECURITY.RATE_LIMITED', { details: { route: req.path } });
+    res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests', requestId: req.ctx && req.ctx.requestId } });
+  },
+}));
+router.use(idempotency);
+router.use(require('./workflow.routes'));
+router.use(require('./admin.routes'));
+router.use(require('./collab.routes'));
+router.use(require('./leave.routes'));
+router.use(require('./workReport.routes'));
+router.use(require('./dashboard.routes'));
+router.use(require('./field.routes'));
+router.use(require('./me.routes'));
+router.use((req, res, next) => next(E.notFound('API route')));
+
+module.exports = router;

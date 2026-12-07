@@ -1,0 +1,117 @@
+# Audit & logging: every event is logged
+
+The requirement is: **log every event**. This document lists where each kind of event goes, what is stored, what is never stored, and how long it is kept.
+
+## 1. Where each event goes
+
+| # | Table | What is logged | Written by | Example events |
+|---|---|---|---|---|
+| 1 | `audit_logs` | Every meaningful business action: create, edit, delete, assign, accept, submit, approve, reject, change request, role grant/revoke, handover, config change, import, migration, purge | API services, workers, scheduler, DB procedure | `TASK.ASSIGNED`, `REVIEW.PMT_APPROVED`, `ACCESS.GRANTED`, `CONFIG.SETTING_CHANGED` |
+| 2 | `status_history` | Every workflow state change (work request, task, change request, assignment, revision, handover, master-data request, leave, user) | Workflow service in the same transaction | `task: MANAGER_REVIEW -> PMT_REVIEW (manager_approve)` |
+| 3 | `auth_events` | Login success/failure (with reason), logout, refresh, token reuse, lockout/unlock, password change/reset/expiry, email verification | Auth service | `AUTH.LOGIN_FAILED (bad_password)` |
+| 4 | `api_request_logs` | Every HTTP call: method, route template, path without query values, status, duration, sizes, user, IP | Express middleware | `GET /api/tasks/:id 200 12ms` |
+| 5 | `data_access_logs` | Reads of sensitive records, file downloads, exports, searches, audit-log views | Controllers | `DATA.ATTACHMENT_DOWNLOADED`, `DATA.LIST_EXPORTED` |
+| 6 | `security_events` | Permission denied, out-of-scope access, rate limit, CSRF failure, blocked upload, path traversal, invalid transition, concurrency conflict, idempotent replay, suspicious login | Middleware / services | `SECURITY.PERMISSION_DENIED` |
+| 7 | `error_logs` | Server exceptions (redacted stack, fingerprint for grouping) | Error handler, workers | `SequelizeDatabaseError` |
+| 8 | `client_events` | Browser page views, UI errors, export clicks, viewport | Frontend beacon `/api/client-events` | `page_view /digilabs/dmap/tasks` |
+| 9 | `job_runs` | Every background job attempt (start/success/failure/retry/dead) | BullMQ workers | `send_notification attempt 3 FAILED` |
+| 10 | `notification_deliveries` | Every email attempt with SMTP result (masked recipient) | Mail worker | `SENT 250 / FAILED 421` |
+| 11 | `scheduled_job_runs` | Every cron run with counts (one row per slot; unique `run_key` stops double runs on 2 servers) | Scheduler | `task_auto_start: 14 moved` |
+| 12 | `log_purge_runs` | Every retention purge (never deletable) | `sp_purge_logs` | `api_request_logs: 1 520 rows < 2026-09-05` |
+| 13 | `migration_runs`, `migration_steps`, `migration_issues` | Legacy import runs, counts per table, orphans/duplicates/unmappable rows | Migration tool | `orphan task_documents.id=88` |
+
+`audit_event_types` is the **catalog** of all 183 event codes (seeder 003). The API must refuse to log a code that is not in the catalog. Adding a feature therefore starts with adding its event codes. Each code says which table it goes to (`log_table`), its severity, whether it is sensitive (auditors only), and whether it sends notifications.
+
+## 2. What every audit row contains
+
+| Field group | Columns |
+|---|---|
+| When | `occurred_at` (UTC, milliseconds) |
+| What | `event_code`, `category`, `action`, `outcome` (success / failure / denied / error), `severity`, `reason`, `error_code` |
+| Who | `actor_type` (user / system / scheduler / worker / migration / anonymous), `actor_user_id`, `actor_name` snapshot, `actor_role_code` + `actor_scope_type/id` (the effective role used), `impersonator_user_id` |
+| On what | `entity_type`, `entity_id`, `entity_public_id`, `entity_label` |
+| Scope anchors | `division_id`, `project_id`, `work_request_id`, `task_id`: a new manager of the division can see this history immediately |
+| Change | `changed_fields`, `before_data`, `after_data` (redacted JSON), `metadata` |
+| Request context | `correlation_id`, `request_id`, `session_id`, `ip_address`, `user_agent`, `http_method`, `http_route` |
+
+`correlation_id` is created once per HTTP request (or job) and written to every log row, outbox job and notification it causes. One query shows everything a click did:
+
+```sql
+SELECT 'audit' src, occurred_at, event_code, outcome FROM audit_logs WHERE correlation_id = ?
+UNION ALL SELECT 'status', occurred_at, CONCAT(entity_type,'.',transition_code), to_status FROM status_history WHERE correlation_id = ?
+UNION ALL SELECT 'api', occurred_at, CONCAT(http_method,' ',http_route), status_code FROM api_request_logs WHERE correlation_id = ?
+ORDER BY occurred_at;
+```
+
+## 3. Never logged (redaction rules for the API)
+
+- Passwords, password hashes, tokens (access, refresh, reset, verification), cookies, `Authorization` headers, API keys, SMTP or DB credentials, encryption keys.
+- File contents. Only name, size, type and checksum are stored.
+- Query-string values in `api_request_logs` (only parameter **names** in `query_keys`).
+- Full email addresses in delivery logs (`recipient_masked`, e.g. `ha***@alembic.co.in`).
+- In `before_data` / `after_data`, keys matching `/pass|token|secret|hash|cookie|authorization|otp/i` are replaced by `"[REDACTED]"`.
+
+`auth_events.email_attempted` stores the login name typed (needed to detect attacks on an account), never the password.
+
+## 4. Protection
+
+1. **Triggers** (migration 011): `UPDATE` on any log table raises `... is append-only`. `DELETE` raises unless it runs inside `sp_purge_logs`. `status_history`, `review_decisions`, `submissions`, `comment_versions` can never be changed or deleted, and neither can `log_purge_runs`.
+2. **DB users** (`grants.TEMPLATE.sql`): the app user `dmap_app` has no `DELETE` on log tables at all. Only `dmap_purge` may `EXECUTE sp_purge_logs`.
+3. **Purge leaves proof**: every purge writes `log_purge_runs` and an `AUDIT.LOGS_PURGED` audit row.
+4. **Read access is logged**: searching or exporting audit logs writes `DATA.AUDIT_LOG_VIEWED` / `DATA.AUDIT_LOG_EXPORTED`.
+
+Limitation: a database superuser can still drop triggers. Full tamper evidence against a DBA would need an external log sink (e.g. shipping `audit_logs` to write-once storage). This is noted in [DECISIONS.md](DECISIONS.md) as optional.
+
+## 5. Retention (configurable per tenant)
+
+Default policy (`log_retention_policies`, seeder 006). The minimum is 30 days (CHECK constraint). `legal_hold = 1` stops all purging for that table.
+
+| Table | Days |
+|---|---|
+| `audit_logs` | 2555 (7 years) |
+| `auth_events`, `data_access_logs`, `security_events` | 730 |
+| `notification_deliveries`, `scheduled_job_runs` | 365 |
+| `error_logs`, `job_runs` | 180 |
+| `api_request_logs`, `client_events` | 90 |
+
+`status_history`, `review_decisions`, `submissions` are business history and are never purged.
+
+```sql
+-- run by cron job log_retention_purge as DB user dmap_purge
+CALL sp_purge_logs(1, 'api_request_logs', NULL);
+-- change policy (admin screen writes AUDIT.RETENTION_CHANGED)
+UPDATE log_retention_policies SET retain_days = 180 WHERE tenant_id = 1 AND log_table = 'api_request_logs';
+```
+
+## 6. Useful queries for the admin "Audit log" screen
+
+```sql
+-- everything that happened to one task (business + transitions)
+SELECT * FROM v_work_request_activity WHERE task_id = ? ORDER BY occurred_at;
+
+-- who approved what this week in division 1
+SELECT occurred_at, actor_name, event_code, entity_label, reason
+  FROM audit_logs
+ WHERE tenant_id = 1 AND division_id = 1 AND category = 'REVIEW'
+   AND occurred_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY
+ ORDER BY occurred_at DESC;
+
+-- failed logins per account in the last 24 h
+SELECT email_attempted, failure_reason, COUNT(*) n, MAX(occurred_at) last_try
+  FROM auth_events
+ WHERE event_code = 'AUTH.LOGIN_FAILED' AND occurred_at > UTC_TIMESTAMP() - INTERVAL 1 DAY
+ GROUP BY email_attempted, failure_reason ORDER BY n DESC;
+
+-- all role grants / revokes (who gave whom what)
+SELECT occurred_at, actor_name, event_code, entity_id AS user_id, after_data
+  FROM audit_logs WHERE category = 'ACCESS' ORDER BY occurred_at DESC;
+
+-- emails that finally failed
+SELECT n.id, n.event_code, n.recipient_user_id, d.attempt_no, d.smtp_code, d.error_message
+  FROM notifications n JOIN notification_deliveries d ON d.notification_id = n.id
+ WHERE n.status = 'FAILED' ORDER BY d.attempted_at DESC;
+```
+
+## 7. Event categories in the catalog
+
+AUTH (16), USER (11), ACCESS (12), ORG (8), CATALOG (7), RATE_CARD (3), PROJECT (3), WORK_REQUEST (15), TASK (14), REVIEW (6), CHANGE_REQUEST (6), COMMENT (3), ATTACHMENT (6), FEEDBACK (2), DATA (11), SECURITY (10), NOTIFICATION (7), JOB (3), SCHEDULER (3), LEAVE (4), WORK_REPORT (3), WEEKLY_REPORT (1), FIELD (5), MASTER_DATA (2), IMPORT (3), CONFIG (2), AUDIT (3), TENANT (3), SYSTEM (5), MIGRATION (6). The full list with descriptions is in `database/seeders/003_audit_event_catalog.sql`.

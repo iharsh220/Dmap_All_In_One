@@ -1,0 +1,267 @@
+'use strict';
+/*
+ * Files on a work request / task (docs/COLLABORATION.md).
+ * Upload checks, in order:
+ *   size limit (tenant setting upload.max_file_mb, enforced while receiving),
+ *   extension allow-list (upload.allowed_extensions),
+ *   content check: the first bytes must match the extension (a renamed .exe
+ *   is refused), executables refused whatever the name,
+ *   permission + scope, purpose allowed for the uploader's side.
+ * Refusals: 413 / 422 + SECURITY.UPLOAD_BLOCKED + ATTACHMENT.UPLOAD_FAILED.
+ * Bytes are stored under UPLOAD_DIR/t{tenant}/wr{id}/{yyyy}/{mm}/{uuid}.{ext}
+ * (never the user's file name); the DB keeps the relative key + sha256.
+ * Downloads: scope + visibility checked, path must stay inside UPLOAD_DIR
+ * (else SECURITY.PATH_TRAVERSAL), always sent as an attachment (never
+ * rendered inline), logged as DATA.ATTACHMENT_DOWNLOADED.
+ * Nothing is hard-deleted: delete = soft delete (reason); bytes stay until
+ * the retention job.
+ */
+const fs = require('fs');
+const fsp = require('fs/promises');
+const path = require('path');
+const crypto = require('crypto');
+const env = require('../config/env');
+const { one, select, exec, insert, tx } = require('../utils/db');
+const { E, AppError } = require('../utils/errors');
+const { checker } = require('../utils/validate');
+const rbac = require('./rbac.service');
+const wrs = require('./workRequest.service');
+const audit = require('./audit.service');
+const notify = require('./notify.service');
+const settings = require('./settings.service');
+const accessOf = require('./collabAccess.service');
+
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml',
+  webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', zip: 'application/zip',
+  psd: 'image/vnd.adobe.photoshop', ai: 'application/postscript', indd: 'application/x-indesign',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', csv: 'text/csv',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', html: 'text/html', txt: 'text/plain' };
+// types a browser could execute: always served as plain bytes
+const NEVER_INLINE = new Set(['svg', 'html', 'htm']);
+const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference'], creative: ['other', 'submission', 'comment', 'change_reference'] };
+
+// --------------------------------------------------------------- sniffing
+const starts = (b, sig, at = 0) => b.length >= at + sig.length && sig.every((x, i) => b[at + i] === x);
+const ascii = (b, s, at = 0) => b.slice(at, at + s.length).toString('latin1') === s;
+const isText = (b) => !b.includes(0);
+const ZIP = (b) => starts(b, [0x50, 0x4b, 0x03, 0x04]) || starts(b, [0x50, 0x4b, 0x05, 0x06]);
+const OLE = (b) => starts(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+const SNIFF = {
+  pdf: (b) => ascii(b, '%PDF'),
+  ai: (b) => ascii(b, '%PDF') || ascii(b, '%!PS'),
+  png: (b) => starts(b, [0x89, 0x50, 0x4e, 0x47]),
+  jpg: (b) => starts(b, [0xff, 0xd8, 0xff]),
+  jpeg: (b) => starts(b, [0xff, 0xd8, 0xff]),
+  gif: (b) => ascii(b, 'GIF8'),
+  webp: (b) => ascii(b, 'RIFF') && ascii(b, 'WEBP', 8),
+  wav: (b) => ascii(b, 'RIFF') && ascii(b, 'WAVE', 8),
+  mp3: (b) => ascii(b, 'ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
+  mp4: (b) => ['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip'].some((x) => ascii(b, x, 4)),
+  mov: (b) => ['ftyp', 'moov', 'mdat', 'free', 'wide', 'skip', 'pnot'].some((x) => ascii(b, x, 4)),
+  psd: (b) => ascii(b, '8BPS'),
+  indd: (b) => starts(b, [0x06, 0x06, 0xed, 0xf5, 0xd8, 0x1d, 0x46, 0xe5]),
+  zip: ZIP, docx: ZIP, xlsx: ZIP, pptx: ZIP,
+  xls: (b) => OLE(b) || ZIP(b),
+  svg: (b) => isText(b) && /<svg[\s>]/i.test(b.toString('utf8')),
+  html: isText, htm: isText, txt: isText, csv: isText,
+};
+const EXECUTABLE = (b) => ascii(b, 'MZ') || starts(b, [0x7f, 0x45, 0x4c, 0x46]) || starts(b, [0xcf, 0xfa, 0xed, 0xfe])
+  || starts(b, [0xca, 0xfe, 0xba, 0xbe]) || ascii(b, '#!');
+
+async function head(file, n = 4100) {
+  const fh = await fsp.open(file, 'r');
+  try { const buf = Buffer.alloc(n); const { bytesRead } = await fh.read(buf, 0, n, 0); return buf.subarray(0, bytesRead); } finally { await fh.close(); }
+}
+function sha256(file) {
+  return new Promise((res, rej) => {
+    const h = crypto.createHash('sha256');
+    fs.createReadStream(file).on('data', (d) => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej);
+  });
+}
+const safeName = (n) => path.basename(String(n || 'file')).replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_').slice(0, 255) || 'file';
+const unlinkQuiet = (f) => (f ? fsp.unlink(f).catch(() => {}) : Promise.resolve());
+
+// refusal: logged after rollback by the error handler (securityEvent) + ATTACHMENT.UPLOAD_FAILED
+async function blocked(status, msg, reason, file, extra = {}) {
+  await unlinkQuiet(file && file.path);
+  await audit.logSafe('ATTACHMENT.UPLOAD_FAILED', { entityType: 'attachment', outcome: 'denied', workRequestId: extra.workRequestId,
+    taskId: extra.taskId, metadata: { reason, name: file ? safeName(file.originalname) : null, size: file ? file.size : null } });
+  return new AppError(status, 'UPLOAD_BLOCKED', msg, { securityEvent: { code: 'SECURITY.UPLOAD_BLOCKED', resourceType: 'attachment',
+    details: { reason, name: file ? safeName(file.originalname) : null, size: file ? file.size : null, ...extra } } });
+}
+
+const tmpDir = () => path.join(env.uploadDir, '.tmp');
+async function uploadLimits(tenantId) {
+  const mb = Number(await settings.get(tenantId, 'upload.max_file_mb', 100)) || 100;
+  return { maxBytes: Math.floor(mb * 1024 * 1024), mb };
+}
+
+// ------------------------------------------------------------------ upload
+async function upload(user, target, file, b = {}) {
+  if (!file) throw E.badRequest('Invalid upload', ['file is required (multipart field "file")']);
+  const ext = path.extname(file.originalname || '').slice(1).toLowerCase();
+  const ids = { workRequestId: target.workRequestId ? Number(target.workRequestId) : undefined, taskId: target.taskId ? Number(target.taskId) : undefined };
+  const allowed = (await settings.get(user.tenantId, 'upload.allowed_extensions', [])).map((x) => String(x).toLowerCase());
+  if (!ext || !allowed.includes(ext)) throw await blocked(422, `File type .${ext || '?'} is not allowed`, 'extension', file, ids);
+  if (!file.size) throw await blocked(422, 'The file is empty', 'empty', file, ids);
+  const b0 = await head(file.path);
+  if (EXECUTABLE(b0)) throw await blocked(422, 'Executable files are not allowed', 'executable', file, ids);
+  if (SNIFF[ext] && !SNIFF[ext](b0)) throw await blocked(422, `The file content is not a real .${ext}`, 'content_mismatch', file, ids);
+  const checksum = await sha256(file.path);
+
+  let finalPath = null;
+  try {
+    return await tx(async (t) => {
+      const a = await accessOf.resolve(user, 'attachment.upload', target, { t, resourceType: 'attachment' });
+      const side = a.side === 'admin' ? 'admin' : a.creative ? a.side : 'pmt';
+      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt : PURPOSES.creative;
+      const purpose = b.purpose || list[0];
+      const v = checker('upload');
+      v.oneOf(purpose, 'purpose', list);
+      for (const k of ['submissionId', 'changeRequestId', 'commentId']) v.int(b[k], k);
+      v.done();
+      const link = {};
+      if (b.submissionId) {
+        const s = await one('SELECT id, task_id, revision_id FROM submissions WHERE id = ? AND task_id = ?', [b.submissionId, a.task ? a.task.id : 0], t);
+        if (!s) throw E.badRequest('Invalid upload', ['submissionId: not a submission of this task']);
+        link.submission_id = s.id; link.revision_id = s.revision_id;
+      }
+      if (b.changeRequestId) {
+        const c = await one('SELECT id FROM change_requests WHERE id = ? AND work_request_id = ?', [b.changeRequestId, a.wr.id], t);
+        if (!c) throw E.badRequest('Invalid upload', ['changeRequestId: not a change request of this work request']);
+        link.change_request_id = c.id;
+      }
+      if (b.commentId) {
+        const c = await one('SELECT id, visibility FROM comments WHERE id = ? AND work_request_id = ?', [b.commentId, a.wr.id], t);
+        if (!c) throw E.badRequest('Invalid upload', ['commentId: not a comment of this work request']);
+        link.comment_id = c.id;
+      }
+      if (a.task && !link.revision_id) {
+        const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = ?', [a.task.id, a.task.current_revision_no], t);
+        link.revision_id = rev ? rev.id : null;
+      }
+      const publicId = crypto.randomUUID();
+      const now = new Date();
+      const key = path.posix.join(`t${user.tenantId}`, `wr${a.wr.id}`, String(now.getUTCFullYear()),
+        String(now.getUTCMonth() + 1).padStart(2, '0'), `${publicId}.${ext}`);
+      finalPath = path.join(env.uploadDir, key);
+      await fsp.mkdir(path.dirname(finalPath), { recursive: true });
+      await fsp.rename(file.path, finalPath).catch(async () => { await fsp.copyFile(file.path, finalPath); await unlinkQuiet(file.path); });
+      const row = {
+        tenant_id: user.tenantId, public_id: publicId, work_request_id: a.wr.id, task_id: a.task ? a.task.id : null, ...link,
+        purpose, original_name: safeName(file.originalname), storage_driver: 'local', storage_key: key, mime_type: MIME[ext] || 'application/octet-stream',
+        size_bytes: file.size, checksum_sha256: checksum, upload_status: 'UPLOADED', uploaded_by: user.id, uploader_side: side,
+        shared_with_pmt: side === 'pmt' ? 1 : 0,
+      };
+      const id = await insert('attachments', row, t);
+      await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
+        entityType: 'attachment', entityId: id, entityPublicId: publicId, entityLabel: row.original_name, workRequestId: a.wr.id,
+        taskId: row.task_id, divisionId: a.wr.handling_division_id,
+        after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null } }, t);
+      return { id, publicId, name: row.original_name, size: row.size_bytes, mimeType: row.mime_type, purpose, sharedWithPmt: Boolean(row.shared_with_pmt),
+        downloadPath: `/attachments/${publicId}/download` };
+    });
+  } catch (e) {
+    await unlinkQuiet(finalPath);
+    await unlinkQuiet(file.path);
+    throw e;
+  }
+}
+
+// ------------------------------------------------------------------- read
+const visibleSql = (creative) => (creative ? '' : " AND (a.shared_with_pmt = 1 OR a.uploader_side = 'pmt')");
+
+async function list(user, target, q = {}) {
+  const a = await accessOf.resolve(user, 'attachment.view', target);
+  const where = ['a.work_request_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'"]; const p = [a.wr.id];
+  if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
+  const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
+                                    a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
+                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version
+                               FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+                              WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
+  return { items: rows.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download` })) };
+}
+
+async function load(user, publicId, permission, t) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(publicId))) throw E.notFound('Attachment');
+  const att = await one(`SELECT * FROM attachments WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL${t ? ' FOR UPDATE' : ''}`,
+    [publicId, user.tenantId], t);
+  if (!att) throw E.notFound('Attachment');
+  const a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: att.task_id }, { t, resourceType: 'attachment' });
+  if (!a.creative && !(att.shared_with_pmt || att.uploader_side === 'pmt')) throw E.notFound('Attachment');
+  return { att, a };
+}
+
+// streams the file; returns nothing (the handler must not send JSON)
+async function download(user, publicId, res) {
+  const { att, a } = await load(user, publicId, 'attachment.download');
+  const root = path.resolve(env.uploadDir);
+  const file = path.resolve(root, att.storage_key);
+  if (!file.startsWith(root + path.sep)) {
+    throw new AppError(400, 'BAD_PATH', 'Invalid file path', {
+      securityEvent: { code: 'SECURITY.PATH_TRAVERSAL', resourceType: 'attachment', resourceId: att.id, details: { storage_key: att.storage_key } } });
+  }
+  let stat;
+  try { stat = await fsp.stat(file); } catch (_) {
+    await audit.logError(new Error(`attachment ${att.id} missing on storage`), { level: 'warn', source: 'api' });
+    throw E.notFound('File (missing on storage)');
+  }
+  const ext = path.extname(att.original_name).slice(1).toLowerCase();
+  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType: 'attachment', resourceId: String(att.id), accessType: 'download',
+    roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id });
+  res.status(200);
+  res.setHeader('Content-Type', NEVER_INLINE.has(ext) ? 'application/octet-stream' : (att.mime_type || 'application/octet-stream'));
+  res.setHeader('Content-Length', String(stat.size));
+  res.setHeader('Content-Disposition', `attachment; filename="${att.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(att.original_name)}`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (att.checksum_sha256) res.setHeader('X-Checksum-SHA256', att.checksum_sha256);
+  await new Promise((resolve, reject) => {
+    const s = fs.createReadStream(file);
+    s.on('error', reject); res.on('finish', resolve); res.on('close', resolve);
+    s.pipe(res);
+  });
+}
+
+// ------------------------------------------------------------------ write
+async function share(user, publicId, on) {
+  return tx(async (t) => {
+    const { att, a } = await load(user, publicId, 'attachment.share_with_pmt', t);
+    if (Boolean(att.shared_with_pmt) === on) throw E.conflict(on ? 'Already shared with PMT' : 'Not shared with PMT', 'NO_CHANGE');
+    await exec('UPDATE attachments SET shared_with_pmt = ?, shared_with_pmt_at = ?, shared_by = ? WHERE id = ?',
+      [on ? 1 : 0, on ? new Date() : null, on ? user.id : null, att.id], t);
+    await audit.logEvent(on ? 'ATTACHMENT.SHARED_WITH_PMT' : 'ATTACHMENT.UNSHARED', { roleCode: a.grant.role_code, entityType: 'attachment',
+      entityId: att.id, entityPublicId: att.public_id, entityLabel: att.original_name, workRequestId: att.work_request_id, taskId: att.task_id,
+      divisionId: a.wr.handling_division_id, changedFields: ['shared_with_pmt'], before: { shared_with_pmt: Boolean(att.shared_with_pmt) },
+      after: { shared_with_pmt: on } }, t);
+    if (on) {
+      await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: [a.wr.requester_user_id], eventCode: 'ATTACHMENT.SHARED_WITH_PMT',
+        entityType: 'attachment', entityId: att.id, version: 1, workRequest: a.wr, task: a.task,
+        title: `New file shared on ${a.task ? a.task.task_no : a.wr.request_no}: ${att.original_name}`.slice(0, 255),
+        linkPath: a.task ? `/tasks/${a.task.id}#files` : `/work-requests/${a.wr.id}#files` });
+    }
+    return { id: att.id, sharedWithPmt: on };
+  });
+}
+
+async function remove(user, publicId, b = {}) {
+  checker('request').str(b.reason, 'reason', { required: true, max: 255 }).done();
+  return tx(async (t) => {
+    const { att, a } = await load(user, publicId, 'attachment.view', t);
+    let ok = false;
+    try { await rbac.authorize(user, 'attachment.delete', wrs.scopeOf(a.wr), { t }); ok = true; } catch (_) { /* fall back to own file */ }
+    if (!ok && !(Number(att.uploaded_by) === Number(user.id) && !att.submission_id)) {
+      throw E.forbidden('Only the uploader (or an admin) can delete this file; files of a submission are kept', {
+        code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'attachment.delete', resourceType: 'attachment', resourceId: att.id });
+    }
+    await exec('UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, delete_reason = ? WHERE id = ?', [user.id, String(b.reason).trim(), att.id], t);
+    await audit.logEvent('ATTACHMENT.DELETED', { roleCode: a.grant.role_code, entityType: 'attachment', entityId: att.id, entityPublicId: att.public_id,
+      entityLabel: att.original_name, workRequestId: att.work_request_id, taskId: att.task_id, divisionId: a.wr.handling_division_id,
+      reason: String(b.reason).trim(), before: { name: att.original_name, size: att.size_bytes, sha256: att.checksum_sha256 } }, t);
+    return { id: att.id, deleted: true };
+  });
+}
+
+module.exports = { upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };

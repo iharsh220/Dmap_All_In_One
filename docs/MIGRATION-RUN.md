@@ -1,0 +1,74 @@
+# Purana data naye DB me kaise daalna hai (step by step)
+
+> Final, 2026-12-07. Saari files local copy par test ho chuki hai (2 Dec ka dump).
+> Technical details: `docs/MIGRATION.md` aur `docs/progress/MIGRATION-PROGRESS.md`.
+
+## Pehle ye samjho
+- **Purana DB (`alembicdigilabs_Digi_dmap`) badalta nahi hai.** Saari SQL files usse sirf padhti hai.
+- Saara data **naye DB (`alembicdigilabs_Digi_dmap_revamp`)** me jata hai.
+- Har file **do baar chalana safe hai.** Dusri baar wo sirf wahi daalti hai jo pehle reh gaya tha, duplicate nahi banata.
+- Order zaroori hai: 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 99.
+- Kaam karne se pehle **dono DB ka backup lo**.
+- Migration ke time naye app par koi kaam na kare (best: raat ko ya chhutti ke din).
+- Kisi file me laal error aaye to **aage mat badho**: error ka screenshot bhejo.
+  Error ke baad usi file ko dobara chalana safe hai.
+
+## Go-live ke din (zaroori)
+Jab tak purana app chal raha hai, import ek **trial copy** hai. Files dobara chalane se sirf nayi rows judti hai: purane projects ke badle hue status update nahi hote, aur part 08 (leaves, feedback, reports) dobara chalane par nayi rows bhi nahi judti.
+Go-live ke din:
+1. Purana app band karo (naya data na aaye).
+2. Naye DB ko **import se pehle wale backup** se restore karo.
+3. 01 → 08 phir chalao, last me 99. Tab `difference` sab jagah 0 hoga (sirf `sales` me 1).
+
+## Step 1: Backup
+1. phpMyAdmin → `alembicdigilabs_Digi_dmap_revamp` → **Export** → Quick → SQL → Go. File sambhal ke rakho.
+2. `alembicdigilabs_Digi_dmap` ka bhi same karo.
+
+## Step 2: SQL files chalao (phpMyAdmin)
+Folder: `database/legacy-migration/sql/`
+
+Har file ke liye:
+1. phpMyAdmin me left side **`alembicdigilabs_Digi_dmap_revamp`** select karo.
+2. **Import** tab → file choose karo → **Go**.
+3. Last me ek line dikhegi, jaise `part 01 done {...}`, jisme counts hote hai (phpMyAdmin me `# Rows: 1`: ye sahi hai).
+
+| # | File | Kya daalti hai | Local test ke counts (2 Dec dump) |
+|---|---|---|---|
+| 1 | 01_setup_and_users.sql | users, field user, divisions, roles | users 222, field user 1, roles 209 |
+| 2 | 02_work_requests.sql | work requests, managers, deferrals | 2194 / 2308 / 61 |
+| 3 | 03_tasks.sql | tasks, pehla version, artist | 2812 tasks |
+| 4 | 04_changes.sql | changes (purane issues), naye versions | 1836 changes |
+| 5 | 05_reviews.sql | submissions, reviews, delivery numbers | 4562 submissions, 5206 decisions |
+| 6 | 06_files.sql | file records (files khud nahi) | 8053 files |
+| 7 | 07_history.sql | purani history (timeline + audit log) | 33423 events (1-2 min lagega) |
+| 8 | 08_others.sql | feedback, leaves, work reports, weekly, activity, master data, reminder emails | 410 / 697 / 4 / 4 / 1 / 1 / 17114 |
+| 9 | 99_validate.sql | **sirf check**, kuch nahi badalta | neeche dekho |
+
+Live ke counts thode zyada ho sakte hai, kyunki 2 Dec ke baad naya data aaya hai.
+Agar phpMyAdmin "timeout" bole (badi file, 07), to wahi file dobara Import karo: jo ho chuka hai wo skip hoga.
+
+## Step 3: Check (99_validate.sql)
+99 teen tables dikhata hai:
+1. **Counts:** har table ka `difference` 0 hona chahiye. Sirf `sales (field users)` me 1 hoga (legacy ki duplicate test row, reported).
+2. **Issues:** admin ke liye list (errors nahi hai), jaise:
+   - `password`: 15 users ka legacy me password nahi tha → go-live ke baad unko invite link bhejo (Admin → Users → Send password link).
+   - `job_role_id`: 1 user ka role nahi bana → Admin → Users me role do.
+   - `secret_in_text`: 20 tasks / changes / requests me logon ne password **khud likha tha**.
+     Logs me ye chhupa diya hai, lekin wo password badal dena chahiye.
+3. **Sanity checks:** har line `OK` honi chahiye.
+
+Phir login karke 2-3 purane projects aur tasks khol ke dekho.
+
+## Step 4 (OPTIONAL, abhi nahi): purani files
+Aapne decide kiya hai ki purani files abhi nahi jayengi, sirf nayi files use hongi.
+DB me file ka record hai, lekin file na hone par us file ka download "file not found" dega. Baaki sab normal chalega.
+
+Jab purani files chahiye ho:
+1. cPanel → **File Manager** → purane API ke folder me `uploads` folder hai (URL `/digilabs/dmap/api/uploads/...`).
+2. `uploads` ko **Copy** karo (Move nahi!) naye app ke `storage/uploads/` ke andar, naam **`legacy`** rakho.
+   Final path: `<naya app>/storage/uploads/legacy/<project folders...>`
+   (Agar `.env` me `UPLOAD_DIR` alag set hai to us folder ke andar `legacy` banao.)
+3. Naye app ke folder me terminal se: `npm run migrate:check-files`
+   Ye batayega: `Migrated file records: 8053, found: ..., missing: ...`.
+   Missing files ki list DB me save karni ho to: `npm run migrate:check-files -- --record`.
+   (Command bhoolo to puchh lena.)

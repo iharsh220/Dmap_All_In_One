@@ -1,0 +1,40 @@
+'use strict';
+const router = require('express').Router();
+const h = require('../utils/handler');
+const wrs = require('../services/workRequest.service');
+const tasks = require('../services/task.service');
+const { select, exec } = require('../utils/db');
+
+// --- work requests ------------------------------------------------------
+router.get('/work-requests', h((req) => wrs.list(req.user, req.query)));
+router.post('/work-requests', h(async (req, res) => { res.status(201); return wrs.create(req.user, req.body || {}); }));
+router.get('/work-requests/:id', h((req) => wrs.get(req.user, req.params.id)));
+router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));
+router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
+
+// --- tasks ---------------------------------------------------------------
+router.get('/tasks', h((req) => tasks.list(req.user, req.query)));
+router.get('/tasks/:id', h((req) => tasks.get(req.user, req.params.id)));
+router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
+  { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));
+
+// --- state machine (for the UI: badges, buttons) -------------------------
+router.get('/workflow', h(async () => ({
+  states: await select('SELECT entity_type, code, label, is_initial, is_terminal, waiting_on, badge_color, sort_order FROM workflow_states ORDER BY entity_type, sort_order'),
+  transitions: await select(`SELECT entity_type, transition_code, from_state, to_state, permission_code, actor_kind, requires_reason
+                               FROM workflow_transitions WHERE permission_code IS NOT NULL ORDER BY entity_type, id`),
+})));
+
+// --- my notifications (bell) ----------------------------------------------
+router.get('/notifications', h(async (req) => ({
+  items: await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, status, read_at, created_at
+                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? ORDER BY id DESC LIMIT ?`,
+  [req.user.id, req.user.tenantId, Math.min(Number(req.query.limit) || 30, 100)]),
+})));
+router.post('/notifications/:id/read', h(async (req) => {
+  const r = await exec(`UPDATE notifications SET read_at = COALESCE(read_at, UTC_TIMESTAMP(3)) WHERE id = ? AND recipient_user_id = ?`,
+    [req.params.id, req.user.id]);
+  return { ok: r.affectedRows === 1 };
+}));
+
+module.exports = router;

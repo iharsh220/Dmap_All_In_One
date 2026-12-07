@@ -1,0 +1,62 @@
+'use strict';
+// Comments + attachments (docs/COLLABORATION.md).
+const fs = require('fs');
+const crypto = require('crypto');
+const router = require('express').Router();
+const multer = require('multer');
+const h = require('../utils/handler');
+const { E } = require('../utils/errors');
+const comments = require('../services/comment.service');
+const files = require('../services/attachment.service');
+const accessOf = require('../services/collabAccess.service');
+
+const body = (req) => req.body || {};
+const created = (fn) => h(async (req, res) => { res.status(201); return fn(req); });
+const wrT = (req) => ({ workRequestId: req.params.id, taskId: undefined });
+const taskT = (req) => ({ taskId: req.params.id });
+
+for (const name of ['id']) router.param(name, (req, res, next, v) => (/^\d{1,10}$/.test(v) ? next() : next(E.notFound('Record'))));
+
+/*
+ * Multipart upload: check the permission BEFORE receiving any bytes, then
+ * stream to UPLOAD_DIR/.tmp with a random name and the tenant's size limit.
+ * One file per request, field "file"; other fields: purpose, taskId,
+ * submissionId, changeRequestId, commentId.
+ */
+const receive = (targetOf) => async (req, res, next) => {
+  try {
+    await accessOf.resolve(req.user, 'attachment.upload', targetOf(req), { resourceType: 'attachment' });
+    const { maxBytes, mb } = await files.uploadLimits(req.user.tenantId);
+    fs.mkdirSync(files.tmpDir(), { recursive: true });
+    const storage = multer.diskStorage({ destination: files.tmpDir(), filename: (r, f, cb) => cb(null, `${crypto.randomUUID()}.part`) });
+    multer({ storage, limits: { fileSize: maxBytes, files: 1, fields: 10, fieldSize: 1000 } }).single('file')(req, res, async (err) => {
+      if (!err) return next();
+      if (req.file) fs.unlink(req.file.path, () => {});
+      if (err.code === 'LIMIT_FILE_SIZE') return next(await files.blocked(413, `File is larger than ${mb} MB`, 'size', { originalname: '', size: null }, { limitMb: mb }));
+      if (err instanceof multer.MulterError) return next(E.badRequest('Invalid upload', [`${err.message}${err.field ? ` (${err.field})` : ''}`]));
+      return next(err);
+    });
+  } catch (e) { next(e); }
+};
+
+// --- comments -----------------------------------------------------------
+router.get('/work-requests/:id/comments', h((req) => comments.list(req.user, wrT(req), req.query)));
+router.post('/work-requests/:id/comments', created((req) => comments.create(req.user, { workRequestId: req.params.id, taskId: body(req).taskId }, body(req))));
+router.get('/tasks/:id/comments', h((req) => comments.list(req.user, taskT(req), req.query)));
+router.post('/tasks/:id/comments', created((req) => comments.create(req.user, taskT(req), body(req))));
+router.patch('/comments/:publicId', h((req) => comments.edit(req.user, req.params.publicId, body(req))));
+router.post('/comments/:publicId/hide', h((req) => comments.hide(req.user, req.params.publicId, body(req))));
+router.get('/comments/:publicId/history', h((req) => comments.history(req.user, req.params.publicId)));
+
+// --- attachments ----------------------------------------------------------
+router.get('/work-requests/:id/attachments', h((req) => files.list(req.user, wrT(req), req.query)));
+router.post('/work-requests/:id/attachments', receive(wrT),
+  created((req) => files.upload(req.user, { workRequestId: req.params.id, taskId: body(req).taskId || undefined }, req.file, body(req))));
+router.get('/tasks/:id/attachments', h((req) => files.list(req.user, taskT(req), req.query)));
+router.post('/tasks/:id/attachments', receive(taskT), created((req) => files.upload(req.user, taskT(req), req.file, body(req))));
+router.get('/attachments/:publicId/download', h((req, res) => files.download(req.user, req.params.publicId, res)));
+router.post('/attachments/:publicId/share', h((req) => files.share(req.user, req.params.publicId, true)));
+router.post('/attachments/:publicId/unshare', h((req) => files.share(req.user, req.params.publicId, false)));
+router.delete('/attachments/:publicId', h((req) => files.remove(req.user, req.params.publicId, body(req))));
+
+module.exports = router;

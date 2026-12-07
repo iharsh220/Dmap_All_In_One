@@ -1,0 +1,88 @@
+# Comments and files (phase 2, session 3, 2026-12-07)
+
+Comments and attachments on a work request or a task.
+Code:
+- `backend/src/routes/collab.routes.js`;
+- services: `comment.service.js`, `attachment.service.js`, `collabAccess.service.js`.
+
+Tables (from phase 1): `comments`, `comment_versions`, `attachments`.
+
+## Who may see what
+- The permission (`comment.view`, `attachment.upload` …) must cover the work request's scope, the same rule as for the request itself (RBAC.md).
+- An artist with a division grant only reaches tasks they are or were assigned to. On a request, they must have a task in it.
+- **Creative side** means anyone who holds `comment.view_internal` on the record: manager, creative lead, artist, auditor, admin. Only the creative side:
+  - sees and posts **internal** comments;
+  - sees files that were **not shared with PMT**.
+- **PMT** sees comments for all parties, its own uploads, and the files a manager shared with PMT.
+
+A record the user may not see answers `404`, so its existence is not revealed. A missing permission answers `403` and writes a `SECURITY.*` row.
+
+## Comments
+
+| Method | Path | Body | Notes | Event |
+|---|---|---|---|---|
+| GET | `/work-requests/:id/comments` | `?taskId=` or `?scope=request` | `{ items, canPostInternal, canModerate }` | - |
+| GET | `/tasks/:id/comments` | | | - |
+| POST | `/work-requests/:id/comments` | `body*, visibility (all_parties/internal), parentCommentId, taskId` | `201`. Notifies the other parties (bell + outbox for mail). An internal comment never notifies PMT. A reply to an internal comment is internal. | `COMMENT.CREATED` |
+| POST | `/tasks/:id/comments` | same | Linked to the task's current revision | `COMMENT.CREATED` |
+| PATCH | `/comments/:publicId` | `body*` | Author only. The old text goes to `comment_versions`; a DB trigger enforces this. | `COMMENT.EDITED` (before/after) |
+| GET | `/comments/:publicId/history` | | Current text + every earlier version | - |
+| POST | `/comments/:publicId/hide` | `reason*` | Needs `comment.moderate` (manager). The row stays; others see `body: null, hidden: true`. | `COMMENT.HIDDEN` |
+
+Comments are never deleted. Maximum length is 5000 characters.
+
+## Files
+
+| Method | Path | Body | Notes | Event |
+|---|---|---|---|---|
+| POST | `/work-requests/:id/attachments` | multipart: `file*`, `purpose`, `taskId`, `changeRequestId`, `commentId` | `201` `{ id, publicId, name, size, mimeType, purpose, sharedWithPmt, downloadPath }` | `ATTACHMENT.UPLOADED` |
+| POST | `/tasks/:id/attachments` | multipart: `file*`, `purpose`, `submissionId`, `changeRequestId`, `commentId` | | `ATTACHMENT.UPLOADED` |
+| GET | `/work-requests/:id/attachments` | `?taskId=` | Lists the request's files and its tasks' files, filtered by visibility | - |
+| GET | `/tasks/:id/attachments` | | | - |
+| GET | `/attachments/:publicId/download` | | Streams the bytes | `DATA.ATTACHMENT_DOWNLOADED` |
+| POST | `/attachments/:publicId/share` / `unshare` | | `attachment.share_with_pmt` (manager, lead). Sharing notifies the requester. | `ATTACHMENT.SHARED_WITH_PMT` / `UNSHARED` |
+| DELETE | `/attachments/:publicId` | `reason*` | Soft delete. Allowed for the uploader (not for files of a submission) or with `attachment.delete` (admin). | `ATTACHMENT.DELETED` |
+
+Files are addressed by `publicId` (UUID) only, so ids cannot be guessed one after another.
+
+**Purpose** by side:
+- PMT: `pmt_upload` (default), `request_brief`, `change_reference`. PMT uploads are shared with PMT automatically.
+- Creative: `other` (default), `submission`, `comment`, `change_reference`.
+
+### Upload checks (in this order)
+1. Permission and scope are checked **before** any byte is received.
+2. Size: tenant setting `upload.max_file_mb` (default 500), enforced while receiving. Too large → `413`.
+3. Extension: must be in `upload.allowed_extensions` (pdf, png, jpg, …, zip, psd, ai, indd, office files, html, txt).
+4. Content: the first bytes must match the extension. For example, a `.pdf` must start with `%PDF`, a `.png` with the PNG signature, and office files must be zip. Executables (`MZ`, ELF, Mach-O, `#!`) are refused whatever their name.
+5. Purpose and links: the submission must belong to the task; the change request and the comment must belong to the request.
+
+Each refusal answers `422` / `413` with `UPLOAD_BLOCKED`, writes `SECURITY.UPLOAD_BLOCKED` and `ATTACHMENT.UPLOAD_FAILED`, and deletes the temporary file.
+
+### Storage
+- Bytes go to `UPLOAD_DIR` (`.env`, default `./storage/uploads` in the project, already in `.gitignore`). **It must not be inside `public_html`**: files are only reachable through the API, which checks permissions.
+- Key: `t{tenant}/wr{request}/{yyyy}/{mm}/{uuid}.{ext}`. The user's file name is never used on disk; it is kept in the DB (`original_name`, cleaned).
+- `sha256` is stored and sent back as the `X-Checksum-SHA256` header on download. A DB trigger makes the identity of an uploaded file (key, checksum, name, request, submission) unchangeable.
+- Download:
+  - always sent with `Content-Disposition: attachment` and `nosniff`;
+  - SVG / HTML are sent as `application/octet-stream`, so the browser never runs them;
+  - the path must resolve inside `UPLOAD_DIR`, else `400` + `SECURITY.PATH_TRAVERSAL`;
+  - a missing file answers `404` and writes `error_logs`.
+- A delete is soft: the bytes stay on disk until the retention job (workers, phase 2d).
+- Not done yet: virus scanning (`scan_status` stays `not_scanned`) and S3 / Azure drivers (the column exists). Both can be added later without API changes.
+
+## Tests
+- `npm run test:api`: 187 checks in total, 49 of them for comments and files.
+- What is checked:
+  - visibility for PMT / creative side / unassigned artist / other division;
+  - internal comments never reach PMT;
+  - threads, edit by author only, edit history, hide by moderator only;
+  - pdf / png upload, sha256 + random key on disk;
+  - refusals: renamed exe, extension, content mismatch, no file, size, plus logs and no temp files left;
+  - PMT purpose limits;
+  - download: same bytes, attachment header, logged;
+  - share by manager only, with notification;
+  - svg served as octet-stream;
+  - soft delete;
+  - submission files kept;
+  - path traversal blocked.
+- Postman: folder `08 Comments + Files`, scenario **G** (comments). Uploads in Postman need a file picked by hand.

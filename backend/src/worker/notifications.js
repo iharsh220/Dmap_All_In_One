@@ -1,0 +1,76 @@
+'use strict';
+/*
+ * Outbox handler "notification.deliver": sends the email for one
+ * notifications row. The in-app row (bell) already exists; this only decides
+ * about email. Outcomes on notifications.status:
+ *   SENT     - mail accepted by SMTP           (NOTIFICATION.SENT)
+ *   SKIPPED  - inactive user / opted out / mail disabled / not in allow list /
+ *              template switched off            (NOTIFICATION.SKIPPED + skip_reason)
+ *   FAILED   - SMTP error: thrown so the outbox retries with back-off
+ *              (NOTIFICATION.FAILED; NOTIFICATION.DEAD after the last try)
+ * Every SMTP attempt is one notification_deliveries row (append-only),
+ * with the address masked.
+ */
+const env = require('../config/env');
+const { one, exec, insert } = require('../utils/db');
+const audit = require('../services/audit.service');
+const mail = require('../services/mail.service');
+
+async function deliver(job) {
+  const p = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
+  const n = await one('SELECT * FROM notifications WHERE id = ?', [p.notification_id]);
+  if (!n) return { skipped: 'notification_missing' };
+  if (['SENT', 'SKIPPED'].includes(n.status)) return { skipped: 'already_done' };
+  const u = await one('SELECT id, name, email, status, deleted_at FROM users WHERE id = ?', [n.recipient_user_id]);
+  const ev = { tenantId: n.tenant_id, actorType: 'worker', entityType: 'notification', entityId: n.id,
+    workRequestId: n.work_request_id, taskId: n.task_id };
+
+  const skip = async (reason) => {
+    await exec("UPDATE notifications SET status = 'SKIPPED', skip_reason = ? WHERE id = ?", [reason, n.id]);
+    await audit.logSafe('NOTIFICATION.SKIPPED', { ...ev, metadata: { reason, event_code: n.event_code } });
+    return { skipped: reason };
+  };
+  if (!u || u.status !== 'active' || u.deleted_at) return skip('inactive_user');
+  const pref = await one("SELECT is_enabled FROM notification_preferences WHERE user_id = ? AND event_code = ? AND channel = 'email'", [u.id, n.event_code]);
+  if (pref && !pref.is_enabled) return skip('opted_out');
+  if (!env.mail.enabled) return skip('mail_disabled');
+  const to = String(u.email).toLowerCase();
+  if (env.mail.allowList.length && !env.mail.allowList.includes(to)) return skip('not_in_allow_list');
+  // optional CC (leave emails): the allow list applies to every address, the recipient is never repeated
+  const np = n.payload ? (typeof n.payload === 'string' ? JSON.parse(n.payload) : n.payload) : {};
+  const cc = [...new Set((np.cc || []).map((x) => String(x).trim().toLowerCase()))]
+    .filter((x) => x && x !== to && (!env.mail.allowList.length || env.mail.allowList.includes(x)));
+
+  const vars = await one(`SELECT wr.request_no, tk.task_no, cr.change_no FROM notifications x
+                            LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id
+                            LEFT JOIN change_requests cr ON cr.id = x.change_request_id WHERE x.id = ?`, [n.id]);
+  const msg = await mail.render(n, u, vars || {});
+  if (!msg) return skip('template_inactive');
+
+  const { c } = await one('SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ?', [n.id]);
+  const attempt = Number(c) + 1;
+  try {
+    const r = await mail.send(to, msg, { cc });
+    await insert('notification_deliveries', { tenant_id: n.tenant_id, notification_id: n.id, attempt_no: attempt, channel: 'email',
+      recipient_masked: mail.mask(to), provider: 'smtp', provider_message_id: r.messageId, status: 'SENT', duration_ms: r.durationMs });
+    await exec("UPDATE notifications SET status = 'SENT', sent_at = UTC_TIMESTAMP(3), skip_reason = NULL WHERE id = ?", [n.id]);
+    await audit.logSafe('NOTIFICATION.SENT', { ...ev, metadata: { event_code: n.event_code, attempt, to: mail.mask(to),
+      ...(cc.length ? { cc: cc.map(mail.mask) } : {}) } });
+    return { sent: true };
+  } catch (e) {
+    await insert('notification_deliveries', { tenant_id: n.tenant_id, notification_id: n.id, attempt_no: attempt, channel: 'email',
+      recipient_masked: mail.mask(to), provider: 'smtp', status: 'FAILED', smtp_code: e.responseCode ? String(e.responseCode).slice(0, 10) : null,
+      error_message: String(e.message || e).slice(0, 1000) }).catch(() => {});
+    await exec("UPDATE notifications SET status = 'FAILED' WHERE id = ?", [n.id]);
+    await audit.logSafe('NOTIFICATION.FAILED', { ...ev, outcome: 'failure', metadata: { event_code: n.event_code, attempt, smtp_code: e.responseCode || null } });
+    throw e;
+  }
+}
+
+async function onDead(job) {
+  const p = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
+  await audit.logSafe('NOTIFICATION.DEAD', { tenantId: job.tenant_id, actorType: 'worker', entityType: 'notification',
+    entityId: p.notification_id, outcome: 'failure', metadata: { outbox_job_id: job.id, attempts: job.attempts } });
+}
+
+module.exports = { deliver, onDead };

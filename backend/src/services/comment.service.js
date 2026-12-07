@@ -1,0 +1,143 @@
+'use strict';
+/*
+ * Comments on a work request or a task (docs/COLLABORATION.md).
+ * - visibility: all_parties (PMT sees it) or internal (creative side only);
+ * - edits keep the old text in comment_versions (DB trigger enforces it);
+ * - nothing is deleted: a moderator hides a comment (reason required);
+ * - new comments notify the other parties (in-app + outbox for mail).
+ * Events: COMMENT.CREATED / EDITED / HIDDEN.
+ */
+const crypto = require('crypto');
+const { one, select, exec, insert, tx } = require('../utils/db');
+const { E } = require('../utils/errors');
+const { checker } = require('../utils/validate');
+const rbac = require('./rbac.service');
+const wrs = require('./workRequest.service');
+const audit = require('./audit.service');
+const notify = require('./notify.service');
+const accessOf = require('./collabAccess.service');
+
+const MAX_BODY = 5000;
+
+async function canModerate(user, wr) {
+  try { await rbac.authorize(user, 'comment.moderate', wrs.scopeOf(wr)); return true; } catch (_) { return false; }
+}
+
+function shape(c, { moderator }) {
+  const hidden = Boolean(c.hidden_at);
+  return {
+    id: c.id, publicId: c.public_id, workRequestId: c.work_request_id, taskId: c.task_id, parentCommentId: c.parent_comment_id,
+    author: { id: c.author_user_id, name: c.author_name, role: c.author_role_code }, visibility: c.visibility,
+    body: hidden && !moderator ? null : c.body, hidden, hiddenReason: hidden ? c.hidden_reason : null,
+    editCount: c.edit_count, editedAt: c.edited_at, createdAt: c.created_at,
+  };
+}
+
+async function list(user, target, q = {}) {
+  const a = await accessOf.resolve(user, 'comment.view', target);
+  const where = ['c.work_request_id = ?']; const p = [a.wr.id];
+  if (a.task) { where.push('c.task_id = ?'); p.push(a.task.id); }
+  else if (q.taskId) { where.push('c.task_id = ?'); p.push(Number(q.taskId)); }
+  else if (q.scope === 'request') where.push('c.task_id IS NULL');
+  if (!a.creative) where.push("c.visibility = 'all_parties'");
+  const rows = await select(`SELECT c.*, u.name AS author_name FROM comments c JOIN users u ON u.id = c.author_user_id
+                              WHERE ${where.join(' AND ')} ORDER BY c.id LIMIT 500`, p);
+  const moderator = await canModerate(user, a.wr);
+  return { items: rows.map((c) => shape(c, { moderator })), canPostInternal: a.creative, canModerate: moderator };
+}
+
+async function create(user, target, b = {}) {
+  const v = checker('comment');
+  v.str(b.body, 'body', { required: true, max: MAX_BODY }).oneOf(b.visibility, 'visibility', ['all_parties', 'internal']);
+  if (b.parentCommentId !== undefined) v.int(b.parentCommentId, 'parentCommentId');
+  v.done();
+  return tx(async (t) => {
+    const a = await accessOf.resolve(user, 'comment.create', target, { t });
+    const visibility = b.visibility || 'all_parties';
+    if (visibility === 'internal' && !a.creative) {
+      throw E.forbidden('Only the creative team can post internal comments', { code: 'SECURITY.PERMISSION_DENIED',
+        permissionCode: 'comment.view_internal', resourceType: 'work_request', resourceId: a.wr.id });
+    }
+    let parent = null;
+    if (b.parentCommentId) {
+      parent = await one('SELECT id, work_request_id, task_id, visibility FROM comments WHERE id = ? AND tenant_id = ?', [b.parentCommentId, user.tenantId], t);
+      if (!parent || parent.work_request_id !== a.wr.id) throw E.badRequest('Invalid comment', ['parentCommentId: not a comment of this request']);
+      if (parent.visibility === 'internal' && !a.creative) throw E.notFound('Comment');
+    }
+    const row = {
+      tenant_id: user.tenantId, public_id: crypto.randomUUID(), work_request_id: a.wr.id, task_id: a.task ? a.task.id : (parent ? parent.task_id : null),
+      parent_comment_id: parent ? parent.id : null, author_user_id: user.id,
+      author_role_code: a.grant.role_code, visibility: parent && parent.visibility === 'internal' ? 'internal' : visibility, body: String(b.body).trim(),
+    };
+    if (a.task) {
+      const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = ?', [a.task.id, a.task.current_revision_no], t);
+      row.revision_id = rev ? rev.id : null;
+    }
+    const id = await insert('comments', row, t);
+    await audit.logEvent('COMMENT.CREATED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
+      entityType: 'comment', entityId: id, entityPublicId: row.public_id, workRequestId: a.wr.id, taskId: row.task_id,
+      divisionId: a.wr.handling_division_id, metadata: { visibility: row.visibility, length: row.body.length, reply_to: row.parent_comment_id } }, t);
+
+    // tell the other parties; internal comments never reach PMT
+    let ids = await notify.recipients('all_parties', { workRequest: a.wr, task: a.task }, t);
+    if (row.visibility === 'internal') ids = ids.filter((u) => u !== Number(a.wr.requester_user_id));
+    const where = a.task ? `${a.task.task_no}` : `${a.wr.request_no}`;
+    await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: ids, eventCode: 'COMMENT.CREATED', entityType: 'comment',
+      entityId: id, version: 1, workRequest: a.wr, task: a.task, title: `${user.name || 'Someone'} commented on ${where}`,
+      linkPath: a.task ? `/tasks/${a.task.id}#comment-${id}` : `/work-requests/${a.wr.id}#comment-${id}` });
+    return { id, publicId: row.public_id, visibility: row.visibility };
+  });
+}
+
+async function lockComment(t, user, publicId) {
+  const c = await one(`SELECT * FROM comments WHERE ${isNaN(publicId) ? 'public_id' : 'id'} = ? AND tenant_id = ? FOR UPDATE`, [publicId, user.tenantId], t);
+  if (!c) throw E.notFound('Comment');
+  return c;
+}
+
+async function edit(user, publicId, b = {}) {
+  checker('comment').str(b.body, 'body', { required: true, max: MAX_BODY }).done();
+  return tx(async (t) => {
+    const c = await lockComment(t, user, publicId);
+    const a = await accessOf.resolve(user, 'comment.create', { workRequestId: c.work_request_id, taskId: c.task_id }, { t });
+    if (c.visibility === 'internal' && !a.creative) throw E.notFound('Comment');
+    if (Number(c.author_user_id) !== Number(user.id)) {
+      throw E.forbidden('Only the author can edit a comment', { code: 'SECURITY.PERMISSION_DENIED', resourceType: 'comment', resourceId: c.id });
+    }
+    if (c.hidden_at) throw E.unprocessable('A hidden comment cannot be edited', 'COMMENT_HIDDEN');
+    const body = String(b.body).trim();
+    if (body === c.body) return { id: c.id, editCount: c.edit_count };
+    const versionNo = c.edit_count + 1;
+    await insert('comment_versions', { comment_id: c.id, version_no: versionNo, body: c.body, edited_by: user.id }, t);
+    await exec('UPDATE comments SET body = ?, edit_count = ?, edited_at = UTC_TIMESTAMP(3) WHERE id = ?', [body, versionNo, c.id], t);
+    await audit.logEvent('COMMENT.EDITED', { roleCode: a.grant.role_code, entityType: 'comment', entityId: c.id, entityPublicId: c.public_id,
+      workRequestId: c.work_request_id, taskId: c.task_id, divisionId: a.wr.handling_division_id, changedFields: ['body'],
+      before: { body: c.body }, after: { body }, metadata: { version_no: versionNo } }, t);
+    return { id: c.id, editCount: versionNo };
+  });
+}
+
+async function hide(user, publicId, b = {}) {
+  checker('request').str(b.reason, 'reason', { required: true, max: 255 }).done();
+  return tx(async (t) => {
+    const c = await lockComment(t, user, publicId);
+    const a = await accessOf.resolve(user, 'comment.moderate', { workRequestId: c.work_request_id, taskId: c.task_id }, { t, resourceType: 'comment' });
+    if (c.hidden_at) throw E.conflict('Comment is already hidden', 'NO_CHANGE');
+    await exec('UPDATE comments SET hidden_at = UTC_TIMESTAMP(3), hidden_by = ?, hidden_reason = ? WHERE id = ?', [user.id, String(b.reason).trim(), c.id], t);
+    await audit.logEvent('COMMENT.HIDDEN', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
+      entityType: 'comment', entityId: c.id, entityPublicId: c.public_id, workRequestId: c.work_request_id, taskId: c.task_id,
+      divisionId: a.wr.handling_division_id, reason: String(b.reason).trim(), metadata: { author_user_id: c.author_user_id } }, t);
+    return { id: c.id, hidden: true };
+  });
+}
+
+async function history(user, publicId) {
+  const c = await one(`SELECT * FROM comments WHERE ${isNaN(publicId) ? 'public_id' : 'id'} = ? AND tenant_id = ?`, [publicId, user.tenantId]);
+  if (!c) throw E.notFound('Comment');
+  const a = await accessOf.resolve(user, 'comment.view', { workRequestId: c.work_request_id, taskId: c.task_id });
+  if (c.visibility === 'internal' && !a.creative) throw E.notFound('Comment');
+  if (c.hidden_at && !(await canModerate(user, a.wr))) throw E.notFound('Comment');
+  return { current: c.body, versions: await select('SELECT version_no, body, edited_by, edited_at FROM comment_versions WHERE comment_id = ? ORDER BY version_no', [c.id]) };
+}
+
+module.exports = { list, create, edit, hide, history };

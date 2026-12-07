@@ -1,0 +1,74 @@
+'use strict';
+/*
+ * Resolves who must hear about a transition (workflow_transitions.notify_target)
+ * and writes, in the SAME transaction:
+ *   notifications (in_app row the bell reads)  +  outbox_jobs (for the mail worker)
+ * Dedupe key = event + entity + id + new row_version + recipient, so a retry
+ * never notifies twice but every new cycle (rework, R2 ...) does.
+ */
+const { select, insert, exec } = require('../utils/db');
+const ctx = require('../utils/context');
+
+async function recipients(target, { workRequest, task }, t) {
+  if (!target || target === 'none') return [];
+  const ids = new Set();
+  const want = (k) => target === k || target === 'all_parties';
+  if (want('pmt') && workRequest) ids.add(workRequest.requester_user_id);
+  if (want('manager')) {
+    if (task && task.responsible_manager_id) ids.add(task.responsible_manager_id);
+    if (workRequest) {
+      const m = await select(`SELECT manager_user_id FROM work_request_managers
+                               WHERE work_request_id = ? AND released_at IS NULL`, [workRequest.id], t);
+      m.forEach((r) => ids.add(r.manager_user_id));
+      if (!m.length && !(task && task.responsible_manager_id)) {
+        // nobody accepted yet: every active MANAGER of the handling division
+        const g = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+                                 WHERE r.code = 'MANAGER' AND g.scope_type = 'division' AND g.scope_id = ?
+                                   AND g.tenant_id = ? AND g.revoked_at IS NULL
+                                   AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`,
+        [workRequest.handling_division_id, workRequest.tenant_id], t);
+        g.forEach((r) => ids.add(r.user_id));
+      }
+    }
+  }
+  if (want('artist') && task) {
+    const a = await select(`SELECT assignee_user_id FROM task_assignments
+                             WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')`, [task.id], t);
+    a.forEach((r) => ids.add(r.assignee_user_id));
+  }
+  return [...ids].filter(Boolean).map(Number);
+}
+
+async function forTransition(t, { tenantId, actorId, target, eventCode, entityType, entityId, version,
+  workRequest, task, changeRequestId, title, linkPath }) {
+  const users = await recipients(target, { workRequest, task }, t);
+  return toUsers(t, { tenantId, actorId, userIds: users, eventCode, entityType, entityId, version, workRequest, task, changeRequestId, title, linkPath });
+}
+
+// Same as forTransition but for an explicit list of users (admin events such as a handover).
+// includeActor: also notify the actor (a leave the employee records for themselves).
+// templateCode / body / payload: optional (payload.cc = extra email addresses for the mail worker).
+async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, entityId, version,
+  workRequest, task, changeRequestId, title, linkPath, includeActor = false, templateCode = null, body = null, payload = null }) {
+  const users = [...new Set(userIds.map(Number))].filter((u) => u && (includeActor || u !== Number(actorId)));
+  const c = ctx.get();
+  for (const uid of users) {
+    const dedupe = `${eventCode}:${entityType}:${entityId}:v${version}:u${uid}`;
+    const res = await exec(
+      `INSERT IGNORE INTO notifications (tenant_id, recipient_user_id, event_code, channel, template_code, title, body, link_path,
+              work_request_id, task_id, change_request_id, payload, dedupe_key, status, correlation_id)
+       VALUES (?, ?, ?, 'in_app', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+      [tenantId, uid, eventCode, templateCode, title.slice(0, 255), body, linkPath || null, workRequest ? workRequest.id : null,
+        task ? task.id : null, changeRequestId || null, payload ? JSON.stringify(payload) : null, dedupe, c.correlationId || null], t);
+    if (!res.affectedRows) continue; // already notified (retry)
+    const jobId = await insert('outbox_jobs', {
+      tenant_id: tenantId, job_type: 'notification.deliver', aggregate_type: 'notification', aggregate_id: res.insertId,
+      payload: { notification_id: res.insertId, event_code: eventCode, recipient_user_id: uid },
+      dedupe_key: `notify:${dedupe}`.slice(0, 190), correlation_id: c.correlationId || null, created_by: actorId || null,
+    }, t);
+    await exec('UPDATE notifications SET outbox_job_id = ? WHERE id = ?', [jobId, res.insertId], t);
+  }
+  return users;
+}
+
+module.exports = { forTransition, toUsers, recipients };

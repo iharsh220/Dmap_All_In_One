@@ -1,0 +1,118 @@
+'use strict';
+/*
+ * Generic state-machine engine driven by workflow_transitions (docs/WORKFLOW.md §5).
+ * Called INSIDE a transaction by the entity services:
+ *
+ *   resolve()  -> transition row + permission/scope check + reason check
+ *   update()   -> UPDATE status, row_version+1 WHERE row_version = expected
+ *   record()   -> status_history + audit_logs + notifications/outbox
+ *   apply()    -> all of the above for an existing, locked row
+ *
+ * Every refusal carries a SECURITY.* event that the error handler writes
+ * after rollback.
+ */
+const { select, exec, insert } = require('../utils/db');
+const { E } = require('../utils/errors');
+const rbac = require('./rbac.service');
+const audit = require('./audit.service');
+const notify = require('./notify.service');
+
+const TABLE = { work_request: 'work_requests', task: 'tasks', change_request: 'change_requests' };
+const HAS_UPDATED_BY = { work_request: true, task: true, change_request: false };
+
+async function resolve(t, { user, system = false, entityType, entityId, code, from, to, scopeRecord, reason }) {
+  let rows = await select(
+    `SELECT * FROM workflow_transitions WHERE entity_type = ? AND transition_code = ? AND from_state <=> ?`,
+    [entityType, code, from === undefined ? null : from], t);
+  if (to) rows = rows.filter((r) => r.to_state === to);
+  if (rows.length !== 1) {
+    throw E.unprocessable(`Action "${code}" is not allowed when ${entityType} is ${from || 'new'}`, 'INVALID_TRANSITION', {
+      code: 'SECURITY.INVALID_TRANSITION', resourceType: entityType, resourceId: entityId,
+      details: { transition: code, from: from || null, to: to || null },
+    });
+  }
+  const tr = rows[0];
+  let grant = null;
+  if (tr.permission_code === null) {
+    if (!system) {
+      throw E.forbidden(`"${code}" is done by the system only`, {
+        code: 'SECURITY.PERMISSION_DENIED', resourceType: entityType, resourceId: entityId, details: { transition: code } });
+    }
+  } else if (!system) {
+    grant = await rbac.authorize(user, tr.permission_code, scopeRecord, { resourceType: entityType, resourceId: entityId, t });
+  }
+  if (tr.requires_reason && !String(reason || '').trim()) throw E.badRequest(`A reason is required for "${code}"`);
+  return { tr, grant };
+}
+
+function checkVersion(entityType, row, rowVersion) {
+  if (rowVersion === undefined || rowVersion === null) throw E.badRequest('rowVersion is required');
+  if (Number(rowVersion) !== Number(row.row_version)) {
+    throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION', {
+      code: 'SECURITY.CONCURRENCY_CONFLICT', resourceType: entityType, resourceId: row.id,
+      details: { sent: Number(rowVersion), current: Number(row.row_version) },
+    });
+  }
+}
+
+async function update(t, { entityType, row, to, patch = {}, actorId }) {
+  const sets = ['status = ?', 'row_version = row_version + 1'];
+  const params = [to];
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    sets.push(`${k} = ?`); params.push(v);
+  }
+  if (HAS_UPDATED_BY[entityType]) { sets.push('updated_by = ?'); params.push(actorId || null); }
+  params.push(row.id, row.row_version);
+  const res = await exec(`UPDATE ${TABLE[entityType]} SET ${sets.join(', ')} WHERE id = ? AND row_version = ?`, params, t);
+  if (res.affectedRows !== 1) throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
+  return Number(row.row_version) + 1;
+}
+
+async function record(t, { user, system = false, tr, grant, entityType, entityId, entityPublicId, entityLabel,
+  from, version, reason, workRequest, task, changeRequestId, divisionId, before, after, metadata }) {
+  const actorId = user ? user.id : null;
+  await insert('status_history', {
+    tenant_id: (workRequest || task).tenant_id, entity_type: entityType, entity_id: entityId,
+    work_request_id: workRequest ? workRequest.id : null, task_id: task ? task.id : null, division_id: divisionId || null,
+    from_status: from || null, to_status: tr.to_state, transition_code: tr.transition_code,
+    actor_user_id: actorId, actor_type: system ? 'system' : 'user',
+    actor_role_code: grant ? grant.role_code : null, actor_scope_type: grant ? grant.scope_type : null,
+    actor_scope_id: grant ? grant.scope_id : null, reason: reason || null,
+    metadata: metadata || null, correlation_id: require('../utils/context').get().correlationId || null,
+  }, t);
+  await audit.logEvent(tr.audit_event_code, {
+    action: tr.transition_code.slice(0, 40), actorType: system ? 'system' : 'user',
+    roleCode: grant && grant.role_code, scopeType: grant && grant.scope_type, scopeId: grant && grant.scope_id,
+    entityType, entityId, entityPublicId, entityLabel, divisionId,
+    workRequestId: workRequest ? workRequest.id : null, taskId: task ? task.id : null, reason,
+    changedFields: ['status'], before: { status: from || null, ...(before || {}) }, after: { status: tr.to_state, ...(after || {}) },
+    metadata: { transition: tr.transition_code, row_version: version, ...(metadata || {}) },
+  }, t);
+  const link = task ? `/tasks/${task.public_id}` : workRequest ? `/work-requests/${workRequest.public_id}` : null;
+  await notify.forTransition(t, {
+    tenantId: (workRequest || task).tenant_id, actorId, target: tr.notify_target, eventCode: tr.audit_event_code,
+    entityType, entityId, version, workRequest, task, changeRequestId,
+    title: `${entityLabel}: ${tr.description || tr.transition_code.replace(/_/g, ' ')} -> ${tr.to_state}`, linkPath: link,
+  });
+}
+
+/*
+ * Full transition on a row the caller already locked (SELECT ... FOR UPDATE).
+ * handler({tr, grant}) writes business rows and returns { patch, after, metadata, changeRequestId }.
+ */
+async function apply(t, opts) {
+  const { user, system = false, entityType, row, code, rowVersion, reason, to, scopeRecord, handler,
+    workRequest, task, entityLabel, divisionId } = opts;
+  if (!system) checkVersion(entityType, row, rowVersion);
+  const { tr, grant } = await resolve(t, { user, system, entityType, entityId: row.id, code, from: row.status,
+    to: typeof to === 'function' ? to(row) : to, scopeRecord, reason });
+  const out = (handler && (await handler({ tr, grant }))) || {};
+  const version = await update(t, { entityType, row, to: tr.to_state, patch: out.patch, actorId: user && user.id });
+  await record(t, { user, system, tr, grant, entityType, entityId: row.id, entityPublicId: row.public_id,
+    entityLabel, from: row.status, version, reason, workRequest, task: task || (entityType === 'task' ? row : null),
+    changeRequestId: out.changeRequestId, divisionId, after: out.after, metadata: out.metadata });
+  return { from: row.status, to: tr.to_state, transition: tr.transition_code, rowVersion: version, grant, ...out.result };
+}
+
+module.exports = { resolve, update, record, apply, checkVersion, TABLE };

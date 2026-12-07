@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+
+# secrets: never push (.env.example is fine)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# uploaded files, runtime data
+storage/
+uploads/
+
+# logs, temp
+*.log
+logs/
+tmp/
+coverage/
+
+# local SQL dumps / backups (may contain real data)
+*.local.sql
+*.dump
+*.sql.gz
+backup*/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

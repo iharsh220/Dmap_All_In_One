@@ -1,0 +1,114 @@
+'use strict';
+/*
+ * Scoped permission checks (docs/RBAC.md section 4).
+ * A grant covers a record when:
+ *   platform / tenant scope  -> any record of the tenant
+ *   division scope           -> PMT: record.requester_division_id; other roles: record.handling_division_id
+ *   department scope         -> the matching division belongs to that department
+ *   project scope            -> record.project_id
+ * Denials throw 403 with a SECURITY.PERMISSION_DENIED / SCOPE_VIOLATION
+ * event that the error handler records after rollback.
+ */
+const { select } = require('../utils/db');
+const { E } = require('../utils/errors');
+
+const REQUESTER_SIDE_ROLES = new Set(['PMT']);
+
+async function grants(user, permissionCode, t) {
+  user._grants = user._grants || {};
+  if (user._grants[permissionCode]) return user._grants[permissionCode];
+  const rows = await select(
+    `SELECT r.code AS role_code, r.priority, g.scope_type, g.scope_id
+       FROM user_role_scopes g
+       JOIN roles r            ON r.id = g.role_id AND r.status = 'active'
+       JOIN role_permissions rp ON rp.role_id = r.id
+       JOIN permissions p      ON p.id = rp.permission_id AND p.code = ?
+      WHERE g.user_id = ? AND g.tenant_id = ? AND g.revoked_at IS NULL
+        AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
+      ORDER BY r.priority, g.id`, [permissionCode, user.id, user.tenantId], t);
+  user._grants[permissionCode] = rows;
+  return rows;
+}
+
+async function divisionDepartments(ids, t) {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return {};
+  const rows = await select(`SELECT id, department_id FROM divisions WHERE id IN (${list.map(() => '?').join(',')})`, list, t);
+  return Object.fromEntries(rows.map((r) => [r.id, r.department_id]));
+}
+
+function covers(g, rec, depts) {
+  if (g.scope_type === 'platform' || g.scope_type === 'tenant') return true;
+  const div = REQUESTER_SIDE_ROLES.has(g.role_code) ? rec.requester_division_id : rec.handling_division_id;
+  if (g.scope_type === 'division') return Number(div) === Number(g.scope_id);
+  if (g.scope_type === 'department') return Number(depts[div]) === Number(g.scope_id);
+  if (g.scope_type === 'project') return rec.project_id && Number(rec.project_id) === Number(g.scope_id);
+  return false;
+}
+
+// Returns the grant used (role + scope, for the audit trail) or throws 403.
+// rec = null means "has the permission anywhere" (e.g. list endpoints).
+async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {
+  const list = await grants(user, permissionCode, t);
+  const deny = (code) => E.forbidden(`You do not have permission: ${permissionCode}`, {
+    code, permissionCode, resourceType, resourceId, details: { scopes: list.map((g) => `${g.role_code}@${g.scope_type}:${g.scope_id}`) },
+  });
+  if (!list.length) throw deny('SECURITY.PERMISSION_DENIED');
+  if (!rec) return list[0];
+  const depts = list.some((g) => g.scope_type === 'department')
+    ? await divisionDepartments([rec.handling_division_id, rec.requester_division_id], t) : {};
+  const g = list.find((x) => covers(x, rec, depts));
+  if (!g) throw deny('SECURITY.SCOPE_VIOLATION');
+  return g;
+}
+
+/*
+ * SQL filter for lists: returns { sql, params } to AND into a WHERE clause.
+ * alias = table alias that has handling_division_id / requester_division_id / project_id.
+ */
+async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles } = {}) {
+  let list = await grants(user, permissionCode);
+  if (ignoreRoles) list = list.filter((g) => !ignoreRoles.includes(g.role_code));
+  if (!list.length) return { sql: '1 = 0', params: [] };
+  const parts = []; const params = [];
+  for (const g of list) {
+    if (g.scope_type === 'platform' || g.scope_type === 'tenant') return { sql: '1 = 1', params: [] };
+    const col = `${alias}.${REQUESTER_SIDE_ROLES.has(g.role_code) ? 'requester_division_id' : 'handling_division_id'}`;
+    if (g.role_code === 'ARTIST' && artistTaskAlias) {
+      // artists: only tasks they are / were assigned to (RBAC.md "extra rules")
+      parts.push(`${artistTaskAlias}.id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?)`);
+      params.push(user.id);
+    } else if (g.scope_type === 'division') { parts.push(`${col} = ?`); params.push(g.scope_id); }
+    else if (g.scope_type === 'department') { parts.push(`${col} IN (SELECT d.id FROM divisions d WHERE d.department_id = ?)`); params.push(g.scope_id); }
+    else if (g.scope_type === 'project') { parts.push(`${alias}.project_id = ?`); params.push(g.scope_id); }
+  }
+  return parts.length ? { sql: `(${parts.join(' OR ')})`, params } : { sql: '1 = 0', params: [] };
+}
+
+// Admin actions (users, grants, master data, handover) need the permission at
+// tenant (or platform) scope: a division-scoped grant is not enough.
+async function requireTenantScope(user, permissionCode, { resourceType, resourceId, t } = {}) {
+  const list = await grants(user, permissionCode, t);
+  const g = list.find((x) => x.scope_type === 'tenant' || x.scope_type === 'platform');
+  if (g) return g;
+  throw E.forbidden(`You do not have permission: ${permissionCode} (tenant scope needed)`, {
+    code: list.length ? 'SECURITY.SCOPE_VIOLATION' : 'SECURITY.PERMISSION_DENIED', permissionCode, resourceType, resourceId,
+    details: { scopes: list.map((x) => `${x.role_code}@${x.scope_type}:${x.scope_id}`) },
+  });
+}
+
+// Division ids a user may see for a permission: null = all (tenant/platform scope).
+async function visibleDivisions(user, permissionCode) {
+  const list = await grants(user, permissionCode);
+  if (list.some((g) => g.scope_type === 'tenant' || g.scope_type === 'platform')) return null;
+  const ids = new Set(list.filter((g) => g.scope_type === 'division').map((g) => Number(g.scope_id)));
+  const depts = list.filter((g) => g.scope_type === 'department').map((g) => g.scope_id);
+  if (depts.length) {
+    const rows = await select(`SELECT id FROM divisions WHERE department_id IN (${depts.map(() => '?').join(',')})`, depts);
+    rows.forEach((r) => ids.add(Number(r.id)));
+  }
+  if (!list.length) throw E.forbidden(`You do not have permission: ${permissionCode}`, { code: 'SECURITY.PERMISSION_DENIED', permissionCode });
+  return [...ids];
+}
+
+module.exports = { authorize, grants, scopeFilter, requireTenantScope, visibleDivisions };
