@@ -1,17 +1,19 @@
-// Tasks. Tabs: Waiting for me / All / Assigned to me / Pinned. Artists only ever see their own tasks.
+// Tasks. First choose Tasks (new work, blue) or Changes (work sent back for changes, orange), never mixed
+// (user 2026-12-08). Then the tabs: Waiting for me / All / Assigned to me / Pinned. Artists only see their own tasks.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
-import { session, can, isArtist } from '../assets/js/core/session.js';
+import { session, can, isArtist, kind } from '../assets/js/core/session.js';
 import { dueInfo, ago, debounce } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 
 export const taskColumns = () => [
-  { label: 'Task', cell: (t) => h('div', h('span.cell-title', t.title), h('span.cell-sub', `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`)) },
+  { label: 'Task', cell: (t) => h('div', h('span.cell-title', kindMark(t), t.title), h('span.cell-sub', `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`)) },
   { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)) },
-  { label: 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Not assigned')) },
+  // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
+  { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Not assigned')) },
   { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (t) => h('span.muted', ago(t.updated_at)) },
 ];
@@ -19,12 +21,36 @@ export const taskColumns = () => [
 export const taskCard = (t) => {
   const d = dueInfo(t.deadline, CLOSED.includes(t.status));
   return {
-    title: t.title,
+    title: [kindMark(t), t.title],
     sub: `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`,
     badges: [statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)],
     meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : null],
   };
 };
+
+// small coloured mark: blue = task, orange = change (colour only, no "new / mod" words)
+export const kindMark = (t) => h('span.kind-mark', { class: `km-${t.kind || 'task'}`, title: t.kind === 'change' ? 'Change' : 'Task', 'aria-hidden': 'true' });
+export const kindClass = (t) => `k-${t.kind || 'task'}`;
+
+// Tasks | Changes switch with counts; a dot when something there waits for me
+export function kindSwitch(active, onPick) {
+  const mk = (id, label) => {
+    const b = h('button.kind-btn', { type: 'button', class: `kb-${id}`, 'aria-pressed': String(id === active) },
+      h('span.kb-label', label), h('span.kb-n', '·'), h('span.kb-dot', { hidden: true, title: 'New for you' }));
+    b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') === 'true') return;
+      btns.forEach((x) => x.setAttribute('aria-pressed', String(x === b))); onPick(id); });
+    return b;
+  };
+  const btns = [mk('task', 'Tasks'), mk('change', 'Changes')];
+  const el = h('div.kind-switch', { role: 'group', 'aria-label': 'Tasks or changes' }, btns);
+  const set = (k) => {
+    if (!k) return;
+    const [bt, bc] = btns;
+    bt.querySelector('.kb-n').textContent = String(k.task); bc.querySelector('.kb-n').textContent = String(k.change);
+    bt.querySelector('.kb-dot').hidden = !k.taskTurn; bc.querySelector('.kb-dot').hidden = !k.changeTurn;
+  };
+  return { el, set };
+}
 
 export function tabsBar(tabs, active, onPick) {
   const bar = h('div.tabs', { role: 'tablist' });
@@ -61,17 +87,20 @@ export default async function tasks({ el, title }) {
     can('task.accept') && !isArtist() ? { id: 'mine', label: 'Assigned to me' } : null,
     { id: 'pinned', label: 'Pinned' },
   ].filter(Boolean);
-  const state = { view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), status: q.get('status') || '' };
+  const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), status: q.get('status') || '' };
+  const ks = kindSwitch(state.kind, (k) => { state.kind = k; reload(); });
   const list = itemList({
-    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: (t) => `/tasks/${t.id}`,
-    load: (p) => get('/tasks', { ...p, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
+    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: (t) => `/tasks/${t.id}`, rowClass: kindClass,
+    onLoad: (res) => ks.set(res.kinds),
+    load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({ icon: state.view === 'pinned' ? 'star' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? 'No task needs your action right now.' : 'Try another tab or clear the filter.' }),
+      text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} needs your action right now.` : 'Try another tab or clear the filter.' }),
   });
-  const reload = () => { setQuery({ view: state.view, status: state.status }); list.reload(); };
+  const reload = () => { setQuery({ kind: state.kind, view: state.view, status: state.status }); list.reload(); };
   el.append(
-    h('div.page-head', h('div.grow', h('h1', 'Tasks'), h('p', 'Your next step is always on top. Pin the tasks you are working on.'))),
+    h('div.page-head', h('div.grow', h('h1', 'Tasks'), h('p', 'Tasks = new work. Changes = work sent back for changes. Your next step is always on top.'))),
+    ks.el,
     tabsBar(tabs, state.view, (id) => { state.view = id; reload(); }),
     toolbar({ entity: 'task', state, onChange: reload }),
     list.el);

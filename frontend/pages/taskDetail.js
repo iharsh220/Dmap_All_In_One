@@ -1,15 +1,17 @@
 // One task: whose turn + one-tap actions, deliveries (R1.S1, R1.S2 …) with the
 // review decisions under each, files, comments and the timeline.
 import { h, icon } from '../assets/js/core/dom.js';
-import { get } from '../assets/js/core/api.js';
+import { get, download } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
-import { session, can } from '../assets/js/core/session.js';
-import { fmtDate, fmtDateTime, dueInfo, refreshPage } from '../assets/js/core/ui.js';
+import { session, can, kind } from '../assets/js/core/session.js';
+import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
+import { deleteButton } from '../components/deleteButton.js';
+import { canPreview, openPreview } from '../components/preview.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework' };
@@ -26,14 +28,22 @@ export default async function taskDetail({ el, params, title }) {
       h('div.crumb', h('a', { href: href(`/work-requests/${t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
       h('h1', t.title),
       h('div.row', statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version R${t.current_revision_no}`),
+        t.kind === 'change' ? h('span.badge.plain.b-change', `Change ${t.current_revision_no - 1}`) : null,
         due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     pinButton('tasks', t, null)));
 
-  el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
+  // a change (work sent back): the orange box on top says who asked, when, what to change and the files (user 2026-12-08)
+  const cur = (t.changes || []).find((c) => c.current);
+  if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length));
+
+  if (t.view_only) {
+    el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
+      h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
+  } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
-      kv('Artist', active ? active.assignee_name : 'Not assigned'), kv('Deadline', t.deadline ? fmtDate(t.deadline) : null),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : 'Not assigned'), kv('Deadline', t.deadline ? fmtDate(t.deadline) : null),
       kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));
@@ -58,12 +68,33 @@ export default async function taskDetail({ el, params, title }) {
   const deliveries = h('div.card', h('div.card-head', h('h2', 'Deliveries')), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
 
   const comments = commentsPanel(`/tasks/${t.id}`);
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
   el.append(h('div.grid-2',
     h('div.stack', details, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el))),
     h('div.stack',
       h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
       h('div.card', h('div.card-head', h('h2', 'Timeline')), h('div.card-body', timeline('task', t.history))))));
+  const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });
+  if (delBtn) el.append(h('div.danger-zone', delBtn));
+}
+
+const CR_FROM = { pmt_review: 'PMT asked for changes', post_completion: 'PMT asked for changes after completion', manager_initiated: 'Manager asked for changes' };
+const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
+
+function changeBox(c, total) {
+  const fileBtn = (f) => h('button.cb-file', { type: 'button', title: canPreview(f.original_name) ? `Open ${f.original_name}` : `Download ${f.original_name}`,
+    onclick: async () => { try { await openPreview(f); } catch (e) { toastError(e); } } }, icon(canPreview(f.original_name) ? 'eye' : 'download'), h('span', f.original_name));
+  return h('section.change-box', { 'aria-label': 'Changes asked' },
+    h('div.cb-head',
+      h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'), total > 1 ? h('span.cb-round', `round ${total}`) : null),
+      h('span.cb-status', CR_STATUS[c.status] || c.status)),
+    h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,
+      c.deadline ? h('span', ' · new deadline ', h('b', fmtDate(c.deadline))) : null),
+    h('div.cb-reason', c.reason),
+    c.description ? h('div.cb-desc', c.description) : null,
+    c.types.length ? h('div.cb-tags', c.types.map((x) => h('span.cb-tag', x))) : null,
+    c.link ? h('div.cb-link', safeLink(c.link)) : null,
+    c.files.length ? h('div.cb-files', h('div.cb-label', `Reference files (${c.files.length})`), h('div.cb-flist', c.files.map(fileBtn))) : null);
 }
 
 const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);

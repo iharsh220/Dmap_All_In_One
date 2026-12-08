@@ -8,12 +8,16 @@
  */
 const { select, insert, exec } = require('../utils/db');
 const ctx = require('../utils/context');
+const cover = require('./cover.service');
 
 async function recipients(target, { workRequest, task }, t) {
   if (!target || target === 'none') return [];
   const ids = new Set();
   const want = (k) => target === k || target === 'all_parties';
-  if (want('pmt') && workRequest) ids.add(workRequest.requester_user_id);
+  if (want('pmt') && workRequest) {
+    ids.add(workRequest.requester_user_id);
+    (await cover.backupsOf(workRequest.requester_user_id, t)).forEach((u) => ids.add(u)); // leave backup (D-038)
+  }
   if (want('manager')) {
     if (task && task.responsible_manager_id) ids.add(task.responsible_manager_id);
     if (workRequest) {
@@ -30,6 +34,11 @@ async function recipients(target, { workRequest, task }, t) {
         g.forEach((r) => ids.add(r.user_id));
       }
     }
+  }
+  if (want('manager')) {
+    // every manager of the creative team on leave: the Creative Lead covers (D-038)
+    const div = (workRequest && workRequest.handling_division_id) || (task && task.handling_division_id);
+    if (div) (await cover.leadsCovering((workRequest || task).tenant_id, div, t)).forEach((u) => ids.add(u));
   }
   if (want('artist') && task) {
     const a = await select(`SELECT assignee_user_id FROM task_assignments

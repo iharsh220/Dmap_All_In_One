@@ -1,4 +1,5 @@
 // Files: drop zone, upload (one file per request, field "file"), list with download.
+import { canPreview, openPreview } from './preview.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { api, get, download } from '../assets/js/core/api.js';
 import { toast, toastError, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
@@ -33,6 +34,19 @@ export async function uploadFiles(path, files, fields = {}) {
 const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File' };
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
+// one file line: name (opens the preview when possible), details, preview + download buttons
+export function fileRow(f) {
+  const pv = canPreview(f.original_name);
+  return h('div.file', h('div.ico', icon('file')),
+    h('div', { style: { flex: '1', minWidth: '0' } },
+      pv ? h('button.nm.linkish', { type: 'button', title: 'Open preview', onclick: () => openPreview(f) }, f.original_name) : h('div.nm', f.original_name),
+      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
+    pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
+    h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
+      try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
+    } }, icon('download')));
+}
+
 // list + optional upload for a work request (/work-requests/:id) or task (/tasks/:id)
 export function filesPanel(base, { canUpload = true, purpose } = {}) {
   const listEl = h('div.files');
@@ -43,14 +57,7 @@ export function filesPanel(base, { canUpload = true, purpose } = {}) {
       const { items } = await get(`${base}/attachments`);
       clear(listEl);
       if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
-      for (const f of items) {
-        listEl.append(h('div.file', h('div.ico', icon('file')),
-          h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),
-            h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
-          h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
-            try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
-          } }, icon('download'))));
-      }
+      for (const f of items) listEl.append(fileRow(f));
     } catch (e) { clear(listEl).append(errorBox(e, load)); }
   }
   if (canUpload) box.append(fileDrop(async (files) => { await uploadFiles(`${base}/attachments`, files, { purpose }); load(); }));

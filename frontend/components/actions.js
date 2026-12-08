@@ -18,8 +18,9 @@ const META = {
     artist_accept: ['Accept task', 'success', 1], artist_decline: ['Decline', 'danger', 1], start: ['Start work', 'primary', 1],
     submit: ['Submit work', 'primary', 1], manager_approve: ['Approve', 'success', 1], manager_reject: ['Send back for rework', 'warn', 1],
     pmt_approve: ['Approve (final)', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
-    post_completion_change: ['Request a change', 'secondary', 0], reassign: ['Change artist', 'secondary', 0],
+    post_completion_change: ['Ask for changes (reopen)', 'warn', 1], reassign: ['Change artist', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Resume', 'primary', 1], cancel: ['Cancel task', 'danger', 0],
+    withdraw_change: ['Take back this change', 'secondary', 0],
   },
 };
 const ARTIST_ONLY = ['artist_accept', 'artist_decline', 'start', 'submit'];

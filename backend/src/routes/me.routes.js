@@ -3,6 +3,8 @@
 const router = require('express').Router();
 const h = require('../utils/handler');
 const pins = require('../services/pin.service');
+const covers = require('../services/cover.service');
+const team = require('../services/team.service');
 
 router.get('/me/summary', h((req) => pins.summary(req.user)));
 // polled by the app every ~30 s (D-035); not written to api_request_logs (see apiLogger)
@@ -10,5 +12,15 @@ router.get('/me/updates', h((req) => pins.updates(req.user, req.query)));
 router.get('/pins', h((req) => pins.list(req.user)));
 router.put('/pins/:type/:id', h((req) => pins.pin(req.user, req.params.type, req.params.id)));
 router.delete('/pins/:type/:id', h((req) => pins.unpin(req.user, req.params.type, req.params.id)));
+// profile + my team with workload (D-039)
+router.get('/me/profile', h((req) => team.profile(req.user)));
+router.get('/team', h((req) => team.team(req.user, req.query)));
+router.get('/team/projects', h((req) => team.projects(req.user, req.query)));
+router.get('/team/members/:id', h((req) => team.member(req.user, req.params.id)));
+// leave backup (D-038)
+router.get('/me/covers', h((req) => covers.mine(req.user)));
+router.get('/me/cover-candidates', h((req) => covers.candidates(req.user)));
+router.post('/me/covers', h(async (req, res) => { res.status(201); return covers.create(req.user, req.body || {}); }));
+router.delete('/me/covers/:id', h((req) => covers.revoke(req.user, Number(req.params.id))));
 
 module.exports = router;

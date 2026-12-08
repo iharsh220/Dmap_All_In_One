@@ -15,7 +15,7 @@ const audit = require('./audit.service');
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 const DEFER_REASONS = ['insufficient_details', 'incorrect_request_type', 'other'];
 const label = (wr) => `${wr.request_no} ${wr.title}`.slice(0, 255);
-const scopeOf = (wr) => ({ tenant_id: wr.tenant_id, requester_division_id: wr.requester_division_id,
+const scopeOf = (wr) => ({ tenant_id: wr.tenant_id, requester_division_id: wr.requester_division_id, requester_user_id: wr.requester_user_id,
   handling_division_id: wr.handling_division_id, project_id: wr.project_id });
 
 async function lock(t, user, id) {
@@ -23,6 +23,38 @@ async function lock(t, user, id) {
                           AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
   if (!wr) throw E.notFound('Work request');
   return wr;
+}
+
+// Legacy about_project: { output_devices: [...], target_audience: [...] } (labels from brief_options)
+const BRIEF_KEYS = ['output_devices', 'target_audience'];
+function cleanBrief(v, errors) {
+  if (v === undefined || v === null || v === '') return null;
+  let o = v;
+  if (typeof o === 'string') { try { o = JSON.parse(o); } catch (_) { errors.push('brief must be JSON'); return null; } }
+  if (typeof o !== 'object' || Array.isArray(o)) { errors.push('brief must be an object { output_devices: [], target_audience: [] }'); return null; }
+  const out = {};
+  for (const k of BRIEF_KEYS) {
+    const arr = o[k] === undefined ? [] : o[k];
+    if (!Array.isArray(arr) || arr.length > 30 || arr.some((x) => typeof x !== 'string' || !x.trim() || x.length > 100)) {
+      errors.push(`brief.${k} must be a list of up to 30 labels`); continue;
+    }
+    out[k] = [...new Set(arr.map((x) => x.trim()))];
+  }
+  return out;
+}
+
+// "How planned" -> earliest needed-by date (user 2026-12-08, utils/leadTime.js). Later dates are fine, earlier never.
+const lead = require('../utils/leadTime');
+const ymd = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
+function dueCheck(priority, due, errors) {
+  const p = priority || 'medium';
+  const earliest = lead.earliestDue(p);
+  if (!due) return earliest; // not given: set it to the earliest allowed date
+  if (due < earliest) {
+    errors.push(`dueDate: a ${({ low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' })[p]} request needs at least `
+      + `${lead.LEAD_DAYS[p]} working days (Mon-Fri). Earliest date: ${earliest}`);
+  }
+  return due;
 }
 
 function validateCreate(b) {
@@ -33,6 +65,9 @@ function validateCreate(b) {
   if (!Number(b.requesterDivisionId)) errors.push('requesterDivisionId is required');
   if (b.priority && !PRIORITIES.includes(b.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`);
   if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD');
+  if (b.brand && String(b.brand).length > 100) errors.push('brand is too long (max 100)');
+  b.brief = cleanBrief(b.brief, errors);
+  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors);
   if (errors.length) throw E.badRequest('Invalid work request', errors);
 }
 
@@ -69,8 +104,25 @@ async function create(user, b) {
     await wf.record(t, { user, tr, grant, entityType: 'work_request', entityId: id, entityPublicId: row.public_id,
       entityLabel: label(wr), from: null, version: 1, workRequest: wr, divisionId: handling,
       after: { request_no: requestNo, title: row.title, request_type_id: row.request_type_id, handling_division_id: handling } });
-    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1 };
+    // legacy "Project Request Submitted!" screen: which team got it, its manager(s), how busy it is
+    const team = await teamInfo(t, user.tenantId, handling);
+    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, team };
   });
+}
+
+async function teamInfo(t, tenantId, divisionId) {
+  const [div, managers, [busy]] = await Promise.all([
+    one('SELECT id, name FROM divisions WHERE id = ?', [divisionId], t),
+    select(`SELECT DISTINCT u.name, u.email FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+              JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+             WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL
+               AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3)) ORDER BY u.name`, [tenantId, divisionId], t),
+    select(`SELECT (SELECT COUNT(*) FROM work_requests WHERE tenant_id = ? AND handling_division_id = ? AND deleted_at IS NULL
+                      AND status IN ('REQUESTED','MANAGER_ACCEPTED','IN_PROGRESS')) AS requests,
+                   (SELECT COUNT(*) FROM tasks WHERE tenant_id = ? AND handling_division_id = ? AND deleted_at IS NULL
+                      AND status NOT IN ('COMPLETED','CANCELLED')) AS tasks`, [tenantId, divisionId, tenantId, divisionId], t),
+  ]);
+  return { divisionId, division: div ? div.name : null, managers, ongoingWorks: Number(busy.requests) + Number(busy.tasks) };
 }
 
 // cancel every open task of a request (request cancelled)
@@ -83,6 +135,8 @@ async function cascadeCancelTasks(t, user, wr, reason) {
       handler: async () => {
         await exec(`UPDATE task_assignments SET status = 'RELEASED', released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = ?
                      WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')`, [user.id, 'work request cancelled', task.id], t);
+        await exec(`UPDATE change_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = ?, row_version = row_version + 1
+                     WHERE task_id = ? AND status IN ('OPEN','ACCEPTED','IN_PROGRESS')`, [reason, task.id], t);
         return { patch: { cancelled_at: new Date(), cancel_reason: reason }, metadata: { cascade: 'work_request_cancelled' } };
       } });
   }
@@ -173,18 +227,96 @@ async function list(user, q = {}) {
   return { items, total: Number(n), limit, offset };
 }
 
+/*
+ * Edit a request before a manager accepts it (legacy: the creator edits the same form,
+ * e.g. after a "defer"). Only the requester; only DRAFT / REQUESTED / DEFERRED.
+ * Body: any of title, description, brand, requestTypeId, projectTypeId, brief, priority, dueDate, remarks; rowVersion.
+ */
+const EDITABLE = ['DRAFT', 'REQUESTED', 'DEFERRED'];
+const mayEdit = async (user, wr) => Number(wr.requester_user_id) === Number(user.id)
+  || (await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
+async function update(user, id, b = {}) {
+  return tx(async (t) => {
+    const wr = await lock(t, user, id);
+    await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+    if (!(await mayEdit(user, wr))) throw E.forbidden('Only the person who raised this request (or their leave backup) can edit it');
+    if (!EDITABLE.includes(wr.status)) throw E.unprocessable('This request can no longer be edited (a manager already accepted it)', 'NOT_EDITABLE');
+    if (b.rowVersion !== undefined && Number(b.rowVersion) !== Number(wr.row_version)) {
+      throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
+    }
+    const errors = [];
+    const patch = {};
+    if (b.title !== undefined) { if (!String(b.title).trim()) errors.push('title is required'); else patch.title = String(b.title).trim().slice(0, 255); }
+    if (b.description !== undefined) { if (!String(b.description).trim()) errors.push('description is required'); else patch.description = String(b.description); }
+    if (b.brand !== undefined) { if (String(b.brand || '').length > 100) errors.push('brand is too long (max 100)'); else patch.brand = String(b.brand || '').trim() || null; }
+    if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`); else patch.priority = b.priority; }
+    if (b.dueDate !== undefined) { if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD'); else patch.due_date = b.dueDate || null; }
+    if (b.remarks !== undefined) patch.remarks = String(b.remarks || '').trim().slice(0, 1000) || null;
+    if (b.brief !== undefined) patch.brief = cleanBrief(b.brief, errors);
+    const rtId = b.requestTypeId !== undefined ? Number(b.requestTypeId) : Number(wr.request_type_id);
+    if (b.requestTypeId !== undefined) {
+      const rt = await one("SELECT id FROM request_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [rtId, user.tenantId], t);
+      if (!rt) errors.push('Unknown or inactive request type');
+      else if (rtId !== Number(wr.request_type_id)) {
+        // another kind of work may belong to another creative team
+        const divs = (await select('SELECT division_id FROM request_type_divisions WHERE request_type_id = ? AND tenant_id = ?', [rtId, user.tenantId], t))
+          .map((r) => Number(r.division_id));
+        if (!divs.length) errors.push('No creative division handles this request type');
+        else {
+          patch.request_type_id = rtId;
+          if (!divs.includes(Number(wr.handling_division_id))) patch.handling_division_id = divs[0];
+        }
+      }
+    }
+    if (b.projectTypeId !== undefined || patch.request_type_id) {
+      const ptId = b.projectTypeId !== undefined ? (Number(b.projectTypeId) || null) : wr.project_type_id;
+      if (ptId) {
+        const ok = await one('SELECT 1 AS ok FROM request_type_project_types WHERE request_type_id = ? AND project_type_id = ?', [rtId, ptId], t);
+        if (!ok) errors.push('projectTypeId does not belong to this request type');
+      }
+      patch.project_type_id = ptId;
+    }
+    if (!errors.length && ('priority' in patch || 'due_date' in patch)) {
+      patch.due_date = dueCheck(patch.priority || wr.priority, 'due_date' in patch ? patch.due_date : ymd(wr.due_date), errors);
+    }
+    if (errors.length) throw E.badRequest('Invalid work request', errors);
+
+    const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k] ?? null) !== JSON.stringify(normal(wr[k])));
+    if (!changed.length) return { id: wr.id, publicId: wr.public_id, status: wr.status, rowVersion: Number(wr.row_version), changed: [] };
+    const sets = changed.map((k) => `${k} = ?`);
+    const vals = changed.map((k) => (patch[k] !== null && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k]));
+    const res = await exec(`UPDATE work_requests SET ${sets.join(', ')}, row_version = row_version + 1, updated_by = ?
+                             WHERE id = ? AND row_version = ?`, [...vals, user.id, wr.id, wr.row_version], t);
+    if (res.affectedRows !== 1) throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
+    const before = Object.fromEntries(changed.map((k) => [k, k === 'description' ? `(${String(wr[k] || '').length} chars)` : normal(wr[k])]));
+    const after = Object.fromEntries(changed.map((k) => [k, k === 'description' ? `(${String(patch[k] || '').length} chars)` : patch[k]]));
+    await audit.logEvent('WORK_REQUEST.UPDATED', { action: 'update', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
+      entityLabel: label({ ...wr, ...patch }), workRequestId: wr.id, divisionId: patch.handling_division_id || wr.handling_division_id,
+      changedFields: changed, before, after, metadata: { status: wr.status } }, t);
+    return { id: wr.id, publicId: wr.public_id, status: wr.status, rowVersion: Number(wr.row_version) + 1, changed };
+  });
+}
+// DB values -> comparable values (JSON columns may come back as text, dates as Date)
+function normal(v) {
+  if (v === undefined || v === null) return null;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === 'string' && /^[[{]/.test(v)) { try { return JSON.parse(v); } catch (_) { return v; } }
+  return v;
+}
+
 async function get(user, id) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
   const g = await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
   const [tasks, managers, history, [names], pinned] = await Promise.all([
-    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, au.name AS assignee_name
+    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, au.name AS assignee_name,
+                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at
               FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
               LEFT JOIN users au ON au.id = ta.assignee_user_id
              WHERE t.work_request_id = ? AND t.deleted_at IS NULL ORDER BY t.id`, [wr.id]),
     select(`SELECT m.manager_user_id, u.name, m.assigned_at FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
              WHERE m.work_request_id = ? AND m.released_at IS NULL`, [wr.id]),
-    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
              WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
     select(`SELECT ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
@@ -195,9 +327,52 @@ async function get(user, id) {
              WHERE w.id = ?`, [wr.id]),
     one("SELECT 1 AS p FROM user_pins WHERE user_id = ? AND entity_type = 'work_request' AND entity_id = ?", [user.id, wr.id]),
   ]);
+  const deferral = wr.status === 'DEFERRED' ? await one(`SELECT d.reason, d.message, d.deferred_at, u.name AS deferred_by_name
+      FROM work_request_deferrals d LEFT JOIN users u ON u.id = d.deferred_by
+     WHERE d.work_request_id = ? AND d.resubmitted_at IS NULL ORDER BY d.id DESC LIMIT 1`, [wr.id]) : null;
   await audit.logSafe('DATA.WORK_REQUEST_VIEWED', { resourceType: 'work_request', resourceId: wr.id, roleCode: g.role_code,
     divisionId: wr.handling_division_id, workRequestId: wr.id });
-  return { ...wr, ...names, pinned: Boolean(pinned), tasks, managers, history };
+  if (await rbac.hidesArtists(user)) for (const x of tasks) if (x.assignee_name) x.assignee_name = rbac.CREATIVE_TEAM; // PMT: no artist names
+  // project page (user 2026-12-08): every change round of every task, apart from the tasks themselves
+  const changes = await select(`SELECT c.id, c.change_no, c.task_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
+          c.status AS change_status, c.reason, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
+          c.created_at AS requested_at, c.resolved_at, (r.revision_no = t.current_revision_no) AS current,
+          IF(r.revision_no = t.current_revision_no, t.status, IF(c.status = 'CANCELLED', 'CANCELLED', 'COMPLETED')) AS status
+     FROM change_requests c JOIN tasks t ON t.id = c.task_id AND t.deleted_at IS NULL
+     JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by
+    WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
+  for (const c of changes) c.current = Boolean(c.current);
+  for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
+  const mine = await mayEdit(user, wr);
+  // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
+  const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
+  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral,
+    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history };
 }
 
-module.exports = { create, transition, list, get, lock, systemSync, scopeOf, label };
+/*
+ * Soft delete (user 2026-12-08): never a real DELETE. Only the project manager (MANAGER of the handling
+ * division / a covering lead) and admins (permission work_request.delete). Reason required. The project and
+ * its tasks get deleted_at / deleted_by, disappear from every list, stay in the database and the logs.
+ */
+async function remove(user, id, b = {}) {
+  const reason = String(b.reason || '').trim();
+  if (!reason) throw E.badRequest('A reason is required to delete', ['reason is required']);
+  return tx(async (t) => {
+    const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
+    if (!wr) throw E.notFound('Work request');
+    const g = await rbac.authorize(user, 'work_request.delete', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id, t });
+    const tasks = await select('SELECT id FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL', [wr.id], t);
+    await exec('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, row_version = row_version + 1 WHERE id = ?', [user.id, wr.id], t);
+    await exec('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ? WHERE work_request_id = ? AND deleted_at IS NULL', [user.id, wr.id], t);
+    await audit.logEvent('WORK_REQUEST.DELETED', { action: 'delete', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
+      entityLabel: label(wr), workRequestId: wr.id, divisionId: wr.handling_division_id, reason, roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id,
+      before: { status: wr.status, deleted_at: null }, after: { deleted: true }, metadata: { tasks_deleted: tasks.length } }, t);
+    await require('./notify.service').forTransition(t, { tenantId: wr.tenant_id, actorId: user.id, target: 'all_parties', eventCode: 'WORK_REQUEST.DELETED',
+      entityType: 'work_request', entityId: wr.id, version: `${wr.row_version}d`, workRequest: wr,
+      title: `Project deleted: ${wr.request_no} ${wr.title} (${reason})`, linkPath: '/work-requests' });
+    return { id: wr.id, deleted: true, tasksDeleted: tasks.length };
+  });
+}
+
+module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, label };

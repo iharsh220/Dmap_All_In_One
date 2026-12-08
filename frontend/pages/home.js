@@ -4,7 +4,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { session, can, kind, refreshSummary } from '../assets/js/core/session.js';
 import { requestColumns, requestCard } from './requests.js';
-import { taskColumns, taskCard } from './tasks.js';
+import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge } from '../components/list.js';
 
 const hello = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -19,26 +19,42 @@ export default async function home({ el, title }) {
 
   el.append(h('section.hero',
     h('div.grow', h('h1', `${hello()}, ${me.name.split(' ')[0]}`),
-      h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you. They are at the top of every list.` : 'Nothing is waiting for you right now. 🎉')),
+      h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you.` : 'Nothing is waiting for you right now. 🎉')),
     can('work_request.create') ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null));
 
-  el.append(h('div.tiles',
-    k === 'artist' ? null : tile('turn', 'inbox', s.myTurn.workRequests, k === 'pmt' ? 'Projects need you' : 'Requests need you', '/work-requests?view=turn'),
-    showTasks ? tile('turn', 'tasks', s.myTurn.tasks, k === 'artist' ? 'Tasks to do' : 'Tasks need you', '/tasks?view=turn') : null,
-    tile('pin', 'star', s.pinned, 'Pinned', '/work-requests?view=pinned'),
-    tile('', 'bell', s.unreadNotifications, 'Unread updates', null),
-    k === 'artist' ? tile('ok', 'checkCircle', '→', 'All my tasks', '/tasks?view=all') : null));
-
-  // waiting for me: tasks first for artists, requests first for everyone else
-  const blocks = [];
-  const reqBlock = () => section(k === 'pmt' ? 'Projects waiting for you' : 'Requests waiting for you', '/work-requests?view=turn',
-    itemList({ pageSize: 5, pinType: 'work-requests', load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
-      link: (r) => `/work-requests/${r.id}`, empty: { icon: 'checkCircle', title: 'All clear', text: 'No request needs your action.' } }));
-  const taskBlock = () => section(k === 'artist' ? 'Your tasks' : 'Tasks waiting for you', '/tasks?view=turn',
-    itemList({ pageSize: 5, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine' }), columns: taskColumns(), card: taskCard,
-      link: (t) => `/tasks/${t.id}`, empty: { icon: 'checkCircle', title: 'All clear', text: 'No task needs your action.' } }));
-  if (k === 'artist') blocks.push(taskBlock()); else { blocks.push(reqBlock()); if (showTasks) blocks.push(taskBlock()); }
-  el.append(...blocks);
+  // what is waiting for me: one tab per kind of work, the pending count big on top, one list at a time (user 2026-12-08)
+  //   manager / lead / admin -> Requests | Tasks | Changes ;  artist -> Tasks | Changes
+  //   PMT -> only Tasks to approve | Changes to approve (no "projects waiting" for the PMT)
+  const turn = await get('/tasks', { turn: 'mine', limit: 1 }).catch(() => ({ kinds: { taskTurn: s.myTurn.tasks, changeTurn: 0 } }));
+  const kc = turn.kinds || { taskTurn: s.myTurn.tasks, changeTurn: 0 };
+  const tabs = [];
+  if (k !== 'artist' && k !== 'pmt') tabs.push({ id: 'requests', tone: 'req', label: 'Requests', sub: 'waiting for you', n: s.myTurn.workRequests });
+  if (showTasks) {
+    tabs.push({ id: 'task', tone: 'task', label: 'Tasks', sub: k === 'pmt' ? 'to approve' : k === 'artist' ? 'to do' : 'waiting for you', n: kc.taskTurn });
+    tabs.push({ id: 'change', tone: 'change', label: 'Changes', sub: k === 'pmt' ? 'to approve' : k === 'artist' ? 'to do' : 'waiting for you', n: kc.changeTurn });
+  }
+  const listFor = (id) => (id === 'requests'
+    ? itemList({ pageSize: 10, pinType: 'work-requests', load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
+      link: (r) => `/work-requests/${r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
+    : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
+      rowClass: kindClass, link: (t) => `/tasks/${t.id}`,
+      empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change needs your action.' : 'No task needs your action.' } }));
+  const seeAll = { requests: '/work-requests?view=turn', task: '/tasks?kind=task&view=turn', change: '/tasks?kind=change&view=turn' };
+  if (tabs.length) {
+    let active = (tabs.find((t) => t.n > 0) || tabs[0]).id;
+    const box = h('div');
+    const more = h('a.btn.btn-sm.btn-ghost', { href: href(seeAll[active]) }, 'See all', icon('chevronRight'));
+    const btns = tabs.map((t) => {
+      const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.tone}`, 'aria-selected': String(t.id === active) },
+        h('b.wt-n', String(t.n)), h('span.wt-l', t.label), h('span.wt-s', t.sub));
+      b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); more.setAttribute('href', href(seeAll[active])); show(); });
+      return b;
+    });
+    const show = () => { box.replaceChildren(listFor(active).el); };
+    el.append(h('div.section-title', h('h2', 'Waiting for you'), h('div.grow'), more),
+      h('div.work-tabs', { role: 'tablist', style: { gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` } }, btns), box);
+    show();
+  }
 
   // pins
   const pins = await get('/pins').catch(() => ({ workRequests: [], tasks: [] }));
@@ -51,15 +67,6 @@ export default async function home({ el, title }) {
     box.append(...cards);
     el.append(h('div.section-title', icon('star'), h('h2', 'Pinned'), h('div.grow')), box);
   }
-}
-
-function tile(cls, ic, n, label, link) {
-  const inner = [h('div.ico', icon(ic)), h('div', h('b', String(n)), h('span', label))];
-  return link ? h('a.tile', { class: cls, href: href(link) }, inner) : h('div.tile', { class: cls }, inner);
-}
-
-function section(text, link, list) {
-  return h('div', h('div.section-title', h('h2', text), h('div.grow'), h('a.btn.btn-sm.btn-ghost', { href: href(link) }, 'See all', icon('chevronRight'))), list.el);
 }
 
 function pinRow(link, t, sub, entity, status) {

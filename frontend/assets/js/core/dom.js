@@ -82,6 +82,7 @@ const P = {
   play: 'M6 4l14 8-14 8z',
   pause: 'M7 4h4v16H7zM13 4h4v16h-4z',
   undo: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   thumbUp: 'M7 10v11M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7a2 2 0 0 1-2 1.7H7V10l4-8a3 3 0 0 1 4 3.9z',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6',

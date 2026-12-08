@@ -11,7 +11,7 @@
  * Every refusal carries a SECURITY.* event that the error handler writes
  * after rollback.
  */
-const { select, exec, insert } = require('../utils/db');
+const { one, select, exec, insert } = require('../utils/db');
 const { E } = require('../utils/errors');
 const rbac = require('./rbac.service');
 const audit = require('./audit.service');
@@ -87,9 +87,26 @@ function notifyTitle(tr, entityLabel) {
   return `${say}: ${entityLabel}`;
 }
 
+async function onBehalf(t, user, grant, wr, divisionId) {
+  if (!user || !grant) return null;
+  const cover = require('./cover.service');
+  const name = async (id) => ((await one('SELECT name FROM users WHERE id = ?', [id], t)) || {}).name || null;
+  if (grant.cover === 'manager_leave') {
+    return { type: 'manager_leave', division_id: grant.scope_id || divisionId || null, label: 'the managers on leave' };
+  }
+  const requester = wr && wr.requester_user_id ? Number(wr.requester_user_id) : null;
+  let absent = grant.cover === 'pmt_backup' ? Number(grant.scope_id) : null;
+  if (!absent && requester && requester !== Number(user.id) && grant.role_code === 'PMT'
+    && (await cover.absentsCoveredBy(user.id, t)).includes(requester)) absent = requester;
+  return absent ? { type: 'pmt_backup', user_id: absent, name: await name(absent) } : null;
+}
+
 async function record(t, { user, system = false, tr, grant, entityType, entityId, entityPublicId, entityLabel,
   from, version, reason, workRequest, task, changeRequestId, divisionId, before, after, metadata }) {
   const actorId = user ? user.id : null;
+  // leave cover (D-038): say for whom the person acted ("done by X on behalf of Y"), in history + audit + timeline
+  const ob = await onBehalf(t, user, grant, workRequest || (task ? { requester_user_id: null } : null), divisionId);
+  if (ob) metadata = { ...(metadata || {}), on_behalf_of: ob };
   await insert('status_history', {
     tenant_id: (workRequest || task).tenant_id, entity_type: entityType, entity_id: entityId,
     work_request_id: workRequest ? workRequest.id : null, task_id: task ? task.id : null, division_id: divisionId || null,
@@ -116,6 +133,22 @@ async function record(t, { user, system = false, tr, grant, entityType, entityId
 }
 
 /*
+ * User 2026-12-08: a PMT sees the projects of their team (same division) but may act on a project only when it is
+ * theirs or handed over to them (leave backup, max 2 at a time). So a PMT-role step (cancel, resubmit, approve,
+ * ask for changes, take back ...) needs: I raised it, or I am the active backup of the person who did.
+ * Manager / admin grants are not touched.
+ */
+async function ownProjectOnly(user, system, grant, rec) {
+  if (system || !user || !grant || grant.role_code !== 'PMT' || grant.cover === 'pmt_backup') return;
+  const owner = rec && rec.requester_user_id ? Number(rec.requester_user_id) : null;
+  if (!owner || owner === Number(user.id)) return;
+  if ((await require('./rbac.service').coveredRequesters(user)).includes(owner)) return;
+  throw E.forbidden('This project belongs to a colleague. You can view it; you can act on it only when they hand it over to you.', {
+    code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'own_project', resourceType: 'work_request', resourceId: rec.id || null,
+    details: { reason: 'not_own_project', owner_user_id: owner } });
+}
+
+/*
  * Full transition on a row the caller already locked (SELECT ... FOR UPDATE).
  * handler({tr, grant}) writes business rows and returns { patch, after, metadata, changeRequestId }.
  */
@@ -125,6 +158,7 @@ async function apply(t, opts) {
   if (!system) checkVersion(entityType, row, rowVersion);
   const { tr, grant } = await resolve(t, { user, system, entityType, entityId: row.id, code, from: row.status,
     to: typeof to === 'function' ? to(row) : to, scopeRecord, reason });
+  await ownProjectOnly(user, system, grant, scopeRecord || workRequest);
   const out = (handler && (await handler({ tr, grant }))) || {};
   const version = await update(t, { entityType, row, to: tr.to_state, patch: out.patch, actorId: user && user.id });
   await record(t, { user, system, tr, grant, entityType, entityId: row.id, entityPublicId: row.public_id,
@@ -133,4 +167,4 @@ async function apply(t, opts) {
   return { from: row.status, to: tr.to_state, transition: tr.transition_code, rowVersion: version, grant, ...out.result };
 }
 
-module.exports = { resolve, update, record, apply, checkVersion, TABLE };
+module.exports = { resolve, update, record, apply, checkVersion, ownProjectOnly, TABLE };

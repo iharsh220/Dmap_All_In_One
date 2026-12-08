@@ -6,11 +6,16 @@
  *   division scope           -> PMT: record.requester_division_id; other roles: record.handling_division_id
  *   department scope         -> the matching division belongs to that department
  *   project scope            -> record.project_id
+ *   requester scope          -> record.requester_user_id (leave backup of that PMT, D-038)
+ * Leave cover (D-038) adds grants that are not in user_role_scopes:
+ *   - backup of a PMT on leave: that PMT's PMT rights, only on the requests the PMT raised;
+ *   - Creative Lead while every manager of their division is on leave: MANAGER rights there.
  * Denials throw 403 with a SECURITY.PERMISSION_DENIED / SCOPE_VIOLATION
  * event that the error handler records after rollback.
  */
 const { select } = require('../utils/db');
 const { E } = require('../utils/errors');
+const cover = require('./cover.service');
 
 const REQUESTER_SIDE_ROLES = new Set(['PMT']);
 
@@ -26,8 +31,33 @@ async function grants(user, permissionCode, t) {
       WHERE g.user_id = ? AND g.tenant_id = ? AND g.revoked_at IS NULL
         AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
       ORDER BY r.priority, g.id`, [permissionCode, user.id, user.tenantId], t);
-  user._grants[permissionCode] = rows;
-  return rows;
+  const extra = await coverGrants(user, permissionCode, t);
+  user._grants[permissionCode] = rows.concat(extra);
+  return user._grants[permissionCode];
+}
+
+// D-038: grants coming from a leave cover (computed once per request)
+async function coverGrants(user, permissionCode, t) {
+  if (!user._cover) {
+    const [absents, leadDivs] = await Promise.all([cover.absentsCoveredBy(user.id, t), cover.leadCoverDivisions(user.id, t)]);
+    user._cover = { absents, leadDivs };
+  }
+  const out = [];
+  const { absents, leadDivs } = user._cover;
+  if (absents.length) {
+    const rows = await select(`SELECT DISTINCT g.user_id, r.priority FROM user_role_scopes g
+         JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code = 'PMT'
+         JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id AND p.code = ?
+        WHERE g.user_id IN (${absents.map(() => '?').join(',')}) AND g.revoked_at IS NULL
+          AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [permissionCode, ...absents], t);
+    for (const r of rows) out.push({ role_code: 'PMT', priority: r.priority, scope_type: 'requester', scope_id: Number(r.user_id), cover: 'pmt_backup' });
+  }
+  if (leadDivs.length) {
+    const [m] = await select(`SELECT r.priority FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+         JOIN permissions p ON p.id = rp.permission_id AND p.code = ? WHERE r.code = 'MANAGER' AND r.status = 'active' LIMIT 1`, [permissionCode], t);
+    if (m) for (const d of leadDivs) out.push({ role_code: 'MANAGER', priority: m.priority, scope_type: 'division', scope_id: d, cover: 'manager_leave' });
+  }
+  return out;
 }
 
 async function divisionDepartments(ids, t) {
@@ -43,6 +73,7 @@ function covers(g, rec, depts) {
   if (g.scope_type === 'division') return Number(div) === Number(g.scope_id);
   if (g.scope_type === 'department') return Number(depts[div]) === Number(g.scope_id);
   if (g.scope_type === 'project') return rec.project_id && Number(rec.project_id) === Number(g.scope_id);
+  if (g.scope_type === 'requester') return rec.requester_user_id && Number(rec.requester_user_id) === Number(g.scope_id);
   return false;
 }
 
@@ -60,6 +91,12 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
   const g = list.find((x) => covers(x, rec, depts));
   if (!g) throw deny('SECURITY.SCOPE_VIOLATION');
   return g;
+}
+
+// requesters whose DRAFT / DEFERRED requests are also "mine" today (PMT backup)
+async function coveredRequesters(user) {
+  if (!user._cover) await coverGrants(user, '__none__');
+  return user._cover.absents;
 }
 
 /*
@@ -81,6 +118,7 @@ async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignor
     } else if (g.scope_type === 'division') { parts.push(`${col} = ?`); params.push(g.scope_id); }
     else if (g.scope_type === 'department') { parts.push(`${col} IN (SELECT d.id FROM divisions d WHERE d.department_id = ?)`); params.push(g.scope_id); }
     else if (g.scope_type === 'project') { parts.push(`${alias}.project_id = ?`); params.push(g.scope_id); }
+    else if (g.scope_type === 'requester') { parts.push(`${alias}.requester_user_id = ?`); params.push(g.scope_id); }
   }
   return parts.length ? { sql: `(${parts.join(' OR ')})`, params } : { sql: '1 = 0', params: [] };
 }
@@ -111,4 +149,19 @@ async function visibleDivisions(user, permissionCode) {
   return [...ids];
 }
 
-module.exports = { authorize, grants, scopeFilter, requireTenantScope, visibleDivisions };
+/*
+ * PMT never sees which artist works on their project (user 2026-12-08): true when every active role
+ * of the user is PMT (no creative / admin / auditor role). The API then sends "Creative team" instead
+ * of artist names. Managers stay visible.
+ */
+const CREATIVE_TEAM = 'Creative team';
+async function hidesArtists(user, t) {
+  if (user._hidesArtists !== undefined) return user._hidesArtists;
+  const roles = await select(`SELECT DISTINCT r.code FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.status = 'active'
+                               WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3)
+                                 AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [user.id], t);
+  user._hidesArtists = roles.length > 0 && roles.every((r) => r.code === 'PMT');
+  return user._hidesArtists;
+}
+
+module.exports = { authorize, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

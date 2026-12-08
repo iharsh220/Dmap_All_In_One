@@ -84,6 +84,13 @@ const R = {
   meUpdates: () => req('Live check: anything new? (every 30 s in the app)', 'GET', '/me/updates?afterId=0', { test: [...expect(200),
     'const j = pm.response.json();', "pm.test('has summary + latestId + items', () => pm.expect(j).to.have.keys('summary', 'latestId', 'items'));"],
     desc: 'The app calls it first without afterId (only remembers latestId), then with afterId = the newest id it has seen. Not logged, does not refresh the idle timer.' }),
+  meProfile: () => req('My profile (details, divisions, managers, my numbers)', 'GET', '/me/profile', { test: expect(200) }),
+  team: () => req('My Team (members, leave, workload)', 'GET', '/team', { test: [...expect(200),
+    'const j = pm.response.json();', "const m = (j.groups[0] || { members: [] }).members.find((x) => !x.me);", "if (m) pm.environment.set('memberId', m.id);"],
+    desc: 'Per division: members, on leave today (+ backup), tasks / in review / changes / overdue, load. ?q= searches. Saves {{memberId}} (D-039).' }),
+  teamMember: () => req('One team member', 'GET', '/team/members/{{memberId}}', { test: expect(200), desc: '404 when the person is not in your team.' }),
+  coversMine: () => req('My leave backups', 'GET', '/me/covers', { test: expect(200), desc: 'canSet = I am a PMT. mine = backups I chose; forMe = where I am the backup (D-038).' }),
+  coverCandidates: () => req('Who can be my backup', 'GET', '/me/cover-candidates', { test: expect(200), desc: 'PMT colleagues; same_division first.' }),
   pinsList: () => req('My pins', 'GET', '/pins', { test: expect(200) }),
   pinWr: () => req('Pin work request', 'PUT', '/pins/work-requests/{{wrId}}', { test: expect(200), desc: 'Personal. Pinned items come first in your lists (D-031).' }),
   unpinWr: () => req('Unpin work request', 'DELETE', '/pins/work-requests/{{wrId}}', { test: expect(200) }),
@@ -97,8 +104,15 @@ const R = {
 
   // work requests
   wrCreate: (title = 'Postman test - Diwali banner') => req('Create work request (PMT)', 'POST', '/work-requests', {
-    body: { title, description: 'Need 3 sizes', requestTypeId: '{{requestTypeId}}', requesterDivisionId: '{{requesterDivisionId}}', priority: 'high', dueDate: '2026-12-31', brand: 'Alembic' },
-    test: [...expect(201), ...save({ wrId: 'j.id', wrRowVersion: 'j.rowVersion' })] }),
+    body: { title, description: 'Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card', requestTypeId: '{{requestTypeId}}',
+      requesterDivisionId: '{{requesterDivisionId}}', priority: 'high', brand: 'Alembic',
+      brief: { output_devices: ['Mobile'], target_audience: ['Doctors'] } },
+    test: [...expect(201), ...save({ wrId: 'j.id', wrRowVersion: 'j.rowVersion' })],
+    desc: 'Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the "Request submitted" screen.' }),
+  wrEdit: () => req('Edit request before accept (requester)', 'PUT', '/work-requests/{{wrId}}', {
+    body: { title: 'Postman test - Diwali banner (edited)', brief: { output_devices: ['Mobile', 'Desktop'], target_audience: ['Doctors'] }, rowVersion: '{{wrRowVersion}}' },
+    test: [...expect(200), ...save({ wrRowVersion: 'j.rowVersion' })],
+    desc: 'Only the requester, only in DRAFT / REQUESTED / DEFERRED. After a defer: edit, then transition resubmit. Logged as WORK_REQUEST.UPDATED.' }),
   wrDraft: () => req('Save draft (PMT)', 'POST', '/work-requests', {
     body: { title: 'Postman draft', description: 'draft', requestTypeId: '{{requestTypeId}}', requesterDivisionId: '{{requesterDivisionId}}', draft: true },
     test: [...expect(201), ...save({ wrId: 'j.id', wrRowVersion: 'j.rowVersion' })] }),
@@ -366,7 +380,7 @@ const collection = {
     folder('01 Auth', [R.login(), R.me(), R.sessions(), R.sessionsOthers(), R.changePassword(), R.logout()]),
     folder('02 Work Requests', [
       folder('Read', [R.wrList(), R.wrMine(), R.wrTurn(), R.wrGet()]),
-      folder('Create', [R.wrCreate(), R.wrDraft()]),
+      folder('Create', [R.wrCreate(), R.wrEdit(), R.wrDraft()]),
       folder('Actions - PMT', [R.wrSubmitDraft(), R.wrResubmit(), R.wrCancel()]),
       folder('Actions - Manager', [R.wrAccept(), R.wrDefer(), R.wrReject()]),
     ], 'Uses {{wrId}} / {{wrRowVersion}} (set by Create or Get).'),
@@ -380,7 +394,7 @@ const collection = {
       folder('Change requests - Manager', [R.acceptChange(), R.assignChange()]),
     ], 'Uses {{taskId}} / {{taskRowVersion}} (set by Create or Get). Each action answers { from, to, transition, rowVersion }.'),
     folder('04 Notifications', [R.notifList(), R.notifRead(), R.notifReadAll()]),
-    folder('05 Reference', [R.workflow(), R.ref('divisions'), R.ref('request-types'), R.ref('task-types'), R.ref('change-types'), R.ref('departments')]),
+    folder('05 Reference', [R.workflow(), R.ref('divisions'), R.ref('request-types'), R.ref('project-types'), R.ref('brief-options'), R.ref('task-types'), R.ref('change-types'), R.ref('departments')]),
     folder('06 Negative checks', [
       req('No token -> 401', 'GET', '/tasks', { auth: false, test: expect(401) }),
       req('Email outside @alembic.co.in -> 401', 'POST', '/auth/login', { auth: false, body: { email: 'someone@gmail.com', password: 'whatever-123' }, test: expect(401) }),
@@ -412,7 +426,7 @@ const collection = {
       'Daily work report. Run in order: Log saves {{workReportId}}, Delete removes it again. See docs/WORK_REPORTS.md.'),
     folder('13 Dashboard', [R.dash()], 'Overview numbers. See docs/DASHBOARD.md.'),
     folder('14 Field', [R.fActList(), R.fActCreate(), R.fActDelete(), R.fDoctors(), R.fUsers()], 'Field force: HO activities, doctors, field users. See docs/FIELD.md.'),
-    folder('15 Me + Pins', [R.meSummary(), R.meUpdates(), R.pinsList(), R.pinWr(), R.unpinWr(), R.pinTask(), R.unpinTask()], 'Personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.'),
+    folder('15 Me + Pins', [R.meSummary(), R.meUpdates(), R.meProfile(), R.team(), R.teamMember(), R.coversMine(), R.coverCandidates(), R.pinsList(), R.pinWr(), R.unpinWr(), R.pinTask(), R.unpinTask()], 'Profile, My Team, leave backups (D-038 / D-039), personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.'),
     folder('90 Scenarios (run folder)', [
       folder('A. Full lifecycle R1 -> changes -> R2 -> completed', [
         R.health(), R.login(), R.me(),

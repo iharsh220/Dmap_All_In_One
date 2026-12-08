@@ -9,6 +9,9 @@ const { select, exec } = require('../utils/db');
 router.get('/work-requests', h((req) => wrs.list(req.user, req.query)));
 router.post('/work-requests', h(async (req, res) => { res.status(201); return wrs.create(req.user, req.body || {}); }));
 router.get('/work-requests/:id', h((req) => wrs.get(req.user, req.params.id)));
+router.put('/work-requests/:id', h((req) => wrs.update(req.user, req.params.id, req.body || {})));
+// soft delete only (deleted_at), reason in the body or ?reason= (user 2026-12-08)
+router.delete('/work-requests/:id', h((req) => wrs.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));
 router.get('/work-requests/:id/assignees', h((req) => tasks.assignees(req.user, req.params.id)));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
@@ -16,6 +19,7 @@ router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201);
 // --- tasks ---------------------------------------------------------------
 router.get('/tasks', h((req) => tasks.list(req.user, req.query)));
 router.get('/tasks/:id', h((req) => tasks.get(req.user, req.params.id)));
+router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
   { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));
 

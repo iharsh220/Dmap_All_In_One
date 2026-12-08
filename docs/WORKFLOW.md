@@ -50,6 +50,7 @@ stateDiagram-v2
   PMT_REVIEW --> COMPLETED: pmt_approve
   PMT_REVIEW --> CHANGES_REQUESTED: pmt_request_changes (reason)
   COMPLETED --> CHANGES_REQUESTED: post_completion_change (reason)
+  CHANGES_REQUESTED --> COMPLETED: withdraw_change (reason; only a change asked after completion, 2026-12-08)
   CHANGES_REQUESTED --> CHANGE_ACCEPTED: accept_change
   CHANGE_ACCEPTED --> ASSIGNED: assign_change
   ASSIGNED --> ASSIGNED: reassign (reason)
@@ -113,3 +114,18 @@ After commit, a dispatcher pushes outbox rows to Redis. If Redis is down they st
 | issue_assignments `m_pending` / `m_accepted` / `u_pending` / `u_accepted` / `in_progress` / `completed` / `rejected` / `on_hold` / `cancelled` | change request OPEN / ACCEPTED / ACCEPTED / IN_PROGRESS / IN_PROGRESS / RESOLVED / REJECTED / (task ON_HOLD) / CANCELLED |
 | task_review_history `manager approved / change_request` | review_decisions manager approved / rejected |
 | task_review_history `project_manager approved / change_request` | review_decisions pmt approved / changes_requested |
+
+
+## Cancel and take back (2026-12-08, D-040)
+- Project: PMT **or manager** cancels (reason required); open tasks and their open changes are cancelled too.
+- Task: manager cancels (reason required); its open change request becomes CANCELLED with the same reason.
+- Change asked after completion: the PMT (or manager) can take it back (`withdraw_change`, reason required) while the manager has not accepted it yet; the task is COMPLETED again on its previous round. A change asked during review cannot be taken back this way: the manager cancels the task instead.
+- Live patch: `database/patches/2026-12-08_cancel_rights.sql`.
+
+## Flow rule on every screen (user 2026-12-08, item 17)
+PMT -> manager -> artist -> manager -> PMT. Enforced in the API:
+- PMT never assigns (no task.assign) and never sees artist names (`rbac.hidesArtists`, "Creative team").
+- PMT task detail: `submissions` = only those the manager approved (forwarded); manager `rejected` decisions and the `manager_reject` reason are left out.
+- Artist comments are always `internal`; internal comments never notify the PMT side (requester + leave backups).
+- Notifications per step follow `workflow_transitions.notify_target` (submit -> manager, manager_approve -> PMT, ...).
+- A colleague PMT without a handover may only view + comment (see 0.23.0).

@@ -4,7 +4,7 @@ import { h, clear } from './core/dom.js';
 import { token, setAuthHandlers } from './core/api.js';
 import { route, onRender, start, go, appPath } from './core/router.js';
 import { session, loadSession, refreshSummary } from './core/session.js';
-import { errorBox, setTitle } from './core/ui.js';
+import { errorBox, setTitle, pageLoader } from './core/ui.js';
 import { shell, resetShell, goLive } from '../../components/shell.js';
 
 const page = (name) => () => import(`../../pages/${name}.js`);
@@ -15,9 +15,12 @@ route('/change-password', page('changePassword'), { bare: true });
 route('/', page('home'));
 route('/work-requests', page('requests'));
 route('/work-requests/new', page('requestNew'));
+route('/work-requests/:id/edit', page('requestNew'));
 route('/work-requests/:id', page('requestDetail'));
 route('/tasks', page('tasks'));
 route('/tasks/:id', page('taskDetail'));
+route('/team', page('team'));
+route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));
 
 const app = document.getElementById('app');
@@ -69,7 +72,20 @@ async function ensureSession() {
   return loadSession();
 }
 
+// while a page loads its data: the animated loader in the page + a thin bar on top; both go away
+// as soon as the page puts its first content in (or fails)
+function startLoading(el) {
+  const loader = pageLoader();
+  el.append(loader);
+  document.body.classList.add('is-loading');
+  const done = () => { loader.remove(); obs.disconnect(); document.body.classList.remove('is-loading'); };
+  const obs = new MutationObserver(() => { if ([...el.children].some((c) => c !== loader)) done(); });
+  obs.observe(el, { childList: true });
+  return done;
+}
+
 async function runPage(r, params, el, my, f) {
+  const stopLoading = startLoading(el);
   try {
     const mod = await r.load();
     if (my !== renderSeq) return;
@@ -78,7 +94,7 @@ async function runPage(r, params, el, my, f) {
   } catch (e) {
     if (my !== renderSeq || e.status === 401) return;
     clear(el).append(errorBox(e, () => location.reload()));
-  }
+  } finally { stopLoading(); }
 }
 
 function notFound(el, f) {

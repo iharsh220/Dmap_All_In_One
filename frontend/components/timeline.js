@@ -9,7 +9,7 @@ const VERB = {
   create_unassigned: 'Created', create_assign: 'Created and assigned', assign: 'Assigned', reassign: 'Artist changed', artist_accept: 'Accepted',
   artist_decline: 'Declined', auto_start: 'Started automatically', submit: 'Submitted', manager_approve: 'Approved', manager_reject: 'Sent back for rework',
   pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked', post_completion_change: 'Change requested', accept_change: 'Change accepted',
-  assign_change: 'Change assigned', hold: 'Put on hold', resume: 'Resumed',
+  assign_change: 'Change assigned', withdraw_change: 'Change taken back', hold: 'Put on hold', resume: 'Resumed',
 };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
 
@@ -22,7 +22,17 @@ export function timeline(entity, history = []) {
     return h('li',
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
       h('div.tl-t', to.label),
-      h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''} · ${fmtDateTime(x.occurred_at)}`),
+      h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''}${forWhom(x.on_behalf_of)} · ${fmtDateTime(x.occurred_at)}`),
       x.reason ? h('div.tl-r', x.reason) : null);
   }));
+}
+
+// leave cover (D-038): "Approved by Ravi for Priya (leave backup)"
+function forWhom(v) {
+  let o = v;
+  if (typeof o === 'string') { try { o = JSON.parse(o); } catch (_) { o = null; } }
+  if (!o) return '';
+  if (o.type === 'pmt_backup') return ` for ${o.name || 'a colleague'} (leave backup)`;
+  if (o.type === 'manager_leave') return ' for the manager (on leave)';
+  return '';
 }

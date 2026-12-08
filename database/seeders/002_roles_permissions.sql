@@ -45,6 +45,8 @@ INSERT INTO permissions (code, module, name, is_sensitive) VALUES
  ('task.submit',                 'task',          'Submit deliverables', 0),
  ('task.hold',                   'task',          'Put task on hold / resume', 0),
  ('task.cancel',                 'task',          'Cancel a task', 0),
+ ('task.delete',                 'task',          'Soft-delete a task (project / task manager, admin)', 1),
+ ('work_request.delete',         'work_request',  'Soft-delete a project (project manager, admin)', 1),
  ('review.manager_decide',       'review',        'Manager approve / reject submission', 0),
  ('review.pmt_decide',           'review',        'PMT final approve / request changes', 0),
  ('change_request.create',       'change_request','Raise change request', 0),
@@ -122,7 +124,7 @@ SELECT r.id, p.id FROM roles r JOIN permissions p
    WHEN 'PMT' THEN
      'dashboard.view,search.global,project.view,project.manage,work_request.view,work_request.create,work_request.update_own,work_request.cancel,work_request.resubmit,task.view,review.pmt_decide,change_request.create,change_request.cancel,comment.view,comment.create,attachment.view,attachment.upload,attachment.download,feedback.create,feedback.view,report.view,report.export,master_data_request.create,notification.view_own'
    WHEN 'MANAGER' THEN
-     'dashboard.view,search.global,project.view,work_request.view,work_request.accept,work_request.defer,work_request.reject,work_request.assign_manager,task.view,task.create,task.update,task.assign,task.reassign,task.hold,task.cancel,review.manager_decide,change_request.accept,comment.view,comment.create,comment.view_internal,comment.moderate,attachment.view,attachment.upload,attachment.download,attachment.share_with_pmt,feedback.view,report.view,report.export,user.view,leave.apply,leave.view,leave.manage,work_report.view,work_report.create,work_report.manage,weekly_report.view,weekly_report.manage,rate_card.view,master_data_request.create,notification.view_own,audit.view'
+     'dashboard.view,work_request.cancel,change_request.cancel,work_request.delete,task.delete,search.global,project.view,work_request.view,work_request.accept,work_request.defer,work_request.reject,work_request.assign_manager,task.view,task.create,task.update,task.assign,task.reassign,task.hold,task.cancel,review.manager_decide,change_request.accept,comment.view,comment.create,comment.view_internal,comment.moderate,attachment.view,attachment.upload,attachment.download,attachment.share_with_pmt,feedback.view,report.view,report.export,user.view,leave.apply,leave.view,leave.manage,work_report.view,work_report.create,work_report.manage,weekly_report.view,weekly_report.manage,rate_card.view,master_data_request.create,notification.view_own,audit.view'
    WHEN 'CREATIVE_LEAD' THEN
      'dashboard.view,search.global,project.view,work_request.view,work_request.accept,work_request.defer,task.view,task.create,task.update,task.assign,task.reassign,task.hold,review.manager_decide,change_request.accept,comment.view,comment.create,comment.view_internal,attachment.view,attachment.upload,attachment.download,attachment.share_with_pmt,feedback.view,report.view,user.view,leave.apply,leave.view,leave.manage,work_report.view,work_report.create,work_report.manage,weekly_report.view,rate_card.view,master_data_request.create,notification.view_own'
    WHEN 'ARTIST' THEN

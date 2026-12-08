@@ -1,6 +1,6 @@
 {
   "info": {
-    "_postman_id": "d248c519-3212-4473-90d1-bc4b7a2d3fd8",
+    "_postman_id": "b031869b-14ef-42e2-9803-1ccdd4e01324",
     "name": "DMap All-in-One API",
     "description": "DMap revamp API. Full docs: docs/API.md and docs/POSTMAN.md.\n\n**Setup:** import the environment \"DMap Local\", select it, put your password in `password`, then run `01 Auth / Login`.\n\n**Folders**\n- `00`-`06`: one folder per module, for clicking single requests. Ids and rowVersion are saved in collection variables as you go.\n- `07 Admin`: users, roles + grants, master data, manager handover (Admin only).\n- `08 Comments + Files`: comments (internal / all parties, edit history, hide) and file upload / download / share with PMT.\n- `90 Scenarios`: complete flows in the right order. Right-click a scenario and choose **Run folder**. E and F test the admin API and clean up after themselves.\n\nThe admin (TENANT_ADMIN, tenant scope) can do every step, so in the scenarios you play PMT, manager and artist yourself.\nErrors look like `{ error: { code, message, details, requestId } }`. Find the requestId in error_logs / api_request_logs.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -522,9 +522,10 @@
                     "work-requests"
                   ]
                 },
+                "description": "Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the \"Request submitted\" screen.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"title\": \"Postman test - Diwali banner\",\n  \"description\": \"Need 3 sizes\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31\",\n  \"brand\": \"Alembic\"\n}",
+                  "raw": "{\n  \"title\": \"Postman test - Diwali banner\",\n  \"description\": \"Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"brand\": \"Alembic\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -541,6 +542,51 @@
                       "pm.test('status 201', () => pm.response.to.have.status(201));",
                       "const j = pm.response.code < 300 ? pm.response.json() : {};",
                       "if (j.id !== undefined) pm.collectionVariables.set('wrId', j.id);",
+                      "if (j.rowVersion !== undefined) pm.collectionVariables.set('wrRowVersion', j.rowVersion);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Edit request before accept (requester)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/work-requests/{{wrId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "work-requests",
+                    "{{wrId}}"
+                  ]
+                },
+                "description": "Only the requester, only in DRAFT / REQUESTED / DEFERRED. After a defer: edit, then transition resubmit. Logged as WORK_REQUEST.UPDATED.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Postman test - Diwali banner (edited)\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\",\n      \"Desktop\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  },\n  \"rowVersion\": {{wrRowVersion}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "const j = pm.response.code < 300 ? pm.response.json() : {};",
                       "if (j.rowVersion !== undefined) pm.collectionVariables.set('wrRowVersion', j.rowVersion);"
                     ]
                   }
@@ -2175,6 +2221,64 @@
               "path": [
                 "reference",
                 "request-types"
+              ]
+            },
+            "description": "Active rows for dropdowns. Any signed-in user."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reference: project-types",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reference/project-types",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reference",
+                "project-types"
+              ]
+            },
+            "description": "Active rows for dropdowns. Any signed-in user."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reference: brief-options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reference/brief-options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reference",
+                "brief-options"
               ]
             },
             "description": "Active rows for dropdowns. Any signed-in user."
@@ -6215,7 +6319,7 @@
     },
     {
       "name": "15 Me + Pins",
-      "description": "Personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.",
+      "description": "Profile, My Team, leave backups (D-038 / D-039), personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.",
       "item": [
         {
           "name": "Menu badges (waiting for me, pins, unread)",
@@ -6277,6 +6381,153 @@
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "const j = pm.response.json();",
                   "pm.test('has summary + latestId + items', () => pm.expect(j).to.have.keys('summary', 'latestId', 'items'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My profile (details, divisions, managers, my numbers)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "profile"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Team (members, leave, workload)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/team",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "team"
+              ]
+            },
+            "description": "Per division: members, on leave today (+ backup), tasks / in review / changes / overdue, load. ?q= searches. Saves {{memberId}} (D-039)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "const m = (j.groups[0] || { members: [] }).members.find((x) => !x.me);",
+                  "if (m) pm.environment.set('memberId', m.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "One team member",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/team/members/{{memberId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "team",
+                "members",
+                "{{memberId}}"
+              ]
+            },
+            "description": "404 when the person is not in your team."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My leave backups",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/covers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "covers"
+              ]
+            },
+            "description": "canSet = I am a PMT. mine = backups I chose; forMe = where I am the backup (D-038)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Who can be my backup",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/cover-candidates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "cover-candidates"
+              ]
+            },
+            "description": "PMT colleagues; same_division first."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -6566,9 +6817,10 @@
                     "work-requests"
                   ]
                 },
+                "description": "Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the \"Request submitted\" screen.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"title\": \"Postman test - Diwali banner\",\n  \"description\": \"Need 3 sizes\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31\",\n  \"brand\": \"Alembic\"\n}",
+                  "raw": "{\n  \"title\": \"Postman test - Diwali banner\",\n  \"description\": \"Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"brand\": \"Alembic\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -7829,9 +8081,10 @@
                     "work-requests"
                   ]
                 },
+                "description": "Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the \"Request submitted\" screen.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"title\": \"Postman test - hold flow\",\n  \"description\": \"Need 3 sizes\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31\",\n  \"brand\": \"Alembic\"\n}",
+                  "raw": "{\n  \"title\": \"Postman test - hold flow\",\n  \"description\": \"Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"brand\": \"Alembic\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -9437,9 +9690,10 @@
                     "work-requests"
                   ]
                 },
+                "description": "Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the \"Request submitted\" screen.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"title\": \"Postman test - handover\",\n  \"description\": \"Need 3 sizes\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31\",\n  \"brand\": \"Alembic\"\n}",
+                  "raw": "{\n  \"title\": \"Postman test - handover\",\n  \"description\": \"Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"brand\": \"Alembic\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -9934,9 +10188,10 @@
                     "work-requests"
                   ]
                 },
+                "description": "Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the \"Request submitted\" screen.",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"title\": \"Postman test - comments\",\n  \"description\": \"Need 3 sizes\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31\",\n  \"brand\": \"Alembic\"\n}",
+                  "raw": "{\n  \"title\": \"Postman test - comments\",\n  \"description\": \"Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card\",\n  \"requestTypeId\": {{requestTypeId}},\n  \"requesterDivisionId\": {{requesterDivisionId}},\n  \"priority\": \"high\",\n  \"brand\": \"Alembic\",\n  \"brief\": {\n    \"output_devices\": [\n      \"Mobile\"\n    ],\n    \"target_audience\": [\n      \"Doctors\"\n    ]\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"

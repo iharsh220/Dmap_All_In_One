@@ -189,9 +189,18 @@ async function setRequestTypeDivisions(actor, id, b = {}) {
 
 // active rows for dropdowns; no admin permission needed
 async function reference(actor, type) {
+  // "How planned" earliest needed-by dates (user 2026-12-08)
+  if (type === 'lead-times') return require('../../utils/leadTime').table();
+  // legacy "about project" checkboxes on the request form
+  if (type === 'brief-options') {
+    const rows = await select(`SELECT option_group, label FROM brief_options WHERE tenant_id = ? AND status = 'active'
+                                ORDER BY option_group, sort_order, label`, [actor.tenantId]);
+    return { output_devices: rows.filter((r) => r.option_group === 'output_devices').map((r) => r.label),
+      target_audience: rows.filter((r) => r.option_group === 'target_audience').map((r) => r.label) };
+  }
   const cfg = typeOf(type);
   const extra = { divisions: ', department_id, code, division_kind', 'job-roles': ', department_id', locations: ', location_type',
-    designations: ', category' }[type] || '';
+    designations: ', category', 'request-types': ', description', 'project-types': ', description' }[type] || '';
   const items = await select(`SELECT id, ${cfg.label} AS name${extra} FROM ${cfg.table}
                                 WHERE tenant_id = ? AND status = 'active' ORDER BY ${cfg.fields.sortOrder ? 'sort_order, ' : ''}${cfg.label}`, [actor.tenantId]);
   if (type === 'request-types' && items.length) {

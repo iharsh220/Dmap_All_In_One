@@ -43,7 +43,9 @@ async function list(user, target, q = {}) {
   const rows = await select(`SELECT c.*, u.name AS author_name FROM comments c JOIN users u ON u.id = c.author_user_id
                               WHERE ${where.join(' AND ')} ORDER BY c.id LIMIT 500`, p);
   const moderator = await canModerate(user, a.wr);
-  return { items: rows.map((c) => shape(c, { moderator })), canPostInternal: a.creative, canModerate: moderator };
+  const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
+  if (hide) for (const c of rows) if (c.author_role_code === 'ARTIST') { c.author_user_id = null; c.author_name = 'Creative team'; }
+  return { items: rows.map((c) => shape(c, { moderator })), canPostInternal: a.creative, internalOnly: a.side === 'artist', canModerate: moderator };
 }
 
 async function create(user, target, b = {}) {
@@ -53,7 +55,10 @@ async function create(user, target, b = {}) {
   v.done();
   return tx(async (t) => {
     const a = await accessOf.resolve(user, 'comment.create', target, { t });
-    const visibility = b.visibility || 'all_parties';
+    // flow rule (user 2026-12-08): PMT -> manager -> artist -> manager -> PMT. An artist never talks to the PMT
+    // directly: an artist's comment is always internal (manager + creative team); the manager passes it on.
+    const artistOnly = a.side === 'artist';
+    const visibility = artistOnly ? 'internal' : (b.visibility || 'all_parties');
     if (visibility === 'internal' && !a.creative) {
       throw E.forbidden('Only the creative team can post internal comments', { code: 'SECURITY.PERMISSION_DENIED',
         permissionCode: 'comment.view_internal', resourceType: 'work_request', resourceId: a.wr.id });
@@ -80,7 +85,10 @@ async function create(user, target, b = {}) {
 
     // tell the other parties; internal comments never reach PMT
     let ids = await notify.recipients('all_parties', { workRequest: a.wr, task: a.task }, t);
-    if (row.visibility === 'internal') ids = ids.filter((u) => u !== Number(a.wr.requester_user_id));
+    if (row.visibility === 'internal') { // never to the PMT side: the requester and their leave backups
+      const pmtSide = new Set(await notify.recipients('pmt', { workRequest: a.wr, task: a.task }, t));
+      ids = ids.filter((u) => !pmtSide.has(u));
+    }
     const where = a.task ? `${a.task.task_no}` : `${a.wr.request_no}`;
     await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: ids, eventCode: 'COMMENT.CREATED', entityType: 'comment',
       entityId: id, version: 1, workRequest: a.wr, task: a.task, title: `${user.name || 'Someone'} commented on ${where}`,

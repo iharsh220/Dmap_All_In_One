@@ -1,21 +1,55 @@
-// Profile: who I am, my signed-in devices (max 5, D-030), change password.
+// Profile: who I am (designation, contact, roles with division names, my managers, my work),
+// leave backup for PMTs (D-038), my signed-in devices (max 5, D-030), change password.
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { session } from '../assets/js/core/session.js';
-import { ago, busy, toast, toastError, confirmBox, errorBox, initials } from '../assets/js/core/ui.js';
+import { ago, busy, toast, toastError, confirmBox, errorBox, initials, field, fmtDate } from '../assets/js/core/ui.js';
+import { href } from '../assets/js/core/router.js';
 import { passwordFields } from './changePassword.js';
 import { signOut } from '../components/shell.js';
+import { group as teamGroup } from './team.js';
 
 export default async function profile({ el, title }) {
   title('Profile');
   const me = session.me;
-  const roleText = (r) => `${r.role.replace(/_/g, ' ').toLowerCase()}${r.scope_type && r.scope_type !== 'tenant' ? ` · ${r.scope_type} ${r.scope_id}` : ''}`;
+  let p = null;
+  try { p = await get('/me/profile'); } catch (_) { /* the basic card still works */ }
+  const roleText = (r) => `${(r.role_name || r.role).replace(/_/g, ' ')}${r.division ? ` · ${r.division}` : r.scope_type && r.scope_type !== 'tenant' && r.scope_type !== 'division' ? ` · ${r.scope_type}` : ''}`;
+  const roles = [...new Set((p ? p.roles : me.roles).map(roleText))];
 
-  const head = h('div.card.card-pad', h('div.row', { style: { gap: '16px' } },
+  const head = h('div.card.profile-hero', h('div.row', { style: { gap: '16px', alignItems: 'flex-start' } },
     h('div.avatar', { style: { width: '64px', height: '64px', fontSize: '22px', cursor: 'default' } }, initials(me.name)),
-    h('div', { style: { flex: '1', minWidth: '0' } }, h('h1', me.name), h('div.muted', me.email),
-      h('div.row', { style: { marginTop: '8px', gap: '6px' } }, me.roles.map((r) => h('span.badge.plain.b-indigo', roleText(r))))),
-    h('button.btn.btn-secondary.desktop-only', { type: 'button', onclick: signOut }, icon('logout'), 'Sign out')));
+    h('div', { style: { flex: '1', minWidth: '0' } }, h('h1', me.name),
+      p && (p.designation || p.job_role) ? h('div.muted', [p.designation, p.job_role].filter(Boolean).join(' · ')) : null,
+      h('div.row', { style: { marginTop: '8px', gap: '6px', flexWrap: 'wrap' } }, roles.map((r) => h('span.badge.plain.b-indigo', r)))),
+    h('button.btn.btn-secondary.desktop-only', { type: 'button', onclick: signOut }, icon('logout'), 'Sign out')),
+  h('div.kv-line', h('span', icon('mail'), me.email), p && p.phone ? h('span', icon('phone'), `+91 ${p.phone}`) : null,
+    p && p.department ? h('span', icon('inbox'), p.department) : null, p && p.location ? h('span', icon('home'), p.location) : null));
+
+  // my work + my managers + team link
+  const w = p && p.workload;
+  const about = p ? h('div.card', h('div.card-head', h('h2', 'My work and team'), h('a.btn.btn-sm.btn-ghost', { href: href('/team') }, 'My Team', icon('chevronRight'))),
+    h('div.card-body.stack',
+      h('div.team-stats', stat(w.tasks_running, 'Tasks running', 'task'), stat(w.changes_running, 'Changes running', 'change'), stat(w.in_review, 'In review', 'violet'),
+        stat(w.overdue, 'Overdue', 'red'), w.open_projects ? stat(w.open_projects, 'Open projects') : null),
+      p.divisions.length ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'My divisions'),
+        h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, p.divisions.map((d) => h('span.badge.plain.b-blue', d.name)))) : null,
+      p.managers.length ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'My managers'),
+        h('div.stack', { style: { gap: '6px' } }, p.managers.map((m) => h('div.row', { style: { gap: '10px' } },
+          h('div.avatar.sm', initials(m.name)), h('div', { style: { flex: '1', minWidth: '0' } }, h('b', m.name), h('div.small.muted', `${m.division} · ${m.email}`)),
+          m.on_leave ? h('span.badge.b-orange', 'On leave') : null)))) : null)) : null;
+  // all my details (user 2026-12-08: "profile me sara details dikhna chahiye")
+  const dkv = (k, v) => (v ? h('div', h('dt', k), h('dd', String(v))) : null);
+  const details = p ? h('div.card', h('div.card-head', h('h2', 'My details')), h('div.card-body',
+    h('dl.kv', dkv('Name', p.name), dkv('Email', p.email), dkv('Phone', p.phone ? `+91 ${p.phone}` : null), dkv('Designation', p.designation),
+      dkv('Job role', p.job_role), dkv('Department', p.department), dkv('Location', p.location),
+      dkv('Divisions', p.divisions.map((d) => d.name).join(', ')), dkv('Roles', roles.join(', ')),
+      dkv('Member since', p.created_at ? fmtDate(p.created_at) : null), dkv('Last sign-in', p.last_login_at ? ago(p.last_login_at) : null)))) : null;
+
+  // my team right here (same list as My Team)
+  const teamBox = h('div.stack', h('div.center', h('div.spinner')));
+  get('/team').then((r) => { clear(teamBox); if (!r.groups.length) teamBox.append(h('p.muted.small', 'You are not part of a division yet.')); else teamBox.append(...r.groups.map(teamGroup)); })
+    .catch(() => clear(teamBox).append(h('p.muted.small', 'Could not load your team.')));
 
   // devices
   const devBox = h('div.stack', { style: { gap: '8px' } });
@@ -60,7 +94,70 @@ export default async function profile({ el, title }) {
     catch (x) { msg.replaceChildren(icon('alert'), h('div', x.message)); msg.classList.remove('hidden'); } finally { stop(); }
   });
 
-  el.append(h('div.stack', head, devCard, h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm))));
+  const coverCard = await backupCard();
+  el.append(h('div.stack', head, details, about, h('div', { id: 'team' }, teamBox), coverCard, devCard, h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm))));
   loadDevices();
   if (location.hash) setTimeout(() => { const t = document.querySelector(location.hash); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 100);
+}
+
+const stat = (n, label, tone) => h('div.tstat', { class: tone ? `t-${tone}` : '' }, h('b', String(n || 0)), h('span', label));
+
+// D-038: a PMT going on leave picks a backup; the backup sees "you cover for …"
+async function backupCard() {
+  let data;
+  try { data = await get('/me/covers'); } catch (_) { return null; }
+  if (!data.canSet && !data.forMe.length) return null;
+  const body = h('div.card-body.stack');
+  const card = h('div.card', { id: 'cover' }, h('div.card-head', h('h2', 'Leave backup / hand over')), body);
+  const dates = (c) => (c.starts_on === c.ends_on ? fmtDate(c.starts_on) : `${fmtDate(c.starts_on)} – ${fmtDate(c.ends_on)}`);
+  function paint() {
+    clear(body);
+    for (const c of data.forMe) {
+      body.append(h('div.info-box', icon('user'), h('div', h('b', `You are the backup of ${c.absent_name}`), ` · ${dates(c)}`,
+        h('div.small', c.active ? 'Today you see and handle their projects. They show up in your lists.' : 'Starts on the first day.'),
+        c.note ? h('div.small.muted', `“${c.note}”`) : null)));
+    }
+    if (!data.canSet) return;
+    body.append(h('p.small.muted', 'Going on leave? Hand your projects over to up to 2 PMT colleagues of your division. On those days they handle your projects (approve, ask changes, answer the manager); without this, colleagues can only view them. It ends by itself.'));
+    for (const c of data.mine) {
+      body.append(h('div.device', h('div.ico', icon('user')), h('div', { style: { flex: '1', minWidth: '0' } },
+        h('div.nm', c.cover_name, c.active ? h('span.small', { style: { color: 'var(--success)', marginLeft: '8px' } }, 'Active now') : null),
+        h('div.small.muted', `${dates(c)}${c.note ? ` · ${c.note}` : ''}`)),
+      h('button.btn.btn-sm.btn-danger', { type: 'button', onclick: async () => {
+        if (!(await confirmBox('Remove this backup?', `${c.cover_name} will no longer see your projects.`, { okLabel: 'Remove', kind: 'danger' }))) return;
+        try { await del(`/me/covers/${c.id}`); toast('Backup removed'); data = await get('/me/covers'); paint(); } catch (x) { toastError(x); }
+      } }, 'Remove')));
+    }
+    body.append(form());
+  }
+  function form() {
+    const who = h('select.select', { id: 'cover-who' }, h('option', { value: '' }, 'Loading…'));
+    // only PMT colleagues of my own division can be my backup (user 2026-12-08)
+    get('/me/cover-candidates').then((r) => who.replaceChildren(
+      h('option', { value: '' }, r.items.length ? 'Choose a colleague of your division' : 'No other PMT in your division'),
+      ...r.items.map((x) => { const taken = data.mine.some((c) => Number(c.cover_user_id) === Number(x.id));
+        return h('option', { value: String(x.id), disabled: x.on_leave || taken }, `${x.name}${x.divisions ? ` · ${x.divisions}` : ''}${x.on_leave ? ' – on leave' : ''}${taken ? ' – already your backup' : ''}`); })))
+      .catch(() => who.replaceChildren(h('option', { value: '' }, 'Could not load')));
+    const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const from = h('input.input', { type: 'date', id: 'cover-from', min: today, value: today });
+    const to = h('input.input', { type: 'date', id: 'cover-to', min: today, value: today });
+    from.addEventListener('change', () => { to.min = from.value; if (to.value < from.value) to.value = from.value; });
+    const note = h('input.input', { id: 'cover-note', maxlength: '255', placeholder: 'e.g. On leave, call me only if urgent' });
+    const save = h('button.btn.btn-primary', { type: 'submit' }, 'Set backup');
+    const f = h('form.form-grid', { novalidate: true }, h('div.span-2', field('Backup', who, { required: true })),
+      field('From', from, { required: true }), field('To', to, { required: true }), h('div.span-2', field('Note (optional)', note)), h('div', save));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!who.value) { toast('Choose a colleague', 'err'); return; }
+      const stop = busy(save);
+      try {
+        await post('/me/covers', { coverUserId: Number(who.value), startsOn: from.value, endsOn: to.value, note: note.value.trim() || undefined });
+        toast('Backup set. They are notified.');
+        data = await get('/me/covers'); paint();
+      } catch (x) { toastError(x); } finally { stop(); }
+    });
+    return f;
+  }
+  paint();
+  return card;
 }

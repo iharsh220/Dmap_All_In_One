@@ -7,16 +7,17 @@ import { go, href } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
 
-const home = { path: '/', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
-const requests = (label = 'Requests') => ({ path: '/work-requests', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
-const tasks = { path: '/tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
-const profile = { path: '/profile', icon: 'user', label: 'Profile' };
+const home = { path: '/', area: 'home', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
+const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'projects', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
+const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
+const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
+const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile' };
 const NAV = {
-  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, profile],
-  artist: [home, tasks, requests(), profile],
-  manager: [home, requests(), tasks, profile],
-  admin: [home, requests(), tasks, profile],
-  viewer: [home, requests(), tasks, profile],
+  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile],
+  artist: [home, tasks, requests(), team, profile],
+  manager: [home, requests(), tasks, team, profile],
+  admin: [home, requests(), tasks, team, profile],
+  viewer: [home, requests(), tasks, team, profile],
 };
 
 let frame = null;
@@ -34,7 +35,7 @@ export function shell() {
   const mkCount = () => h('span.count.hidden');
   const sideNav = h('ul.nav', items.map((it) => {
     const c = mkCount();
-    const a = h('a', { href: href(it.path), title: it.label }, icon(it.icon), h('span', it.label), c);
+    const a = h('a', { href: href(it.path), title: it.label, 'data-area': it.area }, h('i.nav-ico', icon(it.icon)), h('span', it.label), c);
     navLinks.push({ a, it, c });
     return h('li', a);
   }));
@@ -43,7 +44,8 @@ export function shell() {
     : null;
   const sidebar = h('nav.sidebar', { 'aria-label': 'Main' },
     h('a.brand', { href: href('/'), style: { textDecoration: 'none' } }, h('div.brand-mark', 'D'), h('span', 'D-Map', h('small', 'Digilabs'))),
-    newBtn, sideNav, h('div.spacer'),
+    newBtn, h('div.nav-label', 'Workspace'), sideNav, h('div.spacer'),
+    h('div.side-user', h('div.avatar.sm', initials(me.name)), h('span', h('b', me.name), h('small', kind() === 'pmt' ? 'PMT' : kind() === 'manager' ? 'Manager' : kind() === 'artist' ? 'Creative team' : kind() === 'admin' ? 'Admin' : 'Member'))),
     h('button.btn.btn-ghost.collapse-btn', { type: 'button', 'aria-label': 'Collapse menu', onclick: () => {
       const on = !root.classList.contains('collapsed');
       root.classList.toggle('collapsed', on);
@@ -64,7 +66,7 @@ export function shell() {
   const topbar = h('header.topbar', title, h('div.grow'), bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.map((it) => {
     const c = mkCount();
-    const a = h('a', { href: href(it.path) }, icon(it.icon), it.label, c);
+    const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
     bottomLinks.push({ a, it, c });
     return a;
   }));

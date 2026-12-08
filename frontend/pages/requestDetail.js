@@ -2,14 +2,15 @@
 // files, comments and the timeline.
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
-import { href } from '../assets/js/core/router.js';
+import { href, go } from '../assets/js/core/router.js';
 import { can, kind } from '../assets/js/core/session.js';
-import { fmtDate, dueInfo, prio, modal, field, toast, refreshPage } from '../assets/js/core/ui.js';
+import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
-import { filesPanel } from '../components/files.js';
+import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
+import { deleteButton } from '../components/deleteButton.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -25,9 +26,22 @@ export default async function requestDetail({ el, params, title }) {
       h('div.crumb', h('a', { href: href('/work-requests') }, pmt ? 'Projects' : 'Requests'), icon('chevronRight'), h('span', wr.request_no || '')),
       h('h1', wr.title),
       h('div.row', statusBadge('work_request', wr.status), prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
-    pinButton('work-requests', wr, null)));
+    h('div.row', { style: { gap: '8px' } },
+      wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Edit & send again' : 'Edit') : null,
+      pinButton('work-requests', wr, null))));
 
-  el.append(actionBar({ entity: 'work_request', row: wr, workRequestId: wr.id, onDone: reload }));
+  if (wr.deferral) {
+    const why = { insufficient_details: 'More details needed', incorrect_request_type: 'Wrong type of work', other: 'Sent back' }[wr.deferral.reason] || 'Sent back';
+    el.append(h('div.warn-box', { style: { marginBottom: '16px' } }, icon('undo'),
+      h('div', { style: { flex: '1' } }, h('b', `${why} · ${wr.deferral.deferred_by_name || 'Creative manager'}`),
+        wr.deferral.message ? h('div', { style: { marginTop: '4px' } }, `“${wr.deferral.message}”`) : null,
+        wr.can_edit ? h('div.small', { style: { marginTop: '6px' } }, 'Fix the details with “Edit & send again”.') : null)));
+  }
+
+  if (wr.view_only) {
+    el.append(h('div.view-only', icon('eye'), h('div', h('b', `View only · ${wr.requester_name || 'a colleague'}'s project`),
+      h('div.small', 'You can see everything and write a comment (the manager and the team see it). To do anything else, they have to hand it over to you (Profile → Leave backup).'))));
+  } else el.append(actionBar({ entity: 'work_request', row: wr, workRequestId: wr.id, onDone: reload }));
 
   // left column
   const details = h('div.card',
@@ -36,34 +50,200 @@ export default async function requestDetail({ el, params, title }) {
       h('dl.kv',
         kv('Kind of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand),
         kv('Requested by', wr.requester_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
+        kv('How planned', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         kv('Needed by', wr.due_date ? fmtDate(wr.due_date) : null), kv('Raised on', fmtDate(wr.requested_at || wr.created_at)),
         kv('Manager', wr.managers && wr.managers.length ? wr.managers.map((m) => m.name).join(', ') : null)),
-      h('div', h('div.label', { style: { marginBottom: '6px' } }, 'What is needed'), h('div.prose', wr.description || '—')),
+      h('div', h('div.label', { style: { marginBottom: '6px' } }, 'About the project'), h('div.prose', wr.description || '—')),
+      chips('Where it will be published', wr.brief && wr.brief.output_devices),
+      chips('Target audience', wr.brief && wr.brief.target_audience),
       wr.remarks ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Remarks'), h('div.prose', wr.remarks)) : null,
       wr.cancel_reason ? h('div.warn-box', icon('info'), h('div', h('b', 'Reason: '), wr.cancel_reason)) : null));
 
   const canMakeTask = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status);
-  const tasksCard = h('div.card',
-    h('div.card-head', h('h2', `Tasks (${wr.tasks.length})`),
-      canMakeTask ? h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task') : null),
-    wr.tasks.length ? h('div', wr.tasks.map((t) => h('a.item-card', { href: href(`/tasks/${t.id}`) },
-      h('div.top', h('div.t', t.title, h('div.small.light', { style: { fontWeight: 500 } }, `${t.task_no} · R${t.current_revision_no}`))),
-      h('div.meta', statusBadge('task', t.status), t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Not assigned'),
-        t.deadline ? h('span', fmtDate(t.deadline)) : null))))
-      : h('div.empty', { style: { padding: '24px' } }, h('p', canMakeTask ? 'No tasks yet. Add the first task and assign an artist.' : 'No tasks yet.')));
-
+  const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
+  const act = pmt && !wr.view_only; // approve here only on my own (or handed over) project
   const comments = commentsPanel(`/work-requests/${wr.id}`);
-  const left = h('div.stack', details, tasksCard, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el)));
+  const left = h('div.stack', details, live.length ? progressCard(live, wr.changes || [], pmt) : null,
+    workArea(wr, { pmt, act, reload, canMakeTask }),
+    h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el)));
 
   // right column
-  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload'), purpose: pmt ? 'pmt_upload' : undefined });
+  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined });
   const right = h('div.stack',
     h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
     h('div.card', h('div.card-head', h('h2', 'Timeline')), h('div.card-body', timeline('work_request', wr.history))));
 
   el.append(h('div.grid-2', left, right));
+  const delBtn = deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
+  if (delBtn) el.append(h('div.danger-zone', delBtn));
 }
 
+// progress: how much of the project is done (cancelled work left out)
+function progressCard(live, changes, pmt) {
+  const done = live.filter((t) => t.status === 'COMPLETED').length;
+  const waiting = live.filter((t) => t.status === 'PMT_REVIEW').length;
+  const running = changes.filter((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status)).length;
+  const pct = Math.round((done / live.length) * 100);
+  return h('div.card.progress-card', h('div.card-body',
+    h('div.pg-top', h('b', `${pct}% done`), h('span.small.muted', `${done} of ${live.length} task${live.length > 1 ? 's' : ''} finished`)),
+    h('div.pg-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Project progress' },
+      h('span', { style: { width: `${pct}%` } })),
+    h('div.row.pg-chips', { style: { gap: '6px', flexWrap: 'wrap' } },
+      waiting ? h('span.mchip.c-green', pmt ? `${waiting} waiting for your approval` : `${waiting} with the PMT`) : null,
+      running ? h('span.mchip.c-change', `${running} change${running > 1 ? 's' : ''} running`) : null,
+      live.length - done - waiting > 0 ? h('span.mchip.c-task', `${live.length - done - waiting} in work`) : null)));
+}
+
+// who has to act now, in plain words (PMT never sees artist names)
+function waitingOn(status, pmt) {
+  if (status === 'PMT_REVIEW') return pmt ? 'Waiting for your approval' : 'Waiting for PMT approval';
+  if (status === 'MANAGER_REVIEW') return 'Manager is checking the work';
+  if (['CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'UNASSIGNED'].includes(status)) return 'Manager to accept / assign';
+  if (['ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REWORK'].includes(status)) return 'Creative team is working';
+  if (status === 'ON_HOLD') return 'On hold';
+  if (status === 'COMPLETED') return 'Approved';
+  if (status === 'CANCELLED') return 'Cancelled';
+  return '';
+}
+
+/*
+ * user 2026-12-08: the project holds three tabs. Tasks = every task (the first work, always listed, even after
+ * changes came). Changes = every change round (what was asked, by whom, deadline, who acts now). Output = the
+ * work per task and per round; the PMT approves or asks for changes there.
+ */
+function workArea(wr, { pmt, act, reload, canMakeTask }) {
+  const changes = wr.changes || [];
+  const byId = new Map(wr.tasks.map((t) => [t.id, t]));
+  const tabs = [
+    { id: 'task', label: 'Tasks', sub: 'The work asked', n: wr.tasks.length,
+      dot: act && wr.tasks.some((t) => t.status === 'PMT_REVIEW' && t.current_revision_no === 1) },
+    { id: 'change', label: 'Changes', sub: 'Changes asked later', n: changes.length,
+      dot: act && changes.some((c) => c.current && c.status === 'PMT_REVIEW') },
+    { id: 'out', label: 'Output', sub: pmt ? 'Shared with you' : 'Delivered work', n: '…', dot: false },
+  ];
+  let active = changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
+  const body = h('div.pj-body');
+  const head = h('div.pj-head');
+  const btns = tabs.map((t) => {
+    const n = h('b.wt-n', String(t.n));
+    const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.id === 'out' ? 'req' : t.id}`, 'aria-selected': String(t.id === active) },
+      n, h('span.wt-l', t.label, t.dot ? h('span.pj-dot', { title: 'Waiting for you' }) : null), h('span.wt-s', t.sub));
+    b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
+    b._n = n;
+    return b;
+  });
+  const out = outputPane(wr, { pmt, act, reload, byId, changes, onCount: (k) => { btns[2]._n.textContent = String(k); } });
+  function show() {
+    head.replaceChildren(...(active === 'task' && canMakeTask
+      ? [h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task')] : []));
+    if (active === 'task') {
+      body.replaceChildren(wr.tasks.length ? h('div', wr.tasks.map((t) => taskRow(t, changes, act, pmt, reload)))
+        : h('div.empty', { style: { padding: '20px' } }, h('p', canMakeTask ? 'No tasks yet. Add the first task and assign an artist.' : 'No tasks yet.')));
+    } else if (active === 'change') {
+      body.replaceChildren(changes.length ? h('div', changes.map((c) => changeRow(c, byId.get(c.task_id), act, pmt, reload)))
+        : h('div.empty', { style: { padding: '20px' } }, h('p', 'No changes asked on this project.')));
+    } else body.replaceChildren(out);
+  }
+  show();
+  return h('div.card.pj-card', h('div.card-body',
+    h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Project work' }, btns), head, body));
+}
+
+const openTask = (id) => () => go(`/tasks/${id}`);
+function rowShell(cls, id, kids) {
+  const open = openTask(id);
+  return h(`div.item-card.${cls}`, { role: 'link', tabindex: '0', onclick: open,
+    onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } }, ...kids);
+}
+const reviewButtons = (t, reload, label = 'Approve') => h('div.row.wl-act', { style: { gap: '8px' }, onclick: (e) => e.stopPropagation() },
+  h('button.btn.btn-sm.btn-success', { type: 'button', onclick: (e) => approve(e.currentTarget, t, reload) }, icon('check'), label),
+  h('a.btn.btn-sm.btn-secondary', { href: href(`/tasks/${t.id}`) }, 'See work / ask for changes'));
+
+// a task: always listed; once changes came, it says so (the changes live in the Changes tab)
+function taskRow(t, changes, act, pmt, reload) {
+  const mine = changes.filter((c) => c.task_id === t.id);
+  const running = mine.find((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status));
+  const firstRoundWaits = t.status === 'PMT_REVIEW' && t.current_revision_no === 1;
+  const state = mine.length ? (running ? `Change ${running.revision_no - 1} running` : `${mine.length} change${mine.length > 1 ? 's' : ''} done`) : null;
+  return rowShell(`k-task${act && firstRoundWaits ? '.wl-mine' : ''}`, t.id, [
+    h('div.top', h('div.t', h('a', { href: href(`/tasks/${t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
+      h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
+      act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
+    h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
+      t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Not assigned'),
+      t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline)) : null,
+      state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
+      !mine.length && t.status !== 'CANCELLED' ? h('span.light', waitingOn(t.status, pmt)) : null),
+    act && firstRoundWaits ? reviewButtons(t, reload) : null]);
+}
+
+// a change round: what was asked, by whom, deadline, where it is now
+function changeRow(c, t, act, pmt, reload) {
+  const waits = c.current && c.status === 'PMT_REVIEW';
+  return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, c.task_id, [
+    h('div.top', h('div.t', h('a', { href: href(`/tasks/${c.task_id}`), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
+      h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
+      act && waits ? h('span.badge.b-green', 'Waiting for you') : null),
+    h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
+    h('div.meta', statusBadge('task', c.status),
+      h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
+      c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
+      h('span.light', waitingOn(c.status, pmt))),
+    act && waits && t ? reviewButtons(t, reload, 'Approve change') : null]);
+}
+
+async function approve(btn, t, reload) {
+  if (!(await confirmBox('Approve this work?', `“${t.title}” will be marked final. You can still ask for changes later (reopen).`, { okLabel: 'Approve', kind: 'success' }))) return;
+  const stop = busy(btn);
+  try { await post(`/tasks/${t.id}/transitions/pmt_approve`, { rowVersion: t.row_version }); toast('Approved'); await reload(); }
+  catch (e) { toastError(e); } finally { stop(); }
+}
+
+// Output: per task, per round (first work, Change 1, Change 2 ...). PMT: only what the manager shared.
+function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
+  const body = h('div', h('div.center', h('div.spinner')));
+  const roundOf = new Map(changes.map((c) => [c.revision_id, c]));
+  get(`/work-requests/${wr.id}/attachments`).then(({ items }) => {
+    const files = items.filter((f) => f.task_id && (pmt ? f.shared_with_pmt : (f.submission_id || f.shared_with_pmt)));
+    onCount(files.length);
+    clear(body);
+    if (!files.length) {
+      body.append(h('p.small.muted', { style: { textAlign: 'center', padding: '16px' } },
+        pmt ? 'Nothing shared with you yet. The manager shares the final work here.' : 'No work delivered yet.'));
+      return;
+    }
+    const tasks = new Map();
+    for (const f of files) {
+      const c = roundOf.get(f.revision_id);
+      const key = c ? `c${c.id}` : 'first';
+      if (!tasks.has(f.task_id)) tasks.set(f.task_id, new Map());
+      const rounds = tasks.get(f.task_id);
+      if (!rounds.has(key)) rounds.set(key, { c, files: [] });
+      rounds.get(key).files.push(f);
+    }
+    for (const [taskId, rounds] of tasks) {
+      const t = byId.get(taskId);
+      const grp = h('div.out-group', h('div.out-head', h('span.kind-mark.km-task'), h('b', t ? t.title : 'Task'), t ? h('span.small.light', ` ${t.task_no}`) : null));
+      const order = [...rounds.values()].sort((x, y) => (x.c ? x.c.revision_no : 1) - (y.c ? y.c.revision_no : 1));
+      for (const r of order) {
+        const current = t && (r.c ? r.c.current : t.current_revision_no === 1);
+        const waits = current && t.status === 'PMT_REVIEW';
+        grp.append(h(`div.out-round.${r.c ? 'or-change' : 'or-task'}`,
+          h('div.or-head', h(`span.kind-mark.km-${r.c ? 'change' : 'task'}`), h('b', r.c ? `Change ${r.c.revision_no - 1}` : 'First work'),
+            r.c ? h('span.small.muted', ` “${r.c.reason}”`) : null,
+            h('span.grow'), current && t ? statusBadge('task', t.status) : h('span.badge.plain', 'Earlier round')),
+          h('div.files', r.files.map(fileRow)),
+          act && waits ? reviewButtons(t, reload, r.c ? 'Approve change' : 'Approve') : null));
+      }
+      body.append(grp);
+    }
+  }).catch((e) => { onCount(0); clear(body).append(errorBox(e)); });
+  return body;
+}
+
+const chips = (label, list) => (list && list.length
+  ? h('div', h('div.label', { style: { marginBottom: '6px' } }, label), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, list.map((x) => h('span.badge.plain.b-indigo', x))))
+  : null);
 const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
 
 async function newTask(wr, done) {

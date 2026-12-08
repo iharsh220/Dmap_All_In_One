@@ -160,8 +160,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('access works after change', r.status === 200, r.body);
 
     console.log('\n-- work request');
+    const FAR = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10); // far enough for every "how planned"
     const wrBody = { title: 'Diwali campaign banner', description: 'Need 3 sizes', requestTypeId: rtd.request_type_id,
-      requesterDivisionId: reqDiv.id, priority: 'high', dueDate: '2026-12-31' };
+      requesterDivisionId: reqDiv.id, priority: 'high', dueDate: FAR };
     r = await call('POST', '/work-requests', { token: T.art, body: wrBody });
     ok('artist cannot raise a request (403)', r.status === 403, r.body);
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, requesterDivisionId: handling } });
@@ -173,6 +174,29 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const wr = r.body;
     const [n1] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'WORK_REQUEST.CREATED'", [U.mgr]);
     ok('handling division manager notified (notification + outbox)', n1.n === 1, n1);
+    {
+      // "How planned" sets the earliest needed-by date (user 2026-12-08): 7 / 5 / 3 / 2 working days, Mon-Fri
+      const lt = await call('GET', '/reference/lead-times', { token: T.pmt });
+      const byP = Object.fromEntries(((lt.body && lt.body.items) || []).map((x) => [x.priority, x]));
+      const wd = (d) => { const x = new Date(`${d}T00:00:00Z`).getUTCDay(); return x !== 0 && x !== 6; };
+      ok('lead times: Visionary 7, Well-timed 5, Rushed 3, Delayed 2, earliest on a weekday, holiday note',
+        lt.status === 200 && byP.low.days === 7 && byP.medium.days === 5 && byP.high.days === 3 && byP.critical.days === 2
+        && Object.values(byP).every((x) => wd(x.earliest) && x.earliest > lt.body.today) && byP.low.earliest > byP.critical.earliest && /holiday/i.test(lt.body.note), lt.body);
+      const dayBefore = (d) => new Date(Date.parse(`${d}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Too soon', priority: 'high', dueDate: dayBefore(byP.high.earliest) } });
+      ok('Rushed request with a date before the earliest -> 400 (says the earliest date)', x.status === 400 && JSON.stringify(x.body).includes(byP.high.earliest), x.body);
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Auto date', priority: 'low', dueDate: undefined } });
+      const [ad] = await q("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM work_requests WHERE id = ?", [x.body.id]);
+      ok('no date given -> needed-by = earliest for Visionary (7 working days)', x.status === 201 && ad && ad.d === byP.low.earliest, { st: x.status, ad });
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Exact earliest', priority: 'critical', dueDate: byP.critical.earliest } });
+      ok('the earliest date itself is fine (Delayed, 2 working days)', x.status === 201, x.body);
+      const ex = x.body;
+      x = await call('PUT', `/work-requests/${ex.id}`, { token: T.pmt, body: { priority: 'low' } });
+      ok('edit: switch to Visionary keeps a date that is now too early -> 400', x.status === 400, x.body);
+      x = await call('PUT', `/work-requests/${ex.id}`, { token: T.pmt, body: { priority: 'low', dueDate: byP.low.earliest } });
+      ok('edit: Visionary with a later date -> OK', x.status === 200, x.body);
+      await root.query("UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE title IN ('Auto date', 'Exact earliest')"); // keep later counts as they were
+    }
     r = await call('POST', `/work-requests/${wr.id}/transitions/accept`, { token: T.other, body: { rowVersion: 1 } });
     ok('manager of another division cannot accept (403)', r.status === 403, r.body);
     r = await call('POST', `/work-requests/${wr.id}/transitions/accept`, { token: T.mgr, body: { rowVersion: 7 } });
@@ -225,10 +249,81 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await act('mgr', 'manager_reject'); ok('manager reject without reason -> 400', r.status === 400, r.body);
     r = await act('mgr', 'manager_reject', { reason: 'Logo too small' }); ok('manager rejects -> MANAGER_REWORK', r.body.to === 'MANAGER_REWORK', r.body);
     r = await act('art', 'submit', { comment: 'Bigger logo' }); ok('rework submit -> R1.S2', r.body.versionLabel === 'R1.S2', r.body);
+    {
+      // flow rule (user 2026-12-08): PMT -> manager -> artist -> manager -> PMT
+      const pv = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
+      ok('flow: before the manager forwards it the PMT sees no submitted work, no rework note',
+        pv.status === 200 && pv.body.submissions.length === 0 && !pv.body.decisions.some((d) => d.decision === 'rejected')
+        && !pv.body.history.some((x) => x.transition_code === 'manager_reject' && x.reason), { subs: pv.body.submissions, dec: pv.body.decisions });
+      const mv = await call('GET', `/tasks/${task.id}`, { token: T.mgr });
+      ok('...the manager sees both submissions and the rework note', mv.body.submissions.length === 2
+        && mv.body.history.some((x) => x.transition_code === 'manager_reject' && x.reason === 'Logo too small'), mv.body.submissions.length);
+      const [n0] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'COMMENT.CREATED'", [U.pmt]);
+      const ac = await call('POST', `/tasks/${task.id}/comments`, { token: T.art, body: { body: 'Question about the logo size', visibility: 'all_parties' } });
+      ok('flow: an artist comment is always internal (even when all_parties is asked)', ac.status === 201 && ac.body.visibility === 'internal', ac.body);
+      const pc2 = await call('GET', `/tasks/${task.id}/comments`, { token: T.pmt });
+      const [n1c] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'COMMENT.CREATED'", [U.pmt]);
+      ok('...the PMT neither sees it nor is told', pc2.status === 200 && !JSON.stringify(pc2.body).includes('logo size') && n1c.n === n0.n, { n0, n1c });
+      const mc = await call('GET', `/tasks/${task.id}/comments`, { token: T.mgr });
+      ok('...the manager sees it', JSON.stringify(mc.body).includes('logo size'), mc.body.items && mc.body.items.length);
+      const lc = await call('GET', `/tasks/${task.id}/comments`, { token: T.art });
+      ok('...and the artist is told it stays in the team (internalOnly)', lc.body.internalOnly === true, lc.body.internalOnly);
+    }
     r = await act('mgr', 'manager_approve'); ok('manager approves -> PMT_REVIEW', r.body.to === 'PMT_REVIEW', r.body);
+    {
+      const pv = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
+      ok('flow: after forwarding the PMT sees only the approved version (R1.S2), not the sent-back one',
+        pv.body.submissions.length === 1 && pv.body.submissions[0].version_label === 'R1.S2', pv.body.submissions);
+    }
+    {
+      // PMT never sees which artist works on the project (user 2026-12-08): not in the task, the list, the request or the files
+      const [[an]] = await root.query('SELECT name FROM users WHERE id = ?', [U.art]);
+      const pt = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
+      const pl = await call('GET', '/tasks?limit=100', { token: T.pmt });
+      const pw = await call('GET', `/work-requests/${wr.id}`, { token: T.pmt });
+      const pc = await call('GET', `/tasks/${task.id}/comments`, { token: T.pmt });
+      // look at every person field (the name "art" is also part of words like "start", so no plain text search)
+      const PEOPLE = ['assignee_name', 'submitted_by_name', 'actor_name', 'uploaded_by_name', 'name', 'assignee_user_id', 'submitted_by', 'actor_user_id', 'uploaded_by', 'id'];
+      const seen = [];
+      const walk = (o, key) => { if (Array.isArray(o)) o.forEach((x) => walk(x, key)); else if (o && typeof o === 'object') Object.entries(o).forEach(([k, v]) => walk(v, k));
+        else if (PEOPLE.includes(key) && (o === an.name || (key !== 'id' && o === U.art))) seen.push(`${key}=${o}`); };
+      const leak = [pt, pl, pw, pc].filter((x) => { seen.length = 0; walk(x.body, ''); return seen.length > 0; });
+      ok('PMT: no artist name / id in task, task list, request, comments', pt.status === 200 && pl.status === 200 && pw.status === 200 && leak.length === 0,
+        leak.map((x) => JSON.stringify(x.body).slice(0, 120)));
+      ok('PMT sees "Creative team" instead', pt.body.submissions.every((x) => x.submitted_by_name === 'Creative team')
+        && pl.body.items.filter((x) => x.id === task.id).every((x) => x.assignee_name === 'Creative team'), pl.body.items && pl.body.items[0]);
+      const mt = await call('GET', `/tasks/${task.id}`, { token: T.mgr });
+      ok('manager still sees the artist name', JSON.stringify(mt.body).includes(an.name), mt.body.assignments);
+    }
     r = await act('pmt', 'pmt_request_changes'); ok('PMT changes without reason -> 400', r.status === 400, r.body);
     r = await act('pmt', 'pmt_request_changes', { reason: 'Change tagline', deadline: '2026-12-28' });
     ok('PMT requests changes -> CHANGES_REQUESTED, revision 2 + CR number', r.body.to === 'CHANGES_REQUESTED' && r.body.revisionNo === 2 && /^CR-/.test(r.body.changeNo), r.body);
+    {
+      // Tasks vs Changes (user 2026-12-08): once changes are asked, the task moves to the "change" list
+      const ch = await call('GET', '/tasks?kind=change', { token: T.mgr });
+      const tk = await call('GET', '/tasks?kind=task', { token: T.mgr });
+      const all = await call('GET', '/tasks', { token: T.mgr });
+      ok('kind=change lists it (kind "change"), kind=task does not',
+        ch.body.items.some((x) => x.id === task.id && x.kind === 'change') && !tk.body.items.some((x) => x.id === task.id), ch.body);
+      ok('every list returns per-kind counts that add up',
+        all.body.kinds && all.body.kinds.task + all.body.kinds.change === all.body.total && ch.body.kinds.change === ch.body.total, all.body.kinds);
+      ok('kind lists never mix', ch.body.items.every((x) => x.kind === 'change') && tk.body.items.every((x) => x.kind === 'task'));
+      const td = await call('GET', `/tasks/${task.id}`, { token: T.mgr });
+      ok('task detail says kind "change"', td.body.kind === 'change', td.body.kind);
+      const wrd = await call('GET', `/work-requests/${wr.id}`, { token: T.pmt });
+      const wt = (wrd.body.tasks || []).find((x) => x.id === task.id) || {};
+      ok('project page: its tasks carry kind (this one "change") + row_version', wt.kind === 'change' && wt.row_version > 0 && 'completed_at' in wt, wt);
+      const wc = (wrd.body.changes || []).find((x) => x.task_id === task.id) || {};
+      ok('project page: the change round is listed apart (reason, round 2, current, by whom) and the task stays in tasks with changes_count',
+        wc.reason === 'Change tagline' && wc.revision_no === 2 && wc.current === true && wc.requested_by_name && /^CR-/.test(wc.change_no)
+        && wt.changes_count === 1, { wc, cc: wt.changes_count });
+      const cr0 = (td.body.changes || [])[0] || {};
+      ok('task detail lists the change: who asked, reason, deadline, current round, files array',
+        cr0.current === true && cr0.reason === 'Change tagline' && cr0.requested_by_name && cr0.deadline === '2026-12-28' && /^CR-/.test(cr0.change_no)
+        && Array.isArray(cr0.files) && Array.isArray(cr0.types), cr0);
+      const turn = await call('GET', '/tasks?kind=change&turn=mine', { token: T.mgr });
+      ok('changeTurn counts the change waiting for the manager', turn.body.kinds.changeTurn >= 1 && turn.body.items.some((x) => x.id === task.id), turn.body.kinds);
+    }
     r = await act('mgr', 'accept_change'); ok('manager accepts change -> CHANGE_ACCEPTED', r.body.to === 'CHANGE_ACCEPTED', r.body);
     r = await act('mgr', 'assign_change', { assigneeUserId: U.art2 }); ok('change assigned to another artist -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
     T.art = T.art2;
@@ -244,8 +339,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
     console.log('\n-- read APIs + history');
     r = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
-    ok('task detail: 2 revisions, 3 submissions, 5 decisions', r.status === 200 && r.body.revisions.length === 2 && r.body.submissions.length === 3 && r.body.decisions.length === 5,
+    ok('task detail (PMT): 2 revisions, only the 2 forwarded submissions, 4 decisions (no manager rework)', r.status === 200 && r.body.revisions.length === 2 && r.body.submissions.length === 2 && r.body.decisions.length === 4,
       r.body && { rev: r.body.revisions && r.body.revisions.length, sub: r.body.submissions && r.body.submissions.length, dec: r.body.decisions && r.body.decisions.length });
+    { const m = await call('GET', `/tasks/${task.id}`, { token: T.mgr });
+      ok('task detail (manager): 3 submissions, 5 decisions', m.body.submissions.length === 3 && m.body.decisions.length === 5, { sub: m.body.submissions.length, dec: m.body.decisions.length }); }
     ok('task history has every step', r.body.history.length >= 13, r.body.history && r.body.history.map((h) => h.transition_code));
     r = await call('GET', '/tasks', { token: T.art2 });
     ok('artist list shows only own tasks', r.status === 200 && r.body.items.length === 1 && r.body.items[0].id === task.id, r.body);
@@ -269,7 +366,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('PMT comments on the request', r.status === 201 && r.body.visibility === 'all_parties', r.body);
     const c1 = r.body;
     const [cn] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'COMMENT.CREATED' AND recipient_user_id = ?", [U.mgr]);
-    ok('manager notified about the comment', cn.n === 1, cn);
+    ok('manager notified about the comment (2 = this one + the artist question earlier)', cn.n === 2, cn);
     r = await call('POST', `/work-requests/${wr.id}/comments`, { token: T.pmt, body: { body: 'secret', visibility: 'internal' } });
     ok('PMT cannot post internal comments (403)', r.status === 403, r.body);
     r = await call('POST', `/tasks/${task.id}/comments`, { token: T.art2, body: { body: 'Client logo is low-res', visibility: 'internal' } });
@@ -282,7 +379,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', `/tasks/${task.id}/comments`, { token: T.pmt });
     ok('PMT sees task comments without the internal one', r.status === 200 && r.body.items.length === 1 && !r.body.items.some((c) => c.visibility === 'internal') && r.body.canPostInternal === false, r.body);
     r = await call('GET', `/tasks/${task.id}/comments`, { token: T.mgr });
-    ok('manager sees internal comments too', r.status === 200 && r.body.items.length === 2 && r.body.canModerate === true, r.body);
+    ok('manager sees internal comments too (incl. the artist question)', r.status === 200 && r.body.items.length === 3 && r.body.canModerate === true, r.body);
     r = await call('GET', `/tasks/${task.id}/comments`, { token: T.art3 });
     ok('artist not on the task cannot read its comments (403)', r.status === 403, r.body);
     r = await call('GET', `/work-requests/${wr.id}/comments`, { token: T.other });
@@ -356,6 +453,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       && dl.headers.get('x-content-type-options') === 'nosniff', { status: dl.status, cd: dl.headers.get('content-disposition') });
     const [dd] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.ATTACHMENT_DOWNLOADED' AND resource_id = ?", [String(png.id)]);
     ok('download logged (DATA.ATTACHMENT_DOWNLOADED)', dd.n === 1, dd);
+    {
+      // file preview in place (user 2026-12-08): ?inline=1 for safe types only, logged as a preview
+      const pv = await fetch(`${base}/attachments/${png.publicId}/download?inline=1`, { headers: { Authorization: `Bearer ${T.mgr}` } });
+      const pb = Buffer.from(await pv.arrayBuffer());
+      ok('preview: inline, image/png, same bytes, nosniff', pv.status === 200 && pb.equals(PNG) && /^inline;/.test(pv.headers.get('content-disposition'))
+        && pv.headers.get('content-type').startsWith('image/png') && pv.headers.get('x-content-type-options') === 'nosniff', { status: pv.status, cd: pv.headers.get('content-disposition') });
+      const [dp] = await q("SELECT access_type FROM data_access_logs WHERE event_code = 'DATA.ATTACHMENT_DOWNLOADED' AND resource_id = ? ORDER BY id DESC LIMIT 1", [String(png.id)]);
+      ok('preview logged with access_type "view" (download stays "download")', dp && dp.access_type === 'view', dp);
+    }
     r = await call('POST', `/attachments/${png.publicId}/share`, { token: T.art2 });
     ok('artist cannot share with PMT (403)', r.status === 403, r.body);
     r = await call('POST', `/attachments/${png.publicId}/share`, { token: T.mgr });
@@ -1395,12 +1501,58 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('assignees: an artist may not list them (403)', r.status === 403, r.body);
     r = await call('GET', `/work-requests/${pw.id}`, { token: T.pmt });
     ok('request detail has names (requester, type, divisions) + pinned flag', r.status === 200 && r.body.requester_name === 'pmt' && r.body.request_type
-      && r.body.handling_division && r.body.pinned === false && r.body.tasks[0].assignee_name === 'pinartist' && r.body.history[0].actor_name === 'pmt', r.body);
+      && r.body.handling_division && r.body.pinned === false && r.body.tasks[0].assignee_name === 'Creative team' && r.body.history[0].actor_name === 'pmt', r.body); // PMT: no artist names
     r = await call('GET', `/tasks/${pt.id}`, { token: T.pa });
     ok('task detail has names (task type, artist, request title)', r.status === 200 && r.body.task_type && r.body.request_title === 'Pin test request'
       && r.body.assignments[0].assignee_name === 'pinartist' && r.body.request_id === pw.id, r.body);
     r = await call('GET', '/reference/request-types', { token: T.pmt });
     ok('request types carry divisionIds + projectTypeIds', r.status === 200 && r.body.items.every((x) => Array.isArray(x.divisionIds) && Array.isArray(x.projectTypeIds)), r.body.items && r.body.items[0]);
+
+    console.log('\n-- request form like legacy: brief options, edit before accept, edit + send again');
+    r = await call('GET', '/reference/brief-options', { token: T.pmt });
+    const bo = r.body;
+    ok('brief options (legacy about_project): output devices + target audience', r.status === 200 && bo.output_devices.length > 0 && bo.target_audience.length > 0, r.body);
+    r = await call('GET', '/reference/request-types', { token: T.pmt });
+    ok('request / project types carry their description (shown under the dropdown)', r.status === 200 && r.body.items.every((x) => 'description' in x), r.body.items && r.body.items[0]);
+    const briefIn = { output_devices: [bo.output_devices[0], bo.output_devices[0]], target_audience: [bo.target_audience[0]] };
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Legacy form request', brand: 'Brandix', priority: 'low', brief: { output_devices: 'iPad' } } });
+    ok('bad brief -> 400', r.status === 400 && r.body.error.details.some((x) => x.includes('brief.output_devices')), r.body);
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Legacy form request', brand: 'Brandix', priority: 'low', brief: briefIn } });
+    const lf = r.body;
+    ok('create returns the team for the "Request submitted" screen (division, managers, ongoing works)', r.status === 201 && lf.team && lf.team.division
+      && lf.team.managers.some((m) => m.email === 'pinmgr@alembic.co.in') && lf.team.ongoingWorks >= 1, r.body);
+    r = await call('GET', `/work-requests/${lf.id}`, { token: T.pmt });
+    ok('detail: brief saved as object (duplicates removed), can_edit for the requester', r.status === 200 && r.body.brief.output_devices.length === 1
+      && r.body.brief.target_audience[0] === bo.target_audience[0] && r.body.can_edit === true, r.body.brief);
+    r = await call('GET', `/work-requests/${lf.id}`, { token: T.pm });
+    ok('manager sees it but cannot edit it', r.status === 200 && r.body.can_edit === false, r.body.can_edit);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pm, body: { title: 'Hijack' } });
+    ok('only the requester may edit (403)', r.status === 403, r.body);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { title: 'Legacy form request v2', priority: 'nope' } });
+    ok('bad priority on edit -> 400', r.status === 400, r.body);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { title: 'Legacy form request v2', brief: { output_devices: bo.output_devices.slice(0, 2), target_audience: [bo.target_audience[0]] }, rowVersion: 1 } });
+    ok('requester edits a REQUESTED request -> new row version + changed fields', r.status === 200 && r.body.rowVersion === 2
+      && r.body.changed.includes('title') && r.body.changed.includes('brief'), r.body);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { title: 'Old copy', rowVersion: 1 } });
+    ok('edit with an old row version -> 409', r.status === 409, r.body);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { title: 'Legacy form request v2' } });
+    ok('saving the same values changes nothing', r.status === 200 && r.body.changed.length === 0 && r.body.rowVersion === 2, r.body);
+    const [up] = await q("SELECT COUNT(*) n, MAX(JSON_LENGTH(changed_fields)) f FROM audit_logs WHERE event_code = 'WORK_REQUEST.UPDATED' AND work_request_id = ?", [lf.id]);
+    ok('WORK_REQUEST.UPDATED logged once with the changed fields', up.n === 1 && up.f === 2, up);
+    r = await call('POST', `/work-requests/${lf.id}/transitions/defer`, { token: T.pm, body: { rowVersion: 2, deferReason: 'insufficient_details', reason: 'Which sizes?' } });
+    ok('manager defers it', r.status === 200 && r.body.to === 'DEFERRED', r.body);
+    r = await call('GET', `/work-requests/${lf.id}`, { token: T.pmt });
+    ok('detail shows the open deferral (reason, note, who) to the PMT', r.body.deferral && r.body.deferral.reason === 'insufficient_details'
+      && r.body.deferral.message === 'Which sizes?' && r.body.deferral.deferred_by_name === 'pinmgr' && r.body.can_edit === true, r.body.deferral);
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { description: 'Need 3 sizes: 1080x1080, 1200x628 and 1080x1920 for the launch week', rowVersion: 3 } });
+    ok('PMT edits the deferred request', r.status === 200 && r.body.rowVersion === 4, r.body);
+    r = await call('POST', `/work-requests/${lf.id}/transitions/resubmit`, { token: T.pmt, body: { rowVersion: 4 } });
+    ok('...and sends it again -> REQUESTED', r.status === 200 && r.body.to === 'REQUESTED', r.body);
+    const [dfr] = await q('SELECT resubmitted_at, resubmission_count FROM work_request_deferrals WHERE work_request_id = ?', [lf.id]);
+    ok('deferral marked as resubmitted', dfr.resubmitted_at && dfr.resubmission_count === 1, dfr);
+    r = await call('POST', `/work-requests/${lf.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 5 } });
+    r = await call('PUT', `/work-requests/${lf.id}`, { token: T.pmt, body: { title: 'Too late' } });
+    ok('after the manager accepts, the request cannot be edited (422 NOT_EDITABLE)', r.status === 422 && r.body.error.code === 'NOT_EDITABLE', r.body);
 
     console.log('\n-- live updates (popups) + mark all read');
     r = await call('GET', '/me/updates', { token: T.pa });
@@ -1439,6 +1591,247 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [ul] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code < 400");
     const [ul4] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code >= 400");
     ok('successful /me/updates calls are not written to api_request_logs (failures are)', ul.n === 0 && ul4.n >= 1, { ul, ul4 });
+
+    console.log('\n-- cancel + take back a change (user 2026-12-08)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Cancel me' } });
+      const cw = x.body;
+      x = await call('POST', `/work-requests/${cw.id}/transitions/cancel`, { token: T.pm, body: { rowVersion: 1 } });
+      ok('manager cancels a project without reason -> 400', x.status === 400, x.body);
+      x = await call('POST', `/work-requests/${cw.id}/transitions/cancel`, { token: T.pm, body: { rowVersion: 1, reason: 'Brand on hold' } });
+      ok('manager may cancel a project (reason required) -> CANCELLED', x.status === 200 && x.body.to === 'CANCELLED', x.body);
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Take back test' } });
+      const tw = x.body;
+      x = await call('POST', `/work-requests/${tw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      ok('setup: manager accepts', x.status === 200, x.body);
+      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, assigneeUserId: PA, deadline: '2026-12-30' } });
+      const tk = x.body; let tv = 1;
+      ok('setup: task created', x.status === 201 && tk.id, x.body);
+      const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
+      await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'done' });
+      await ta(T.pm, 'manager_approve'); x = await ta(T.pmt, 'pmt_approve');
+      ok('setup: task completed', x.body.to === 'COMPLETED', x.body);
+      x = await ta(T.pmt, 'post_completion_change', { reason: 'One more size please' });
+      ok('PMT asks for changes after completion -> CHANGES_REQUESTED (reopened)', x.body.to === 'CHANGES_REQUESTED', x.body);
+      x = await ta(T.pmt, 'withdraw_change');
+      ok('take back without reason -> 400', x.status === 400, x.body);
+      x = await ta(T.pmt, 'withdraw_change', { reason: 'Not needed after all' });
+      const [tb] = await q('SELECT status, current_revision_no FROM tasks WHERE id = ?', [tk.id]);
+      const [tcr] = await q('SELECT status, cancel_reason FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [tk.id]);
+      ok('PMT takes the change back -> task COMPLETED again on round 1, change CANCELLED with the reason', x.status === 200 && tb.status === 'COMPLETED'
+        && tb.current_revision_no === 1 && tcr.status === 'CANCELLED' && tcr.cancel_reason === 'Not needed after all', { body: x.body, tb, tcr });
+      x = await ta(T.pmt, 'post_completion_change', { reason: 'Again' });
+      x = await ta(T.pm, 'cancel', { reason: 'Stopped' });
+      const [tcr2] = await q('SELECT status FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [tk.id]);
+      ok('manager cancels a task with an open change -> change CANCELLED too', x.status === 200 && tcr2.status === 'CANCELLED', { body: x.body, tcr2 });
+
+      // soft delete (user 2026-12-08): only project / task manager + admin, reason required, never a real DELETE
+      x = await call('DELETE', `/tasks/${tk.id}`, { token: T.pmt, body: { reason: 'x' } });
+      ok('PMT cannot delete a task (403)', x.status === 403, x.body);
+      x = await call('DELETE', `/tasks/${tk.id}`, { token: T.pa, body: { reason: 'x' } });
+      ok('artist cannot delete a task (403)', x.status === 403, x.body);
+      x = await call('DELETE', `/tasks/${tk.id}`, { token: T.pm });
+      ok('delete without reason -> 400', x.status === 400, x.body);
+      x = await call('DELETE', `/tasks/${tk.id}`, { token: T.pm, body: { reason: 'Duplicate task' } });
+      const [dt] = await q('SELECT deleted_at, deleted_by FROM tasks WHERE id = ?', [tk.id]);
+      const [dtl] = await q("SELECT reason FROM audit_logs WHERE event_code = 'TASK.DELETED' AND entity_id = ?", [tk.id]);
+      ok('manager soft-deletes the task: row kept with deleted_at / deleted_by, logged with the reason', x.status === 200 && dt && dt.deleted_at && dt.deleted_by && dtl && dtl.reason === 'Duplicate task', { body: x.body, dt, dtl });
+      x = await call('GET', `/tasks/${tk.id}`, { token: T.pm });
+      ok('a deleted task is gone from the app (404)', x.status === 404, x.body);
+      x = await call('DELETE', `/work-requests/${tw.id}`, { token: T.pmt, body: { reason: 'x' } });
+      ok('PMT cannot delete a project (403); PMT cancels instead', x.status === 403, x.body);
+      x = await call('DELETE', `/work-requests/${tw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+      const [dw] = await q('SELECT deleted_at FROM work_requests WHERE id = ?', [tw.id]);
+      ok('admin soft-deletes the project (row kept, deleted_at set)', x.status === 200 && dw && dw.deleted_at, { body: x.body, dw });
+      x = await call('GET', '/work-requests?limit=200', { token: T.pm });
+      ok('deleted project is not in the lists', x.status === 200 && !x.body.items.some((i) => i.id === tw.id), x.body.total);
+    }
+
+    console.log('\n-- leave cover: PMT backup (D-038)');
+    const [[thirdDiv]] = await root.query('SELECT id FROM divisions WHERE id NOT IN (?, ?) ORDER BY id LIMIT 1', [handling, reqDiv.id]);
+    const PA2 = await mk('pmtaway', 'PMT', 'division', reqDiv.id);
+    const PC = await mk('pmtcover', 'PMT', 'division', reqDiv.id); // backup = PMT of the SAME division (user 2026-12-08)
+    const PX = await mk('pmtfar', 'PMT', 'division', thirdDiv.id);   // PMT of another division: never a backup
+    const PC2 = await mk('pmtcover2', 'PMT', 'division', reqDiv.id); // 2nd backup at the same time (limit 2)
+    const PC3 = await mk('pmtcover3', 'PMT', 'division', reqDiv.id); // 3rd one -> COVER_LIMIT
+    T.pa2 = (await login('pmtaway')).body.token;
+    T.pc = (await login('pmtcover')).body.token;
+    r = await call('POST', '/work-requests', { token: T.pa2, body: { ...wrBody, title: 'Away PMT request' } });
+    const wav = r.body;
+    // same division: PMTs already see each other's requests (Q1 rule), but only the requester (or the backup) may edit / is told
+    r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
+    ok('before the cover: the colleague sees it (same division) but may not edit it', r.status === 200 && r.body.can_edit === false, r.body.can_edit);
+    ok('...and the page says view only', r.body.view_only === true, r.body.view_only);
+    r = await call('GET', `/work-requests/${wav.id}`, { token: (await login('pmtfar')).body.token });
+    ok('a PMT of another division cannot open it (403)', r.status === 403, r.body);
+    // user 2026-12-08: a teammate's project is view only until it is handed over
+    r = await call('PUT', `/work-requests/${wav.id}`, { token: T.pc, body: { title: 'Taken over?', rowVersion: 1 } });
+    ok('without a handover the colleague cannot edit it (403 / 422)', r.status === 403 || r.status === 422, r.body);
+    r = await call('POST', `/work-requests/${wav.id}/transitions/cancel`, { token: T.pc, body: { rowVersion: 1, reason: 'Not mine' } });
+    ok('...nor cancel it (403)', r.status === 403, r.body);
+    const [[wvx]] = await root.query('SELECT status, title FROM work_requests WHERE id = ?', [wav.id]);
+    ok('...and the project is unchanged', wvx.status === 'REQUESTED' && wvx.title === 'Away PMT request', wvx);
+    r = await call('POST', `/work-requests/${wav.id}/comments`, { token: T.pc, body: { body: 'Use the festive palette please' } });
+    ok('...but the colleague may comment on it', r.status === 201, r.body);
+    r = await call('GET', `/work-requests/${wav.id}/comments`, { token: T.pm });
+    ok('...and the manager sees that comment', r.status === 200 && JSON.stringify(r.body).includes('festive palette'), r.body);
+    r = await upload(`/work-requests/${wav.id}/attachments`, T.pc, 'colleague.pdf', PDF, { purpose: 'request_brief' });
+    ok('...but cannot upload a file (403)', r.status === 403, r.body);
+    r = await call('GET', '/me/cover-candidates', { token: T.pa2 });
+    ok('backup candidates: only PMTs of my own division, never myself', r.status === 200 && r.body.items.some((x) => x.id === PC)
+      && !r.body.items.some((x) => x.id === PA2 || x.id === PX) && r.body.items.every((x) => x.same_division === true), r.body.items && r.body.items.slice(0, 3));
+    const [[dtv]] = await root.query("SELECT DATE_FORMAT(DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), '%Y-%m-%d') AS d0, DATE_FORMAT(DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) + INTERVAL 2 DAY, '%Y-%m-%d') AS d2, DATE_FORMAT(DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) - INTERVAL 3 DAY, '%Y-%m-%d') AS dm3");
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PA2, startsOn: dtv.d0, endsOn: dtv.d2 } });
+    ok('own self as backup -> 400', r.status === 400, r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PX, startsOn: dtv.d0, endsOn: dtv.d2 } });
+    ok('PMT of another division as backup -> 400', r.status === 400, r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PC, startsOn: dtv.dm3, endsOn: dtv.dm3 } });
+    ok('dates in the past -> 400', r.status === 400, r.body);
+    r = await call('POST', '/me/covers', { token: T.pa, body: { coverUserId: PC, startsOn: dtv.d0, endsOn: dtv.d2 } });
+    ok('an artist cannot choose a leave backup (403)', r.status === 403, r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PC, startsOn: dtv.d0, endsOn: dtv.d2, note: 'On leave till Wednesday' } });
+    const cva = r.body;
+    ok('PMT chooses a backup for today..+2 days -> 201, active', r.status === 201 && cva.active === true && cva.cover_name === 'pmtcover', r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PC, startsOn: dtv.d2, endsOn: dtv.d2 } });
+    ok('same backup again on overlapping days -> 409 COVER_OVERLAP', r.status === 409 && r.body.error.code === 'COVER_OVERLAP', r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PC2, startsOn: dtv.d0, endsOn: dtv.d2 } });
+    const cvb = r.body;
+    ok('a 2nd backup for the same days is allowed (hand over to 2)', r.status === 201 && cvb.active === true, r.body);
+    r = await call('POST', '/me/covers', { token: T.pa2, body: { coverUserId: PC3, startsOn: dtv.d2, endsOn: dtv.d2 } });
+    ok('a 3rd backup on those days -> 409 COVER_LIMIT', r.status === 409 && r.body.error.code === 'COVER_LIMIT', r.body);
+    r = await call('GET', `/work-requests/${wav.id}`, { token: (await login('pmtcover2')).body.token });
+    ok('the 2nd backup may edit it too', r.status === 200 && r.body.can_edit === true, r.body.can_edit);
+    r = await call('DELETE', `/me/covers/${cvb.id}`, { token: T.pa2 });
+    ok('2nd backup removed', r.status === 200, r.body);
+    const [cvn] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'ACCESS.COVER_SET'", [PC]);
+    const [cvl] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ACCESS.COVER_SET' AND entity_id = ?", [PC]);
+    ok('backup notified + ACCESS.COVER_SET logged', cvn.n === 1 && cvl.n === 1, { cvn, cvl });
+    r = await call('GET', '/me/covers', { token: T.pc });
+    ok('the backup sees it under "forMe"', r.status === 200 && r.body.forMe.length === 1 && r.body.forMe[0].absent_name === 'pmtaway', r.body);
+    r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
+    ok('during the cover the backup opens the absent PMT\'s request and may edit it', r.status === 200 && r.body.can_edit === true, r.body.can_edit);
+    ok('...and it is not view only for the backup', r.body.view_only === false, r.body.view_only);
+    r = await call('GET', '/work-requests?limit=100', { token: T.pc });
+    ok('...and it is in the backup\'s list', r.status === 200 && r.body.items.some((x) => x.id === wav.id), r.body.total);
+    const [[rva]] = await root.query('SELECT row_version FROM work_requests WHERE id = ?', [wav.id]);
+    r = await call('POST', `/work-requests/${wav.id}/transitions/defer`, { token: T.pm, body: { rowVersion: rva.row_version, deferReason: 'insufficient_details', reason: 'Sizes?' } });
+    const [dfn] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'WORK_REQUEST.DEFERRED' AND work_request_id = ?", [PC, wav.id]);
+    ok('manager defers it -> the backup is notified too', r.status === 200 && dfn.n === 1, { status: r.status, dfn });
+    r = await call('GET', '/work-requests?turn=mine', { token: T.pc });
+    ok('the deferred request is "waiting for me" for the backup', r.body.items.some((x) => x.id === wav.id && x.my_turn), r.body.items && r.body.items.map((x) => x.id));
+    r = await call('POST', `/work-requests/${wav.id}/transitions/resubmit`, { token: T.pc, body: { rowVersion: rva.row_version + 1 } });
+    const [rsa] = await q("SELECT actor_user_id, actor_scope_type, actor_scope_id, metadata FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'resubmit'", [wav.id]);
+    const rsm = rsa && (typeof rsa.metadata === 'string' ? JSON.parse(rsa.metadata) : rsa.metadata) || {};
+    ok('the backup sends it again; history: done by the backup ON BEHALF OF the absent PMT', r.status === 200 && rsa && rsa.actor_user_id === PC
+      && rsm.on_behalf_of && rsm.on_behalf_of.type === 'pmt_backup' && rsm.on_behalf_of.user_id === PA2 && rsm.on_behalf_of.name === 'pmtaway', { body: r.body, rsa });
+    const [rsl] = await q("SELECT metadata FROM audit_logs WHERE work_request_id = ? AND action = 'resubmit' ORDER BY id DESC LIMIT 1", [wav.id]);
+    const rslm = rsl && (typeof rsl.metadata === 'string' ? JSON.parse(rsl.metadata) : rsl.metadata) || {};
+    ok('audit log has the same on_behalf_of', rslm.on_behalf_of && rslm.on_behalf_of.user_id === PA2, rsl);
+    r = await call('GET', `/work-requests/${wav.id}`, { token: T.pa2 });
+    ok('request timeline returns on_behalf_of for that step', (r.body.history || []).some((x) => x.transition_code === 'resubmit' && x.on_behalf_of
+      && JSON.stringify(x.on_behalf_of).includes('pmtaway')), (r.body.history || []).slice(-1));
+    r = await call('DELETE', `/me/covers/${cva.id}`, { token: T.pc });
+    ok('the backup cannot remove the cover (403)', r.status === 403, r.body);
+    r = await call('DELETE', `/me/covers/${cva.id}`, { token: T.pa2 });
+    ok('the absent PMT removes the backup', r.status === 200 && r.body.removed, r.body);
+    r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
+    ok('after removal the backup rights are gone at once (no edit)', r.status === 200 && r.body.can_edit === false, r.body.can_edit);
+
+    console.log('\n-- leave cover: Creative Lead while the managers are on leave (D-038)');
+    const LD = await mk('leadcover', 'CREATIVE_LEAD', 'division', handling);
+    T.ld = (await login('leadcover')).body.token;
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'While managers are away' } });
+    const wlv = r.body;
+    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    ok('managers at work: the lead may accept (own right) but not reject a request (403)', r.status === 403, r.body);
+    const mgrsAway = await q(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles ro ON ro.id = g.role_id AND ro.code = 'MANAGER'
+                           WHERE g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL`, [handling]);
+    for (const m of mgrsAway.slice(1)) {
+      await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [m.user_id]);
+    }
+    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    ok('one manager still in: the lead still cannot (403)', r.status === 403, r.body);
+    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'WFH')`, [mgrsAway[0].user_id]);
+    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    ok('WFH is not leave: still 403', r.status === 403, r.body);
+    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [mgrsAway[0].user_id]);
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Arrives while all managers are away' } });
+    const wlv2 = r.body;
+    const [ldn] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'WORK_REQUEST.CREATED' AND work_request_id = ?", [LD, wlv2.id]);
+    ok('all managers on leave: the lead gets the "new request" notification', ldn.n === 1, ldn);
+    r = await call('GET', '/work-requests?turn=mine', { token: T.ld });
+    ok('...and the waiting requests are "waiting for me" for the lead', r.status === 200 && r.body.items.some((x) => x.id === wlv2.id && x.my_turn), r.body.total);
+    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    const [lda] = await q("SELECT actor_role_code, actor_scope_type, metadata FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'reject'", [wlv.id]);
+    ok('the lead rejects with the MANAGER rights of that division (logged as MANAGER@division)', r.status === 200 && lda && lda.actor_role_code === 'MANAGER', { body: r.body, lda });
+    const ldm = lda && (typeof lda.metadata === 'string' ? JSON.parse(lda.metadata) : lda.metadata) || {};
+    ok('...and the history says it was done for the managers on leave', ldm.on_behalf_of && ldm.on_behalf_of.type === 'manager_leave', lda);
+    r = await call('GET', '/team', { token: T.ld });
+    const ldg = r.body.groups && r.body.groups.find((g) => g.division.id === handling);
+    ok('team view of the lead marks the managers on leave', r.status === 200 && ldg && ldg.totals.onLeave >= mgrsAway.length
+      && ldg.members.filter((m) => m.roles.includes('MANAGER')).every((m) => m.on_leave), ldg && ldg.totals);
+    await root.query('UPDATE leaves SET deleted_at = UTC_TIMESTAMP(3) WHERE user_id IN (?) AND deleted_at IS NULL', [mgrsAway.map((m) => m.user_id)]);
+    r = await call('POST', `/work-requests/${wlv2.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    ok('managers back: the lead loses the manager rights at once (403)', r.status === 403, r.body);
+
+    console.log('\n-- profile + my team (D-039)');
+    r = await call('GET', '/team', { token: T.pm });
+    const tmg = r.body.groups && r.body.groups.find((g) => g.division.id === handling);
+    const pam = tmg && tmg.members.find((m) => m.id === PA);
+    ok('manager: team of the division with each member\'s workload (open tasks, review, changes, overdue)', r.status === 200 && tmg && tmg.side === 'creative'
+      && pam && pam.open_tasks >= 1 && 'in_review' in pam && 'changes' in pam && 'overdue' in pam && ['available', 'balanced', 'overloaded'].includes(pam.load), pam);
+    ok('...with totals (available / balanced / overloaded, open tasks)', tmg.totals.members === tmg.members.length && tmg.totals.openTasks >= 1, tmg.totals);
+    ok('admins are not team members', !tmg.members.some((m) => m.id === U.admin));
+    {
+      // admin sees every team and every project (user 2026-12-08)
+      const at = await call('GET', '/team', { token: T.admin });
+      ok('admin: My Team shows the teams of every division (creative + PMT side)', at.status === 200
+        && at.body.groups.some((g) => g.division.id === handling && g.side === 'creative') && at.body.groups.some((g) => g.division.id === reqDiv.id && g.side === 'requester')
+        && at.body.groups.every((g) => g.members.length > 0 || false), at.body.groups.map((g) => `${g.division.name}/${g.side}`));
+      const ap = await call('GET', '/team/projects?status=all&limit=200', { token: T.admin });
+      const [[wn]] = await root.query('SELECT COUNT(*) n FROM work_requests WHERE deleted_at IS NULL');
+      ok('admin: team projects = every project', ap.status === 200 && ap.body.total === Number(wn.n), { total: ap.body.total, wn });
+    }
+    {
+      // tasks (round 1) and changes (round 2+) counted apart, per member and per team (user 2026-12-08)
+      const [[cnt]] = await root.query(`SELECT SUM(t.current_revision_no <= 1) AS tk, SUM(t.current_revision_no > 1) AS ch FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
+         WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ('COMPLETED','CANCELLED')`, [PA]);
+      ok('member: tasks_running and changes_running apart, adding up to open tasks', pam.tasks_running === Number(cnt.tk || 0) && pam.changes_running === Number(cnt.ch || 0)
+        && pam.tasks_running + pam.changes_running === pam.open_tasks, { pam, cnt });
+      ok('team totals: tasksRunning + changesRunning', tmg.totals.tasksRunning + tmg.totals.changesRunning === tmg.totals.openTasks, tmg.totals);
+    }
+    {
+      // team projects (user 2026-12-08): manager -> projects the division works on; PMT -> projects raised from the division
+      const mp = await call('GET', '/team/projects?status=all&limit=200', { token: T.pm });
+      const [[mx]] = await root.query('SELECT COUNT(*) n FROM work_requests WHERE handling_division_id = ? AND deleted_at IS NULL', [handling]);
+      ok('manager: team projects = projects of the handling division, with task / change / done counts', mp.status === 200 && mp.body.total === Number(mx.n)
+        && mp.body.items.every((x) => 'tasks_running' in x && 'changes_running' in x && 'tasks_done' in x), { total: mp.body.total, mx });
+      const op = await call('GET', '/team/projects', { token: T.pm });
+      ok('default = open projects only', op.status === 200 && op.body.items.every((x) => !['COMPLETED', 'REJECTED', 'CANCELLED'].includes(x.status)), op.body.items.map((x) => x.status));
+      const pp = await call('GET', '/team/projects?status=all&limit=200', { token: T.pa2 });
+      const [[px]] = await root.query('SELECT COUNT(*) n FROM work_requests WHERE requester_division_id = ? AND deleted_at IS NULL', [reqDiv.id]);
+      ok('PMT: projects raised from the division', pp.status === 200 && pp.body.total === Number(px.n), { total: pp.body.total, px });
+      ok('PMT: no artist names in team projects', !JSON.stringify(pp.body).includes('assignee'));
+    }
+    r = await call('GET', '/team?q=pinart', { token: T.pm });
+    ok('search by name', r.body.groups.every((g) => g.members.every((m) => m.name.includes('pinart'))), r.body.groups.map((g) => g.members.length));
+    r = await call('GET', '/team', { token: T.pa2 });
+    const pmg = r.body.groups && r.body.groups[0];
+    ok('PMT: their division\'s PMTs with open projects', r.status === 200 && pmg.side === 'requester' && pmg.members.some((m) => m.id === PA2 && m.me && m.open_projects >= 1)
+      && pmg.members.every((m) => m.roles.includes('PMT')), pmg && pmg.members.map((m) => [m.name, m.open_projects]));
+    r = await call('GET', '/team', { token: T.pa });
+    ok('artist: sees their creative team', r.status === 200 && r.body.groups.some((g) => g.side === 'creative' && g.members.some((m) => m.id === LD)), r.body.groups && r.body.groups.length);
+    r = await call('GET', `/team/members/${PA}`, { token: T.pm });
+    ok('manager opens a member: their open tasks + workload', r.status === 200 && r.body.tasks.length >= 1 && r.body.open_tasks >= 1 && r.body.roles.length, r.body);
+    r = await call('GET', `/team/members/${PA}`, { token: T.other });
+    ok('a manager of another division cannot open that member (403)', r.status === 403, r.body);
+    r = await call('GET', `/team/members/${PA}`, { token: T.admin });
+    ok('admin may open anyone', r.status === 200, r.body);
+    r = await call('GET', `/team/members/${PA2}`, { token: T.pmt });
+    ok('PMT opens a PMT colleague: their open projects', r.status === 200 && r.body.projects.some((x) => x.id === wav.id), r.body.projects);
+    r = await call('GET', '/me/profile', { token: T.pa });
+    ok('profile: roles with division names, divisions, my managers, my workload', r.status === 200 && r.body.roles.some((x) => x.division)
+      && r.body.divisions.length && r.body.managers.some((m) => m.name === 'pinmgr') && r.body.workload.open_tasks >= 1, r.body);
 
     console.log('\n-- frontend served by the API process');
     const web = base.replace('/api', '');

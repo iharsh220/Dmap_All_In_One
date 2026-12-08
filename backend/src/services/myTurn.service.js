@@ -23,13 +23,15 @@ const scope = (user, perm, alias) => rbac.scopeFilter(user, perm, alias, { ignor
 
 // alias = work_requests alias
 async function workRequest(user, alias = 'wr') {
-  const [accept, create] = await Promise.all([scope(user, 'work_request.accept', alias), scope(user, 'task.create', alias)]);
+  const [accept, create, covered] = await Promise.all([scope(user, 'work_request.accept', alias), scope(user, 'task.create', alias),
+    rbac.coveredRequesters(user)]);
+  const mine = [user.id, ...covered]; // + the PMTs I am leave backup for (D-038)
   return {
-    sql: `(CASE WHEN ${alias}.status IN ('DRAFT','DEFERRED') THEN ${alias}.requester_user_id = ?
+    sql: `(CASE WHEN ${alias}.status IN ('DRAFT','DEFERRED') THEN ${alias}.requester_user_id IN (${mine.map(() => '?').join(',')})
                 WHEN ${alias}.status = 'REQUESTED' THEN ${accept.sql}
                 WHEN ${alias}.status = 'MANAGER_ACCEPTED' THEN ${create.sql}
                 ELSE 0 END)`,
-    params: [user.id, ...accept.params, ...create.params],
+    params: [...mine, ...accept.params, ...create.params],
   };
 }
 

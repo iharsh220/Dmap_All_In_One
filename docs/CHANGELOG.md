@@ -1,5 +1,89 @@
 # Changelog
 
+## 0.26.0 (2026-12-08): the flow rule on every screen
+- Rule (user's words): PMT raises the project -> manager -> manager assigns the artist -> artist works and sends it for approval -> manager reviews -> manager forwards to the PMT -> PMT approves or asks for changes. The PMT never assigns and never sees artists; the artist never talks to the PMT directly.
+- PMT sees an artist's work only after the manager approved and forwarded it: unreviewed and sent-back submissions are not sent to the PMT, nor the manager's rework note (decision + reason). Managers still see everything.
+- An artist's comment is always internal (manager + creative team), even if "all parties" is asked; the comment box tells the artist so. The manager passes things on to the PMT.
+- Fixed: the notification of an internal comment could reach the PMT's leave backup (only the requester was left out); now the whole PMT side is left out.
+- Checked, already right: every step notifies the right person (artist submit -> manager, manager approve -> PMT, PMT changes -> manager, manager accept -> PMT, assign -> artist); PMT has no assign rights; creative uploads are not shared with the PMT until the manager shares them.
+- Tests: API 600/600.
+
+## 0.25.0 (2026-12-08): new glass look
+- New look on every page (`frontend/assets/css/glass.css`, loaded after app.css; layout and rules unchanged): soft moving colour light behind the app, frosted glass cards with a light edge, gradient buttons with a light sweep, smooth page / list / tab / window animations.
+- Side panel: dark glass with a "Workspace" label, every menu item has its own colour chip (My work indigo, Projects violet, Tasks blue, My Team teal, Profile pink), glowing bar on the open page, your name + role at the bottom, turning logo ring. Phone bottom bar: the open item gets its colour pill.
+- One colour per area: projects violet, tasks blue, changes orange, approvals green (Approve buttons, "Waiting for you" rows glow softly). Progress bar shimmers.
+- Fixed: count badges were hidden when the side panel was made small.
+- Calm mode: with "reduce motion" set on the device, all moving parts stop. Phones use a lighter blur.
+- Chrome 1366 + 390 (manager, PMT: My work, Requests, Tasks, My Team, project, new request, small side panel): no errors, no sideways scroll.
+
+## 0.24.0 (2026-12-08): needed-by date from "how planned"
+- Request form: new **Needed by** date, filled by itself when "How planned" is chosen: Visionary 7, Well-timed 5, Rushed 3, Delayed 2 working days from today (Saturday + Sunday not counted, India date). Each card shows "N working days · from <date>". A later date may be picked, an earlier one is put back to the earliest. Note on the form: "If a holiday falls in between, the date can move later." (no holiday list yet).
+- API: `GET /reference/lead-times` -> `{ today, workingDays, note, items: [{ priority, label, days, earliest }] }`. `POST /work-requests` without `dueDate` gets the earliest date; a `dueDate` before it -> 400 with the earliest date in the message. `PUT /work-requests/:id`: same check when priority or dueDate change.
+- Team project rule: colleague without handover = view + comment only (no upload).
+- Tests: API 592/592 (test dates no longer fixed: today + 60 days). Chrome 1366 + 390: dates per card right, earlier date blocked, later date kept, no errors.
+
+## 0.23.0 (2026-12-08): project tabs, view only until handed over, 2 backups
+- Project page: tabs **Tasks | Changes | Output** (count on each, red dot when something waits for you). Tasks = every task, always (fix: a task with changes used to vanish from the Tasks list); a task with changes says "Sent back for changes" / "Approved, then changes asked" + "Change N running". Changes = every change round: what was asked, by whom, when, deadline, status, who acts now. Output = work per task and per round (first work, Change 1 ...); PMT approves / asks for changes right there. API: `GET /work-requests/:id` returns `changes[]` and tasks `changes_count`.
+- Team projects are **view only** until handed over: a PMT of the same division sees a colleague's project but every PMT step (cancel, send again, approve, ask changes, take back) answers 403 (logged as SECURITY.SCOPE_VIOLATION) unless they raised it or are its active backup. The page shows "View only · X's project" and no buttons (`view_only` in the API). **Fixed:** before this a same-division PMT could cancel a colleague's project.
+- View only = **view + comment** (user answer): the colleague may write a comment (for all parties: the manager and the team on the tasks / changes see it), but cannot upload files (403) or do anything else. Task page has `view_only` too (banner, no action buttons, no upload box).
+- Hand over to up to **2** backups at the same time; a 3rd -> 409 `COVER_LIMIT`; the same person twice -> 409 `COVER_OVERLAP`. Profile card "Leave backup / hand over" says so and greys out colleagues who are already a backup.
+- My Team -> a person: Tasks running | Changes running | Open projects are now tabs (count on each, one list at a time) instead of cards one under the other.
+- Tests: API 586/586. Chrome 1366 + 390 as PMT and manager: tabs right, no errors, no sideways scroll.
+
+## 0.22.0 (2026-12-08): project page = everything in one place
+- Project page: progress card (% done, "x of y finished", waiting for approval / changes running / in work), then **Tasks** (blue) and **Changes** (orange) as two separate lists, never mixed.
+- PMT: rows waiting for them are marked "Waiting for you" with **Approve** right on the row (confirm window) and "See work / ask for changes". At the end **Output**: only the files the manager shared with the PMT, grouped per task, with preview.
+- API: `GET /work-requests/:id` tasks now carry `kind` (task / change) and `completed_at`.
+- Tests: API 573/573. Chrome 1366 + 390 as PMT and manager: lists apart, Output only for PMT, no sideways scroll. (The row Approve button was not clicked in Chrome: no demo task is waiting for the PMT.)
+
+## 0.21.0 (2026-12-08): My work tabs, page loader
+- My work (home) = tabs with the pending count on top, one list at a time: manager "Requests | Tasks | Changes", artist "Tasks | Changes", PMT "Tasks to approve | Changes to approve" (no projects tab). Tabs carry the blue / orange colour.
+- New animated page loader (DMap mark with a turning ring, dots, text) on every page while data loads, plus a thin moving bar on top; it goes away by itself as soon as the page has content.
+- Chrome 1366 + 390 as manager, artist, PMT: right tabs, no errors, no sideways scroll; slow network: loader shown, gone after load.
+
+## 0.20.0 (2026-12-08): preview, admin view, reopen / take back, cancel, soft delete
+- File preview in place: images, PDF, video, audio open in a window on the page (`GET /attachments/:id/download?inline=1`, safe types only, logged as a view); other files download. Page CSP allows blob: for these previews.
+- Admin: My Team and Team projects show every division / every project.
+- Completed task: PMT main button "Ask for changes (reopen)"; "Take back this change" (`withdraw_change`, reason) while the manager has not accepted it -> task completed again.
+- Cancel: managers may cancel a project and a change; cancelling a task (or a project) also cancels its open change.
+- Soft delete: `DELETE /work-requests/:id` and `DELETE /tasks/:id` (reason required; manager / admin only; PMT and artists 403). Sets deleted_at / deleted_by, logged (WORK_REQUEST.DELETED / TASK.DELETED), gone from lists. Delete button at the bottom of the detail pages.
+- Fixed: a new change after a taken-back change reused the round number.
+- Live patch `database/patches/2026-12-08_cancel_rights.sql`.
+- Tests: API 572/572, DB 52/52. Chrome 1366 + 390: preview, delete (PMT no button, empty reason blocked).
+
+## 0.19.0 (2026-12-08): change box, backup rules, on-behalf logs, PMT privacy
+- Task page of a change: orange box on top with who asked, when, the change number, new deadline, what to change, change types, link and reference files. Task detail API has `changes` (every change asked, newest first, `current` flag, `files`).
+- Leave backup: only a PMT of your own division can be chosen (`/me/cover-candidates` lists only them; other division -> 400).
+- Logs say for whom someone acted: status history + audit metadata `on_behalf_of` (`pmt_backup` with the absent PMT, or `manager_leave` for a Creative Lead covering), shown in the timeline ("… by Ravi for Priya (leave backup)").
+- PMT never sees which artist works on the project: task list, task detail (artist, deliveries, assignments, timeline), request detail, comments and files show "Creative team"; managers stay visible. Enforced in the API.
+- Profile: "My details" card (every field we have) and the team list right on the profile.
+- My Team: "Tasks running" (blue) and "Changes running" (orange) counted apart per member and per team; member page lists running tasks and running changes separately. New tab "Team projects" (`GET /team/projects`, open by default, `?status=all`, `?q=`): PMT = projects raised from the division, creative side = projects the division works on, each with tasks / changes / done counts and the managers.
+- Tests: API 551/551, DB 52/52. Chrome 1366 + 390 px as manager, PMT, artist: no errors; PMT pages show no artist names.
+
+## 0.18.0 (2026-12-08): Tasks and Changes apart
+- Tasks page: choose **Tasks** (new work, blue) or **Changes** (work sent back for changes, orange); never one mixed list. Each shows its count; a red dot when something there waits for you.
+- Rows and cards carry the colour (left edge + dot), no "new / mod" words. Home: "Tasks waiting for you" and "Changes waiting for you" are separate blocks.
+- Rule: a task in its first round = task; once changes are asked (round 2+, also after completion) = change.
+- API: `GET /tasks?kind=task|change`, every task list returns `kinds: { task, change, taskTurn, changeTurn }`, rows and task detail have `kind`.
+- Tests: API 537/537 (5 new), DB 52/52. Chrome 1366 + 390 px as manager and artist: no errors.
+
+## 0.17.0 (2026-12-08): My Team, profile, leave cover
+- My Team page for every role (D-039): members per division, who is on leave today (and the backup), workload per person (tasks, in review, changes, overdue; projects for PMT) with Available / Balanced / Overloaded. Click a person for their open tasks or projects.
+- Profile: my details, divisions, managers, my numbers; PMT: "Leave backup" card (choose a colleague and the dates, remove early).
+- Leave cover (D-038): the backup sees and handles the absent PMT's requests for the dates and gets their notifications; when all managers of a division are on leave, the Creative Lead gets the manager rights for that day.
+- API: `GET /me/profile`, `GET /team`, `GET /team/members/:id`, `GET|POST /me/covers`, `GET /me/cover-candidates`, `DELETE /me/covers/:id`.
+- DB: table `access_covers` + events `ACCESS.COVER_SET` / `ACCESS.COVER_REMOVED`. Live patch `database/patches/2026-12-08_access_covers.sql` (run by the user 2026-12-08).
+- Decisions D-038, D-039, D-040 (one manager approval is enough; delete only by project / task manager + admin, always soft; cancel rights).
+- Tests: API 532/532, DB 52/52. Checked in Chrome at 1366 and 390 px as manager, artist and PMT: no errors.
+
+## 0.16.0 (2026-12-08): request form like the legacy app
+- New request page rebuilt on the legacy PMT form (D-037): same fields, order, word / character limits, linked dropdowns, publish-on and audience checkboxes, the 4 "How planned" options, confirm dialogs, "Project Request Submitted!" screen.
+- Edit a request before the manager accepts it; after a defer: see the manager's note and "Edit & send again".
+- Detail page shows where it will be published, the audience and the legacy priority name.
+- API: `PUT /work-requests/:id`, `GET /reference/brief-options`, descriptions on request / project types, `team` in the create answer, `deferral` + `can_edit` on the detail.
+- Fixed: the type-of-project list stayed empty (options were not added to the dropdown).
+- Tests: API 495/495 (18 new), DB 52/52. Filled in Chrome at 1366 and 390 px, no errors.
+
 ## 0.15.1 (2026-12-08): no forced password change
 - Login no longer forces "Change your password" for expired (legacy-migrated) or temporary passwords (D-036). Setting `auth.force_password_change`, default false.
 - Optional live patch `database/patches/2026-12-08_force_password_change_off.sql` (only makes the setting visible; not needed for the fix).

@@ -185,6 +185,32 @@ On 2026-12-07 the user first said "redesign the admin panel too", then changed i
 - Users can still change their password from Profile when they want. Invite links (set password) work as before.
 - An admin can turn it back on by setting the value to `true` (takes effect within 60 s, settings cache).
 
+## D-037 Request form = legacy fields, new look; edit before accept (2026-12-08)
+- The user: "PMT request ka flow Dmap_Frontend jaisa chahiye; pehle title, description, phir linked dropdowns; UI naya, features same."
+- Same fields, order, labels and rules as legacy `JobRequestv02_singleform`: project name, description (10–100 words, live counter), brand (max 50), type of work, type of project (list depends on the type of work), "Where do you need this published?" and "Whom are you targeting?" (checkboxes from `brief_options`), files (max 10), "How planned is your request?" (Visionary / Well-timed / Rushed / Delayed = low / medium / high / critical). Submit stays disabled until all is filled; confirm dialogs for Submit and Cancel. After submit the legacy "Project Request Submitted!" screen (team, creative manager, ongoing works).
+- Priority shows the legacy names everywhere (lists, detail).
+- Not in the legacy form, so left out: due date, remarks, save as draft. Kept one extra: "Which team should do it?" appears only when a type of work has more than one creative team (e.g. Consulting & Advisory); otherwise the team is picked automatically.
+- Edit (legacy `?id=` edit of the same form): `PUT /work-requests/:id`, requester only, before a manager accepts. After a defer the page says why and offers "Edit & send again" (save + resubmit; the deferral is marked resubmitted).
+
+## D-038 Leave cover: PMT backup, Creative Lead covers managers (2026-12-08)
+- The user: "PMT leave par jaye to date select karega, utna time project backup jisko rakha hoga (apni division me) usko dikhega; manager leave par ho to Creative Lead sambhale."
+- PMT backup: the PMT picks a backup and the dates (`access_covers`, max 90 days, no overlapping backups). From `starts_on` to `ends_on` (India dates) the backup sees and handles the requests that PMT raised, with that PMT's rights only (rbac adds a virtual grant `PMT@requester:<absent id>`). Notifications for the PMT also go to the backup. The PMT (or an admin) can remove the backup early. Logged: `ACCESS.COVER_SET`, `ACCESS.COVER_REMOVED`.
+- Manager on leave: when **every** active manager of a division has a Full day / Half day leave today (WFH does not count), the division's Creative Lead gets the manager rights for that division for the day (reject, assign manager, cancel task, moderate comments, export, weekly report, audit view) and the manager notifications. No table: it follows the `leaves` table and ends by itself when a manager is back.
+- To do (PLAN-04c): backup only from the PMT's own division; logs "done by X on behalf of Y".
+
+## D-039 Profile and My Team (2026-12-08)
+- The user: "profile me user ko apna information dikhega, apni team ka list; manager ko apni team ke task / changes ke count; user ko apni team ka information."
+- A team = the people who share a division on the same side: requester side (PMT) or creative side (Manager, Creative Lead, Artist). Admin roles are not team members. Artists see their colleagues (Q6 answered: yes).
+- My Team (`GET /team`): per division the members, who is on leave today (and their backup), and the workload: open tasks, in review, changes, overdue; for PMT open / waiting projects. Load: 0 tasks = Available, 1–5 = Balanced, more = Overloaded. Member page (`GET /team/members/:id`): contact, numbers, open tasks or open projects. Profile (`GET /me/profile`): my details, divisions, managers, my numbers, leave backup card (PMT).
+- Menu: "My Team" for every role (legacy had it).
+
+## D-040 Approval, delete and cancel rights (2026-12-08)
+- The user: "1 hi approve chahiye, chahe manager kare ya project manager"; "delete project manager and task manager kar sakta, users and PMT nahi; project cancel PMT kar sakte hai and manager"; "admin ko sab kuch view hai".
+- When a task is handled by another division's manager (task manager), ONE manager approval is enough: task manager or project manager, whoever approves first; then it goes to the PMT.
+- Delete is always soft (`deleted_at`, who, why; never a real DELETE). Only the project manager, the task manager and admins may delete. Artists and PMT cannot delete.
+- Cancel (reason required, everyone told): project = PMT or manager; task and change = manager; PMT may cancel a change they asked for.
+- Admin sees everything.
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |
@@ -194,5 +220,5 @@ On 2026-12-07 the user first said "redesign the admin panel too", then changed i
 | Q3 | Manager handover: who chooses the successor, admin only or also the outgoing manager? | Admin only (`handover.manage` is sensitive) |
 | Q4 | Cancelling an IN_PROGRESS work request: cancel its open tasks automatically? | Yes per legacy `projectCancellationService`, to verify |
 | Q5 | Can a manager **reject** a PMT change request (legacy issue status `rejected`)? | Allowed (transition `change_request.reject`), to confirm |
-| Q6 | Should artists see colleagues' tasks in their division? | No |
+| Q6 | Should artists see colleagues' tasks in their division? | **Answered 2026-12-08: yes** (My Team, D-039) |
 | Q7 | Legacy task status `rejected`: what did it mean in practice? | Mapped to MANAGER_REWORK / UNASSIGNED, to verify on data |

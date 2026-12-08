@@ -51,11 +51,11 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
   return { close, el: box };
 }
 
-export function confirmBox(title, text, { okLabel = 'Yes', kind = 'primary' } = {}) {
+export function confirmBox(title, text, { okLabel = 'Yes', cancelLabel = 'Cancel', kind = 'primary' } = {}) {
   return new Promise((resolve) => {
     let done = false;
     modal({ title, body: h('p.muted', text), onClose: () => { if (!done) resolve(false); },
-      actions: [{ label: 'Cancel' }, { label: okLabel, kind, onClick: () => { done = true; resolve(true); } }] });
+      actions: [{ label: cancelLabel }, { label: okLabel, kind, onClick: () => { done = true; resolve(true); } }] });
   });
 }
 
@@ -70,6 +70,13 @@ export function busy(btn) {
 }
 
 // ---------------------------------------------------------------- states
+// the one loader of the app (user 2026-12-08: "jab tak data nahi aata, best wala animated loader")
+export function pageLoader(text = 'Loading…') {
+  return h('div.page-loader', { role: 'status', 'aria-live': 'polite' },
+    h('div.pl-mark', h('span.pl-ring'), h('span.pl-d', 'D')),
+    h('div.pl-dots', h('i'), h('i'), h('i')), h('div.pl-text', text));
+}
+
 export function skeletonRows(n = 6) {
   return h('div.sk-rows', Array.from({ length: n }, () => h('div.sk-row',
     h('div.skeleton', { style: { width: '22px', height: '22px', borderRadius: '6px' } }),
@@ -120,7 +127,10 @@ export function dueInfo(v, closed) {
   return { text: fmtDate(d), cls: '' };
 }
 export const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
-export const prio = (p) => (p ? h('span.prio', { class: `prio-${String(p).toLowerCase()}` }, String(p)[0].toUpperCase() + String(p).slice(1)) : null);
+// legacy names: low = Visionary, medium = Well-timed, high = Rushed, critical = Delayed
+export const PRIO_LABEL = { low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' };
+export const prio = (p) => (p ? h('span.prio', { class: `prio-${String(p).toLowerCase()}`, title: `${PRIO_LABEL[String(p).toLowerCase()] || p} request` },
+  PRIO_LABEL[String(p).toLowerCase()] || String(p)) : null);
 export const field = (label, control, { hint, required, id } = {}) => {
   const fid = id || control.id || `f${Math.random().toString(36).slice(2, 8)}`;
   control.id = fid;

@@ -123,7 +123,9 @@ async function transition(user, id, code, body = {}) {
 
     // opens change request + revision R(n+1); used by pmt_request_changes and post_completion_change
     const openChange = async (origin, withDecision) => {
-      const revNo = Number(task.current_revision_no) + 1;
+      // next round = highest round so far + 1 (a taken-back change leaves a cancelled round behind)
+      const [{ mx }] = await select('SELECT COALESCE(MAX(revision_no), 0) AS mx FROM task_revisions WHERE task_id = ?', [task.id], t);
+      const revNo = Math.max(Number(task.current_revision_no), Number(mx)) + 1;
       const revId = await insert('task_revisions', { tenant_id: task.tenant_id, task_id: task.id, revision_no: revNo,
         origin: 'change_request', deadline: body.deadline || null, opened_by: user.id }, t);
       const changeNo = await seq.next(t, task.tenant_id, 'change_request', 'CR');
@@ -211,8 +213,26 @@ async function transition(user, id, code, body = {}) {
       cancel: async () => {
         await releaseActive(t, task.id, user.id, reason);
         await exec("UPDATE task_revisions SET status = 'cancelled', closed_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'open'", [task.current_revision_id], t);
+        // a cancelled task also closes its open change (user 2026-12-08: changes can be cancelled, reason kept)
+        const cr = await openCR();
+        if (cr) await exec("UPDATE change_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = ?, row_version = row_version + 1 WHERE id = ?", [reason, cr.id], t);
         syncRequest = true;
-        return { patch: { cancelled_at: new Date(), cancel_reason: reason } };
+        return { patch: { cancelled_at: new Date(), cancel_reason: reason }, changeRequestId: cr && cr.id };
+      },
+      // PMT (or manager) takes back a change asked AFTER completion, before the manager accepted it:
+      // the change is cancelled and the task is completed again on its previous round
+      withdraw_change: async () => {
+        const cr = await openCR();
+        if (!cr || cr.origin !== 'post_completion') {
+          throw E.unprocessable('Only a change asked after completion can be taken back. Ask the manager to cancel the task instead.', 'NOT_WITHDRAWABLE');
+        }
+        await exec("UPDATE change_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = ?, row_version = row_version + 1 WHERE id = ?", [reason, cr.id], t);
+        await exec("UPDATE task_revisions SET status = 'cancelled', closed_at = UTC_TIMESTAMP(3) WHERE id = ?", [task.current_revision_id], t);
+        const prev = await one(`SELECT id, revision_no FROM task_revisions WHERE task_id = ? AND revision_no < ? AND status = 'completed'
+                                 ORDER BY revision_no DESC LIMIT 1`, [task.id, task.current_revision_no], t);
+        syncRequest = true;
+        return { patch: { completed_at: new Date(), ...(prev ? { current_revision_no: prev.revision_no, current_revision_id: prev.id } : {}) },
+          changeRequestId: cr.id, after: { change_no: cr.change_no, withdrawn: true } };
       },
     };
     if (!handlers[code]) throw E.unprocessable(`Unknown action "${code}"`, 'INVALID_TRANSITION');
@@ -228,6 +248,7 @@ async function transition(user, id, code, body = {}) {
 
 // Default order (D-031 / D-032): my pins, then waiting for me, then open, then latest activity.
 // ?sort=newest = plain newest first. Filters: status, workRequestId, mine (assigned to me), turn=mine, pinned=true.
+const IS_CHANGE = '(t.current_revision_no > 1)';
 async function list(user, q = {}) {
   const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't' });
   const turn = await myTurn.task(user, 't', 'wr');
@@ -242,6 +263,11 @@ async function list(user, q = {}) {
   }
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
+  // Tasks vs Changes (user 2026-12-08): a task in its first round is a "task" (new work); once changes were asked
+  // (revision 2+, incl. changes after completion) it is a "change". Counts per kind come with every list (same filters).
+  const baseWhere = [...where]; const baseParams = [...params];
+  if (q.kind === 'change') where.push(`${IS_CHANGE} = 1`);
+  else if (q.kind === 'task') where.push(`${IS_CHANGE} = 0`);
   const limit = Math.min(Number(q.limit) || 50, 200);
   const offset = Math.max(Number(q.offset) || 0, 0);
   const order = q.sort === 'newest' ? 't.id DESC'
@@ -249,15 +275,22 @@ async function list(user, q = {}) {
   const rows = await select(
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version,
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
-            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn
+            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change
        FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
        LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
        LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
        LEFT JOIN users au ON au.id = ta.assignee_user_id
       WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id WHERE ${where.join(' AND ')}`, params);
-  const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)) }));
-  return { items, total: Number(n), limit, offset };
+  const [c] = await select(`SELECT COALESCE(SUM(${IS_CHANGE} = 0), 0) AS task, COALESCE(SUM(${IS_CHANGE} = 1), 0) AS change_,
+          COALESCE(SUM(${IS_CHANGE} = 0 AND ${turn.sql} = 1), 0) AS task_turn, COALESCE(SUM(${IS_CHANGE} = 1 AND ${turn.sql} = 1), 0) AS change_turn
+     FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id WHERE ${baseWhere.join(' AND ')}`, [...turn.params, ...turn.params, ...baseParams]);
+  const hide = await rbac.hidesArtists(user);
+  const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)),
+    kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined,
+    ...(hide ? { assignee_user_id: null, assignee_name: r.assignee_user_id ? rbac.CREATIVE_TEAM : null } : {}) }));
+  return { items, total: Number(n), limit, offset,
+    kinds: { task: Number(c.task), change: Number(c.change_), taskTurn: Number(c.task_turn), changeTurn: Number(c.change_turn) } };
 }
 
 async function get(user, id) {
@@ -277,15 +310,47 @@ async function get(user, id) {
               FROM review_decisions d LEFT JOIN users u ON u.id = d.reviewer_user_id WHERE d.task_id = ? ORDER BY d.id`, [task.id]),
     select(`SELECT a.id, a.revision_id, a.assignee_user_id, u.name AS assignee_name, a.status, a.assigned_at, a.accepted_at, a.released_at
               FROM task_assignments a LEFT JOIN users u ON u.id = a.assignee_user_id WHERE a.task_id = ? ORDER BY a.id`, [task.id]),
-    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id WHERE sh.entity_type = 'task' AND sh.entity_id = ? ORDER BY sh.id`, [task.id]),
     select(`SELECT tt.name AS task_type, hd.name AS handling_division FROM tasks x LEFT JOIN task_types tt ON tt.id = x.task_type_id
               LEFT JOIN divisions hd ON hd.id = x.handling_division_id WHERE x.id = ?`, [task.id]),
     one("SELECT 1 AS p FROM user_pins WHERE user_id = ? AND entity_type = 'task' AND entity_id = ?", [user.id, task.id]),
   ]);
+  // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
+  const changes = await select(`SELECT c.id, c.change_no, c.revision_id, r.revision_no, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
+          DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
+          c.accepted_at, c.resolved_at, c.cancelled_at, c.cancel_reason,
+          (SELECT GROUP_CONCAT(ct.name ORDER BY ct.name SEPARATOR '||') FROM change_request_types x JOIN change_types ct ON ct.id = x.change_type_id
+            WHERE x.change_request_id = c.id) AS types
+     FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by
+    WHERE c.task_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [task.id]);
+  const files = changes.length ? await select(`SELECT public_id, change_request_id, original_name, mime_type, size_bytes FROM attachments
+     WHERE change_request_id IN (${changes.map(() => '?').join(',')}) AND deleted_at IS NULL AND upload_status = 'UPLOADED' ORDER BY id`, changes.map((c) => c.id)) : [];
+  for (const c of changes) {
+    c.types = c.types ? String(c.types).split('||') : [];
+    c.files = files.filter((f) => Number(f.change_request_id) === Number(c.id))
+      .map((f) => ({ public_id: f.public_id, original_name: f.original_name, mime_type: f.mime_type, size_bytes: f.size_bytes, downloadPath: `/attachments/${f.public_id}/download` }));
+    c.current = Number(c.revision_id) === Number(task.current_revision_id);
+  }
   await audit.logSafe('DATA.TASK_VIEWED', { resourceType: 'task', resourceId: task.id, roleCode: g.role_code,
     divisionId: task.handling_division_id, workRequestId: wr.id, taskId: task.id });
-  return { ...task, ...names, request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), revisions, submissions, decisions, assignments, history };
+  // PMT: no artist names anywhere (user 2026-12-08); managers stay visible
+  let shownSubs = submissions; let shownDecisions = decisions;
+  if (await rbac.hidesArtists(user)) {
+    // flow rule (user 2026-12-08): the PMT gets the work only after the manager approved and forwarded it;
+    // unreviewed or sent-back submissions and the manager's rework notes stay inside the creative team
+    const forwarded = new Set(decisions.filter((d) => d.stage === 'manager' && d.decision === 'approved').map((d) => Number(d.submission_id)));
+    shownSubs = submissions.filter((x) => forwarded.has(Number(x.id)));
+    shownDecisions = decisions.filter((d) => !(d.stage === 'manager' && d.decision === 'rejected'));
+    for (const x of history) if (x.transition_code === 'manager_reject') x.reason = null;
+    for (const x of shownSubs) { x.submitted_by = null; x.submitted_by_name = rbac.CREATIVE_TEAM; }
+    for (const x of assignments) { x.assignee_user_id = null; x.assignee_name = rbac.CREATIVE_TEAM; }
+    for (const x of history) if (x.actor_role_code === 'ARTIST') { x.actor_user_id = null; x.actor_name = rbac.CREATIVE_TEAM; }
+  }
+  // user 2026-12-08: a teammate's project not handed over to me = view + comment only
+  const viewOnly = g.role_code === 'PMT' && !g.cover && Number(wr.requester_user_id) !== Number(user.id)
+    && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
+  return { ...task, ...names, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }
 
 // people a manager can assign tasks of this work request to (same rule as checkAssignee:
@@ -315,4 +380,24 @@ async function assignees(user, wrId) {
   return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks) })) };
 }
 
-module.exports = { create, transition, list, get, assignees };
+// soft delete of one task (project / task manager, admin: task.delete). Reason required, logged, never a real DELETE.
+async function remove(user, id, b = {}) {
+  const reason = String(b.reason || '').trim();
+  if (!reason) throw E.badRequest('A reason is required to delete', ['reason is required']);
+  return tx(async (t) => {
+    const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
+    if (!task) throw E.notFound('Task');
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
+    const g = await rbac.authorize(user, 'task.delete', wrs.scopeOf(wr), { resourceType: 'task', resourceId: task.id, t });
+    await exec('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, row_version = row_version + 1 WHERE id = ?', [user.id, task.id], t);
+    await exec(`UPDATE task_assignments SET status = 'RELEASED', released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = ?
+                 WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')`, [user.id, `deleted: ${reason}`.slice(0, 255), task.id], t);
+    await audit.logEvent('TASK.DELETED', { action: 'delete', entityType: 'task', entityId: task.id, entityPublicId: task.public_id,
+      entityLabel: `${task.task_no} ${task.title}`, workRequestId: wr.id, taskId: task.id, divisionId: task.handling_division_id, reason,
+      roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, before: { status: task.status, deleted_at: null }, after: { deleted: true } }, t);
+    await wrs.systemSync(t, user, wr.id);
+    return { id: task.id, deleted: true };
+  });
+}
+
+module.exports = { remove, create, transition, list, get, assignees };

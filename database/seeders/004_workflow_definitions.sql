@@ -79,6 +79,7 @@ INSERT INTO workflow_transitions
  ('task','pmt_approve',     'PMT_REVIEW',        'COMPLETED',        'review.pmt_decide',     'pmt',    0,'all_parties','REVIEW.PMT_APPROVED',   'Final approval'),
  ('task','pmt_request_changes','PMT_REVIEW',     'CHANGES_REQUESTED','review.pmt_decide',     'pmt',    1,'manager',    'REVIEW.PMT_CHANGES_REQUESTED','Opens change request + new revision'),
  ('task','post_completion_change','COMPLETED',   'CHANGES_REQUESTED','change_request.create', 'pmt',    1,'manager',    'CHANGE_REQUEST.CREATED','Legacy: changes raised on completed tasks'),
+ ('task','withdraw_change', 'CHANGES_REQUESTED', 'COMPLETED',        'change_request.cancel', 'pmt',    1,'manager',    'CHANGE_REQUEST.CANCELLED','Take back a change asked after completion, before the manager accepts it (user 2026-12-08)'),
  ('task','accept_change',   'CHANGES_REQUESTED', 'CHANGE_ACCEPTED',  'change_request.accept', 'manager',0,'pmt',        'CHANGE_REQUEST.ACCEPTED',NULL),
  ('task','assign_change',   'CHANGE_ACCEPTED',   'ASSIGNED',         'task.assign',           'manager',0,'artist',     'TASK.ASSIGNED',         'Same or different artist'),
  ('task','hold',            'UNASSIGNED',        'ON_HOLD',          'task.hold',             'manager',1,'all_parties','TASK.HELD',             NULL),

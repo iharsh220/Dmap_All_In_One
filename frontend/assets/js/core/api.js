@@ -60,6 +60,13 @@ export const put = (p, body, o) => api(p, { ...o, method: 'PUT', body });
 export const del = (p, o) => api(p, { ...o, method: 'DELETE' });
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
+// a file as a Blob (file preview); the token is a header, never in the URL
+export async function fetchBlob(path) {
+  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token.get()}` } });
+  if (!res.ok) { let j = null; try { j = await res.json(); } catch (_) { /* binary */ } throw new ApiError(res.status, j); }
+  return res.blob();
+}
+
 // downloads go through fetch (the token is a header, never in the URL)
 export async function download(path, fallbackName = 'file') {
   const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token.get()}` } });

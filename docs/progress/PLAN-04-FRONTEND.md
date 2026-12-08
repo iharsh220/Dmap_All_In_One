@@ -1,6 +1,8 @@
 # Phase 4: Frontend (plan + progress)
 
 ## RESUME HERE (2026-12-08)
+**Current work item: `PLAN-04c-TEAM-AND-LEAVE-COVER.md` (read its RESUME HERE first).** Admin panel (Step D) is paused by the user: functionality and data first.
+
 Step A (backend) ✅. Step B docs ✅. **Step C (main app, new design) first version ✅**: login + 5-device dialog, set / change password, My work home, requests + tasks lists (table on PC, cards on phone, pins, waiting-for-me), new request, request + task detail with one-tap actions, files, comments, timeline, profile with devices.
 Clicked through end to end in Chrome (PMT → manager → artist → manager → PMT changes, pin, device limit) at 1440 and 390 px with no errors.
 **Live notifications ✅ (D-035, 2026-12-08):** side popup when work arrives (auto-hide ~7 s, hover keeps it, click opens), badges / bell / tab title update every 30 s, Mark all read, plain-word titles. Tests: API 473/473, DB 52/52.

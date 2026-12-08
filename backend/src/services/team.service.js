@@ -1,0 +1,218 @@
+'use strict';
+/*
+ * My profile and My team (D-039, legacy PMT_MyTeam / CreativeManager_MyTeam / CreativeUser_MyTeam).
+ * A "team" = the people who share a division with me:
+ *   PMT                     -> the PMTs of my division(s) (requester side) + the projects they raised
+ *   manager / lead / artist -> the creative people of my division(s) (managers, leads, artists)
+ * Each member comes with a workload: open tasks, in review, changes / rework, overdue,
+ * open projects (PMT), on leave today and today's leave backup.
+ * Admin roles are left out of teams (they are not a team member of a division).
+ */
+const { one, select } = require('../utils/db');
+const { E } = require('../utils/errors');
+const audit = require('./audit.service');
+const cover = require('./cover.service');
+
+const ACTIVE = `g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`;
+const CREATIVE = ['MANAGER', 'CREATIVE_LEAD', 'ARTIST'];
+const REQUESTER = ['PMT'];
+const inList = (a) => a.map(() => '?').join(',');
+const CLOSED_TASK = "('COMPLETED','CANCELLED')";
+const CLOSED_WR = "('COMPLETED','REJECTED','CANCELLED')";
+
+// my division memberships: [{ division_id, name, side: 'creative' | 'requester', roles: [] }]
+async function myDivisions(user) {
+  const rows = await select(`SELECT g.scope_id AS division_id, d.name, r.code AS role FROM user_role_scopes g
+                               JOIN roles r ON r.id = g.role_id AND r.status = 'active' JOIN divisions d ON d.id = g.scope_id
+                              WHERE g.user_id = ? AND g.tenant_id = ? AND g.scope_type = 'division' AND ${ACTIVE}
+                                AND r.code IN (${inList([...CREATIVE, ...REQUESTER])}) ORDER BY d.name`, [user.id, user.tenantId, ...CREATIVE, ...REQUESTER]);
+  const map = new Map();
+  for (const r of rows) {
+    const key = `${r.division_id}:${REQUESTER.includes(r.role) ? 'requester' : 'creative'}`;
+    if (!map.has(key)) map.set(key, { division_id: Number(r.division_id), name: r.name, side: REQUESTER.includes(r.role) ? 'requester' : 'creative', roles: [] });
+    map.get(key).roles.push(r.role);
+  }
+  return [...map.values()];
+}
+
+// the divisions whose teams I see: my own, or EVERY division for an admin (user 2026-12-08: "admin ko sab kuch view hai")
+async function isAdminViewer(user) {
+  const g = await require('./rbac.service').grants(user, 'user.view');
+  return g.some((x) => ['tenant', 'platform'].includes(x.scope_type));
+}
+async function teamDivisions(user) {
+  if (!(await isAdminViewer(user))) return myDivisions(user);
+  const all = await select("SELECT id, name FROM divisions WHERE tenant_id = ? AND status = 'active' ORDER BY name", [user.tenantId]);
+  return all.flatMap((d) => [{ division_id: Number(d.id), name: d.name, side: 'creative', roles: ['ADMIN'] },
+    { division_id: Number(d.id), name: d.name, side: 'requester', roles: ['ADMIN'] }]);
+}
+
+// workload numbers for a list of users (one query per number family)
+async function workload(ids) {
+  if (!ids.length) return {};
+  const [tasks, projects, leave, backups] = await Promise.all([
+    select(`SELECT ta.assignee_user_id AS uid,
+                   SUM(t.status NOT IN ${CLOSED_TASK}) AS open_tasks,
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.current_revision_no <= 1) AS tasks_running,
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.current_revision_no > 1) AS changes_running,
+                   SUM(t.status IN ('MANAGER_REVIEW','PMT_REVIEW')) AS in_review,
+                   SUM(t.status IN ('CHANGES_REQUESTED','CHANGE_ACCEPTED','MANAGER_REWORK')) AS changes,
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.deadline IS NOT NULL AND t.deadline < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS overdue
+              FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
+             WHERE ta.assignee_user_id IN (${inList(ids)}) AND ta.status IN ('PENDING','ACCEPTED') GROUP BY ta.assignee_user_id`, ids),
+    select(`SELECT requester_user_id AS uid, SUM(status NOT IN ${CLOSED_WR}) AS open_projects,
+                   SUM(status IN ('DRAFT','DEFERRED')) AS waiting_projects
+              FROM work_requests WHERE requester_user_id IN (${inList(ids)}) AND deleted_at IS NULL GROUP BY requester_user_id`, ids),
+    select(`SELECT u.id AS uid FROM users u WHERE u.id IN (${inList(ids)}) AND ${cover.ON_LEAVE('u.id')}`, ids),
+    select(`SELECT c.absent_user_id AS uid, b.name FROM access_covers c JOIN users b ON b.id = c.cover_user_id
+             WHERE c.absent_user_id IN (${inList(ids)}) AND c.revoked_at IS NULL AND ${cover.TODAY} BETWEEN c.starts_on AND c.ends_on`, ids),
+  ]);
+  const out = Object.fromEntries(ids.map((id) => [id, { open_tasks: 0, tasks_running: 0, changes_running: 0, in_review: 0, changes: 0, overdue: 0, open_projects: 0, waiting_projects: 0, on_leave: false, backup: null }]));
+  for (const r of tasks) Object.assign(out[r.uid], { open_tasks: Number(r.open_tasks), tasks_running: Number(r.tasks_running), changes_running: Number(r.changes_running), in_review: Number(r.in_review), changes: Number(r.changes), overdue: Number(r.overdue) });
+  for (const r of projects) Object.assign(out[r.uid], { open_projects: Number(r.open_projects), waiting_projects: Number(r.waiting_projects) });
+  for (const r of leave) out[r.uid].on_leave = true;
+  for (const r of backups) out[r.uid].backup = r.name;
+  return out;
+}
+
+const load = (n) => (n === 0 ? 'available' : n <= 5 ? 'balanced' : 'overloaded'); // legacy "Available / Balanced / Overloaded"
+
+// GET /team
+async function team(user, q = {}) {
+  const divs = await teamDivisions(user);
+  const groups = [];
+  const all = new Set();
+  for (const d of divs) {
+    const roles = d.side === 'requester' ? REQUESTER : CREATIVE;
+    const members = await select(`SELECT u.id, u.name, u.email, u.phone, ds.name AS designation,
+                                         GROUP_CONCAT(DISTINCT r.code ORDER BY r.priority) AS roles
+                                    FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.status = 'active'
+                                    JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                    LEFT JOIN designations ds ON ds.id = u.designation_id
+                                   WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE}
+                                     AND r.code IN (${inList(roles)})
+                                   GROUP BY u.id, u.name, u.email, u.phone, ds.name ORDER BY u.name`, [user.tenantId, d.division_id, ...roles]);
+    if (!members.length && d.roles.includes('ADMIN')) continue; // admin view: skip empty sides
+    members.forEach((m) => all.add(Number(m.id)));
+    groups.push({ division: { id: d.division_id, name: d.name }, side: d.side, myRoles: d.roles, members });
+  }
+  const w = await workload([...all]);
+  const term = String(q.q || '').trim().toLowerCase();
+  for (const gr of groups) {
+    gr.members = gr.members
+      .filter((m) => !term || m.name.toLowerCase().includes(term) || m.email.includes(term))
+      .map((m) => ({ ...m, id: Number(m.id), roles: String(m.roles || '').split(','), me: Number(m.id) === Number(user.id), ...w[m.id],
+        load: load(w[m.id].open_tasks) }))
+      // busiest first for the creative side (who has how much work), by name for PMTs
+      .sort((a, b) => (gr.side === 'creative' ? b.open_tasks - a.open_tasks : 0) || a.name.localeCompare(b.name));
+    const ms = gr.members.filter((m) => !m.roles.every((r) => r === 'MANAGER'));
+    gr.totals = { members: gr.members.length, available: ms.filter((m) => m.load === 'available').length, balanced: ms.filter((m) => m.load === 'balanced').length,
+      overloaded: ms.filter((m) => m.load === 'overloaded').length, openTasks: gr.members.reduce((s, m) => s + m.open_tasks, 0),
+      // tasks (new work) and changes (sent back) counted apart (user 2026-12-08)
+      tasksRunning: gr.members.reduce((s, m) => s + m.tasks_running, 0), changesRunning: gr.members.reduce((s, m) => s + m.changes_running, 0),
+      openProjects: gr.members.reduce((s, m) => s + m.open_projects, 0), onLeave: gr.members.filter((m) => m.on_leave).length };
+  }
+  return { groups };
+}
+
+// may `user` see `memberId` (shares a division on the same side, or admin with user.view at tenant scope)?
+async function sharedDivisions(user, memberId) {
+  const mine = await myDivisions(user);
+  const theirs = await select(`SELECT g.scope_id AS division_id, r.code AS role FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+                                WHERE g.user_id = ? AND g.scope_type = 'division' AND ${ACTIVE}`, [memberId]);
+  return mine.filter((d) => theirs.some((t) => Number(t.division_id) === d.division_id
+    && (d.side === 'requester' ? REQUESTER : CREATIVE).includes(t.role))).map((d) => d.division_id);
+}
+
+// GET /team/members/:id: person, workload, their open tasks and projects (within the shared divisions)
+async function member(user, memberId) {
+  const id = Number(memberId);
+  const u = await one(`SELECT u.id, u.name, u.email, u.phone, ds.name AS designation, jr.title AS job_role, l.name AS location
+                         FROM users u LEFT JOIN designations ds ON ds.id = u.designation_id LEFT JOIN job_roles jr ON jr.id = u.job_role_id
+                         LEFT JOIN locations l ON l.id = u.location_id
+                        WHERE u.id = ? AND u.tenant_id = ? AND u.deleted_at IS NULL`, [id, user.tenantId]);
+  if (!u) throw E.notFound('Team member');
+  let divs = id === Number(user.id) ? (await myDivisions(user)).map((d) => d.division_id) : await sharedDivisions(user, id);
+  if (!divs.length) {
+    // admins may look at anyone
+    await require('./rbac.service').requireTenantScope(user, 'user.view', { resourceType: 'user', resourceId: id });
+    divs = null;
+  }
+  const divF = (col) => (divs ? ` AND ${col} IN (${inList(divs)})` : '');
+  const dp = divs || [];
+  const [tasks, projects, w, roles] = await Promise.all([
+    select(`SELECT t.id, t.task_no, t.title, t.status, t.deadline, t.current_revision_no, wr.id AS request_id, wr.title AS request_title, wr.priority
+              FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = t.work_request_id
+             WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}${divF('t.handling_division_id')}
+             ORDER BY t.deadline IS NULL, t.deadline, t.id DESC LIMIT 100`, [id, ...dp]),
+    select(`SELECT wr.id, wr.request_no, wr.title, wr.status, wr.priority, wr.brand, wr.updated_at
+              FROM work_requests wr WHERE wr.requester_user_id = ? AND wr.deleted_at IS NULL AND wr.status NOT IN ${CLOSED_WR}${divF('wr.requester_division_id')}
+             ORDER BY wr.updated_at DESC LIMIT 100`, [id, ...dp]),
+    workload([id]),
+    select(`SELECT DISTINCT r.code AS role, r.name AS role_name, g.scope_type, d.name AS division FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+              LEFT JOIN divisions d ON d.id = g.scope_id AND g.scope_type = 'division' WHERE g.user_id = ? AND ${ACTIVE} ORDER BY r.code`, [id]),
+  ]);
+  await audit.logSafe('DATA.USER_VIEWED', { resourceType: 'user', resourceId: id, metadata: { view: 'team_member' } });
+  return { ...u, roles, ...w[id], load: load(w[id].open_tasks), tasks, projects };
+}
+
+// GET /me/profile: who I am, my divisions, my managers, my team at a glance
+async function profile(user) {
+  const u = await one(`SELECT u.id, u.name, u.email, u.phone, ds.name AS designation, jr.title AS job_role, dp.name AS department, l.name AS location,
+                              u.last_login_at, u.created_at
+                         FROM users u LEFT JOIN designations ds ON ds.id = u.designation_id LEFT JOIN job_roles jr ON jr.id = u.job_role_id
+                         LEFT JOIN departments dp ON dp.id = u.department_id LEFT JOIN locations l ON l.id = u.location_id WHERE u.id = ?`, [user.id]);
+  const [roles, divs] = await Promise.all([
+    select(`SELECT DISTINCT r.code AS role, r.name AS role_name, g.scope_type, g.scope_id, d.name AS division FROM user_role_scopes g
+              JOIN roles r ON r.id = g.role_id LEFT JOIN divisions d ON d.id = g.scope_id AND g.scope_type = 'division'
+             WHERE g.user_id = ? AND ${ACTIVE} ORDER BY r.code, d.name`, [user.id]),
+    myDivisions(user),
+  ]);
+  // my managers: MANAGERs of the divisions where I am a creative member (not myself)
+  const creativeDivs = divs.filter((d) => d.side === 'creative').map((d) => d.division_id);
+  const managers = creativeDivs.length ? await select(`SELECT DISTINCT u.id, u.name, u.email, d.name AS division, ${cover.ON_LEAVE('u.id')} AS on_leave
+        FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER' JOIN users u ON u.id = g.user_id AND u.status = 'active'
+        JOIN divisions d ON d.id = g.scope_id
+       WHERE g.scope_type = 'division' AND g.scope_id IN (${inList(creativeDivs)}) AND ${ACTIVE} AND u.id <> ? ORDER BY d.name, u.name`, [...creativeDivs, user.id]) : [];
+  const w = await workload([user.id]);
+  return { ...u, roles, divisions: divs, managers: managers.map((m) => ({ ...m, on_leave: Boolean(Number(m.on_leave)) })), workload: w[user.id] };
+}
+
+/*
+ * Team projects (user 2026-12-08): the projects of my division(s).
+ *   PMT side      -> projects raised from my division (requester_division_id)
+ *   creative side -> projects my division works on (handling_division_id)
+ * Each with tasks running / changes running / done (no artist names: PMT rule).
+ * ?status=open (default) | all, ?q= search in title / number / brand.
+ */
+async function projects(user, q = {}) {
+  const divs = await teamDivisions(user);
+  const req = divs.filter((d) => d.side === 'requester').map((d) => d.division_id);
+  const cre = divs.filter((d) => d.side === 'creative').map((d) => d.division_id);
+  if (!req.length && !cre.length) return { items: [], total: 0 };
+  const scope = [];
+  const params = [];
+  if (req.length) { scope.push(`w.requester_division_id IN (${inList(req)})`); params.push(...req); }
+  if (cre.length) { scope.push(`w.handling_division_id IN (${inList(cre)})`); params.push(...cre); }
+  const where = ['w.tenant_id = ?', 'w.deleted_at IS NULL', `(${scope.join(' OR ')})`];
+  params.unshift(user.tenantId);
+  if (q.status !== 'all') where.push(`w.status NOT IN ${CLOSED_WR}`);
+  if (q.q) { where.push('(w.title LIKE ? OR w.request_no LIKE ? OR w.brand LIKE ?)'); const k = `%${String(q.q).slice(0, 80)}%`; params.push(k, k, k); }
+  const limit = Math.min(Number(q.limit) || 50, 200);
+  const offset = Math.max(Number(q.offset) || 0, 0);
+  const items = await select(`SELECT w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date,
+          w.updated_at, ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
+          (SELECT GROUP_CONCAT(DISTINCT mu.name ORDER BY mu.name SEPARATOR ', ') FROM work_request_managers m JOIN users mu ON mu.id = m.manager_user_id
+            WHERE m.work_request_id = w.id AND m.released_at IS NULL) AS managers,
+          (SELECT COUNT(*) FROM tasks t WHERE t.work_request_id = w.id AND t.deleted_at IS NULL AND t.status NOT IN ${CLOSED_TASK} AND t.current_revision_no <= 1) AS tasks_running,
+          (SELECT COUNT(*) FROM tasks t WHERE t.work_request_id = w.id AND t.deleted_at IS NULL AND t.status NOT IN ${CLOSED_TASK} AND t.current_revision_no > 1) AS changes_running,
+          (SELECT COUNT(*) FROM tasks t WHERE t.work_request_id = w.id AND t.deleted_at IS NULL AND t.status = 'COMPLETED') AS tasks_done
+     FROM work_requests w LEFT JOIN users ru ON ru.id = w.requester_user_id
+     LEFT JOIN divisions rd ON rd.id = w.requester_division_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
+    WHERE ${where.join(' AND ')} ORDER BY w.updated_at DESC, w.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests w WHERE ${where.join(' AND ')}`, params);
+  return { items: items.map((x) => ({ ...x, tasks_running: Number(x.tasks_running), changes_running: Number(x.changes_running), tasks_done: Number(x.tasks_done) })),
+    total: Number(n), limit, offset };
+}
+
+module.exports = { team, member, profile, myDivisions, projects };

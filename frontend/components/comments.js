@@ -12,13 +12,16 @@ export function commentsPanel(base) {
   const internal = h('input', { type: 'checkbox' });
   const internalLbl = h('label.small.muted.hidden', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, internal, 'Internal (creative team only)');
   const send = h('button.btn.btn-primary', { type: 'button', 'aria-label': 'Send comment' }, icon('send'));
-  const el = h('div', list, h('div.composer', text, send), internalLbl);
+  const onlyTeam = h('div.small.muted.hidden.only-team', icon('lock'), ' Only your manager and the creative team see your comments.');
+  const el = h('div', list, h('div.composer', text, send), internalLbl, onlyTeam);
 
   async function load() {
     clear(list).append(h('div.center', h('div.spinner')));
     try {
       const res = await get(`${base}/comments`);
-      internalLbl.classList.toggle('hidden', !res.canPostInternal);
+      // flow rule: an artist's comment always stays inside the creative team (never to the PMT)
+      internalLbl.classList.toggle('hidden', !res.canPostInternal || Boolean(res.internalOnly));
+      onlyTeam.classList.toggle('hidden', !res.internalOnly);
       clear(list);
       if (!res.items.length) list.append(h('p.muted.small', 'No comments yet. Ask a question or add a note.'));
       for (const c of res.items) {

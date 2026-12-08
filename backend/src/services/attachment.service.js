@@ -39,6 +39,9 @@ const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', html: 'text/html', txt: 'text/plain' };
 // types a browser could execute: always served as plain bytes
 const NEVER_INLINE = new Set(['svg', 'html', 'htm']);
+// file preview in place (user 2026-12-08): only these types may be shown inline; everything else downloads
+const PREVIEW = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4' };
 const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference'], creative: ['other', 'submission', 'comment', 'change_reference'] };
 
 // --------------------------------------------------------------- sniffing
@@ -115,6 +118,8 @@ async function upload(user, target, file, b = {}) {
     return await tx(async (t) => {
       const a = await accessOf.resolve(user, 'attachment.upload', target, { t, resourceType: 'attachment' });
       const side = a.side === 'admin' ? 'admin' : a.creative ? a.side : 'pmt';
+      // user 2026-12-08: on a colleague's project (not handed over) a PMT may only view and comment, not upload
+      if (side === 'pmt') await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr);
       const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt : PURPOSES.creative;
       const purpose = b.purpose || list[0];
       const v = checker('upload');
@@ -181,7 +186,9 @@ async function list(user, target, q = {}) {
                                     a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version
                                FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
                               WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
-  return { items: rows.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download` })) };
+  const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
+  return { items: rows.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+    ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
 
 async function load(user, publicId, permission, t) {
@@ -195,7 +202,7 @@ async function load(user, publicId, permission, t) {
 }
 
 // streams the file; returns nothing (the handler must not send JSON)
-async function download(user, publicId, res) {
+async function download(user, publicId, res, { inline = false } = {}) {
   const { att, a } = await load(user, publicId, 'attachment.download');
   const root = path.resolve(env.uploadDir);
   const file = path.resolve(root, att.storage_key);
@@ -209,12 +216,14 @@ async function download(user, publicId, res) {
     throw E.notFound('File (missing on storage)');
   }
   const ext = path.extname(att.original_name).slice(1).toLowerCase();
-  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType: 'attachment', resourceId: String(att.id), accessType: 'download',
+  const preview = inline && Boolean(PREVIEW[ext]);
+  if (inline && !preview) throw new AppError(415, 'NO_PREVIEW', 'This type of file cannot be previewed. Download it instead.');
+  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType: 'attachment', resourceId: String(att.id), accessType: preview ? 'view' : 'download', // preview = 'view' (no new enum value)
     roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id });
   res.status(200);
-  res.setHeader('Content-Type', NEVER_INLINE.has(ext) ? 'application/octet-stream' : (att.mime_type || 'application/octet-stream'));
+  res.setHeader('Content-Type', preview ? PREVIEW[ext] : NEVER_INLINE.has(ext) ? 'application/octet-stream' : (att.mime_type || 'application/octet-stream'));
   res.setHeader('Content-Length', String(stat.size));
-  res.setHeader('Content-Disposition', `attachment; filename="${att.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(att.original_name)}`);
+  res.setHeader('Content-Disposition', `${preview ? 'inline' : 'attachment'}; filename="${att.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(att.original_name)}`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (att.checksum_sha256) res.setHeader('X-Checksum-SHA256', att.checksum_sha256);
@@ -264,4 +273,4 @@ async function remove(user, publicId, b = {}) {
   });
 }
 
-module.exports = { upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };
+module.exports = { PREVIEW, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };

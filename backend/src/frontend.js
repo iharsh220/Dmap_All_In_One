@@ -14,6 +14,10 @@ const env = require('./config/env');
 const DIR = path.join(__dirname, '..', '..', 'frontend');
 const BASE = env.appBasePath.replace(/\/$/, '');
 
+const CSP = ["default-src 'self'", "base-uri 'self'", "font-src 'self' https: data:", "form-action 'self'", "frame-ancestors 'self'",
+  "img-src 'self' data: blob:", "media-src 'self' blob:", "frame-src 'self' blob:", "object-src 'none'", "script-src 'self'",
+  "script-src-attr 'none'", "style-src 'self' https: 'unsafe-inline'", 'upgrade-insecure-requests'].join('; ');
+
 let html = null;
 function indexHtml() {
   if (html && env.nodeEnv === 'production') return html;
@@ -27,7 +31,8 @@ function mount(app) {
   const page = (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (req.path.includes('/api/') || /\.[a-z0-9]{2,5}$/i.test(req.path)) return next();
-    res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8' }).send(indexHtml());
+    // helmet's default policy + blob: for images / video / audio / PDF previews made in the page (file preview, user 2026-12-08)
+    res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP }).send(indexHtml());
   };
   app.use(BASE, files);
   app.use(files);
