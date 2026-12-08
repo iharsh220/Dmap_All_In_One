@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.15.1 (2026-12-08): no forced password change
+- Login no longer forces "Change your password" for expired (legacy-migrated) or temporary passwords (D-036). Setting `auth.force_password_change`, default false.
+- Optional live patch `database/patches/2026-12-08_force_password_change_off.sql` (only makes the setting visible; not needed for the fix).
+- Tests: API 477/477 (4 new), DB 52/52.
+
+## 0.15.0 (2026-12-08): live notifications (side popup)
+- New work shows up on the panel by itself (D-035):
+  - a popup slides in at the side (top on phone), stays ~7 s with a progress bar, hover keeps it, click opens the item;
+  - menu badges, bell count and tab title `(n)` update every 30 s and when you come back to the tab;
+  - My work and the lists reload by themselves when something new arrives.
+- Bell: "Mark all read", icon per kind of update, only in-app rows.
+- API: `GET /me/updates`, `POST /notifications/read-all`. The 30-second check is not logged as an API call and does not keep an idle session alive.
+- Notification titles in plain words ("New task for you: …") instead of "… -> ASSIGNED". Also used as the mail subject when no template sets one.
+- Tests: API 473/473 (13 new), DB 52/52.
+
+## 0.14.0 (2026-12-08): frontend main app, first version
+- `frontend/`: vanilla ES modules, no build step, served by the API process at `/digilabs/dmap` (`backend/src/frontend.js`). Purple theme + Instrument Sans as in legacy.
+  - PC: sidebar + glass top bar. Phone: bottom navigation + floating "New request" button.
+  - Lists: table on PC, cards on phone (D-034), with pins and "Your turn".
+- Screens:
+  - sign in, with a "5 devices" picker;
+  - set password (invite link) and forced password change;
+  - My work;
+  - Requests / Projects and Tasks / Reviews;
+  - New request (3 steps + files);
+  - request and task detail: one-tap actions per role, add task + artist picker, submit work with files, ask for changes, deliveries per version, files, comments, timeline;
+  - profile: devices, password.
+- API:
+  - `GET /work-requests/:id/assignees`;
+  - detail endpoints return display names + `pinned`;
+  - request types return `projectTypeIds`;
+  - frontend page / file requests are not logged as API calls.
+- Tests: API 460/460 (10 new), DB 52/52. Clicked end to end in Chrome at 1440 / 390 px, no console errors.
+
+## 0.13.0 (2026-12-08): frontend phase, backend part
+- Max 5 signed-in devices: the 6th login is blocked with the device list, `logoutSessionId` on login, `GET/DELETE /auth/sessions` (D-030).
+- Personal pins: table `user_pins` (migration 013), `GET /pins`, `PUT/DELETE /pins/:type/:id` (D-031).
+- Lists: default order pins → waiting for me → open → latest. New `turn=mine`, `pinned=true`, `sort=newest`, `total`, `pinned`, `my_turn`, `status_label` (D-032). `GET /me/summary` for menu badges.
+- Live patch `database/patches/2026-12-07_session_limit_pins.sql` (run by the user 2026-12-08).
+- Postman: `01 Auth` (devices), `Read` (waiting for me), new folder `15 Me + Pins`.
+- Tests: API 450/450 (37 new), DB 52/52.
+
 ## 0.12.0 (2026-12-07): legacy data migration (parts 01-08 + 99)
 - `database/legacy-migration/sql/01…08, 99`: plain SQL files that the user imports in phpMyAdmin, in order. They read the legacy DB (never changed) and write the new DB, and each one is safe to run again. Parts: users, work requests, tasks, changes, reviews/submissions/metrics, file records, history (audit_logs + status_history, typed passwords redacted), other modules (feedback, leaves, work/weekly reports, field activity, master data, reminder emails). `99_validate.sql` is read only: legacy vs migrated counts, issue summary, sanity checks.
 - Time-zone rule: legacy app DATETIMEs are UTC before 2026-04-29 and IST after it, so values after that date get -5:30. Part 01 (users' login/password dates) was corrected to use it.

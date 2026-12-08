@@ -130,7 +130,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', '/work-requests', { token: 'dms_forged' });
     ok('forged token -> 401 + AUTH.TOKEN_INVALID', r.status === 401);
 
-    console.log('\n-- must change password');
+    console.log('\n-- forced password change is OFF by default (D-036)');
+    const [fpc] = await q("SELECT setting_value v FROM tenant_settings WHERE tenant_id = 1 AND setting_key = 'auth.force_password_change'");
+    ok('seeded setting auth.force_password_change = false', fpc && String(fpc.v) === 'false', fpc);
+    await root.query("UPDATE users SET password_expires_at = '2020-01-01 00:00:00' WHERE id = ?", [U.fresh]);
+    r = await login('fresh');
+    ok('temporary + expired password: login NOT forced to change (setting off)', r.status === 200 && r.body.mustChangePassword === false, r.body);
+    const tOff = r.body.token;
+    r = await call('GET', '/tasks', { token: tOff });
+    ok('...and the app works normally (no PASSWORD_CHANGE_REQUIRED)', r.status === 200, r.body);
+    r = await call('GET', '/auth/me', { token: tOff });
+    ok('/auth/me says mustChangePassword false', r.status === 200 && r.body.mustChangePassword === false, r.body);
+    await call('POST', '/auth/logout', { token: tOff });
+    await root.query('UPDATE users SET password_expires_at = NULL WHERE id = ?', [U.fresh]);
+    await root.query("UPDATE tenant_settings SET setting_value = 'true' WHERE tenant_id = 1 AND setting_key = 'auth.force_password_change'");
+    require('../../backend/src/services/settings.service').clear();
+
+    console.log('\n-- must change password (setting turned on)');
     r = await login('fresh');
     ok('temporary password login flags mustChangePassword', r.status === 200 && r.body.mustChangePassword === true, r.body);
     const tf = r.body.token;
@@ -1369,6 +1385,76 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('USER.PIN_ADDED / USER.PIN_REMOVED logged (pin again is not logged twice)', Number(pe.a) === 2 && Number(pe.d) === 1, pe);
     r = await call('GET', '/tasks?sort=newest', { token: T.pm });
     ok('sort=newest = plain newest first', r.body.items.every((x, i, a) => i === 0 || a[i - 1].id > x.id), r.body.items.map((x) => x.id));
+
+    console.log('\n-- frontend helpers: assignees, detail names, reference');
+    r = await call('GET', `/work-requests/${pw.id}/assignees`, { token: T.pm });
+    const pa = r.body && r.body.items && r.body.items.find((x) => x.id === PA);
+    ok('assignees: artists of the handling division with open task count (admins left out)', r.status === 200 && pa && pa.open_tasks === 1
+      && !r.body.items.some((x) => x.id === U.admin), r.body);
+    r = await call('GET', `/work-requests/${pw.id}/assignees`, { token: T.pa });
+    ok('assignees: an artist may not list them (403)', r.status === 403, r.body);
+    r = await call('GET', `/work-requests/${pw.id}`, { token: T.pmt });
+    ok('request detail has names (requester, type, divisions) + pinned flag', r.status === 200 && r.body.requester_name === 'pmt' && r.body.request_type
+      && r.body.handling_division && r.body.pinned === false && r.body.tasks[0].assignee_name === 'pinartist' && r.body.history[0].actor_name === 'pmt', r.body);
+    r = await call('GET', `/tasks/${pt.id}`, { token: T.pa });
+    ok('task detail has names (task type, artist, request title)', r.status === 200 && r.body.task_type && r.body.request_title === 'Pin test request'
+      && r.body.assignments[0].assignee_name === 'pinartist' && r.body.request_id === pw.id, r.body);
+    r = await call('GET', '/reference/request-types', { token: T.pmt });
+    ok('request types carry divisionIds + projectTypeIds', r.status === 200 && r.body.items.every((x) => Array.isArray(x.divisionIds) && Array.isArray(x.projectTypeIds)), r.body.items && r.body.items[0]);
+
+    console.log('\n-- live updates (popups) + mark all read');
+    r = await call('GET', '/me/updates', { token: T.pa });
+    const first = r.body;
+    ok('first /me/updates (no afterId): summary + latestId, no items (old news never pops up)', r.status === 200 && first.summary && first.summary.myTurn
+      && first.latestId > 0 && Array.isArray(first.items) && first.items.length === 0, first);
+    await root.query('UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE WHERE user_id = ? AND revoked_at IS NULL', [PA]);
+    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Live popup task', taskTypeId: tt.id, assigneeUserId: PA } });
+    ok('manager gives the artist a second task', r.status === 201 || r.status === 200, r.body);
+    r = await call('GET', `/me/updates?afterId=${first.latestId}`, { token: T.pa });
+    ok('/me/updates?afterId -> only the new in-app notification (newest first) + fresh counts', r.status === 200 && r.body.items.length >= 1
+      && r.body.items.every((x) => x.id > first.latestId) && r.body.items[0].event_code.startsWith('TASK.') && r.body.items[0].link_path
+      && r.body.items[0].title.startsWith('New task for you: ') && r.body.items[0].title.includes('Live popup task') && !r.body.items[0].title.includes('->')
+      && r.body.latestId === r.body.items[0].id && r.body.summary.myTurn.tasks === 2, r.body);
+    r = await call('GET', `/me/updates?afterId=${r.body.latestId}`, { token: T.pa });
+    ok('asking again with the newest id -> nothing new', r.status === 200 && r.body.items.length === 0, r.body);
+    const [idle] = await q('SELECT MIN(TIMESTAMPDIFF(SECOND, last_seen_at, UTC_TIMESTAMP(3))) s FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL', [PA]);
+    ok('the 30-second check does not keep an idle session alive (last_seen_at untouched)', idle.s >= 590, idle);
+    await call('GET', '/me/summary', { token: T.pa });
+    const [busy2] = await q('SELECT MIN(TIMESTAMPDIFF(SECOND, last_seen_at, UTC_TIMESTAMP(3))) s FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL', [PA]);
+    ok('a normal call still marks the session as active', busy2.s < 60, busy2);
+    r = await call('GET', '/me/updates?afterId=abc', { token: T.pa });
+    ok('bad afterId -> treated like the first call (no items, no error)', r.status === 200 && r.body.items.length === 0, r.body);
+    r = await call('GET', '/me/updates');
+    ok('/me/updates needs a sign-in', r.status === 401, r.body);
+    r = await call('GET', '/notifications?limit=50', { token: T.pa });
+    ok('bell list shows in-app notifications only', r.status === 200 && r.body.items.length >= 1 && r.body.items.every((x) => !x.channel || x.channel === 'in_app'), r.body.items && r.body.items[0]);
+    const unreadBefore = r.body.items.filter((x) => !x.read_at).length;
+    r = await call('POST', '/notifications/read-all', { token: T.pa });
+    ok('mark all read -> count marked', r.status === 200 && r.body.marked === unreadBefore && unreadBefore >= 1, { body: r.body, unreadBefore });
+    r = await call('GET', '/me/summary', { token: T.pa });
+    ok('after mark all read: 0 unread', r.body.unreadNotifications === 0, r.body);
+    const [other] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id <> ? AND channel = 'in_app' AND read_at IS NULL", [PA]);
+    ok('mark all read touches only my own notifications', other.n >= 1, other);
+    await new Promise((res) => setTimeout(res, 300));
+    const [ul] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code < 400");
+    const [ul4] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code >= 400");
+    ok('successful /me/updates calls are not written to api_request_logs (failures are)', ul.n === 0 && ul4.n >= 1, { ul, ul4 });
+
+    console.log('\n-- frontend served by the API process');
+    const web = base.replace('/api', '');
+    let fr = await fetch(`${web}/digilabs/dmap/tasks/5`);
+    let html = await fr.text();
+    ok('deep link /digilabs/dmap/tasks/5 -> index.html with <base href="/digilabs/dmap/">, not cached', fr.status === 200 && html.includes('<base href="/digilabs/dmap/">')
+      && /no-store/.test(fr.headers.get('cache-control') || ''), fr.status);
+    fr = await fetch(`${web}/digilabs/dmap/assets/js/main.js`);
+    ok('static JS served with a JavaScript type', fr.status === 200 && /javascript/.test(fr.headers.get('content-type') || ''), fr.headers.get('content-type'));
+    fr = await fetch(`${web}/digilabs/dmap/assets/js/nope.js`);
+    ok('missing static file -> 404 (no HTML fallback for files)', fr.status === 404, fr.status);
+    fr = await fetch(`${web}/digilabs/dmap/api/nope`, { headers: { Authorization: `Bearer ${T.pmt}` } });
+    ok('unknown API path still answers JSON 404', fr.status === 404 && /json/.test(fr.headers.get('content-type') || ''), fr.status);
+    await new Promise((res) => setTimeout(res, 300));
+    const [fl] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/assets/%' OR http_path = '/digilabs/dmap/tasks/5'");
+    ok('page / file requests are not written to api_request_logs', fl.n === 0, fl);
 
     }
 

@@ -65,8 +65,9 @@ const R = {
   login: () => req('Login', 'POST', '/auth/login', {
     auth: false, body: { email: '{{email}}', password: '{{password}}' },
     test: [...expect(200), 'if (pm.response.code === 200) {', '  const j = pm.response.json();', "  pm.environment.set('token', j.token);", "  pm.environment.set('userId', j.user.id);",
-      "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');", '}'],
-    desc: 'Saves token + userId in the environment. Only @alembic.co.in emails are allowed.' }),
+      "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');", '}',
+      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"],
+    desc: 'Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.' }),
   me: () => req('Me', 'GET', '/auth/me', { test: expect(200) }),
   changePassword: () => req('Change password', 'POST', '/auth/change-password', {
     body: { currentPassword: '{{password}}', newPassword: '{{newPassword}}' },
@@ -77,6 +78,20 @@ const R = {
       "}"],
     desc: 'Fill newPassword in the environment (10+ chars, letters + digits, not one of the last 5). On success it becomes `password`.' }),
   logout: () => req('Logout', 'POST', '/auth/logout', { test: expect(200), desc: 'The token stops working. Run Login again to continue.' }),
+  sessions: () => req('My signed-in devices', 'GET', '/auth/sessions', { test: expect(200), desc: 'Max 5 devices (setting auth.max_sessions, D-030). `current: true` = this token.' }),
+  sessionsOthers: () => req('Sign out all other devices', 'DELETE', '/auth/sessions/others', { test: expect(200), desc: 'Or DELETE /auth/sessions/:id for one device.' }),
+  meSummary: () => req('Menu badges (waiting for me, pins, unread)', 'GET', '/me/summary', { test: expect(200) }),
+  meUpdates: () => req('Live check: anything new? (every 30 s in the app)', 'GET', '/me/updates?afterId=0', { test: [...expect(200),
+    'const j = pm.response.json();', "pm.test('has summary + latestId + items', () => pm.expect(j).to.have.keys('summary', 'latestId', 'items'));"],
+    desc: 'The app calls it first without afterId (only remembers latestId), then with afterId = the newest id it has seen. Not logged, does not refresh the idle timer.' }),
+  pinsList: () => req('My pins', 'GET', '/pins', { test: expect(200) }),
+  pinWr: () => req('Pin work request', 'PUT', '/pins/work-requests/{{wrId}}', { test: expect(200), desc: 'Personal. Pinned items come first in your lists (D-031).' }),
+  unpinWr: () => req('Unpin work request', 'DELETE', '/pins/work-requests/{{wrId}}', { test: expect(200) }),
+  pinTask: () => req('Pin task', 'PUT', '/pins/tasks/{{taskId}}', { test: expect(200) }),
+  unpinTask: () => req('Unpin task', 'DELETE', '/pins/tasks/{{taskId}}', { test: expect(200) }),
+  wrAssignees: () => req('Artists for this request (manager)', 'GET', '/work-requests/{{wrId}}/assignees', { test: expect(200), desc: 'Least busy first. Use the id as assigneeUserId.' }),
+  wrTurn: () => req('Work requests waiting for me', 'GET', '/work-requests?turn=mine', { test: expect(200), desc: 'Only items where the next step is yours (D-032).' }),
+  taskTurn: () => req('Tasks waiting for me', 'GET', '/tasks?turn=mine', { test: expect(200) }),
   logoutCheck: () => req('Token dead after logout -> 401', 'GET', '/auth/me', { test: expect(401) }),
   workflow: () => req('Workflow states + transitions', 'GET', '/workflow', { test: expect(200), desc: 'Labels, colours, whose queue, and which actions exist: used by the UI to build buttons.' }),
 
@@ -87,7 +102,7 @@ const R = {
   wrDraft: () => req('Save draft (PMT)', 'POST', '/work-requests', {
     body: { title: 'Postman draft', description: 'draft', requestTypeId: '{{requestTypeId}}', requesterDivisionId: '{{requesterDivisionId}}', draft: true },
     test: [...expect(201), ...save({ wrId: 'j.id', wrRowVersion: 'j.rowVersion' })] }),
-  wrList: () => req('List work requests', 'GET', '/work-requests?limit=20', { test: expect(200), desc: 'Filters: status, mine=true, q (full-text), limit, offset. Only records in your scope.' }),
+  wrList: () => req('List work requests', 'GET', '/work-requests?limit=20', { test: expect(200), desc: 'Order: pinned, waiting for me, open, latest activity (sort=newest = plain newest). Filters: status, mine=true, turn=mine, pinned=true, q (full-text), limit, offset. Answer has total; rows have pinned + my_turn.' }),
   wrMine: () => req('My work requests', 'GET', '/work-requests?mine=true', { test: expect(200) }),
   wrGet: (name = 'Get work request') => req(name, 'GET', '/work-requests/{{wrId}}', {
     test: [...expect(200), ...save({ wrRowVersion: 'j.row_version' })], desc: 'Also refreshes wrRowVersion (system moves like start/complete change it).' }),
@@ -105,7 +120,7 @@ const R = {
   taskCreateUnassigned: () => req('Create task unassigned (manager)', 'POST', '/work-requests/{{wrId}}/tasks', {
     body: { title: 'Spare task', taskTypeId: '{{taskTypeId}}' },
     test: [...expect(201), ...save({ taskId: 'j.id', taskRowVersion: 'j.rowVersion' })] }),
-  taskList: () => req('List tasks', 'GET', '/tasks?limit=20', { test: expect(200), desc: 'Filters: status, workRequestId, mine=true. Artists see only their own tasks.' }),
+  taskList: () => req('List tasks', 'GET', '/tasks?limit=20', { test: expect(200), desc: 'Order: pinned, waiting for me, open, latest activity (sort=newest = plain newest). Filters: status, workRequestId, mine=true, turn=mine, pinned=true. Artists see only their own tasks.' }),
   taskMine: () => req('My tasks (assigned to me)', 'GET', '/tasks?mine=true', { test: expect(200) }),
   taskGet: () => req('Get task (revisions, submissions, decisions, history)', 'GET', '/tasks/{{taskId}}', {
     test: [...expect(200), ...save({ taskRowVersion: 'j.row_version' })], desc: 'Also refreshes taskRowVersion.' }),
@@ -146,6 +161,7 @@ const R = {
   notifList: () => req('My notifications', 'GET', '/notifications?limit=30', {
     test: [...expect(200), 'const j = pm.response.json();', "if (j.items.length) pm.collectionVariables.set('notificationId', j.items[0].id);"],
     desc: 'You are never notified about your own actions, so a single admin sees few or none.' }),
+  notifReadAll: () => req('Mark all my notifications read', 'POST', '/notifications/read-all', { test: expect(200) }),
   notifRead: () => {
     const r = req('Mark notification read', 'POST', '/notifications/{{notificationId}}/read', { test: expect(200) });
     r.event.push({ listen: 'prerequest', script: { type: 'text/javascript', exec: [
@@ -347,23 +363,23 @@ const collection = {
   variable: ['wrId', 'wrRowVersion', 'taskId', 'taskRowVersion', 'notificationId', 'idemKey', 'idemVersion', 'stamp', 'newUserId', 'grantId', 'departmentId', 'divisionId', 'handoverId', 'commentId', 'attachmentId', 'jobId', 'outboxId', 'logId', 'leaveId', 'workReportId', 'activityId'].map((key) => ({ key, value: '' })),
   item: [
     folder('00 Health', [R.health()]),
-    folder('01 Auth', [R.login(), R.me(), R.changePassword(), R.logout()]),
+    folder('01 Auth', [R.login(), R.me(), R.sessions(), R.sessionsOthers(), R.changePassword(), R.logout()]),
     folder('02 Work Requests', [
-      folder('Read', [R.wrList(), R.wrMine(), R.wrGet()]),
+      folder('Read', [R.wrList(), R.wrMine(), R.wrTurn(), R.wrGet()]),
       folder('Create', [R.wrCreate(), R.wrDraft()]),
       folder('Actions - PMT', [R.wrSubmitDraft(), R.wrResubmit(), R.wrCancel()]),
       folder('Actions - Manager', [R.wrAccept(), R.wrDefer(), R.wrReject()]),
     ], 'Uses {{wrId}} / {{wrRowVersion}} (set by Create or Get).'),
     folder('03 Tasks', [
-      folder('Read', [R.taskList(), R.taskMine(), R.taskGet()]),
-      folder('Create (manager)', [R.taskCreateAssigned(), R.taskCreateUnassigned()]),
+      folder('Read', [R.taskList(), R.taskMine(), R.taskTurn(), R.taskGet()]),
+      folder('Create (manager)', [R.wrAssignees(), R.taskCreateAssigned(), R.taskCreateUnassigned()]),
       folder('Actions - Manager', [R.assign(), R.reassign(), R.hold(), R.resume(), R.cancel()]),
       folder('Actions - Artist', [R.accept(), R.decline(), R.start(), R.submitIdem(), R.submitReplay()]),
       folder('Review - Manager', [R.mgrApprove(), R.mgrReject()]),
       folder('Review - PMT', [R.pmtApprove(), R.pmtChanges(), R.postCompletionChange()]),
       folder('Change requests - Manager', [R.acceptChange(), R.assignChange()]),
     ], 'Uses {{taskId}} / {{taskRowVersion}} (set by Create or Get). Each action answers { from, to, transition, rowVersion }.'),
-    folder('04 Notifications', [R.notifList(), R.notifRead()]),
+    folder('04 Notifications', [R.notifList(), R.notifRead(), R.notifReadAll()]),
     folder('05 Reference', [R.workflow(), R.ref('divisions'), R.ref('request-types'), R.ref('task-types'), R.ref('change-types'), R.ref('departments')]),
     folder('06 Negative checks', [
       req('No token -> 401', 'GET', '/tasks', { auth: false, test: expect(401) }),
@@ -396,6 +412,7 @@ const collection = {
       'Daily work report. Run in order: Log saves {{workReportId}}, Delete removes it again. See docs/WORK_REPORTS.md.'),
     folder('13 Dashboard', [R.dash()], 'Overview numbers. See docs/DASHBOARD.md.'),
     folder('14 Field', [R.fActList(), R.fActCreate(), R.fActDelete(), R.fDoctors(), R.fUsers()], 'Field force: HO activities, doctors, field users. See docs/FIELD.md.'),
+    folder('15 Me + Pins', [R.meSummary(), R.meUpdates(), R.pinsList(), R.pinWr(), R.unpinWr(), R.pinTask(), R.unpinTask()], 'Personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.'),
     folder('90 Scenarios (run folder)', [
       folder('A. Full lifecycle R1 -> changes -> R2 -> completed', [
         R.health(), R.login(), R.me(),

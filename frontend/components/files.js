@@ -1,0 +1,60 @@
+// Files: drop zone, upload (one file per request, field "file"), list with download.
+import { h, icon, clear } from '../assets/js/core/dom.js';
+import { api, get, download } from '../assets/js/core/api.js';
+import { toast, toastError, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
+
+export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', multiple = true } = {}) {
+  const input = h('input', { type: 'file', multiple, class: 'sr-only', tabindex: '-1' });
+  const zone = h('div.dropzone', { role: 'button', tabindex: '0', 'aria-label': label }, icon('upload'), h('div', { style: { marginTop: '6px' } }, label),
+    h('div.small.light', 'PDF, images, video, Office, ZIP… up to the size your admin allows'), input);
+  const pick = () => input.click();
+  zone.addEventListener('click', (e) => { if (e.target !== input) pick(); });
+  zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  input.addEventListener('change', () => { if (input.files.length) onFiles([...input.files]); input.value = ''; });
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]); });
+  return zone;
+}
+
+// uploads one by one; returns the created rows. Failed files are reported, the rest continue.
+export async function uploadFiles(path, files, fields = {}) {
+  const done = [];
+  for (const f of files) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
+    fd.append('file', f, f.name);
+    try { done.push(await api(path, { method: 'POST', body: fd })); } catch (e) { toast(`${f.name}: ${e.message}`, 'err'); }
+  }
+  if (done.length) toast(`${done.length} file${done.length > 1 ? 's' : ''} uploaded`);
+  return done;
+}
+
+const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File' };
+const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+// list + optional upload for a work request (/work-requests/:id) or task (/tasks/:id)
+export function filesPanel(base, { canUpload = true, purpose } = {}) {
+  const listEl = h('div.files');
+  const box = h('div.stack', { style: { gap: '12px' } });
+  async function load() {
+    clear(listEl).append(h('div.center', h('div.spinner')));
+    try {
+      const { items } = await get(`${base}/attachments`);
+      clear(listEl);
+      if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
+      for (const f of items) {
+        listEl.append(h('div.file', h('div.ico', icon('file')),
+          h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),
+            h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
+          h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
+            try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
+          } }, icon('download'))));
+      }
+    } catch (e) { clear(listEl).append(errorBox(e, load)); }
+  }
+  if (canUpload) box.append(fileDrop(async (files) => { await uploadFiles(`${base}/attachments`, files, { purpose }); load(); }));
+  box.append(listEl);
+  load();
+  return { el: box, reload: load };
+}

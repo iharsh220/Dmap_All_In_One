@@ -1,0 +1,175 @@
+// App frame: sidebar (PC), glass topbar, bottom navigation + "new request" button (phone),
+// notification bell and the profile menu. Menus follow the legacy app per role.
+import { h, icon, clear } from '../assets/js/core/dom.js';
+import { get, post, token } from '../assets/js/core/api.js';
+import { session, kind, can, refreshSummary } from '../assets/js/core/session.js';
+import { go, href } from '../assets/js/core/router.js';
+import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
+import { startLive, stopLive, poll, kindOf } from './live.js';
+
+const home = { path: '/', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
+const requests = (label = 'Requests') => ({ path: '/work-requests', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
+const tasks = { path: '/tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
+const profile = { path: '/profile', icon: 'user', label: 'Profile' };
+const NAV = {
+  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, profile],
+  artist: [home, tasks, requests(), profile],
+  manager: [home, requests(), tasks, profile],
+  admin: [home, requests(), tasks, profile],
+  viewer: [home, requests(), tasks, profile],
+};
+
+let frame = null;
+let off = () => {};
+
+export function shell() {
+  if (frame && document.body.contains(frame.root)) return frame;
+  const items = NAV[kind()] || NAV.viewer;
+  const me = session.me;
+  const collapsed = localStorage.getItem('dmap.sidebar') === 'collapsed';
+  const content = h('main#main.content', { tabindex: '-1' });
+  const title = h('div.title');
+  const navLinks = []; const bottomLinks = [];
+
+  const mkCount = () => h('span.count.hidden');
+  const sideNav = h('ul.nav', items.map((it) => {
+    const c = mkCount();
+    const a = h('a', { href: href(it.path), title: it.label }, icon(it.icon), h('span', it.label), c);
+    navLinks.push({ a, it, c });
+    return h('li', a);
+  }));
+  const newBtn = can('work_request.create')
+    ? h('div.sidebar-cta', h('a.btn.btn-primary.btn-block', { href: href('/work-requests/new'), title: 'New request' }, icon('plus'), h('span', 'New request')))
+    : null;
+  const sidebar = h('nav.sidebar', { 'aria-label': 'Main' },
+    h('a.brand', { href: href('/'), style: { textDecoration: 'none' } }, h('div.brand-mark', 'D'), h('span', 'D-Map', h('small', 'Digilabs'))),
+    newBtn, sideNav, h('div.spacer'),
+    h('button.btn.btn-ghost.collapse-btn', { type: 'button', 'aria-label': 'Collapse menu', onclick: () => {
+      const on = !root.classList.contains('collapsed');
+      root.classList.toggle('collapsed', on);
+      try { localStorage.setItem('dmap.sidebar', on ? 'collapsed' : 'open'); } catch (_) { /* ignore */ }
+    } }, icon('chevronLeft')));
+
+  // bell
+  const bellDot = h('span.dot.hidden');
+  const bellWrap = h('div.pop-wrap');
+  const bell = h('button.icon-btn', { type: 'button', 'aria-label': 'Notifications', 'aria-haspopup': 'true', onclick: () => openNotifications(bellWrap) }, icon('bell'), bellDot);
+  bellWrap.append(bell);
+
+  // profile menu
+  const menuWrap = h('div.pop-wrap');
+  const avatar = h('button.avatar', { type: 'button', 'aria-label': 'Account menu', 'aria-haspopup': 'true', onclick: () => openMenu(menuWrap) }, initials(me.name));
+  menuWrap.append(avatar);
+
+  const topbar = h('header.topbar', title, h('div.grow'), bellWrap, menuWrap);
+  const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.map((it) => {
+    const c = mkCount();
+    const a = h('a', { href: href(it.path) }, icon(it.icon), it.label, c);
+    bottomLinks.push({ a, it, c });
+    return a;
+  }));
+  const fab = can('work_request.create') ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': 'New request' }, icon('plus')) : null;
+
+  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, content), bottom, fab);
+
+  const setActive = (path) => {
+    for (const { a, it } of [...navLinks, ...bottomLinks]) {
+      const on = it.path === '/' ? path === '/' : path === it.path || path.startsWith(it.path + '/');
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    if (fab) fab.classList.toggle('hidden', path === '/work-requests/new');
+  };
+  const setBadges = (s) => {
+    if (!s) return;
+    for (const { it, c } of [...navLinks, ...bottomLinks]) {
+      const n = it.badge ? it.badge(s) : 0;
+      c.textContent = n > 99 ? '99+' : String(n);
+      c.classList.toggle('hidden', !n);
+    }
+    bellDot.textContent = s.unreadNotifications > 9 ? '9+' : String(s.unreadNotifications);
+    bellDot.classList.toggle('hidden', !s.unreadNotifications);
+    setTitleCount(s.unreadNotifications);
+  };
+  // listeners live as long as this frame: removed again in resetShell()
+  const onSummary = (e) => { if (frame && frame.root === root) setBadges(e.detail); };
+  const onBell = () => { if (frame && frame.root === root && !bellWrap.querySelector('.menu')) openNotifications(bellWrap); };
+  document.addEventListener('dmap:summary', onSummary);
+  document.addEventListener('dmap:open-bell', onBell);
+  off = () => { document.removeEventListener('dmap:summary', onSummary); document.removeEventListener('dmap:open-bell', onBell); };
+
+  frame = { root, content, setActive, setTitle: (t) => { title.textContent = t || ''; } };
+  return frame;
+}
+
+export function resetShell() { off(); off = () => {}; frame = null; stopLive(); }
+
+// start the 30-second "anything new?" check once the frame is on screen (D-035)
+export function goLive() { startLive(); }
+
+function closeOnOutside(wrap, menu) {
+  const off = (e) => { if (!wrap.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); } };
+  const esc = (e) => { if (e.key === 'Escape') { menu.remove(); document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); } };
+  setTimeout(() => { document.addEventListener('mousedown', off); document.addEventListener('keydown', esc); });
+  menu.addEventListener('click', (e) => { if (e.target.closest('a, button')) setTimeout(() => menu.remove()); });
+}
+
+function openMenu(wrap) {
+  const old = wrap.querySelector('.menu'); if (old) { old.remove(); return; }
+  const me = session.me;
+  const roles = [...new Set(me.roles.map((r) => r.role.replace(/_/g, ' ').toLowerCase()))].join(', ');
+  const menu = h('div.menu', { role: 'menu' },
+    h('div.who', h('b', me.name), h('span.small.muted', me.email), h('div.small.light', roles)),
+    h('hr'),
+    h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
+    h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
+    h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
+    h('hr'),
+    h('button', { type: 'button', role: 'menuitem', onclick: signOut }, icon('logout'), 'Sign out'));
+  wrap.append(menu);
+  closeOnOutside(wrap, menu);
+  const first = menu.querySelector('a'); if (first) first.focus();
+}
+
+async function openNotifications(wrap) {
+  const old = wrap.querySelector('.menu'); if (old) { old.remove(); return; }
+  const list = h('div.menu.notif-list', { role: 'menu' }, h('div.center', h('div.spinner')));
+  wrap.append(list);
+  closeOnOutside(wrap, list);
+  try {
+    const { items } = await get('/notifications', { limit: 20 });
+    clear(list);
+    const unread = items.filter((n) => !n.read_at).length;
+    const allRead = h('button.btn.btn-sm.btn-ghost', { type: 'button', disabled: !unread, onclick: async (e) => {
+      e.stopPropagation();
+      try {
+        const r = await post('/notifications/read-all');
+        list.querySelectorAll('.notif.unread').forEach((x) => x.classList.remove('unread'));
+        allRead.disabled = true;
+        toast(r.marked ? `${r.marked} marked as read` : 'All caught up');
+        refreshSummary();
+      } catch (x) { toastError(x); }
+    } }, icon('check'), 'Mark all read');
+    list.append(h('div.notif-head', h('b', 'Notifications'), allRead));
+    if (!items.length) { list.append(h('div.empty', h('h3', 'All caught up'), h('p', 'No notifications yet.'))); return; }
+    for (const n of items) {
+      const k = kindOf(n.event_code);
+      const row = h('button.notif', { type: 'button', class: n.read_at ? '' : 'unread', style: { textAlign: 'left', border: 0, width: '100%', background: undefined } },
+        h('span.ni', icon(k.ic)),
+        h('div', { style: { flex: '1', minWidth: '0' } }, h('div.t', n.title), h('div.small.light', ago(n.created_at))));
+      row.addEventListener('click', async () => {
+        list.remove();
+        if (!n.read_at) { try { await post(`/notifications/${n.id}/read`); poll(); } catch (_) { /* ignore */ } }
+        if (n.link_path) go(n.link_path.split('#')[0]);
+      });
+      list.append(row);
+    }
+  } catch (e) { list.remove(); toastError(e); }
+}
+
+export async function signOut() {
+  try { await post('/auth/logout'); } catch (_) { /* already gone */ }
+  resetShell();
+  token.clear();
+  session.me = null;
+  go('/login', { replace: true });
+}

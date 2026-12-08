@@ -1,9 +1,22 @@
 # Phase 4: Frontend (plan + progress)
 
-## RESUME HERE (stopped 2026-12-07 evening, user's session limit)
-Step A (backend additions) is **done and tested**: 450/450 API tests and 52/52 DB tests.
-The user has **not yet** run the live patch `database/patches/2026-12-07_session_limit_pins.sql`. Tell them to run it in phpMyAdmin and restart `npm start`.
-**Next: Step B.** First write the D-030..D-034 entries in docs/DECISIONS.md (text below), then update API.md + the Postman generator, then start the frontend shell.
+## RESUME HERE (2026-12-08)
+Step A (backend) ✅. Step B docs ✅. **Step C (main app, new design) first version ✅**: login + 5-device dialog, set / change password, My work home, requests + tasks lists (table on PC, cards on phone, pins, waiting-for-me), new request, request + task detail with one-tap actions, files, comments, timeline, profile with devices.
+Clicked through end to end in Chrome (PMT → manager → artist → manager → PMT changes, pin, device limit) at 1440 and 390 px with no errors.
+**Live notifications ✅ (D-035, 2026-12-08):** side popup when work arrives (auto-hide ~7 s, hover keeps it, click opens), badges / bell / tab title update every 30 s, Mark all read, plain-word titles. Tests: API 473/473, DB 52/52.
+**Next:**
+1. Step D: legacy admin panel as an **exact copy** (D-033). Copy `Dmap_Backend/public/*` to `frontend/admin/`. Add the legacy `datatable/admin/*` JSON APIs to the new backend (same URLs, same shapes) on the new DB. That is about 70 endpoints; see the list in the legacy `routes/adminRoutes.js`.
+2. Main app extras:
+   - My Team (PMT / manager / artist);
+   - submission metrics (pages / options / concepts per legacy `constant.js`);
+   - leaves and work-report screens for staff;
+   - dashboard for managers;
+   - notifications page (full list with filters; the bell shows the last 20);
+   - showing role scope names instead of ids on the profile.
+3. Test at 768 and 1024 px, plus keyboard-only use.
+
+How to see it: `npm start`, then open `http://localhost:<PORT>/digilabs/dmap/`. The same Node process serves the API and the app (`backend/src/frontend.js`).
+Local demo (scratchpad, not in the repo): `demo/server.js` (throwaway DB + sample users + data), `demo/shot.js` (screenshots), `demo/flow.js` (full click flow).
 
 ## The user's brief (2026-12-07)
 "frontend mujhe thoda awesome chahiye, responsive; PC me table view, mobile par card view; jo new request aaya upar rahega, review upar rahega, kaam jo aaya vo upar rahega; jo kaam ka rahega always top; jo kaam kar rahe vo pin kar sakte ho; login session 5 allowed; best UI, same color, easy to use, easy to request, easy to respond."
@@ -58,7 +71,27 @@ The user's answers:
 - `tests/integration/api.test.js`: 2 new sections, 37 tests
 - build file rebuilt
 
-## Step B: frontend (todo)
+## Step C: main app ✅ first version (2026-12-08)
+
+**Files:**
+- `frontend/index.html`
+- `assets/css/app.css` (design system)
+- `assets/js/main.js`
+- `assets/js/core/` (dom, api, router, session, ui)
+- `components/` (shell, list, actions, files, comments, timeline)
+- `pages/` (login, setPassword, changePassword, home, requests, requestNew, requestDetail, tasks, taskDetail, profile)
+
+**Backend for the app:**
+- `backend/src/frontend.js` serves the app at `/digilabs/dmap` and also when Passenger strips the path, with index.html fallback.
+- Page / file requests are not written to api_request_logs.
+- `GET /work-requests/:id/assignees` lists artists, least busy first.
+- The detail endpoints now return names (requester, type, divisions, artist, reviewers, history actors) and `pinned`.
+- `/reference/request-types` has `projectTypeIds`.
+- `/auth/sessions` is allowed while a password change is pending.
+
+The token is stored as `accessToken`, and `userData.jobRole.id` is filled, so the legacy admin panel can share the sign-in.
+
+## Step B: frontend (original todo list)
 1. **Docs:**
    - Add D-030..D-034 to DECISIONS.md.
    - Update `docs/API.md` (sessions, pins, me/summary, list params).

@@ -6,6 +6,7 @@ const requestContext = require('./middleware/requestContext');
 const apiLogger = require('./middleware/apiLogger');
 const errorHandler = require('./middleware/errorHandler');
 const routes = require('./routes');
+const frontend = require('./frontend');
 
 function createApp() {
   const app = express();
@@ -18,6 +19,7 @@ function createApp() {
   // cPanel/Passenger may or may not strip the app path: serve both
   app.use(env.apiBasePath, routes);
   app.use(env.appBasePath + env.apiBasePath, routes);
+  frontend.mount(app);
   app.use(errorHandler);
   return app;
 }

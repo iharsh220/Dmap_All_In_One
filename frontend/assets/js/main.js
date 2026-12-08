@@ -1,0 +1,90 @@
+// Boot: routes, sign-in gate, page rendering.
+// A page module exports default async ({ el, params, title }) and fills `el`.
+import { h, clear } from './core/dom.js';
+import { token, setAuthHandlers } from './core/api.js';
+import { route, onRender, start, go, appPath } from './core/router.js';
+import { session, loadSession, refreshSummary } from './core/session.js';
+import { errorBox, setTitle } from './core/ui.js';
+import { shell, resetShell, goLive } from '../../components/shell.js';
+
+const page = (name) => () => import(`../../pages/${name}.js`);
+
+route('/login', page('login'), { public: true });
+route('/set-password', page('setPassword'), { public: true });
+route('/change-password', page('changePassword'), { bare: true });
+route('/', page('home'));
+route('/work-requests', page('requests'));
+route('/work-requests/new', page('requestNew'));
+route('/work-requests/:id', page('requestDetail'));
+route('/tasks', page('tasks'));
+route('/tasks/:id', page('taskDetail'));
+route('/profile', page('profile'));
+
+const app = document.getElementById('app');
+let renderSeq = 0;
+
+setAuthHandlers(
+  () => { resetShell(); session.me = null; if (appPath() !== '/login') go(`/login?next=${encodeURIComponent(appPath() + location.search)}`, { replace: true }); },
+  () => { if (appPath() !== '/change-password') go('/change-password', { replace: true }); },
+);
+
+onRender(async (cur) => {
+  const my = ++renderSeq;
+  const r = cur.route;
+  window.scrollTo(0, 0);
+
+  // public pages (sign in, set password)
+  if (r && r.public) {
+    if (r.pattern === '/login' && token.get()) { try { await ensureSession(); return go('/', { replace: true }); } catch (_) { /* show login */ } }
+    resetShell();
+    clear(app);
+    const el = h('div.page-enter');
+    app.append(el);
+    return runPage(r, cur.params, el, my);
+  }
+
+  // everything else needs a session
+  if (!token.get()) return go(`/login?next=${encodeURIComponent(cur.path + location.search)}`, { replace: true });
+  try { await ensureSession(); } catch (e) {
+    if (e.status === 401) return undefined; // handler already sent us to login
+    clear(app).append(h('div.content', errorBox(e, () => location.reload())));
+    return undefined;
+  }
+  if (my !== renderSeq) return undefined;
+  if (session.me.mustChangePassword && cur.path !== '/change-password') return go('/change-password', { replace: true });
+  if (r && r.bare) { resetShell(); clear(app); const el = h('div.page-enter'); app.append(el); return runPage(r, cur.params, el, my); }
+
+  const f = shell();
+  if (!app.contains(f.root)) { clear(app).append(f.root); refreshSummary(); goLive(); }
+  f.setActive(cur.path);
+  clear(f.content);
+  const el = h('div.page-enter');
+  f.content.append(el);
+  if (!r) { notFound(el, f); return undefined; }
+  return runPage(r, cur.params, el, my, f);
+});
+
+async function ensureSession() {
+  if (session.me) return session.me;
+  return loadSession();
+}
+
+async function runPage(r, params, el, my, f) {
+  try {
+    const mod = await r.load();
+    if (my !== renderSeq) return;
+    await mod.default({ el, params, title: (t) => { setTitle(t); if (f) f.setTitle(t); } });
+    if (f) f.content.focus({ preventScroll: true });
+  } catch (e) {
+    if (my !== renderSeq || e.status === 401) return;
+    clear(el).append(errorBox(e, () => location.reload()));
+  }
+}
+
+function notFound(el, f) {
+  setTitle('Not found'); f.setTitle('Not found');
+  el.append(h('div.empty', h('h3', 'Page not found'), h('p', 'This link does not exist or was moved.'),
+    h('a.btn.btn-primary', { href: document.baseURI }, 'Go to My work')));
+}
+
+start();

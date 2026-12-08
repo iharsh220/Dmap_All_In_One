@@ -197,7 +197,12 @@ async function reference(actor, type) {
   if (type === 'request-types' && items.length) {
     const m = await select(`SELECT rtd.request_type_id, rtd.division_id FROM request_type_divisions rtd
                               JOIN divisions d ON d.id = rtd.division_id AND d.status = 'active' WHERE rtd.tenant_id = ?`, [actor.tenantId]);
-    for (const it of items) it.divisionIds = m.filter((x) => x.request_type_id === it.id).map((x) => x.division_id);
+    const pt = await select(`SELECT rtp.request_type_id, rtp.project_type_id FROM request_type_project_types rtp
+                               JOIN project_types p ON p.id = rtp.project_type_id AND p.status = 'active' WHERE p.tenant_id = ?`, [actor.tenantId]);
+    for (const it of items) {
+      it.divisionIds = m.filter((x) => x.request_type_id === it.id).map((x) => x.division_id);
+      it.projectTypeIds = pt.filter((x) => x.request_type_id === it.id).map((x) => x.project_type_id);
+    }
   }
   return { items };
 }

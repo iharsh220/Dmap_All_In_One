@@ -1,6 +1,6 @@
 {
   "info": {
-    "_postman_id": "09cb3c79-39c3-4a49-9e47-dace5c008447",
+    "_postman_id": "d248c519-3212-4473-90d1-bc4b7a2d3fd8",
     "name": "DMap All-in-One API",
     "description": "DMap revamp API. Full docs: docs/API.md and docs/POSTMAN.md.\n\n**Setup:** import the environment \"DMap Local\", select it, put your password in `password`, then run `01 Auth / Login`.\n\n**Folders**\n- `00`-`06`: one folder per module, for clicking single requests. Ids and rowVersion are saved in collection variables as you go.\n- `07 Admin`: users, roles + grants, master data, manager handover (Admin only).\n- `08 Comments + Files`: comments (internal / all parties, edit history, hide) and file upload / download / share with PMT.\n- `90 Scenarios`: complete flows in the right order. Right-click a scenario and choose **Run folder**. E and F test the admin API and clean up after themselves.\n\nThe admin (TENANT_ADMIN, tenant scope) can do every step, so in the scenarios you play PMT, manager and artist yourself.\nErrors look like `{ error: { code, message, details, requestId } }`. Find the requestId in error_logs / api_request_logs.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -161,7 +161,7 @@
                 "login"
               ]
             },
-            "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+            "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -187,7 +187,8 @@
                   "  pm.environment.set('token', j.token);",
                   "  pm.environment.set('userId', j.user.id);",
                   "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                  "}"
+                  "}",
+                  "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                 ]
               }
             }
@@ -208,6 +209,65 @@
                 "me"
               ]
             }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My signed-in devices",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "sessions"
+              ]
+            },
+            "description": "Max 5 devices (setting auth.max_sessions, D-030). `current: true` = this token."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign out all other devices",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/sessions/others",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "sessions",
+                "others"
+              ]
+            },
+            "description": "Or DELETE /auth/sessions/:id for one device."
           },
           "event": [
             {
@@ -326,7 +386,7 @@
                     }
                   ]
                 },
-                "description": "Filters: status, mine=true, q (full-text), limit, offset. Only records in your scope."
+                "description": "Order: pinned, waiting for me, open, latest activity (sort=newest = plain newest). Filters: status, mine=true, turn=mine, pinned=true, q (full-text), limit, offset. Answer has total; rows have pinned + my_turn."
               },
               "event": [
                 {
@@ -360,6 +420,40 @@
                     }
                   ]
                 }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Work requests waiting for me",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/work-requests?turn=mine",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "work-requests"
+                  ],
+                  "query": [
+                    {
+                      "key": "turn",
+                      "value": "mine"
+                    }
+                  ]
+                },
+                "description": "Only items where the next step is yours (D-032)."
               },
               "event": [
                 {
@@ -815,7 +909,7 @@
                     }
                   ]
                 },
-                "description": "Filters: status, workRequestId, mine=true. Artists see only their own tasks."
+                "description": "Order: pinned, waiting for me, open, latest activity (sort=newest = plain newest). Filters: status, workRequestId, mine=true, turn=mine, pinned=true. Artists see only their own tasks."
               },
               "event": [
                 {
@@ -846,6 +940,39 @@
                     {
                       "key": "mine",
                       "value": "true"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tasks waiting for me",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/tasks?turn=mine",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "tasks"
+                  ],
+                  "query": [
+                    {
+                      "key": "turn",
+                      "value": "mine"
                     }
                   ]
                 }
@@ -898,6 +1025,36 @@
         {
           "name": "Create (manager)",
           "item": [
+            {
+              "name": "Artists for this request (manager)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/work-requests/{{wrId}}/assignees",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "work-requests",
+                    "{{wrId}}",
+                    "assignees"
+                  ]
+                },
+                "description": "Least busy first. Use the id as assigneeUserId."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
             {
               "name": "Create task + assign (manager)",
               "request": {
@@ -1910,6 +2067,34 @@
                 "type": "text/javascript",
                 "exec": [
                   "if (!pm.collectionVariables.get('notificationId')) { console.log('no notification yet - skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark all my notifications read",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "read-all"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -6029,6 +6214,221 @@
       ]
     },
     {
+      "name": "15 Me + Pins",
+      "description": "Personal pins (D-031) and menu badges (D-032). Uses {{wrId}} / {{taskId}}.",
+      "item": [
+        {
+          "name": "Menu badges (waiting for me, pins, unread)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Live check: anything new? (every 30 s in the app)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/updates?afterId=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "updates"
+              ],
+              "query": [
+                {
+                  "key": "afterId",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "The app calls it first without afterId (only remembers latestId), then with afterId = the newest id it has seen. Not logged, does not refresh the idle timer."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('has summary + latestId + items', () => pm.expect(j).to.have.keys('summary', 'latestId', 'items'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My pins",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pins",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pins"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pin work request",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pins/work-requests/{{wrId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pins",
+                "work-requests",
+                "{{wrId}}"
+              ]
+            },
+            "description": "Personal. Pinned items come first in your lists (D-031)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unpin work request",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pins/work-requests/{{wrId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pins",
+                "work-requests",
+                "{{wrId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pin task",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pins/tasks/{{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pins",
+                "tasks",
+                "{{taskId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unpin task",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pins/tasks/{{taskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pins",
+                "tasks",
+                "{{taskId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "90 Scenarios (run folder)",
       "description": "Each scenario starts with Login, so it can run on its own.",
       "item": [
@@ -6086,7 +6486,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -6112,7 +6512,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -7090,7 +7491,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -7116,7 +7517,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -7375,7 +7777,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -7401,7 +7803,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -7787,7 +8190,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -7813,7 +8216,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -8075,7 +8479,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -8101,7 +8505,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -8940,7 +9345,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -8966,7 +9371,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }
@@ -9476,7 +9882,7 @@
                     "login"
                   ]
                 },
-                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed.",
+                "description": "Saves token + userId in the environment. Only @alembic.co.in emails are allowed. Max 5 devices: the 6th login answers 409 SESSION_LIMIT with the device list; repeat with `logoutSessionId` to sign one out.",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
@@ -9502,7 +9908,8 @@
                       "  pm.environment.set('token', j.token);",
                       "  pm.environment.set('userId', j.user.id);",
                       "  if (j.mustChangePassword) console.warn('mustChangePassword = true: run Auth / Change password first');",
-                      "}"
+                      "}",
+                      "if (pm.response.code === 409) console.warn('Already signed in on 5 devices: see error.details.sessions, then send logoutSessionId in the body');"
                     ]
                   }
                 }

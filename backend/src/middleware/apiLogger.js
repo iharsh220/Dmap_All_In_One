@@ -1,5 +1,6 @@
 'use strict';
-// One api_request_logs row per API call (not health checks).
+// One api_request_logs row per API call (not health checks, not the app's 30-second
+// live-update poll /me/updates (D-035), not frontend files / pages).
 // Stores the route TEMPLATE and query parameter NAMES only - never values or bodies.
 const os = require('os');
 const { insert } = require('../utils/db');
@@ -8,7 +9,7 @@ const HOST = os.hostname().slice(0, 100);
 
 module.exports = function apiLogger(req, res, next) {
   res.on('finish', () => {
-    if (req.path.endsWith('/health')) return;
+    if (req.path.endsWith('/health') || (req.path.endsWith('/me/updates') && res.statusCode < 400) || !req.originalUrl.includes('/api/')) return;
     const c = req.ctx || {};
     const ms = Number((process.hrtime.bigint() - (c.startedAt || process.hrtime.bigint())) / 1000000n);
     insert('api_request_logs', {

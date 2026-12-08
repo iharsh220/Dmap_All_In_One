@@ -1,0 +1,94 @@
+// One list, two looks (D-034): a table on PC and cards on phones (CSS switches at 768px).
+// Rows waiting for me get an orange edge + "Your turn"; pinned rows a star and a warm background.
+// The server already sorts: pinned -> my turn -> open -> latest (D-032).
+import { h, icon, clear } from '../assets/js/core/dom.js';
+import { put, del } from '../assets/js/core/api.js';
+import { go, href } from '../assets/js/core/router.js';
+import { skeletonRows, empty, errorBox, toast, toastError } from '../assets/js/core/ui.js';
+import { refreshSummary, stateOf } from '../assets/js/core/session.js';
+
+export const statusBadge = (entity, code, label) => {
+  const s = stateOf(entity, code);
+  return h('span.badge', { class: `b-${s.badge_color || 'gray'}` }, label || s.label);
+};
+export const turnPill = (on) => (on ? h('span.turn-pill', 'Your turn') : null);
+
+export function pinButton(type, row, onChange) {
+  const b = h('button.pin-btn', { type: 'button', 'aria-pressed': row.pinned ? 'true' : 'false',
+    'aria-label': row.pinned ? 'Unpin' : 'Pin to top', title: row.pinned ? 'Unpin' : 'Pin to top' }, icon('star'));
+  b.addEventListener('click', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const on = b.getAttribute('aria-pressed') !== 'true';
+    b.setAttribute('aria-pressed', String(on)); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    try {
+      if (on) await put(`/pins/${type}/${row.id}`); else await del(`/pins/${type}/${row.id}`);
+      row.pinned = on;
+      toast(on ? 'Pinned: it stays on top of your lists' : 'Unpinned', 'info');
+      refreshSummary();
+      if (onChange) onChange(on);
+    } catch (err) { b.setAttribute('aria-pressed', String(!on)); toastError(err); }
+  });
+  return b;
+}
+
+/*
+ * itemList({
+ *   load: (params) => Promise<{ items, total }>,
+ *   columns: [{ label, cell: (row) => Node|string, cls }],
+ *   card: (row) => ({ title, sub, badges: [], meta: [] }),
+ *   link: (row) => '/tasks/5', pinType: 'tasks' | 'work-requests',
+ *   pageSize, empty: { icon, title, text, action }
+ * }) -> { el, reload() }
+ */
+export function itemList(cfg) {
+  const pageSize = cfg.pageSize || 25;
+  let offset = 0; let seq = 0;
+  const el = h('div.list-wrap');
+
+  async function reload({ keepPage = false, quiet = false } = {}) {
+    if (!keepPage) offset = 0;
+    const my = ++seq;
+    if (!quiet) { clear(el).append(skeletonRows(Math.min(pageSize, 6))); el.setAttribute('aria-busy', 'true'); }
+    try {
+      const res = await cfg.load({ limit: pageSize, offset });
+      if (my !== seq) return;
+      draw(res);
+    } catch (e) {
+      if (my !== seq || e.name === 'AbortError') return;
+      clear(el).append(h('div', { style: { padding: '16px' } }, errorBox(e, () => reload({ keepPage: true }))));
+    } finally { if (my === seq) el.removeAttribute('aria-busy'); }
+  }
+
+  function draw({ items, total }) {
+    clear(el);
+    if (!items.length) { el.append(empty((typeof cfg.empty === 'function' ? cfg.empty() : cfg.empty) || { title: 'Nothing here' })); return; }
+    const onPin = () => reload({ keepPage: true, quiet: true });
+    const thead = h('thead', h('tr', cfg.pinType ? h('th.col-pin', h('span.sr-only', 'Pin')) : null, cfg.columns.map((c) => h('th', { class: c.cls || '' }, c.label))));
+    const tbody = h('tbody', items.map((row) => {
+      const tr = h('tr', { class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : ''].join(' '), tabindex: '0' },
+        cfg.pinType ? h('td.col-pin', pinButton(cfg.pinType, row, onPin)) : null,
+        cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
+      const open = () => go(cfg.link(row));
+      tr.addEventListener('click', (e) => { if (!e.target.closest('button, a')) open(); });
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === tr) open(); });
+      return tr;
+    }));
+    const cards = h('div.cards', items.map((row) => {
+      const c = cfg.card(row);
+      return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : ''].join(' ') },
+        h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
+          cfg.pinType ? pinButton(cfg.pinType, row, onPin) : null),
+        h('div.meta', c.badges || [], c.meta || []));
+    }));
+    el.append(h('table.table', thead, tbody), cards);
+    if (total > pageSize) {
+      const from = offset + 1; const to = Math.min(offset + items.length, total);
+      el.append(h('div.pager', h('span', `${from}–${to} of ${total}`), h('div.row',
+        h('button.btn.btn-sm.btn-secondary', { type: 'button', disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - pageSize); reload({ keepPage: true }); el.scrollIntoView({ block: 'start' }); } }, icon('chevronLeft'), 'Prev'),
+        h('button.btn.btn-sm.btn-secondary', { type: 'button', disabled: to >= total, onclick: () => { offset += pageSize; reload({ keepPage: true }); el.scrollIntoView({ block: 'start' }); } }, 'Next', icon('chevronRight')))));
+    }
+  }
+
+  reload();
+  return { el, reload };
+}

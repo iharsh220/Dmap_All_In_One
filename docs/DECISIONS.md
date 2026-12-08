@@ -134,6 +134,57 @@ Still open (user will decide later):
 - pivot Excel at launch or later;
 - field-user login by SAP / employee code.
 
+## D-030 Max 5 signed-in devices; the next login is blocked
+The user's brief (2026-12-07): "login session 5 allowed"; the 6th login is **blocked** (the oldest is not thrown out).
+- Setting `auth.max_sessions` (default 5; 0 = no limit).
+- Sessions that ended by time (expired or idle) are closed first and do not count.
+- Over the limit the login answers 409 `SESSION_LIMIT` with the device list. The list is only shown after a correct password.
+- The user picks a device, and the login is sent again with `logoutSessionId`.
+- Count + insert run under a row lock on the user, so two logins at the same moment cannot both pass.
+- `GET /auth/sessions` lists the user's devices. `DELETE /auth/sessions/:id|others` signs devices out.
+- Events: `AUTH.SESSION_LIMIT_REACHED` (failure_reason `other`, metadata.reason `session_limit`) and `AUTH.SESSION_REVOKED`.
+
+## D-031 Personal pins
+- Users pin the work requests / tasks they work on (table `user_pins`, migration 013).
+- Pinned items come first in their own lists. Nobody else sees a user's pins.
+- A user can only pin what they may see. Max 50 pins per user.
+- Events: `USER.PIN_ADDED` / `USER.PIN_REMOVED`.
+
+## D-032 "Waiting for me" first
+- Default list order: pins → my turn → open → latest activity.
+- "My turn" follows `workflow_states.waiting_on` plus the permission of the next step (`backend/src/services/myTurn.service.js`). Admin (tenant-wide) grants are ignored, otherwise everything would be the admin's turn.
+- `?turn=mine`, `?pinned=true` and `?sort=newest` change the list.
+- `GET /me/summary` gives the menu badges.
+
+## D-033 Admin panel stays exactly like the legacy one
+On 2026-12-07 the user first said "redesign the admin panel too", then changed it the same evening.
+- The admin panel must look and work **exactly like the legacy admin panel** (screens, layout, menus), because everyone already uses it. Only the data comes from the new API.
+- The new design (D-034, pins, waiting-for-me) is for the work screens (PMT, manager, artist).
+- PMT has no admin panel today. Whether to add one is the user's call later (LATER L9).
+
+## D-034 Lists: table on PC, cards on mobile
+- One list component renders a table on wide screens and cards on small ones (breakpoint about 768px).
+- Every row / card shows the pin star and the "waiting for me" mark.
+- Same colours and font as legacy (purple `#491acb`, Instrument Sans).
+
+## D-035 Live notifications: side popup + bell, by polling (2026-12-08)
+- The user asked for it: when work arrives, a popup slides in at the side, stays a few seconds, then hides by itself. Mails still go out as before.
+- How: the app asks `GET /me/updates?afterId=<last id>` every 30 s while the tab is visible, and at once when the tab comes back. No WebSocket: it works behind Passenger / shared hosting with nothing extra.
+- The first call (no `afterId`) only returns the newest id, so old notifications never pop up after sign-in.
+- Popup: top right on PC, top on phone, max 3 stacked (more than 3 at once = one "N new updates" card that opens the bell). It hides after 7 s with a small progress bar; hover keeps it open. Click = mark read + open the item.
+- The same answer refreshes the menu badges, the bell count and the tab title `(3) My work · D-Map`. List pages and My work reload by themselves; forms and detail pages do not (no lost typing).
+- The poll is **not** written to `api_request_logs` when it succeeds (it would be ~1,000 rows per user per day). Failures are still logged.
+- The poll does **not** count as activity: it does not move `last_seen_at`, so an idle session still times out.
+- Bell: only `in_app` rows (mail rows are for the mail worker). New "Mark all read" (`POST /notifications/read-all`).
+- Notification titles are plain words now ("New task for you: TK-2026-000003 Banner resize"), not the technical transition text. Mail subjects use the same title.
+
+## D-036 No forced password change (2026-12-08)
+- The user: "password change wala option nahi chahiye, user ke paas baar baar password change karne ka time nahi hoga."
+- Cause seen on live: migrated users kept their legacy `password_expires_at`. Many of those dates are in the past, so the 90-day rule blocked them ("Change your password to continue").
+- Now: setting `auth.force_password_change` (default **false**; a missing row also means false). When off, neither an expired password nor a temporary password (admin-created user / admin reset) forces a change. Login gives `mustChangePassword: false` and no `PASSWORD_CHANGE_REQUIRED`.
+- Users can still change their password from Profile when they want. Invite links (set password) work as before.
+- An admin can turn it back on by setting the value to `true` (takes effect within 60 s, settings cache).
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |

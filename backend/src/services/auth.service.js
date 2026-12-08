@@ -156,19 +156,27 @@ async function login({ tenantCode, email, password, logoutSessionId }) {
   await exec(`UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = ?, last_login_ip = ?
                WHERE id = ?`, [now, c.ip || null, user.id]);
 
-  const expired = parse(user.password_expires_at) && parse(user.password_expires_at) < now;
+  const force = await forcePasswordChange(tenant.id);
+  const expired = force && parse(user.password_expires_at) && parse(user.password_expires_at) < now;
   await audit.logSafe('AUTH.LOGIN_SUCCEEDED', { userId: user.id, email: emailLc, sessionId, authMethod: 'password' });
   if (expired) await audit.logSafe('AUTH.PASSWORD_EXPIRED', { outcome: 'denied', userId: user.id, sessionId, failureReason: 'expired_password' });
 
   return {
     token, expiresAt: expiresAt.toISOString(),
-    mustChangePassword: Boolean(user.must_change_password) || Boolean(expired),
+    mustChangePassword: force && (Boolean(user.must_change_password) || Boolean(expired)),
     user: { id: user.id, name: user.name, email: user.email },
   };
 }
 
+// D-036: forced password change (temporary password / password older than N days) is OFF
+// unless the tenant turns on `auth.force_password_change`. Users change it from Profile when they want.
+async function forcePasswordChange(tenantId) {
+  const v = await settings.get(tenantId, 'auth.force_password_change', false);
+  return v === true || v === 1 || v === 'true' || v === '1';
+}
+
 // Resolves a bearer token to { user, session }. Throws 401 when not valid.
-async function authenticate(token) {
+async function authenticate(token, { touch = true } = {}) {
   if (!token || !token.startsWith('dms_')) {
     if (token) await audit.logSafe('AUTH.TOKEN_INVALID', { outcome: 'failure', failureReason: 'token_invalid' });
     throw E.unauthorized();
@@ -196,11 +204,12 @@ async function authenticate(token) {
       { tenantId: s.tenant_id, userId: s.id, sessionId: s.session_id, outcome: 'failure', metadata: { reason: why } });
     throw E.unauthorized('Session expired. Sign in again.', 'SESSION_EXPIRED');
   }
-  if (now - lastSeen > 60000) await exec('UPDATE user_sessions SET last_seen_at = ? WHERE id = ?', [now, s.session_id]);
+  if (touch && now - lastSeen > 60000) await exec('UPDATE user_sessions SET last_seen_at = ? WHERE id = ?', [now, s.session_id]);
+  const force = await forcePasswordChange(s.tenant_id);
   const pwExpired = parse(s.password_expires_at) && parse(s.password_expires_at) < now;
   return {
     id: s.id, tenantId: s.tenant_id, publicId: s.public_id, name: s.name, email: s.email,
-    sessionId: s.session_id, mustChangePassword: Boolean(s.must_change_password) || Boolean(pwExpired),
+    sessionId: s.session_id, mustChangePassword: force && (Boolean(s.must_change_password) || Boolean(pwExpired)),
   };
 }
 

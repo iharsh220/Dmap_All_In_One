@@ -269,16 +269,50 @@ async function get(user, id) {
     const mine = await one('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [task.id, user.id]);
     if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', resourceType: 'task', resourceId: task.id });
   }
-  const [revisions, submissions, decisions, assignments, history] = await Promise.all([
+  const [revisions, submissions, decisions, assignments, history, [names], pinned] = await Promise.all([
     select('SELECT id, revision_no, origin, status, deadline, opened_at, closed_at FROM task_revisions WHERE task_id = ? ORDER BY revision_no', [task.id]),
-    select('SELECT id, revision_id, submission_no, version_label, submitted_by, comments, link, submitted_at FROM submissions WHERE task_id = ? ORDER BY id', [task.id]),
-    select('SELECT id, submission_id, stage, decision, reason, reviewer_user_id, change_request_id, decided_at FROM review_decisions WHERE task_id = ? ORDER BY id', [task.id]),
-    select('SELECT id, revision_id, assignee_user_id, status, assigned_at, accepted_at, released_at FROM task_assignments WHERE task_id = ? ORDER BY id', [task.id]),
-    select("SELECT from_status, to_status, transition_code, actor_user_id, actor_role_code, reason, occurred_at FROM status_history WHERE entity_type = 'task' AND entity_id = ? ORDER BY id", [task.id]),
+    select(`SELECT s.id, s.revision_id, s.submission_no, s.version_label, s.submitted_by, u.name AS submitted_by_name, s.comments, s.link, s.submitted_at
+              FROM submissions s LEFT JOIN users u ON u.id = s.submitted_by WHERE s.task_id = ? ORDER BY s.id`, [task.id]),
+    select(`SELECT d.id, d.submission_id, d.stage, d.decision, d.reason, d.reviewer_user_id, u.name AS reviewer_name, d.change_request_id, d.decided_at
+              FROM review_decisions d LEFT JOIN users u ON u.id = d.reviewer_user_id WHERE d.task_id = ? ORDER BY d.id`, [task.id]),
+    select(`SELECT a.id, a.revision_id, a.assignee_user_id, u.name AS assignee_name, a.status, a.assigned_at, a.accepted_at, a.released_at
+              FROM task_assignments a LEFT JOIN users u ON u.id = a.assignee_user_id WHERE a.task_id = ? ORDER BY a.id`, [task.id]),
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at
+              FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id WHERE sh.entity_type = 'task' AND sh.entity_id = ? ORDER BY sh.id`, [task.id]),
+    select(`SELECT tt.name AS task_type, hd.name AS handling_division FROM tasks x LEFT JOIN task_types tt ON tt.id = x.task_type_id
+              LEFT JOIN divisions hd ON hd.id = x.handling_division_id WHERE x.id = ?`, [task.id]),
+    one("SELECT 1 AS p FROM user_pins WHERE user_id = ? AND entity_type = 'task' AND entity_id = ?", [user.id, task.id]),
   ]);
   await audit.logSafe('DATA.TASK_VIEWED', { resourceType: 'task', resourceId: task.id, roleCode: g.role_code,
     divisionId: task.handling_division_id, workRequestId: wr.id, taskId: task.id });
-  return { ...task, request_no: wr.request_no, revisions, submissions, decisions, assignments, history };
+  return { ...task, ...names, request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), revisions, submissions, decisions, assignments, history };
 }
 
-module.exports = { create, transition, list, get };
+// people a manager can assign tasks of this work request to (same rule as checkAssignee:
+// an active user with task.accept covering the handling division; admin roles left out),
+// with their open task count so the manager can pick someone free.
+async function assignees(user, wrId) {
+  const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
+  if (!wr) throw E.notFound('Work request');
+  await rbac.authorize(user, 'task.assign', wrs.scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+  const items = await select(
+    `SELECT u.id, u.name, u.email,
+            (SELECT COUNT(*) FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
+              WHERE ta.assignee_user_id = u.id AND ta.status IN ('PENDING','ACCEPTED') AND tk.deleted_at IS NULL
+                AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks
+       FROM users u
+      WHERE u.tenant_id = ? AND u.status = 'active' AND u.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM user_role_scopes g
+                      JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code NOT IN ('PLATFORM_ADMIN','TENANT_ADMIN')
+                      JOIN role_permissions rp ON rp.role_id = r.id
+                      JOIN permissions p ON p.id = rp.permission_id AND p.code = 'task.accept'
+                     WHERE g.user_id = u.id AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3)
+                       AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
+                       AND (g.scope_type = 'tenant'
+                            OR (g.scope_type = 'division' AND g.scope_id = ?)
+                            OR (g.scope_type = 'department' AND g.scope_id = (SELECT department_id FROM divisions WHERE id = ?))))
+      ORDER BY open_tasks, u.name`, [user.tenantId, wr.handling_division_id, wr.handling_division_id]);
+  return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks) })) };
+}
+
+module.exports = { create, transition, list, get, assignees };

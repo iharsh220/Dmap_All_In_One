@@ -10,6 +10,7 @@ router.get('/work-requests', h((req) => wrs.list(req.user, req.query)));
 router.post('/work-requests', h(async (req, res) => { res.status(201); return wrs.create(req.user, req.body || {}); }));
 router.get('/work-requests/:id', h((req) => wrs.get(req.user, req.params.id)));
 router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));
+router.get('/work-requests/:id/assignees', h((req) => tasks.assignees(req.user, req.params.id)));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
 
 // --- tasks ---------------------------------------------------------------
@@ -28,13 +29,20 @@ router.get('/workflow', h(async () => ({
 // --- my notifications (bell) ----------------------------------------------
 router.get('/notifications', h(async (req) => ({
   items: await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, status, read_at, created_at
-                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? ORDER BY id DESC LIMIT ?`,
+                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' ORDER BY id DESC LIMIT ?`,
   [req.user.id, req.user.tenantId, Math.min(Number(req.query.limit) || 30, 100)]),
 })));
 router.post('/notifications/:id/read', h(async (req) => {
   const r = await exec(`UPDATE notifications SET read_at = COALESCE(read_at, UTC_TIMESTAMP(3)) WHERE id = ? AND recipient_user_id = ?`,
     [req.params.id, req.user.id]);
   return { ok: r.affectedRows === 1 };
+}));
+
+// mark every notification of mine as read (bell: "Mark all read")
+router.post('/notifications/read-all', h(async (req) => {
+  const r = await exec(`UPDATE notifications SET read_at = UTC_TIMESTAMP(3)
+                         WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL`, [req.user.id, req.user.tenantId]);
+  return { marked: r.affectedRows };
 }));
 
 module.exports = router;

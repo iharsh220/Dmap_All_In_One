@@ -177,17 +177,27 @@ async function get(user, id) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
   const g = await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
-  const [tasks, managers, history] = await Promise.all([
-    select(`SELECT id, public_id, task_no, title, status, current_revision_no, deadline, row_version FROM tasks
-             WHERE work_request_id = ? AND deleted_at IS NULL ORDER BY id`, [wr.id]),
+  const [tasks, managers, history, [names], pinned] = await Promise.all([
+    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, au.name AS assignee_name
+              FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
+              LEFT JOIN users au ON au.id = ta.assignee_user_id
+             WHERE t.work_request_id = ? AND t.deleted_at IS NULL ORDER BY t.id`, [wr.id]),
     select(`SELECT m.manager_user_id, u.name, m.assigned_at FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
              WHERE m.work_request_id = ? AND m.released_at IS NULL`, [wr.id]),
-    select(`SELECT from_status, to_status, transition_code, actor_user_id, actor_role_code, reason, occurred_at
-              FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? ORDER BY id`, [wr.id]),
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at
+              FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
+             WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
+    select(`SELECT ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
+                   rt.name AS request_type, pt.name AS project_type
+              FROM work_requests w LEFT JOIN users ru ON ru.id = w.requester_user_id
+              LEFT JOIN divisions rd ON rd.id = w.requester_division_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
+              LEFT JOIN request_types rt ON rt.id = w.request_type_id LEFT JOIN project_types pt ON pt.id = w.project_type_id
+             WHERE w.id = ?`, [wr.id]),
+    one("SELECT 1 AS p FROM user_pins WHERE user_id = ? AND entity_type = 'work_request' AND entity_id = ?", [user.id, wr.id]),
   ]);
   await audit.logSafe('DATA.WORK_REQUEST_VIEWED', { resourceType: 'work_request', resourceId: wr.id, roleCode: g.role_code,
     divisionId: wr.handling_division_id, workRequestId: wr.id });
-  return { ...wr, tasks, managers, history };
+  return { ...wr, ...names, pinned: Boolean(pinned), tasks, managers, history };
 }
 
 module.exports = { create, transition, list, get, lock, systemSync, scopeOf, label };

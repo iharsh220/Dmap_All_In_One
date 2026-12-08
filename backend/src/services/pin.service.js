@@ -91,4 +91,18 @@ async function summary(user) {
   return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n) };
 }
 
-module.exports = { pin, unpin, list, summary, MAX_PINS };
+// live updates for the app (D-035): badge numbers + my in-app notifications newer than afterId.
+// Without afterId only the newest id is returned (first call: nothing old pops up).
+async function updates(user, q = {}) {
+  const s = await summary(user);
+  const [{ latest }] = await select("SELECT COALESCE(MAX(id), 0) AS latest FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app'",
+    [user.id, user.tenantId]);
+  const after = Number(q.afterId);
+  const items = Number.isInteger(after) && after >= 0 && q.afterId !== undefined && q.afterId !== ''
+    ? await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, read_at, created_at FROM notifications
+                     WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND id > ? ORDER BY id DESC LIMIT 10`, [user.id, user.tenantId, after])
+    : [];
+  return { summary: s, latestId: Number(latest), items };
+}
+
+module.exports = { pin, unpin, list, summary, updates, MAX_PINS };

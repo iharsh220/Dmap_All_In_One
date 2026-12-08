@@ -69,6 +69,24 @@ async function update(t, { entityType, row, to, patch = {}, actorId }) {
   return Number(row.row_version) + 1;
 }
 
+// Plain words for the bell, the side popup and the mail subject (D-035):
+// "New task for you: TK-2026-000003 Banner resize". Unknown codes fall back to the catalog text.
+const SAYS = {
+  create: 'New request', save_draft: 'Request saved as draft', submit_draft: 'New request', accept: 'Request accepted',
+  defer: 'Sent back to you for more details', resubmit: 'Request sent again with details', reject: 'Request rejected',
+  start: 'Work started', complete: 'Request completed', reopen: 'Reopened', cancel: 'Cancelled',
+  create_unassigned: 'New task created', create_assign: 'New task for you', assign: 'New task for you', reassign: 'Task reassigned',
+  artist_accept: 'Artist accepted the task', artist_decline: 'Artist declined the task', auto_start: 'Task started',
+  submit: 'Work submitted for your review', manager_approve: 'Approved by the manager, ready for your review',
+  manager_reject: 'Sent back for rework', pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked',
+  post_completion_change: 'Change requested', accept_change: 'Change accepted', assign_change: 'Change assigned to you',
+  hold: 'Put on hold', resume: 'Resumed',
+};
+function notifyTitle(tr, entityLabel) {
+  const say = SAYS[tr.transition_code] || tr.description || tr.transition_code.replace(/_/g, ' ');
+  return `${say}: ${entityLabel}`;
+}
+
 async function record(t, { user, system = false, tr, grant, entityType, entityId, entityPublicId, entityLabel,
   from, version, reason, workRequest, task, changeRequestId, divisionId, before, after, metadata }) {
   const actorId = user ? user.id : null;
@@ -93,7 +111,7 @@ async function record(t, { user, system = false, tr, grant, entityType, entityId
   await notify.forTransition(t, {
     tenantId: (workRequest || task).tenant_id, actorId, target: tr.notify_target, eventCode: tr.audit_event_code,
     entityType, entityId, version, workRequest, task, changeRequestId,
-    title: `${entityLabel}: ${tr.description || tr.transition_code.replace(/_/g, ' ')} -> ${tr.to_state}`, linkPath: link,
+    title: notifyTitle(tr, entityLabel), linkPath: link,
   });
 }
 

@@ -1,6 +1,6 @@
 # DMap revamp: status (what is done, what is left)
 
-Last updated: Monday 2026-12-07 (admin API, comments/files, workers and log viewer finished).
+Last updated: Tuesday 2026-12-08 (frontend main app + live notification popups).
 Details per phase: `PHASE-01-DATABASE.md`, `PHASE-02-BACKEND.md` (read its "RESUME HERE" first).
 
 ## Overall
@@ -15,7 +15,7 @@ Details per phase: `PHASE-01-DATABASE.md`, `PHASE-02-BACKEND.md` (read its "RESU
 | 2e | Admin log viewer API | ✅ Done; 292/292 API tests; Postman `10` (docs/LOG_VIEWER.md) |
 | 2f | Reports, leaves, field modules | 🟡 Leaves ✅, Work report API ✅, Dashboard ✅, Field force ✅ core (2026-12-07, 391/391; activity SSO dropped (D-028); deferred by the user: weekly PPT?, pivot Excel?, field login by SAP code?); next: pivot Excel / weekly report (waiting for the user's answers: PPT? pivot at launch?) (see PLAN-2f-2-REPORTS.md), then field modules |
 | 3 | Legacy data import (old DB → new DB, plain SQL files run by the user in phpMyAdmin) | ✅ Parts 01–08 + 99 validate done and tested locally (2026-12-07): all counts match, all checks OK, backend smoke test on the migrated data OK. Waiting for the user to run them on live (docs/MIGRATION-RUN.md). See progress/MIGRATION-PROGRESS.md |
-| 4 | Frontend | 🟡 Started 2026-12-07. Step A (backend: 5-device limit, pins, "waiting for me" order) ✅ 450/450 API + 52/52 DB tests. **RESUME HERE: docs/progress/PLAN-04-FRONTEND.md** (the user must run patch `2026-12-07_session_limit_pins.sql` on live) |
+| 4 | Frontend | 🟡 Main app first version ✅ 2026-12-08 (login + 5 devices, My work, lists table/cards with pins + waiting-for-me, new request, detail pages with one-tap actions, files, comments, profile). Live notification popups ✅ 2026-12-08 (D-035, see PLAN-04b-LIVE-NOTIFICATIONS.md); No forced password change ✅ (D-036). API 477/477, DB 52/52. Next: legacy admin panel exact copy (D-033). **RESUME HERE: docs/progress/PLAN-04-FRONTEND.md** |
 | 5 | Deployment on cPanel (Node app, UAT then live) | ⬜ Not started |
 
 ## Verified on the live DB (2026-12-04)
