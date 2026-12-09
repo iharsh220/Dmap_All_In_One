@@ -41,7 +41,9 @@ async function deliver(job) {
   const cc = [...new Set((np.cc || []).map((x) => String(x).trim().toLowerCase()))]
     .filter((x) => x && x !== to && (!env.mail.allowList.length || env.mail.allowList.includes(x)));
 
-  const vars = await one(`SELECT wr.request_no, tk.task_no, cr.change_no FROM notifications x
+  // details shown in the email card (no artist names: D-016)
+  const vars = await one(`SELECT wr.request_no, wr.title AS project, wr.brand, wr.priority, tk.task_no, tk.title AS task,
+                                 DATE_FORMAT(COALESCE(tk.deadline, wr.due_date), '%d %b %Y') AS deadline, cr.change_no FROM notifications x
                             LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id
                             LEFT JOIN change_requests cr ON cr.id = x.change_request_id WHERE x.id = ?`, [n.id]);
   const msg = await mail.render(n, u, vars || {});

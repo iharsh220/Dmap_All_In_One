@@ -28,6 +28,8 @@ const ctx = require('../utils/context');
 
 const mailQueue = require('./mailQueue.service');
 const settings = require('./settings.service');
+const templates = require('../email-templates');
+const appUrl = require('../utils/appUrl');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const NO_SELF_ROLES = new Set(['TENANT_ADMIN', 'PLATFORM_ADMIN']);
 
@@ -62,23 +64,17 @@ async function start(body = {}) {
     return u;
   });
   // email now (not through the outbox, so the plain token is never stored)
-  const link = `${env.frontendUrl}/signup?token=${encodeURIComponent(token)}`;
+  const link = `${appUrl.appUrl()}/signup?token=${encodeURIComponent(token)}`;
   let sent = false; let reason = null;
   if (!env.mail.enabled) reason = 'mail_disabled';
   else if (env.mail.allowList.length && !env.mail.allowList.includes(email)) reason = 'not_in_allow_list';
-  else if (!env.frontendUrl) reason = 'frontend_url_missing';
+  else if (!appUrl.appUrl()) reason = 'frontend_url_missing';
   if (!reason) {
-    const subject = 'Verify your D-Map email';
-    const lines = ['Use the button below to verify your work email and finish creating your D-Map account.',
-      `The link works once and expires in ${minutes} minutes.`, 'If you did not ask for this, ignore this email.'];
-    const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:auto;padding:16px">
-<h2 style="font-size:18px">${mail.esc(subject)}</h2>${lines.map((l) => `<p>${mail.esc(l)}</p>`).join('\n')}
-<p style="margin:24px 0"><a href="${mail.esc(link)}" style="background:#1f4fd8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Verify email</a></p>
-<p style="color:#888;font-size:12px">This is an automatic message from D-Map. Please do not reply.</p></body></html>`;
+    const m = templates.linkEmail({ kind: 'verify', name: null, link, minutes, frontendUrl: appUrl.appUrl() });
     let via = null;
     try {
-      ({ via } = await mailQueue.enqueue(email, { subject, html, text: `${subject}\n\n${lines.join('\n')}\n\n${link}` },
-        { topic: 'Sign Up' }, { tenantId, userId: user.id, kind: 'email_verification' })); sent = true;
+      ({ via } = await mailQueue.enqueue(email, { subject: m.subject, html: m.html, text: m.text },
+        { topic: m.topic }, { tenantId, userId: user.id, kind: 'email_verification' })); sent = true;
     } catch (e) {
       reason = `smtp_error${e.responseCode ? `_${e.responseCode}` : ''}`; await audit.logError(e, { level: 'warn', source: 'api' });
     }

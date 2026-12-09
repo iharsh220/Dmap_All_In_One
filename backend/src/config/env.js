@@ -32,6 +32,8 @@ const env = {
   },
   apiRateLimitPerMin: int(process.env.API_RATE_LIMIT_PER_MIN, 300),
   frontendUrl: (process.env.FRONTEND_URL || '').replace(/\/$/, ''),
+  // extra host names the app is opened on (comma list); email links may use them (utils/appUrl.js)
+  appHosts: (process.env.APP_HOSTS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
   mail: {
     enabled: bool(process.env.MAIL_DELIVERY_ENABLED, false),   // false: emails are SKIPPED (logged), never sent
     host: process.env.SMTP_HOST,

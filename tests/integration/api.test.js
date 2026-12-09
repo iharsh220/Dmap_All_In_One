@@ -732,8 +732,12 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [dl] = await q("SELECT COUNT(*) n, SUM(recipient_masked LIKE '%***@alembic.co.in') masked, SUM(recipient_masked LIKE '%pmt@%' OR recipient_masked LIKE '%mgr@%') plain FROM notification_deliveries WHERE status = 'SENT'");
     ok('one delivery row per mail, address masked', dl.n === sent.length && Number(dl.masked) === dl.n && Number(dl.plain) === 0, dl);
     const tmail = sent.find((m) => m.subject && /^Task assigned/i.test(m.subject));
-    ok('subject from the template; html has escaped text + "Open in D-Map" link', tmail && tmail.html.includes('Open in D-Map') && tmail.html.includes('href="https://dmap.test/digilabs/dmap/tasks/') && !/<script/i.test(tmail.html),
+    ok('subject from the template; html has escaped text + "View task" link', tmail && tmail.html.includes('View task') && tmail.html.includes('href="https://dmap.test/digilabs/dmap/tasks/') && !/<script/i.test(tmail.html),
       tmail && { s: tmail.subject });
+    ok('item 50: email template = logo + heading + project card + next step, logo/banner sent as inline images', tmail
+      && tmail.html.includes('New task for you') && /Project<\/td>/.test(tmail.html) && tmail.html.includes('Next step') && tmail.html.includes('cid:dmap-logo@alembicdigilabs')
+      && (tmail.attachments || []).map((a) => a.cid).sort().join() === 'dmap-banner@alembicdigilabs,dmap-logo@alembicdigilabs'
+      && /Next step: Open the task/.test(tmail.text), tmail && { a: (tmail.attachments || []).length });
     const [jr] = await q("SELECT COUNT(*) n FROM job_runs WHERE queue_name = 'outbox' AND status = 'SUCCEEDED'");
     const [aus] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'NOTIFICATION.SENT'");
     ok('job_runs row per attempt + NOTIFICATION.SENT audit per mail', jr.n === handled && aus.n === sent.length, { jr, aus });
@@ -1356,7 +1360,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const im = mails.slice(mb).find((m) => m.to === 'invitee@alembic.co.in');
     const tok1 = im ? tokenOf(im) : '';
     ok('create with sendInvite: no password in the answer, invite emailed with a one-time link', r.status === 201 && !('temporaryPassword' in inv)
-      && inv.invite.sent === true && inv.invite.purpose === 'invite' && tok1.length >= 40 && im.text.includes('https://dmap.test/digilabs/dmap/set-password?token='), r.body);
+      && inv.invite.sent === true && inv.invite.purpose === 'invite' && tok1.length >= 40 && /\/digilabs\/dmap\/set-password\?token=/.test(im.text) /* host = the URL the admin used (item 51) */, r.body);
     const [ut] = await q("SELECT token_hash, purpose, TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(3), expires_at) m FROM user_tokens WHERE user_id = ? ORDER BY id DESC LIMIT 1", [inv.id]);
     ok('only the sha256 of the token is stored, link valid 30 minutes (user 2026-12-09)', ut.token_hash === require('crypto').createHash('sha256').update(tok1).digest('hex') && ut.token_hash !== tok1 && ut.m >= 28 && ut.m <= 30, ut);
     const [leakT] = await q('SELECT (SELECT COUNT(*) FROM audit_logs WHERE CAST(metadata AS CHAR) LIKE ? OR CAST(after_data AS CHAR) LIKE ?) + (SELECT COUNT(*) FROM notifications WHERE link_path LIKE ? OR CAST(payload AS CHAR) LIKE ?) + (SELECT COUNT(*) FROM outbox_jobs WHERE CAST(payload AS CHAR) LIKE ?) n', Array(5).fill(`%${tok1}%`));
@@ -2160,7 +2164,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('forgot password: unknown email -> same answer, no email', x.status === 200 && x.body.ok && sent.length === before, x.body);
       x = await call('POST', '/auth/forgot-password', { body: { email: 'new.joiner@alembic.co.in' } });
       const rt = tokenIn(/set-password\?token=([A-Za-z0-9_%-]+)/);
-      ok('forgot password: known email -> set-password link emailed ("you asked")', x.status === 200 && rt && /asked for a new password/.test(sent[sent.length - 1].text), x.body);
+      ok('forgot password: known email -> set-password link emailed ("you asked")', x.status === 200 && rt && /request to reset the password/.test(sent[sent.length - 1].text) && /Reset your password/.test(sent[sent.length - 1].html), x.body);
       ok('forgot password email comes from "D-Map Forgot Password"', /^"D-Map Forgot Password" </.test(sent[sent.length - 1].from), sent[sent.length - 1].from);
       const mq = require('../../backend/src/services/mail.service');
       ok('sender name per email kind: Project Request / Task Update / Approval Reminder / Deadline Alert / Leave', mq.topicFor('WORK_REQUEST.CREATED') === 'Project Request'
@@ -2169,6 +2173,21 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await call('POST', '/auth/password-link/use', { body: { token: rt, newPassword: 'Joiner-Newpass-2026' } });
       const lg2 = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'Joiner-Newpass-2026' } });
       ok('forgot password: new password works', x.status === 200 && lg2.status === 200, { a: x.body, b: lg2.status });
+      // item 51: link follows the URL the app was opened on (trusted hosts only), base path always present
+      x = await call('POST', '/auth/forgot-password', { body: { email: 'new.joiner@alembic.co.in' }, headers: { 'X-Forwarded-Host': 'localhost:4321' } });
+      const l1 = String(sent[sent.length - 1].text).match(/(\S+)\/set-password\?token=/);
+      ok('item 51: opened on localhost:4321 -> link http://localhost:4321/digilabs/dmap/set-password', x.status === 200 && l1 && l1[1] === 'http://localhost:4321/digilabs/dmap', l1 && l1[1]);
+      x = await call('POST', '/auth/forgot-password', { body: { email: 'new.joiner@alembic.co.in' }, headers: { 'X-Forwarded-Host': 'evil.example' } });
+      const l2 = String(sent[sent.length - 1].text).match(/(\S+)\/set-password\?token=/);
+      ok('item 51: forged host -> link stays on FRONTEND_URL (never evil.example)', x.status === 200 && l2 && l2[1] === 'https://dmap.test/digilabs/dmap' && !/evil/.test(sent[sent.length - 1].html), l2 && l2[1]);
+      {
+        const au = require('../../backend/src/utils/appUrl'); const envX = require('../../backend/src/config/env'); const keep = envX.frontendUrl;
+        envX.frontendUrl = 'http://localhost:1005'; const noBase = au.configured();
+        envX.frontendUrl = 'https://dmap.new-domain.example'; const nd = au.appUrl('https://dmap.new-domain.example'); const other = au.appUrl('https://other.example');
+        envX.frontendUrl = keep;
+        ok('item 51: FRONTEND_URL without base path gets /digilabs/dmap; FRONTEND_URL host trusted, others not', noBase === 'http://localhost:1005/digilabs/dmap'
+          && nd === 'https://dmap.new-domain.example/digilabs/dmap' && other === 'https://dmap.new-domain.example/digilabs/dmap', { noBase, nd, other });
+      }
       const [fr] = await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.PASSWORD_RESET_REQUESTED'");
       ok('log: every forgot-password request (known or not)', fr.n >= 2, fr);
     }

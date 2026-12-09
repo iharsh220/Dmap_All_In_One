@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.0 (2026-12-09): email templates (item 50), links follow the app URL (item 51), division dropdown (item 52)
+- **Email templates** in `backend/src/email-templates/` (legacy look): Alembic logo + topic chip, purple header, coloured notice, project card (project, brand, task, priority, deadline; never artist names), "Next step" box, button, help box, D-Map banner, footer. Logo and banner go inside the email (inline images), mobile friendly. Used by every email: notifications, alerts / reminders, leave, sign-up, invite, forgot / admin password reset. Plain-text part kept.
+- **Links follow the URL the app is opened on** (`utils/appUrl.js`): sign-up / invite / password links use the request's host + `APP_BASE_PATH` when that host is trusted (localhost / 127.x, the `FRONTEND_URL` host, or `APP_HOSTS`), else `FRONTEND_URL`. A forged Host header never moves a link to another domain. `FRONTEND_URL` without `/digilabs/dmap` now gets it added (this was why the verify link opened a blank page on localhost). Worker emails (no request) use `FRONTEND_URL`.
+- New optional `.env`: `APP_HOSTS` (comma list of extra host names, e.g. a second domain).
+- **Sign-up: division is a dropdown** with search (shows when 7+), tick many, chips to remove (`frontend/components/multiPick.js`, reusable).
+- Tests: API 722/722, DB 52/52.
+
 ## 0.39.0 (2026-12-09): mail queue (BullMQ), sender name per email, links 30 minutes
 - Sign-up, forgot password and invite emails no longer make the button wait: they go to a **BullMQ queue on Redis** (`REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`), 5 tries (30 s, 1, 2, 4 min), job removed when done (it holds a one-time link). No Redis or Redis down -> sent in the background with the same tries; the app never stops. Every result logged (NOTIFICATION.SENT / FAILED / DEAD). Notification emails keep the DB outbox (already queued + retried, D-026).
 - Sender name says what the email is about: "D-Map Sign Up", "D-Map Forgot Password", "D-Map Account Invite", "D-Map Project Request", "D-Map Task Update", "D-Map Approval Reminder", "D-Map Deadline Alert", "D-Map Leave" ... (address = MAIL_FROM).

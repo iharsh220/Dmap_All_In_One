@@ -7,6 +7,7 @@ import { go, query } from '../assets/js/core/router.js';
 import { busy, setTitle } from '../assets/js/core/ui.js';
 import { authLayout } from './login.js';
 import { passwordFields } from './changePassword.js';
+import { multiPick } from '../components/multiPick.js';
 
 const errBox = () => h('div.error-box.hidden', { role: 'alert' });
 const showErr = (box, text) => { box.replaceChildren(icon('alert'), h('div', text)); box.classList.remove('hidden'); };
@@ -62,22 +63,23 @@ function detailSteps(box, tok, info, opts) {
   const dep = sel('su-dep', 'Choose department', opts.departments);
   const des = sel('su-des', 'Choose designation', []);
   const loc = sel('su-loc', 'Choose office location', opts.locations);
-  const divBox = h('div.su-divs', h('p.small.muted', 'Choose a department first.'));
+  // item 52: divisions in a dropdown with search (a department can have many)
+  const divPick = multiPick({ id: 'su-divs', placeholder: 'Choose a department first', empty: 'No division in this department.' });
+  divPick.setOptions([]);
   const pw = passwordFields();
   dep.addEventListener('change', () => {
     const d = Number(dep.value);
     des.replaceChildren(h('option', { value: '' }, 'Choose designation'),
       opts.designations.filter((x) => x.department_id === d).map((o) => h('option', { value: String(o.id) }, o.name)));
     const divs = opts.divisions.filter((x) => x.department_id === d);
-    divBox.replaceChildren(...(divs.length ? divs.map((o) => h('label.su-div', h('input', { type: 'checkbox', value: String(o.id) }), h('span', o.name)))
-      : [h('p.small.muted', 'No division in this department.')]));
+    divPick.setOptions(divs, divs.length ? 'Choose division(s)' : 'No division in this department');
   });
-  const divisionIds = () => [...divBox.querySelectorAll('input:checked')].map((c) => Number(c.value));
+  const divisionIds = () => divPick.values();
 
   const steps = [
     { n: 2, title: 'Tell us about yourself', body: [field('First name', first), field('Last name', last), field('Mobile number', phone)],
       check: () => (!first.value.trim() || !last.value.trim() ? 'Enter your first and last name.' : !/^\+?\d{10,13}$/.test(phone.value.replace(/[\s-]/g, '')) ? 'Enter a 10-digit mobile number.' : null) },
-    { n: 3, title: 'Your work', body: [field('Department', dep), h('div.field', h('label', 'Division (one or more)'), divBox), field('Designation', des, 'Your access in D-Map comes from your designation.'), field('Office location', loc)],
+    { n: 3, title: 'Your work', body: [field('Department', dep), h('div.field', h('label', { for: 'su-divs' }, 'Division (one or more)'), divPick.el), field('Designation', des, 'Your access in D-Map comes from your designation.'), field('Office location', loc)],
       check: () => (!dep.value ? 'Choose your department.' : !divisionIds().length ? 'Choose at least one division.' : !des.value ? 'Choose your designation.' : !loc.value ? 'Choose your office location.' : null) },
     { n: 4, title: 'Create your password', body: [pw.el], check: () => pw.check() },
   ];

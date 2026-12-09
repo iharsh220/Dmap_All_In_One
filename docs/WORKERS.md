@@ -49,7 +49,7 @@ All of these can run at the same time without doing the same work twice:
 
 ### The email
 - Subject: from `notification_templates`, where the code is the event code in lowercase (e.g. `task.assigned`). A tenant row overrides the platform row. `{{request_no}}`, `{{task_no}}`, `{{change_no}}` and `{{title}}` are filled in.
-- Body: a simple built-in HTML layout (all text escaped) with an **Open in D-Map** button = `FRONTEND_URL` + the notification's link.
+- Body: `backend/src/email-templates/` (base.html + notification.html / link.html, all text escaped; logo + banner as inline cid images): heading per event, project card, next step, button = `FRONTEND_URL` (+ `APP_BASE_PATH` if missing) + the notification's link. Link emails (sign-up, invite, password) use the URL the app was opened on when the host is trusted (`utils/appUrl.js`, `APP_HOSTS`).
 - The HTML template files of the legacy app (`template_file`) are not used yet. They can be added later without API changes.
 
 ### Settings (`.env`)
