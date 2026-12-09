@@ -1,0 +1,132 @@
+'use strict';
+/*
+ * Item 47 (user 2026-12-09): QC questions about the client after the client (PMT) approves a task.
+ *   ask      inside pmt_approve (first approval only): PENDING for the CM (task manager) and the CU (artist who did it)
+ *   pending  GET  /qc/pending            my unanswered forms (shown on My work)
+ *   forTask  GET  /tasks/:id/qc          the questions + my form + answers (managers see both, an artist only their own)
+ *   answer   POST /tasks/:id/qc {answers, comment}
+ * Internal: the PMT never sees the questions or the answers. Every answer is logged (QC.ANSWERED).
+ */
+const { one, select, exec, tx } = require('../utils/db');
+const { E } = require('../utils/errors');
+const audit = require('./audit.service');
+const notify = require('./notify.service');
+const rbac = require('./rbac.service');
+
+const STARS = [1, 2, 3, 4, 5];
+// question lists exactly as given by the user (2026-12-09)
+const QUESTIONS = {
+  cm: [
+    { code: 'date_genuine', type: 'choice', text: 'Was the date they asked for genuine?', options: [
+      { value: 'yes', label: 'Yes, it was used on that date' }, { value: 'partly', label: 'Partly, it moved little' },
+      { value: 'no', label: 'No, it moved by a lot' }, { value: 'not_used', label: 'They did not use our output' }] },
+    { code: 'one_decision_maker', type: 'choice', text: 'Was there one clear decision-maker on their side?', options: [
+      { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No, feedback came from several other people' }] },
+    { code: 'ease', type: 'stars', text: 'Overall, how easy were they to work with? (5 is best)' },
+  ],
+  cu: [
+    { code: 'brief_complete', type: 'stars', text: 'Was the brief complete and accurate the first time?' },
+    { code: 'inputs_on_time', type: 'stars', text: 'Did copy, files and references arrive when you needed them?' },
+    { code: 'feedback_clear', type: 'stars', text: 'Was their feedback clear and given in one go?' },
+    { code: 'review_on_time', type: 'stars', text: 'Did they review and reply on time?' },
+  ],
+};
+const COMMENT_LABEL = { cm: 'Comment (optional)', cu: 'Anything else? (optional)' };
+
+// the artist who did the work: last accepted / completed assignment
+async function worker(taskId, t) {
+  const r = await one(`SELECT assignee_user_id FROM task_assignments WHERE task_id = ? AND status IN ('ACCEPTED','COMPLETED')
+                        ORDER BY id DESC LIMIT 1`, [taskId], t);
+  return r ? Number(r.assignee_user_id) : null;
+}
+
+// called inside pmt_approve (same transaction); only the first approval of a task asks
+async function ask(t, { user, task, wr }) {
+  const people = [['cm', task.responsible_manager_id ? Number(task.responsible_manager_id) : null], ['cu', await worker(task.id, t)]];
+  const asked = [];
+  for (const [role, uid] of people) {
+    if (!uid) continue;
+    const r = await exec(`INSERT IGNORE INTO qc_feedback (tenant_id, work_request_id, task_id, respondent_role, respondent_user_id)
+                          VALUES (?, ?, ?, ?, ?)`, [task.tenant_id, wr.id, task.id, role, uid], t);
+    if (!r.affectedRows) continue;
+    asked.push(uid);
+    await notify.toUsers(t, { tenantId: task.tenant_id, actorId: user.id, userIds: [uid], includeActor: true, eventCode: 'QC.ASKED', entityType: 'task', entityId: task.id,
+      version: role, workRequest: wr, task, title: `QC questions: ${task.task_no} ${task.title}`.slice(0, 250),
+      body: `The client approved this task. Please answer ${QUESTIONS[role].length} short questions about working with them (internal, the client never sees it).`,
+      linkPath: `/tasks/${task.id}#qc` });
+  }
+  return asked;
+}
+
+function check(role, answers) {
+  const errors = [];
+  const a = answers && typeof answers === 'object' ? answers : {};
+  const out = {};
+  for (const q of QUESTIONS[role]) {
+    const v = a[q.code];
+    if (q.type === 'stars') { if (!STARS.includes(Number(v))) errors.push(`${q.code}: 1 to 5 stars`); else out[q.code] = Number(v); }
+    else if (!q.options.some((o) => o.value === v)) errors.push(`${q.code}: one of ${q.options.map((o) => o.value).join(', ')}`);
+    else out[q.code] = v;
+  }
+  if (errors.length) throw E.badRequest('Please answer every question', errors);
+  return out;
+}
+
+// the creative side only (PMT: 404, the questions do not exist for them)
+async function loadTask(user, id, t) {
+  const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId], t);
+  if (!task) throw E.notFound('Task');
+  if (await rbac.hidesArtists(user, t)) throw E.notFound('Task');
+  return task;
+}
+
+const parse = (j) => (j == null ? null : typeof j === 'string' ? JSON.parse(j) : j);
+
+async function forTask(user, id) {
+  const task = await loadTask(user, id);
+  const rows = await select(`SELECT q.id, q.respondent_role, q.respondent_user_id, u.name AS respondent_name, q.status, q.answers, q.comment, q.asked_at, q.answered_at
+                               FROM qc_feedback q JOIN users u ON u.id = q.respondent_user_id WHERE q.task_id = ? ORDER BY q.respondent_role`, [task.id]);
+  const mine = rows.find((r) => Number(r.respondent_user_id) === Number(user.id));
+  // a manager of the task (or anyone who may create tasks there) sees both answers; an artist only their own
+  let manager = false;
+  try {
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id]);
+    await rbac.authorize(user, 'task.create', require('./workRequest.service').taskScope(wr, task), { resourceType: 'task', resourceId: task.id });
+    manager = true;
+  } catch (_) { manager = false; }
+  const visible = rows.filter((r) => manager || Number(r.respondent_user_id) === Number(user.id));
+  if (!visible.length && !mine) throw E.notFound('QC questions');
+  return {
+    questions: QUESTIONS, commentLabel: COMMENT_LABEL,
+    mine: mine ? { role: mine.respondent_role, status: mine.status } : null,
+    items: visible.map((r) => ({ role: r.respondent_role, respondent_name: r.respondent_name, status: r.status, asked_at: r.asked_at, answered_at: r.answered_at,
+      answers: parse(r.answers), comment: r.comment })),
+  };
+}
+
+async function answer(user, id, body = {}) {
+  return tx(async (t) => {
+    const task = await loadTask(user, id, t);
+    const row = await one(`SELECT * FROM qc_feedback WHERE task_id = ? AND respondent_user_id = ? FOR UPDATE`, [task.id, user.id], t);
+    if (!row) throw E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
+    if (row.status === 'ANSWERED') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
+    const answers = check(row.respondent_role, body.answers);
+    const comment = body.comment ? String(body.comment).trim().slice(0, 2000) : null;
+    await exec("UPDATE qc_feedback SET status = 'ANSWERED', answers = ?, comment = ?, answered_at = UTC_TIMESTAMP(3) WHERE id = ?",
+      [JSON.stringify(answers), comment, row.id], t);
+    await audit.logEvent('QC.ANSWERED', { action: 'answer', actorUserId: user.id, entityType: 'task', entityId: task.id, entityLabel: task.task_no,
+      workRequestId: task.work_request_id, taskId: task.id, divisionId: task.handling_division_id,
+      after: { role: row.respondent_role, answers, comment: Boolean(comment) } }, t);
+    return { status: 'ANSWERED', role: row.respondent_role };
+  });
+}
+
+async function pending(user) {
+  const rows = await select(`SELECT q.task_id, q.respondent_role AS role, q.asked_at, t.task_no, t.title, wr.request_no, wr.title AS request_title
+                               FROM qc_feedback q JOIN tasks t ON t.id = q.task_id AND t.deleted_at IS NULL
+                               JOIN work_requests wr ON wr.id = q.work_request_id AND wr.deleted_at IS NULL
+                              WHERE q.respondent_user_id = ? AND q.tenant_id = ? AND q.status = 'PENDING' ORDER BY q.asked_at LIMIT 100`, [user.id, user.tenantId]);
+  return { items: rows, total: rows.length };
+}
+
+module.exports = { QUESTIONS, ask, forTask, answer, pending };

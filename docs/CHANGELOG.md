@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.43.0 (2026-12-09): QC questions about the client (item 47)
+- When the client (PMT) approves a task (first approval), D-Map asks two people a short form about the client:
+  - **CM** (the task's manager): Was the date they asked for genuine? (4 choices) · One clear decision-maker? (Yes / No, several people) · How easy were they to work with? (1-5 stars) · Comment (optional).
+  - **CU** (the artist who did the work): brief complete first time? · copy / files / references on time? · feedback clear and in one go? · reviewed and replied on time? (each 1-5 stars) · Anything else? (optional).
+- Shown on **My work** ("QC questions waiting for you") until answered, plus an email "D-Map QC Questions". The form is on the task page (card "QC questions · Internal"), answered once.
+- **Internal**: the PMT never sees the questions or answers (API 404). A manager sees both answers; an artist sees only their own.
+- Logged: QC.ASKED (notification) and QC.ANSWERED (answers in the log).
+- API: `GET /qc/pending`, `GET /tasks/:id/qc`, `POST /tasks/:id/qc {answers, comment}`.
+- DB: migration `016_qc_feedback.sql` (table `qc_feedback`). **Live: run `database/patches/2026-12-09_qc_feedback.sql`.**
+- Also: a completed task now shows the artist who did it ("Name (done)") instead of "Not assigned".
+- Tests: API 767/767, DB 52/52. Chrome 1366 + 390 (`scratchpad/demo/qc47.js`).
+
 ## 0.42.0 (2026-12-09): asset complexity (item 46)
 - **Add task** asks for **Complexity: Low / Medium / High / Ultra** (required, 4 buttons with a short hint). The API refuses a new task without it.
 - Shown as a coloured pill on the task page header, the project's task rows and the Tasks list (table column + card). Older tasks show "Complexity: not set" to the creative team.

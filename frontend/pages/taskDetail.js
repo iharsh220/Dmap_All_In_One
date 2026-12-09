@@ -12,6 +12,7 @@ import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { rawFileCard } from '../components/rawFile.js';
+import { qcCard } from '../components/qc.js';
 import { complexityBadge, complexityPicker } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
 
@@ -23,6 +24,7 @@ export default async function taskDetail({ el, params, title }) {
   title(t.task_no || 'Task');
   const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status));
   const isAssignee = Boolean(active && Number(active.assignee_user_id) === Number(session.me.id));
+  const doneBy = !active ? [...t.assignments].reverse().find((a) => a.status === 'COMPLETED') : null; // completed task: who did it
   const due = dueInfo(t.deadline, CLOSED.includes(t.status));
 
   el.append(h('div.detail-head',
@@ -56,10 +58,14 @@ export default async function taskDetail({ el, params, title }) {
   if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
   const raw = rawFileCard(t, { onDone: () => refreshPage() }); // item 49
   if (raw) el.append(raw);
+  if (kind() !== 'pmt' && t.status === 'COMPLETED') { // item 47: QC questions (internal)
+    const qc = await qcCard(t, { onDone: () => refreshPage() });
+    if (qc) { el.append(qc); if (location.hash === '#qc') qc.scrollIntoView({ block: 'start' }); }
+  }
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : 'Not assigned'), kv('Deadline', t.deadline ? fmtDate(t.deadline) : null),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : 'Not assigned')), kv('Deadline', t.deadline ? fmtDate(t.deadline) : null),
       kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));

@@ -952,3 +952,27 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 .cx-opt[aria-checked="true"].cx-ultra { background: #be123c; border-color: #be123c; color: #fff; }
 .cx-hint { margin-top: 6px; }
 @media (prefers-color-scheme: dark) { .cx-low { color: #4ade80; } .cx-medium { color: #93c5fd; } .cx-high { color: #fdba74; } .cx-ultra { color: #fda4af; } }
+/* item 47: QC questions */
+.qc-card .card-head { display: flex; align-items: center; gap: 10px; }
+.qc-q { padding: 10px 0; border-bottom: 1px dashed var(--border, rgba(0,0,0,.1)); }
+.qc-text { margin-bottom: 8px; }
+.qc-stars { display: flex; gap: 4px; align-items: center; }
+.qc-star { font-size: 28px; line-height: 1; padding: 2px 4px; border: 0; background: none; cursor: pointer; color: var(--border, #d1d5db); }
+.qc-star.on { color: #f59e0b; }
+.qc-star:focus-visible { outline: 2px solid var(--primary, #5b2de0); border-radius: 6px; }
+.qc-choices { display: flex; flex-direction: column; gap: 6px; }
+.qc-choice { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border, rgba(0,0,0,.12)); border-radius: 10px; cursor: pointer; }
+.qc-choice:has(input:checked) { border-color: var(--primary, #5b2de0); background: var(--primary-bg, rgba(91,45,224,.06)); }
+.qc-choice input { width: 16px; height: 16px; flex: none; }
+.qc-done { padding: 10px 0; border-bottom: 1px solid var(--border, rgba(0,0,0,.08)); }
+.qc-done:last-child { border-bottom: 0; }
+.qc-list { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 6px 16px; margin: 10px 0 0; }
+.qc-list dt { color: var(--muted, #6b7280); font-size: 14px; }
+.qc-list dd { margin: 0; font-size: 14px; }
+.qc-stars-ro { color: #f59e0b; letter-spacing: 1px; }
+.qc-pending { margin: 0 0 18px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
+.qc-pending .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.qc-links { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.qc-link { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-radius: 10px; background: var(--surface, #fff); text-decoration: none; color: inherit; flex-wrap: wrap; }
+.qc-link .qc-go { margin-left: auto; color: var(--primary, #5b2de0); font-weight: 600; }
+@media (max-width: 600px) { .qc-list { grid-template-columns: 1fr; } .qc-list dd { margin-bottom: 6px; } }

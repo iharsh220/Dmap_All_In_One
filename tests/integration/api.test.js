@@ -2223,6 +2223,52 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await call('DELETE', `/work-requests/${cw.id}`, { token: T.admin, body: { reason: 'Test data' } });
     }
 
+    console.log('\n-- QC questions to CM + CU after the client approves (item 47)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'QC test' } });
+      const qw = x.body;
+      await call('POST', `/work-requests/${qw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${qw.id}/tasks`, { token: T.pm, body: { title: 'Mailer', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA } });
+      const qt = x.body; let qv = 1;
+      const qa = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${qt.id}/transitions/${code}`, { token: tok, body: { rowVersion: qv, ...b } }); if (res.status === 200) qv = res.body.rowVersion; return res; };
+      await qa(T.pa, 'artist_accept'); await qa(T.pa, 'start'); await qa(T.pa, 'submit', { comment: 'Done', link: 'https://example.com/mailer' });
+      x = await call('GET', `/tasks/${qt.id}/qc`, { token: T.pa });
+      ok('no QC before the client approves (404)', x.status === 404, x.status);
+      await qa(T.pm, 'manager_approve');
+      x = await qa(T.pmt, 'pmt_approve');
+      ok('PMT approves -> COMPLETED', x.status === 200 && x.body.to === 'COMPLETED', x.body);
+      const pm = await call('GET', '/qc/pending', { token: T.pm });
+      const pa = await call('GET', '/qc/pending', { token: T.pa });
+      ok('CM (manager) and CU (artist) each get one pending QC form', pm.body.items.some((i) => i.task_id === qt.id && i.role === 'cm') && pa.body.items.some((i) => i.task_id === qt.id && i.role === 'cu'), { pm: pm.body.items.length, pa: pa.body.items.length });
+      const [nq] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'QC.ASKED' AND task_id = ?", [qt.id]);
+      ok('both notified QC.ASKED', nq.n === 2, nq);
+      x = await call('GET', `/tasks/${qt.id}/qc`, { token: T.pmt });
+      const pp = await call('GET', '/qc/pending', { token: T.pmt });
+      ok('PMT never sees the QC (404, nothing pending)', x.status === 404 && pp.body.items.length === 0, x.status);
+      x = await call('GET', `/tasks/${qt.id}/qc`, { token: T.pa });
+      ok('artist gets the 4 CU star questions', x.status === 200 && x.body.mine.role === 'cu' && x.body.questions.cu.length === 4 && x.body.questions.cu.every((qq) => qq.type === 'stars'), x.body.mine);
+      x = await call('POST', `/tasks/${qt.id}/qc`, { token: T.pa, body: { answers: { brief_complete: 5, inputs_on_time: 6 } } });
+      ok('missing / out-of-range answers -> 400', x.status === 400 && x.body.error.details.length === 3, x.body);
+      x = await call('POST', `/tasks/${qt.id}/qc`, { token: T.pa, body: { answers: { brief_complete: 4, inputs_on_time: 3, feedback_clear: 5, review_on_time: 2 }, comment: 'Late replies on Friday' } });
+      ok('artist answers', x.status === 200 && x.body.status === 'ANSWERED' && x.body.role === 'cu', x.body);
+      x = await call('POST', `/tasks/${qt.id}/qc`, { token: T.pa, body: { answers: { brief_complete: 1, inputs_on_time: 1, feedback_clear: 1, review_on_time: 1 } } });
+      ok('answering twice -> 422', x.status === 422 && x.body.error.code === 'QC_ANSWERED', x.body);
+      x = await call('POST', `/tasks/${qt.id}/qc`, { token: T.pm, body: { answers: { date_genuine: 'maybe', one_decision_maker: 'yes', ease: 4 } } });
+      ok('CM with an unknown choice -> 400', x.status === 400, x.body);
+      x = await call('POST', `/tasks/${qt.id}/qc`, { token: T.pm, body: { answers: { date_genuine: 'partly', one_decision_maker: 'no', ease: 3 } } });
+      ok('manager answers the CM questions', x.status === 200 && x.body.role === 'cm', x.body);
+      const mv = await call('GET', `/tasks/${qt.id}/qc`, { token: T.pm });
+      const av = await call('GET', `/tasks/${qt.id}/qc`, { token: T.pa });
+      const cuRow = (mv.body.items || []).find((i) => i.role === 'cu') || {};
+      ok('manager sees both answers; the artist only their own', mv.body.items.length === 2 && cuRow.answers.review_on_time === 2 && cuRow.comment === 'Late replies on Friday' && av.body.items.length === 1 && av.body.items[0].role === 'cu', { m: mv.body.items.length, a: av.body.items.length });
+      const after = await call('GET', '/qc/pending', { token: T.pa });
+      ok('answered forms leave My work', !after.body.items.some((i) => i.task_id === qt.id), after.body.items.length);
+      const [lg] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'QC.ANSWERED' AND task_id = ?", [qt.id]);
+      ok('each answer logged (QC.ANSWERED x2)', lg.n === 2, lg);
+      await call('DELETE', `/tasks/${qt.id}`, { token: T.pm, body: { reason: 'Test data' } });
+      await call('DELETE', `/work-requests/${qw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
     console.log('\n-- raw file on request (item 49)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Raw file test' } });

@@ -76,6 +76,7 @@ const CATALOG = [
   [/^REVIEW\.MANAGER_REJECTED$/, { topic: 'Task Update', heading: 'Rework needed', tone: 'warn', next: 'Fix what the manager asked and submit again.', btn: 'Open task' }],
   [/^REVIEW\.PMT_APPROVED$/, { topic: 'Task Update', heading: 'Work approved', tone: 'success', btn: 'Open task' }],
   [/^REVIEW\.PMT_CHANGES_REQUESTED$/, { topic: 'Task Update', heading: 'Changes requested', tone: 'warn', next: 'Read the changes and accept them.', btn: 'Open task' }],
+  [/^QC\.ASKED$/, { topic: 'QC Questions', heading: 'Quick questions about the client', tone: 'info', next: 'Open the task and answer the short questions. The client never sees them.', btn: 'Answer now' }],
   [/^RAW_FILE\.OFFERED$/, { topic: 'Raw File', heading: 'Raw file available', tone: 'info', next: 'Open the task and tell the team if you want the raw (source) file.', btn: 'Answer now' }],
   [/^RAW_FILE\.REQUESTED$/, { topic: 'Raw File', heading: 'Raw file asked for', tone: 'warn', next: 'Upload the raw file on the task (or add a link) and send it.', btn: 'Send raw file' }],
   [/^RAW_FILE\.SHARED$/, { topic: 'Raw File', heading: 'Your raw file is ready', tone: 'success', next: 'Open the task to download it.', btn: 'Download' }],

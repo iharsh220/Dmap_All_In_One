@@ -4,6 +4,7 @@ const h = require('../utils/handler');
 const wrs = require('../services/workRequest.service');
 const tasks = require('../services/task.service');
 const rawFiles = require('../services/rawFile.service');
+const qc = require('../services/qc.service');
 const { select, exec } = require('../utils/db');
 
 // --- work requests ------------------------------------------------------
@@ -27,6 +28,10 @@ router.get('/tasks/:id/submit-form', h((req) => tasks.submitForm(req.user, req.p
 router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
   { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));
+// item 47: QC questions about the client (creative side only)
+router.get('/qc/pending', h((req) => qc.pending(req.user)));
+router.get('/tasks/:id/qc', h((req) => qc.forTask(req.user, req.params.id)));
+router.post('/tasks/:id/qc', h((req) => qc.answer(req.user, req.params.id, req.body || {})));
 router.put('/tasks/:id/complexity', h((req) => tasks.setComplexity(req.user, req.params.id, req.body || {}))); // item 46
 // item 49: raw file (side request, the task does not move)
 router.post('/tasks/:id/raw-file/answer', h((req) => rawFiles.answer(req.user, req.params.id, req.body || {})));

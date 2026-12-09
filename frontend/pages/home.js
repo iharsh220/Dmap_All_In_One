@@ -6,6 +6,7 @@ import { session, can, kind, refreshSummary } from '../assets/js/core/session.js
 import { requestColumns, requestCard } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge } from '../components/list.js';
+import { qcPendingBox } from '../components/qc.js';
 
 const hello = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
 
@@ -21,6 +22,9 @@ export default async function home({ el, title }) {
     h('div.grow', h('h1', `${hello()}, ${me.name.split(' ')[0]}`),
       h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you.` : 'Nothing is waiting for you right now. 🎉')),
     can('work_request.create') ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null));
+
+  // item 47: QC questions about the client waiting for me (managers / artists; never the PMT)
+  if (k !== 'pmt') { const qcBox = await qcPendingBox(); if (qcBox) el.append(qcBox); }
 
   // what is waiting for me: one tab per kind of work, the pending count big on top, one list at a time (user 2026-12-08)
   //   manager / lead / admin -> Requests | Tasks | Changes ;  artist -> Tasks | Changes

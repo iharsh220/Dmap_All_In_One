@@ -436,7 +436,8 @@ async function transition(user, id, code, body = {}) {
         const cr = await openCR();
         if (cr) await exec("UPDATE change_requests SET status = 'RESOLVED', resolved_at = UTC_TIMESTAMP(3), row_version = row_version + 1 WHERE id = ?", [cr.id], t);
         syncRequest = true;
-        return { patch: { completed_at: new Date() }, changeRequestId: cr && cr.id, result: { decisionId } };
+        const qcAsked = await require('./qc.service').ask(t, { user, task, wr }); // item 47: QC questions to CM + CU (first approval only)
+        return { patch: { completed_at: new Date() }, changeRequestId: cr && cr.id, result: { decisionId }, ...(qcAsked.length ? { metadata: { qc_asked: qcAsked.length } } : {}) };
       },
       pmt_request_changes: async () => openChange('pmt_review', true),
       post_completion_change: async () => { syncRequest = true; return openChange('post_completion', false); },
