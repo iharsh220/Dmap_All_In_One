@@ -23,8 +23,8 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 |---|---|---|
 | A | Serve UI files + login + shell + `filter-options` + `whats-new` | ✅ 2026-12-09 |
 | B | Overview (`overview/data`) | ✅ 2026-12-09 |
-| C | Work grids: clients, projects, tasks, changes, raw data (+ linked drawer, edit, delete, cancel) | ⏳ |
-| D | Leaves page (data, KPIs, add / edit / delete, upload, export) | ⏳ |
+| C | Work grids: clients, projects, tasks, changes, raw data (+ linked drawer, edit, delete, cancel) | ✅ 2026-12-09 (docs pending) |
+| D | Leaves page (data, KPIs, add / edit / delete, upload, export) | ✅ 2026-12-09 (`legacyAdmin/leaves.service.js`; upload = 422, no import in new app; docs pending) |
 | E | Daily work report page | ⏳ |
 | F | Master data page (+ requests / alerts) | ⏳ |
 | G | Weekly report (reports.html) | ⏳ |
@@ -54,3 +54,10 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 - Change pages: the new DB keeps pages on the task (`tasks.quantity`), not per change, so "Change pages" = 0.
 - What's new popup: not shown (the list on the page comes from docs/CHANGELOG.md).
 - Master data request alerts: empty until phase F.
+
+## RESUME (paused 2026-12-09 by the user)
+- Phase E started: legacy page calls `work-report/options|data|export|export-pivot` + POST/PUT/DELETE `work-report/data[/:id]`; map to `services/workReport.service.js` (body: work_name/work_type/task_type_id/task_type(operational)/start_date/end_date/no_of_work/division_id('operational'=null)/user_id -> workName/workType/taskTypeId/operationalTask/startDate/endDate/quantity/divisionId/userId). Task types per division via request_type_divisions -> request_type_project_types -> project_type_task_types. Pivot = port legacy `services/workReportPivot.js`.
+- `exceljs@4.4.0` added to package.json (same as legacy) for the xlsx export + pivot; not used yet.
+- BUG to fix: grid Excel export loads SheetJS from cdnjs, CSP blocks it. Allow exactly `https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js` in script-src (routes/legacyAdmin.routes.js).
+- Docs pending for C + D: CHANGELOG 0.46.0, STATUS. Rerun npm test after D.
+- After item 36: NEW 53 (whole app in the Dashboard look), see PLAN-04c.
