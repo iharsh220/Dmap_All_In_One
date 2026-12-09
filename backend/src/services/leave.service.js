@@ -359,4 +359,5 @@ async function exportLeaves(actor, q, res) {
 
 const options = () => ({ dayTypes: DAY_TYPES, multiDayTypes: MULTI_DAY, leaveTypes: LEAVE_TYPES, informStatus: INFORM, reasons: REASONS });
 
-module.exports = { list, get, users, create, update, remove, kpis, exportLeaves, options, daysCount };
+// scope: also used by the legacy admin Leaves page (services/legacyAdmin/leaves.service.js)
+module.exports = { list, get, users, create, update, remove, kpis, exportLeaves, options, daysCount, scope, SELECT, shape };

@@ -3,4 +3,8 @@
 module.exports = {
   common: require('./common.service'),
   overview: require('./overview.service'),
+  work: require('./work.service'),
+  actions: require('./actions.service'),
+  raw: require('./raw.service'),
+  leaves: require('./leaves.service'),
 };

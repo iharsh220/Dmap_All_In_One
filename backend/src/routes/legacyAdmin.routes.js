@@ -66,6 +66,30 @@ data.use('/datatable/admin', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 data.get('/datatable/admin/overview/data', h((req) => legacy.overview.data(req.user, req.query)));
+// phase C: work grids + linked work drawer
+data.get('/datatable/admin/clients/data', h((req) => legacy.work.clients(req.user, req.query)));
+data.get('/datatable/admin/projectsdetails/data', h((req) => legacy.work.projects(req.user, req.query)));
+data.get('/datatable/admin/taskdetails/data', h((req) => legacy.work.tasks(req.user, req.query)));
+data.get('/datatable/admin/issuedetails/data', h((req) => legacy.work.changes(req.user, req.query)));
+data.get('/datatable/admin/workrequesttasks/data', h((req) => legacy.raw.data(req.user, req.query)));
+data.get('/datatable/admin/linked/:kind/:id', h((req) => legacy.work.linked(req.user, req.params.kind, req.params.id)));
+// edit / delete / cancel buttons: through the app's own services (same rules + logs)
+data.get('/datatable/admin/edit/:type/:id', h((req) => legacy.actions.editGet(req.user, req.params.type, req.params.id)));
+data.put('/datatable/admin/edit/:type/:id', h((req) => legacy.actions.editPut(req.user, req.params.type, req.params.id, req.body || {})));
+data.get('/datatable/admin/delete/preview/:type/:id', h((req) => legacy.actions.deletePreview(req.user, req.params.type, req.params.id)));
+data.delete('/datatable/admin/delete/:type/:id', h((req) => legacy.actions.remove(req.user, req.params.type, req.params.id, (req.body && req.body.reason) || req.query.reason)));
+data.get('/datatable/admin/projects/:id/cancel-preview', h((req) => legacy.actions.cancelPreview(req.user, req.params.id)));
+data.post('/datatable/admin/projects/:id/cancel', h((req) => legacy.actions.cancel(req.user, req.params.id, req.body || {})));
+// phase D: Leaves (through services/leave.service.js)
+data.get('/datatable/admin/leaves/data', h((req) => legacy.leaves.data(req.user, req.query)));
+data.get('/datatable/admin/leaves/users', h((req) => legacy.leaves.users(req.user)));
+data.get('/datatable/admin/leaves/users/:id/division', h((req) => legacy.leaves.division(req.user, req.params.id)));
+data.post('/datatable/admin/leaves/upload', h(() => legacy.leaves.upload()));
+data.get('/datatable/admin/leaves/:id/logs', h((req) => legacy.leaves.logs(req.user, req.params.id)));
+data.get('/datatable/admin/leaves/:id', h((req) => legacy.leaves.get(req.user, req.params.id)));
+data.post('/datatable/admin/leaves', h(async (req, res) => { res.status(201); return legacy.leaves.create(req.user, req.body || {}); }));
+data.put('/datatable/admin/leaves/:id', h((req) => legacy.leaves.update(req.user, req.params.id, req.body || {})));
+data.delete('/datatable/admin/leaves/:id', h((req) => legacy.leaves.remove(req.user, req.params.id)));
 data.get('/datatable/admin/filter-options', h((req) => legacy.common.filterOptions(req.user)));
 data.get('/datatable/admin/whats-new/data', h((req) => legacy.common.whatsNew(req.user)));
 data.post('/datatable/admin/whats-new/seen', h((req) => legacy.common.whatsNewSeen(req.user, req.body)));

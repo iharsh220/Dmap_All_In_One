@@ -393,7 +393,9 @@ async function transition(user, id, code, body = {}) {
         const qty = body.quantity !== undefined && body.quantity !== '' && body.quantity !== null ? Number(body.quantity) : null;
         return { patch: { current_submission_id: subId, ...(qty !== null ? { quantity: qty } : {}) },
           after: { submission: `R${task.current_revision_no}.S${n}`, ...(qty !== null ? { quantity: qty } : {}), ...(Object.keys(metrics).length ? { metrics } : {}) },
-          result: { submissionId: subId, versionLabel: `R${task.current_revision_no}.S${n}` } };
+          result: { submissionId: subId, versionLabel: `R${task.current_revision_no}.S${n}` },
+          // item 36: pages of THIS submission (tasks.quantity is overwritten by later versions) -> admin change pages
+          ...(qty !== null ? { metadata: { quantity: qty } } : {}) };
       },
       manager_approve: async () => {
         // item 25 (user 2026-12-08): the manager picks what the PMT gets from this submission
