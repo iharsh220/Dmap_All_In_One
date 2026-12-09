@@ -46,7 +46,7 @@ While `mustChangePassword` is true, only `me`, `change-password` and `logout` wo
 | GET | /reference/lead-times | "how planned" earliest needed-by dates (user 2026-12-08): `{ today, workingDays: 'Monday-Friday', note, items: [{ priority, label, days, earliest }] }`; low 7, medium 5, high 3, critical 2 working days. `dueDate` on create / edit must be on or after `earliest` (400 otherwise); missing = earliest |
 | GET | /reference/brief-options | `{ output_devices: [labels], target_audience: [labels] }` for the request form checkboxes. `/reference/request-types` and `/reference/project-types` now also return `description` |
 | POST | /work-requests/:id/transitions/:code | `{ rowVersion, reason?, deferReason? }` |
-| GET | /work-requests/:id/assignees | artists who may take tasks of this request (task.accept on its creative team, admins left out), least busy first: `{ items: [{ id, name, email, open_tasks }] }`. Needs task.assign |
+| GET | /work-requests/:id/assignees | artists who may take tasks of this request (task.accept on its creative team, admins left out), least busy first: `{ items: [{ id, name, email, open_tasks, on_leave }] }`. Needs task.assign. With `?taskId=`: rows also get `worked_on` (did this task before) and `has_it_now`; those who worked on it come first, then not on leave, then least busy |
 | POST | /work-requests/:id/tasks | `{ title, taskTypeId, assigneeUserId?, description?, deadline?, startDate?, endDate?, quantity?, link?, notifyTeam? }` |
 
 Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = insufficient_details / incorrect_request_type / other), `resubmit`, `reject` (reason), `cancel` (reason; cancels open tasks).
@@ -58,6 +58,14 @@ Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = i
 | GET | /tasks?status=&workRequestId=&mine=true&turn=mine&pinned=true&sort=&limit=&offset= | scoped (artists: only their own tasks), see "List order" below |
 | GET | /tasks/:id | revisions, submissions, decisions, assignments, history (`DATA.TASK_VIEWED`) |
 | POST | /tasks/:id/transitions/:code | `{ rowVersion, reason?, ... }` + optional header `Idempotency-Key` |
+| GET | /tasks/:id/submit-form | item 29: the task's team fields `{ division, quantity: { label, required }, fields, checks, deadline, start_date }`. Submit then sends `{ quantity, metrics: { code: number or true } }`; `artist_accept` takes `{ startDate }` (today .. deadline, Mon-Fri). See docs/progress/FLOW-FIELDS.md |
+| GET | /tasks/:id (dates) | item 30: `dates: { planned: { start, end, deadline }, actual: { accepted_at, started_at, first_delivered_at, approved_at }, days_late, overdue_days, on_time }`; submissions carry `metrics` (empty for the PMT) |
+| GET | /work-requests/:id/task-managers | item 26: managers of other divisions of the same department who may take a task `{ items: [{ id, name, role_code, division_id, division, open_tasks, on_leave }] }`. Needs task.assign on the project |
+| GET | /work-requests/:id/activity | item 32: every update of the project + its tasks, newest first `{ total, items: [{ entity_type, entity_id, task_no, task_title, from_status, to_status, transition_code, actor_user_id, actor_name, actor_role_code, reason, given_to, delegated_to, current_revision_no, occurred_at }] }` (`?limit=` up to 300, default 100). PMT: no `submit` / `manager_reject` rows, artist actors shown as Creative team |
+| POST | /tasks/:id/transitions/delegate | `{ rowVersion, managerUserId, divisionId?, reason? }` give the task to that manager (task manager). See DELEGATION.md |
+| POST | /tasks/:id/transitions/give_back | `{ rowVersion, reason? }` back to the project team |
+| POST | /work-requests/:id/forward | item 25b: approve many at once `{ items: [{ taskId, rowVersion, share? }] }` (1-50). Each task runs `manager_approve` on its own (own transaction, log, notification); one failing does not stop the rest. Answer `{ done: [{ taskId, taskNo, to, rowVersion, shared }], failed: [{ taskId, code, message }] }`. Refusals inside are logged like normal ones (SECURITY.*) |
+| POST | /tasks/:id/transitions/manager_approve | + optional `share: { fileIds: [attachmentId], link: bool, note: bool }` = what the PMT gets (item 25). No `share` = everything. Files must belong to this submission (else 400); nothing chosen -> 400. Answer + log `shared: { files, kept_back, link, note }`. PMT then sees only those files (others 404) and gets `link` / `comments` = null when not shared |
 
 | code | who | extra body |
 |---|---|---|
@@ -110,6 +118,7 @@ While a cover runs, the backup's grants include `{ role_code: 'PMT', scope_type:
 | GET | /tasks?kind=task\|change | Tasks (round 1) or Changes (round 2+); every list returns `kinds: { task, change, taskTurn, changeTurn }` |
 | GET | /work-requests/:id | + `changes[]` (every change round: change_no, task, revision_no, reason, deadline, requested_by_name, status, current), `view_only` (a teammate's project not handed over to me), tasks `changes_count`. Tasks carry `kind` (task / change), `row_version`, `completed_at` (project page lists + PMT approve on the row) |
 | GET | /tasks/:id | + `kind`, `changes` (who asked, when, reason, deadline, types, files, `current`) |
+| GET | /tasks/:id | + `my_part` (`current` / `former` / null) and `now_with` (name of the artist who has it now; "Creative team" for a PMT). History rows of assign / reassign / assign_change carry `given_to`, `taken_from`, `first_by` (`{id,name}`; null for a PMT) |
 | GET | /attachments/:id/download?inline=1 | preview: png, jpg, gif, webp, pdf, mp4, webm, mov, mp3, wav, ogg, m4a only (415 `NO_PREVIEW` otherwise) |
 | POST | /tasks/:id/transitions/withdraw_change | `{ rowVersion, reason }`: take back a change asked after completion (before the manager accepts) |
 | DELETE | /work-requests/:id | soft delete, `{ reason }` required; `work_request.delete` (manager, admin). Its tasks are soft-deleted too |

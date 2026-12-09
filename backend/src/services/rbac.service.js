@@ -69,9 +69,11 @@ async function divisionDepartments(ids, t) {
 
 function covers(g, rec, depts) {
   if (g.scope_type === 'platform' || g.scope_type === 'tenant') return true;
-  const div = REQUESTER_SIDE_ROLES.has(g.role_code) ? rec.requester_division_id : rec.handling_division_id;
-  if (g.scope_type === 'division') return Number(div) === Number(g.scope_id);
-  if (g.scope_type === 'department') return Number(depts[div]) === Number(g.scope_id);
+  // item 26: a delegated task is handled in another division; its scope record can list several
+  // handling divisions (the task's own + the project's, where the project manager may still act)
+  const divs = REQUESTER_SIDE_ROLES.has(g.role_code) ? [rec.requester_division_id] : (rec.handling_division_ids || [rec.handling_division_id]);
+  if (g.scope_type === 'division') return divs.some((d) => Number(d) === Number(g.scope_id));
+  if (g.scope_type === 'department') return divs.some((d) => Number(depts[d]) === Number(g.scope_id));
   if (g.scope_type === 'project') return rec.project_id && Number(rec.project_id) === Number(g.scope_id);
   if (g.scope_type === 'requester') return rec.requester_user_id && Number(rec.requester_user_id) === Number(g.scope_id);
   return false;
@@ -87,7 +89,7 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
   if (!list.length) throw deny('SECURITY.PERMISSION_DENIED');
   if (!rec) return list[0];
   const depts = list.some((g) => g.scope_type === 'department')
-    ? await divisionDepartments([rec.handling_division_id, rec.requester_division_id], t) : {};
+    ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
   const g = list.find((x) => covers(x, rec, depts));
   if (!g) throw deny('SECURITY.SCOPE_VIOLATION');
   return g;
@@ -103,20 +105,32 @@ async function coveredRequesters(user) {
  * SQL filter for lists: returns { sql, params } to AND into a WHERE clause.
  * alias = table alias that has handling_division_id / requester_division_id / project_id.
  */
-async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles } = {}) {
+// taskAlias (item 26): tasks alias; a delegated task counts for its own division (tasks.handling_division_id)
+//   and, unless taskOnly, also for the project's division. wrDelegated: work_requests alias; a project also
+//   counts for a division that handles one of its tasks (the task manager sees the project).
+async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles, taskAlias, taskOnly = false, wrDelegated } = {}) {
   let list = await grants(user, permissionCode);
   if (ignoreRoles) list = list.filter((g) => !ignoreRoles.includes(g.role_code));
   if (!list.length) return { sql: '1 = 0', params: [] };
   const parts = []; const params = [];
   for (const g of list) {
     if (g.scope_type === 'platform' || g.scope_type === 'tenant') return { sql: '1 = 1', params: [] };
-    const col = `${alias}.${REQUESTER_SIDE_ROLES.has(g.role_code) ? 'requester_division_id' : 'handling_division_id'}`;
+    const reqSide = REQUESTER_SIDE_ROLES.has(g.role_code);
+    const cols = reqSide ? [`${alias}.requester_division_id`]
+      : taskAlias ? (taskOnly ? [`${taskAlias}.handling_division_id`] : [`${alias}.handling_division_id`, `${taskAlias}.handling_division_id`])
+        : [`${alias}.handling_division_id`];
+    const del = !reqSide && wrDelegated
+      ? (cond) => [`EXISTS (SELECT 1 FROM tasks dlt WHERE dlt.work_request_id = ${wrDelegated}.id AND dlt.deleted_at IS NULL AND ${cond('dlt.handling_division_id')})`] : () => [];
+    const any = (cond) => `(${[...cols.map(cond), ...del(cond)].join(' OR ')})`;
+    const nCols = cols.length + (del(() => '').length);
     if (g.role_code === 'ARTIST' && artistTaskAlias) {
       // artists: only tasks they are / were assigned to (RBAC.md "extra rules")
       parts.push(`${artistTaskAlias}.id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?)`);
       params.push(user.id);
-    } else if (g.scope_type === 'division') { parts.push(`${col} = ?`); params.push(g.scope_id); }
-    else if (g.scope_type === 'department') { parts.push(`${col} IN (SELECT d.id FROM divisions d WHERE d.department_id = ?)`); params.push(g.scope_id); }
+    } else if (g.scope_type === 'division') { parts.push(any((c) => `${c} = ?`)); for (let i = 0; i < nCols; i += 1) params.push(g.scope_id); }
+    else if (g.scope_type === 'department') {
+      parts.push(any((c) => `${c} IN (SELECT d.id FROM divisions d WHERE d.department_id = ?)`)); for (let i = 0; i < nCols; i += 1) params.push(g.scope_id);
+    }
     else if (g.scope_type === 'project') { parts.push(`${alias}.project_id = ?`); params.push(g.scope_id); }
     else if (g.scope_type === 'requester') { parts.push(`${alias}.requester_user_id = ?`); params.push(g.scope_id); }
   }

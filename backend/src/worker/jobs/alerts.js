@@ -1,0 +1,196 @@
+'use strict';
+/*
+ * Alerts and reminders (items 33-35 = user list items 25 + 22), in-app + email (notify.toUsers -> outbox -> mail worker).
+ *  - pmt_review_reminder  09:00 + 17:00 IST Mon-Sat: "You have not approved X" with the list, until nothing waits.
+ *  - deadline_alerts      09:30 IST Mon-Sat: task / project due today or tomorrow, overdue (every day until done).
+ *  - pending_reminders    10:00 IST Mon-Sat: artist has not accepted, manager has not reviewed / accepted a change,
+ *                         manager has not accepted a new request; after N days the Creative Lead of the team is added.
+ * No duplicates: dedupe key = event + item + day (+ am / pm slot) + person, so a re-run on the same day adds nothing.
+ * Logs: every alert = notifications row (+ email: notification_deliveries + NOTIFICATION.* audit);
+ *       every run = scheduled_job_runs with counts per kind. Times = the job cron (admin Jobs); limits = tenant_settings.
+ * PMT never gets artist names (titles carry task / project names only).
+ */
+const { select, tx } = require('../../utils/db');
+const audit = require('../../services/audit.service');
+const notify = require('../../services/notify.service');
+const cover = require('../../services/cover.service');
+const settings = require('../../services/settings.service');
+const { tenants, localDate, localHour, addDays, daysBetween, shortDate } = require('./common');
+
+const TZ = (job) => job.timezone || 'Asia/Kolkata';
+const on = (v) => v === true || v === 'true' || v === 1 || v === '1';
+const num = (v, dflt, min) => { const n = Number(v); return Number.isFinite(n) && n >= min ? n : dflt; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const sqlTime = (d) => d.toISOString().slice(0, 23).replace('T', ' '); // UTC, as stored
+const utcToDate = (dt, tz) => localDate(new Date(`${String(dt).replace(' ', 'T')}Z`), tz);
+// task / work request shapes notify.recipients() reads
+const taskOf = (r) => ({ id: r.id, tenant_id: r.tenant_id, responsible_manager_id: r.responsible_manager_id, handling_division_id: r.handling_division_id });
+const wrOf = (r) => ({ id: r.wr_id, tenant_id: r.tenant_id, requester_user_id: r.requester_user_id, handling_division_id: r.wr_div });
+const TASK_COLS = `tk.id, tk.tenant_id, tk.task_no, tk.title, tk.status, tk.responsible_manager_id, tk.handling_division_id,
+                   wr.id AS wr_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title AS project`;
+// statuses where the artist holds the task (deadline alerts go to the artist too)
+const ARTIST_SIDE = new Set(['ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REWORK', 'CHANGE_ACCEPTED']);
+
+// Creative Leads of a division (escalation)
+async function leadsOf(tenantId, divisionId) {
+  if (!divisionId) return [];
+  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_LEAD'
+                              JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                              WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL
+                                AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [tenantId, divisionId]);
+  return rows.map((r) => Number(r.user_id));
+}
+
+// one alert in its own transaction: a failure skips only this one (logged), the run goes on
+function runner() {
+  const st = { counts: {}, failed: 0, errors: [] };
+  st.send = async (kind, n) => {
+    try {
+      if (!n.userIds.length) return;
+      await tx((t) => notify.toUsers(t, { actorId: null, ...n }));
+      st.counts[kind] = (st.counts[kind] || 0) + 1;
+    } catch (e) {
+      st.failed++; st.errors.push({ kind, id: n.entityId, error: e.message.slice(0, 200) });
+      await audit.logError(e, { level: 'warn', source: 'scheduler' });
+    }
+  };
+  st.result = (extra) => ({ processed: Object.values(st.counts).reduce((a, b) => a + b, 0), failed: st.failed,
+    summary: { ...extra, ...st.counts, errors: st.errors.slice(0, 20) } });
+  return st;
+}
+
+// ---- item 33: PMT has not approved (twice a day) ------------------------------------------
+async function pmtReviewReminder({ job, now }) {
+  const tz = TZ(job); const day = localDate(now, tz); const slot = localHour(now, tz) < 13 ? 'am' : 'pm';
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.pmt_review_reminder_enabled', true))) continue;
+    const rows = await select(`SELECT wr.requester_user_id AS uid, tk.id, tk.task_no, tk.title, tk.current_revision_no AS rev, wr.request_no, wr.title AS project
+                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                ORDER BY wr.requester_user_id, wr.id, tk.id`, [tn.id]);
+    const by = new Map();
+    rows.forEach((r) => { if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push(r); });
+    for (const [uid, items] of by) {
+      const name = (i) => `${i.task_no} ${i.title}${i.rev > 1 ? ` (R${i.rev})` : ''}`;
+      const names = items.slice(0, 3).map(name).join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '');
+      const body = [...items.slice(0, 30).map((i) => `${name(i)} · ${i.request_no} ${i.project}`),
+        ...(items.length > 30 ? [`... and ${items.length - 30} more`] : []), 'Approve them or ask for changes.'].join('\n');
+      await st.send('pmt_reminders', { tenantId: tn.id, userIds: [uid, ...(await cover.backupsOf(uid))], eventCode: 'PMT.REVIEW_PENDING_REMINDER',
+        entityType: 'reminder', entityId: uid, version: `${day}-${slot}`, linkPath: '/tasks?status=PMT_REVIEW', body,
+        title: `You have not approved ${plural(items.length, 'item')}: ${names}. Approve or ask for changes`,
+        payload: { task_ids: items.map((i) => i.id), slot } });
+    }
+  }
+  return st.result({ day, slot });
+}
+
+// ---- item 34: deadline close / overdue --------------------------------------------------------
+async function deadlineAlerts({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  const when = (deadline) => {
+    const left = daysBetween(today, deadline);
+    if (left < 0) return { late: true, text: `is overdue by ${plural(-left, 'day')} (deadline ${shortDate(deadline)})` };
+    return { late: false, text: left === 0 ? 'is due today' : left === 1 ? 'is due tomorrow' : `is due on ${shortDate(deadline)}` };
+  };
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.deadline_alerts_enabled', true))) continue;
+    // days before the deadline; the Saturday run also covers Monday (no run on Sunday)
+    const before = num(await settings.get(tn.id, 'notify.deadline_alert_days_before', 1), 1, 0);
+    const ahead = addDays(today, before + (new Date(`${today}T00:00:00Z`).getUTCDay() === 6 ? 1 : 0));
+
+    const tasks = await select(`SELECT ${TASK_COLS}, DATE_FORMAT(tk.deadline, '%Y-%m-%d') AS deadline
+                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                   AND tk.deadline IS NOT NULL AND tk.deadline <= ?
+                                   AND tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW')
+                                 ORDER BY tk.deadline, tk.id LIMIT 2000`, [tn.id, ahead]);
+    for (const r of tasks) {
+      const w = when(r.deadline); const task = taskOf(r); const wr = wrOf(r);
+      const to = [...(ARTIST_SIDE.has(r.status) ? await notify.recipients('artist', { task }) : []),
+        ...(await notify.recipients('manager', { workRequest: wr, task }))];
+      await st.send(w.late ? 'task_overdue' : 'task_due', { tenantId: tn.id, userIds: to, eventCode: w.late ? 'TASK.OVERDUE' : 'TASK.DEADLINE_NEAR',
+        entityType: 'task', entityId: r.id, version: today, workRequest: wr, task, linkPath: `/tasks/${r.id}`,
+        title: `${r.task_no} ${r.title} ${w.text}`, body: `Project ${r.request_no} ${r.project}` });
+    }
+
+    const wrs = await select(`SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title,
+                                     DATE_FORMAT(wr.due_date, '%Y-%m-%d') AS due
+                                FROM work_requests wr
+                               WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status IN ('MANAGER_ACCEPTED','IN_PROGRESS')
+                                 AND wr.due_date IS NOT NULL AND wr.due_date <= ? ORDER BY wr.due_date, wr.id LIMIT 1000`, [tn.id, ahead]);
+    for (const r of wrs) {
+      const w = when(r.due); const wr = wrOf(r);
+      const to = [...(await notify.recipients('pmt', { workRequest: wr })), ...(await notify.recipients('manager', { workRequest: wr }))];
+      await st.send(w.late ? 'project_overdue' : 'project_due', { tenantId: tn.id, userIds: to,
+        eventCode: w.late ? 'WORK_REQUEST.OVERDUE' : 'WORK_REQUEST.DEADLINE_NEAR', entityType: 'work_request', entityId: r.wr_id,
+        version: today, workRequest: wr, linkPath: `/work-requests/${r.wr_id}`, title: `Project ${r.request_no} ${r.title} ${w.text}` });
+    }
+  }
+  return st.result({ today });
+}
+
+// ---- item 35: waiting too long (accept / review / new request) --------------------------------
+async function pendingReminders({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.pending_reminders_enabled', true))) continue;
+    const hours = num(await settings.get(tn.id, 'notify.reminder_after_hours', 24), 24, 1);
+    const escHours = 24 * num(await settings.get(tn.id, 'notify.escalate_after_days', 3), 3, 1);
+    const managersOf = async (r, task, waited) => [...(await notify.recipients('manager', { workRequest: wrOf(r), task })),
+      ...(waited >= escHours ? await leadsOf(tn.id, (task && task.handling_division_id) || r.wr_div) : [])];
+    const nowSql = sqlTime(now); const cutoff = sqlTime(new Date(now.getTime() - hours * 3600000));
+    const ago = (h) => (h < 48 ? `${plural(h, 'hour')}` : `${plural(Math.floor(h / 24), 'day')}`);
+
+    // a) the artist has not accepted the task
+    const notAccepted = await select(`SELECT ${TASK_COLS}, ta.assignee_user_id, TIMESTAMPDIFF(HOUR, ta.assigned_at, ?) AS hrs
+                                        FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                        JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
+                                       WHERE tk.tenant_id = ? AND tk.status = 'ASSIGNED' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                         AND ta.assigned_at <= ? ORDER BY tk.id LIMIT 2000`, [nowSql, tn.id, cutoff]);
+    for (const r of notAccepted) {
+      const task = taskOf(r); const wr = wrOf(r);
+      const base = { tenantId: tn.id, eventCode: 'TASK.ACCEPT_REMINDER', entityType: 'task', entityId: r.id, version: today,
+        workRequest: wr, task, linkPath: `/tasks/${r.id}` };
+      await st.send('accept_artist', { ...base, userIds: [r.assignee_user_id],
+        title: `Please accept ${r.task_no} ${r.title}: given to you ${ago(r.hrs)} ago` });
+      await st.send('accept_manager', { ...base, userIds: (await managersOf(r, task, r.hrs)).filter((u) => u !== Number(r.assignee_user_id)),
+        title: `${r.task_no} ${r.title} is not accepted by the artist yet (given ${ago(r.hrs)} ago)` });
+    }
+
+    // b) the manager has not reviewed a submission / not accepted the PMT's changes
+    const waiting = await select(`SELECT * FROM (SELECT ${TASK_COLS},
+                                         (SELECT MAX(sh.occurred_at) FROM status_history sh WHERE sh.entity_type = 'task' AND sh.entity_id = tk.id) AS since
+                                    FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                   WHERE tk.tenant_id = ? AND tk.status IN ('MANAGER_REVIEW','CHANGES_REQUESTED')
+                                     AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL) x
+                                  WHERE x.since <= ? ORDER BY x.id LIMIT 2000`, [tn.id, cutoff]);
+    for (const r of waiting) {
+      const task = taskOf(r); const hrs = Math.floor((now.getTime() - Date.parse(`${String(r.since).replace(' ', 'T')}Z`)) / 3600000);
+      const review = r.status === 'MANAGER_REVIEW';
+      await st.send(review ? 'review_manager' : 'change_manager', { tenantId: tn.id, userIds: await managersOf(r, task, hrs),
+        eventCode: review ? 'TASK.REVIEW_REMINDER' : 'CHANGE_REQUEST.ACCEPT_REMINDER', entityType: 'task', entityId: r.id, version: today,
+        workRequest: wrOf(r), task, linkPath: `/tasks/${r.id}`,
+        title: review ? `${r.task_no} ${r.title} is waiting for your review since ${shortDate(utcToDate(r.since, tz))}`
+          : `Changes on ${r.task_no} ${r.title} are waiting for you to accept since ${shortDate(utcToDate(r.since, tz))}` });
+    }
+
+    // c) the manager has not accepted a new request
+    const newReqs = await select(`SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title,
+                                         COALESCE(wr.requested_at, wr.created_at) AS since,
+                                         TIMESTAMPDIFF(HOUR, COALESCE(wr.requested_at, wr.created_at), ?) AS hrs
+                                    FROM work_requests wr
+                                   WHERE wr.tenant_id = ? AND wr.status = 'REQUESTED' AND wr.deleted_at IS NULL
+                                     AND COALESCE(wr.requested_at, wr.created_at) <= ? ORDER BY wr.id LIMIT 1000`, [nowSql, tn.id, cutoff]);
+    for (const r of newReqs) {
+      await st.send('request_manager', { tenantId: tn.id, userIds: await managersOf(r, null, r.hrs), eventCode: 'WORK_REQUEST.ACCEPT_REMINDER',
+        entityType: 'work_request', entityId: r.wr_id, version: today, workRequest: wrOf(r), linkPath: `/work-requests/${r.wr_id}`,
+        title: `New request ${r.request_no} ${r.title} is waiting for you to accept since ${shortDate(utcToDate(r.since, tz))}` });
+    }
+  }
+  return st.result({ today });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders };

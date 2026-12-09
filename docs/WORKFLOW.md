@@ -129,3 +129,8 @@ PMT -> manager -> artist -> manager -> PMT. Enforced in the API:
 - Artist comments are always `internal`; internal comments never notify the PMT side (requester + leave backups).
 - Notifications per step follow `workflow_transitions.notify_target` (submit -> manager, manager_approve -> PMT, ...).
 - A colleague PMT without a handover may only view + comment (see 0.23.0).
+
+## Task to another division's manager (2026-12-09, items 26-28)
+Steps `delegate` / `give_back` (UNASSIGNED, ASSIGNED -> UNASSIGNED; CHANGE_ACCEPTED -> CHANGE_ACCEPTED). The task manager
+(other division) assigns the artist, accepts changes, holds; the project manager keeps view, approve, cancel, take back.
+One manager approval is enough. Details: [DELEGATION.md](DELEGATION.md).

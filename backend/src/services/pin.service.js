@@ -25,11 +25,11 @@ function typeOf(urlType) {
 async function visible(user, type, id) {
   const key = isNaN(id) ? 'public_id' : 'id';
   if (type === 'work_request') {
-    const f = await rbac.scopeFilter(user, 'work_request.view', 'wr');
+    const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
     return one(`SELECT wr.id, wr.request_no AS no, wr.title FROM work_requests wr
                  WHERE wr.${key} = ? AND wr.tenant_id = ? AND wr.deleted_at IS NULL AND ${f.sql}`, [id, user.tenantId, ...f.params]);
   }
-  const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't' });
+  const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   return one(`SELECT t.id, t.task_no AS no, t.title FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
                WHERE t.${key} = ? AND t.tenant_id = ? AND t.deleted_at IS NULL AND ${f.sql}`, [id, user.tenantId, ...f.params]);
 }
@@ -59,8 +59,8 @@ async function unpin(user, urlType, id) {
 
 // my pins (only those I can still see), newest pin first
 async function list(user) {
-  const wf = await rbac.scopeFilter(user, 'work_request.view', 'wr');
-  const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't' });
+  const wf = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
+  const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const [requests, tasks] = await Promise.all([
     select(`SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.due_date, up.created_at AS pinned_at
               FROM user_pins up JOIN work_requests wr ON wr.id = up.entity_id
@@ -76,8 +76,8 @@ async function list(user) {
 
 // badge numbers for the menu: waiting for me, pinned, unread notifications
 async function summary(user) {
-  const wf = await rbac.scopeFilter(user, 'work_request.view', 'wr');
-  const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't' });
+  const wf = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
+  const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const wt = await myTurn.workRequest(user, 'wr');
   const tt = await myTurn.task(user, 't', 'wr');
   const [[a], [b], [c], [d]] = await Promise.all([

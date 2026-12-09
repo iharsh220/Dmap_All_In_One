@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.35.0 (2026-12-09): alerts and reminders (items 33-35)
+- Item 33: PMT reminder is ON, at 09:00 and 17:00 IST (Mon-Sat): "You have not approved N items: ..." with the list (task, round, project) and a link. Also goes to the PMT's leave backup. Stops by itself when nothing waits.
+- Item 34: deadline alerts 09:30 IST: task due today / tomorrow -> artist (while they hold it) + managers; overdue -> every day until done; project due / overdue -> PMT + managers. Saturday also warns about Monday.
+- Item 35: reminders 10:00 IST when something waits over 24 h: artist has not accepted (artist + managers), manager has not reviewed a submission / accepted the PMT's changes, manager has not accepted a new request. After 3 days the team's Creative Lead is reminded too.
+- In-app + email; one alert per item per person per day (PMT: per half day); every run logged with counts. 6 tenant settings to switch off / change limits; times = job cron.
+- Code: `worker/jobs/alerts.js`, `worker/jobs/common.js`. See docs/WORKERS.md.
+- **Live: run `database/patches/2026-12-09_alerts.sql` (no table change).**
+- Tests: API 684/684, DB 52/52.
+
+## 0.34.0 (2026-12-09): every update of a project in one place (item 32)
+- Project page has a 4th tab "Updates": every step of the project and of all its tasks, newest first (who, what, when, task number tag, reason / note). Tabs are 2 x 2 on phones.
+- PMT sees the same list with the flow rule: no artist submit / manager send-back rows (work not forwarded yet), artist names shown as "Creative team".
+- Task page Dates card (item 30) follows the same rule: the PMT sees "first delivered" only after the manager forwarded a version.
+- API `GET /work-requests/:id/activity` (anyone who can open the project; a task manager of another division too). No DB change.
+- Tests: API 671/671, DB 52/52. Chrome 1366 + 390.
+
+## 0.33.0 (2026-12-09): legacy step fields, planned vs actual dates, date rules (items 29-31)
+- Item 29 (legacy parity, see docs/progress/FLOW-FIELDS.md): "Accept task" asks the artist when they start (today .. deadline, Monday-Friday). "Submit work" shows the team's numbers like the legacy form: Graphic (pages, options, concept / resize / AI work + counts), Web Application (pages, options, responsive screens), Video (pages, duration, concept / resize / AI), Shoot (collaterals, shoot duration, concept, product shoot, shoot setup), Content (pages, options, word count, AI). The quantity label comes from the task type. Saved in `submission_metrics` (+ `tasks.quantity`); the manager sees them as chips on the version; the PMT never gets them. API `GET /tasks/:id/submit-form`. No DB change (tables were there).
+- Item 30: task page "Dates" card: Planned (start, deadline) vs Actual (accepted, started, first delivered, approved: system times from the log), with "On time" / "N days late" / "Overdue N days" / "On track". API task `dates`.
+- Item 31: a task deadline cannot be in the past, an end date cannot be before the start date, a start date cannot be after the deadline; a change's new deadline cannot be in the past (API 400 with a clear message; date pickers start at today). Leave / backup / work report already had the rule (DB checks).
+- Tests no longer use fixed December dates (would fail later).
+- Tests: API 666/666, DB 52/52. Chrome 1366 + 390.
+
+## 0.32.0 (2026-12-09): task to another division's manager, many managers, logs (items 26-28, 18)
+- Project manager: "Give to another team" on a task (not started yet, or a change accepted): picks a manager of another division of the same department (grouped by division, open work, on leave). That manager becomes the task manager: the task is in their Tasks list as their turn, they open the project, assign one of THEIR artists (only those are offered), and can "Give back to project team".
+- After giving it, the project manager can still see it, approve the work, cancel it or take it back, but not assign the artist (403).
+- Item 18 checked: ONE manager approval is enough (whoever approves first; the other cannot approve again).
+- Item 27: project page shows every manager with division and "Project manager" / "Task manager"; task rows show "Shoot · Neha Kapoor" tag; task page has a teal box "With the Shoot team · task manager ...".
+- Item 28: every hand-over logged (status_history + audit `TASK.DELEGATED` / `TASK.GIVEN_BACK`) with who, to whom, from which team to which; timeline line "To Neha Kapoor · Shoot team · from Graphic". The task manager is notified; on give back the project manager too.
+- Fixed: timeline lost plain text values read from the log (from division).
+- See docs/DELEGATION.md. **Live: run `database/patches/2026-12-09_task_delegation.sql` (no table change).**
+- Tests: API 652/652, DB 52/52. Chrome 1366 + 390.
+
+## 0.31.0 (2026-12-09): approve & send many at once (item 25b)
+- Project page (manager): "Approve & send (N)" on the Tasks / Changes tabs when tasks wait for review. One window lists each waiting task / change (blue / orange) with its own output ticks; untick a task to leave it for later. "2 of 3 will be approved and sent".
+- API `POST /work-requests/:id/forward`: each task is approved on its own (own log row, own notification); a task not ready or from another project is refused and the others still go; the answer says which went and which did not. No DB change.
+- The output ticks are one shared part now (`outputPicker` in components/actions.js), used by the single Approve window too.
+- Tests: API 633/633. Chrome 1366 + 390: 2 tasks sent in one go, the unticked note stayed back, no errors.
+
+## 0.30.0 (2026-12-09): manager chooses what the PMT gets (item 25)
+- "Approve" (manager) now opens "Approve and send to requester": every file of the artist's submission, the link and the artist's note, all ticked to start with. The manager unticks what should stay inside the creative team (e.g. send only the URL). "The requester gets 2 of 3" line; at least one must be ticked.
+- PMT sees only the ticked items: unticked files are not listed and cannot be downloaded (404); unticked link / note come back empty. Manager and artists still see everything.
+- Logged: the step stores what was shared and what was kept back (file names, link yes/no, note yes/no).
+- DB: `review_decisions.share_link`, `share_note` (on the manager's approval row; submissions and decisions stay immutable). **Live: run `database/patches/2026-12-09_output_sharing.sql` in phpMyAdmin before this version goes live.**
+- Tests: API 627/627, DB 52/52. Chrome 1366 + 390: dialog OK, PMT sees the link and not the note, no errors.
+
+## 0.29.0 (2026-12-09): project completes by itself, checked end to end (item 24)
+- Checked: when every task (and its changes) is approved by the PMT, the project becomes COMPLETED by itself (cancelled / deleted tasks ignored); a change after completion reopens it (IN_PROGRESS); taking that change back completes it again; a project whose only task was cancelled stays open (nothing delivered).
+- New: on completion the project's managers are told too ("Project WR-... is complete: every task is approved."); before, only the PMT was. The person who did the last step is never alerted about their own step. The log row also stores tasks done / total.
+- Tests: API 619/619, DB 52/52.
+
+## 0.28.0 (2026-12-09): move a task to another artist (item 23)
+- "Change artist" needs a reason (refused without one). The new artist is told; the old artist is told where it went and why ("Task X given to Y. Reason: ... You can still see everything.").
+- Log row has the reason, who got it, who had it, who did it first. The old artist keeps read access but cannot act (accept / start / submit -> 403).
+- Same people picker as item 22 (worked on it / has it now / on leave / open count). Tests: API 615/615.
+
+## 0.27.0 (2026-12-09): changes to another artist, both still see the task (item 22)
+- "Assign change" / "Move the task" window: the artist who did the task comes first with "Worked on this task", the one holding it shows "Has it now", "On leave today" is flagged; then least busy. Hint: "First done by X. If they are not free, give it to someone else: both will see the full task."
+- The first artist keeps full read access (task, files, comments, project) but cannot act on it. Their task page shows a box "Now with Y". They get a notification "Changes of X given to Y. You can still see everything."
+- Logs: every assign / reassign / assign_change step stores who got it, who had it before and who did it first (`status_history.metadata` + audit); the timeline shows "Changes given to Y · from X · first done by Z". The PMT sees no artist names there.
+- API: `GET /work-requests/:id/assignees?taskId=` (+ `worked_on`, `has_it_now`, `on_leave`); `GET /tasks/:id` + `my_part`, `now_with`, history `given_to` / `taken_from` / `first_by`.
+- Tests: API 608/608, DB 52/52.
+
 ## 0.26.0 (2026-12-08): the flow rule on every screen
 - Rule (user's words): PMT raises the project -> manager -> manager assigns the artist -> artist works and sends it for approval -> manager reviews -> manager forwards to the PMT -> PMT approves or asks for changes. The PMT never assigns and never sees artists; the artist never talks to the PMT directly.
 - PMT sees an artist's work only after the manager approved and forwarded it: unreviewed and sent-back submissions are not sent to the PMT, nor the manager's rework note (decision + reason). Managers still see everything.

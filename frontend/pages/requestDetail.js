@@ -6,10 +6,10 @@ import { href, go } from '../assets/js/core/router.js';
 import { can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
-import { actionBar } from '../components/actions.js';
+import { actionBar, outputPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
-import { timeline } from '../components/timeline.js';
+import { timeline, activityFeed } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
@@ -52,7 +52,9 @@ export default async function requestDetail({ el, params, title }) {
         kv('Requested by', wr.requester_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
         kv('How planned', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         kv('Needed by', wr.due_date ? fmtDate(wr.due_date) : null), kv('Raised on', fmtDate(wr.requested_at || wr.created_at)),
-        kv('Manager', wr.managers && wr.managers.length ? wr.managers.map((m) => m.name).join(', ') : null)),
+        kv(wr.managers && wr.managers.length > 1 ? 'Managers' : 'Manager', wr.managers && wr.managers.length
+          ? h('div.mgr-list', wr.managers.map((m) => h('div.mgr', h('b', m.name), h('span.small.muted', ` ${m.division || ''}`),
+            h('span.ptag', { class: m.role === 'task' ? 't-before' : 't-now' }, m.role === 'task' ? 'Task manager' : 'Project manager')))) : null)),
       h('div', h('div.label', { style: { marginBottom: '6px' } }, 'About the project'), h('div.prose', wr.description || '—')),
       chips('Where it will be published', wr.brief && wr.brief.output_devices),
       chips('Target audience', wr.brief && wr.brief.target_audience),
@@ -120,13 +122,14 @@ function workArea(wr, { pmt, act, reload, canMakeTask }) {
     { id: 'change', label: 'Changes', sub: 'Changes asked later', n: changes.length,
       dot: act && changes.some((c) => c.current && c.status === 'PMT_REVIEW') },
     { id: 'out', label: 'Output', sub: pmt ? 'Shared with you' : 'Delivered work', n: '…', dot: false },
+    { id: 'upd', label: 'Updates', sub: 'Every step, newest first', n: '…', dot: false }, // item 32
   ];
   let active = changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
   const body = h('div.pj-body');
   const head = h('div.pj-head');
   const btns = tabs.map((t) => {
     const n = h('b.wt-n', String(t.n));
-    const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.id === 'out' ? 'req' : t.id}`, 'aria-selected': String(t.id === active) },
+    const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.id === 'out' || t.id === 'upd' ? 'req' : t.id}`, 'aria-selected': String(t.id === active) },
       n, h('span.wt-l', t.label, t.dot ? h('span.pj-dot', { title: 'Waiting for you' }) : null), h('span.wt-s', t.sub));
     b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
     b._n = n;
@@ -134,19 +137,67 @@ function workArea(wr, { pmt, act, reload, canMakeTask }) {
   });
   const out = outputPane(wr, { pmt, act, reload, byId, changes, onCount: (k) => { btns[2]._n.textContent = String(k); } });
   function show() {
-    head.replaceChildren(...(active === 'task' && canMakeTask
-      ? [h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task')] : []));
+    // item 25b: the manager approves every task / change waiting for review in one go, choosing outputs per task
+    const waiting = !pmt && can('review.manager_decide') ? wr.tasks.filter((t) => t.status === 'MANAGER_REVIEW') : [];
+    head.replaceChildren(...[
+      active !== 'out' && waiting.length ? h('button.btn.btn-sm.btn-success', { type: 'button', onclick: () => forwardMany(wr, waiting, reload) },
+        icon('check'), `Approve & send (${waiting.length})`) : null,
+      active === 'task' && canMakeTask ? h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task') : null,
+    ].filter(Boolean));
     if (active === 'task') {
       body.replaceChildren(wr.tasks.length ? h('div', wr.tasks.map((t) => taskRow(t, changes, act, pmt, reload)))
         : h('div.empty', { style: { padding: '20px' } }, h('p', canMakeTask ? 'No tasks yet. Add the first task and assign an artist.' : 'No tasks yet.')));
     } else if (active === 'change') {
       body.replaceChildren(changes.length ? h('div', changes.map((c) => changeRow(c, byId.get(c.task_id), act, pmt, reload)))
         : h('div.empty', { style: { padding: '20px' } }, h('p', 'No changes asked on this project.')));
-    } else body.replaceChildren(out);
+    } else if (active === 'upd') body.replaceChildren(upd);
+    else body.replaceChildren(out);
   }
+  // item 32: the project's updates (project + every task), loaded once
+  const upd = h('div.pj-upd', h('div.center', h('div.spinner')));
+  get(`/work-requests/${wr.id}/activity`).then((r) => { btns[3]._n.textContent = String(r.total); upd.replaceChildren(activityFeed(r.items)); })
+    .catch((e) => { btns[3]._n.textContent = '–'; upd.replaceChildren(h('p.muted', e.message)); });
   show();
   return h('div.card.pj-card', h('div.card-body',
     h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Project work' }, btns), head, body));
+}
+
+// item 25b (user 2026-12-08): approve several tasks / changes at once, each with its own outputs for the requester
+async function forwardMany(wr, waiting, reload) {
+  const rows = [];
+  const list = h('div.fm-list', h('div.center', h('div.spinner')));
+  const total = h('div.small.muted');
+  const recount = () => { const n = rows.filter((r) => r.inc.checked).length; total.textContent = `${n} of ${rows.length} will be approved and sent to the requester.`; };
+  modal({ title: 'Approve & send to requester', wide: true,
+    body: h('div.stack', h('p.muted', 'Untick a task to leave it for later. For each task, choose what the requester (PMT) gets.'), list, total),
+    actions: [{ label: 'Cancel' }, { label: 'Approve & send', kind: 'success', onClick: async () => {
+      const chosen = rows.filter((r) => r.inc.checked);
+      if (!chosen.length) { toast('Tick at least one task', 'err'); return false; }
+      const empty = chosen.find((r) => r.pk && !r.pk.empty && !r.pk.picked());
+      if (empty) { toast(`${empty.t.title}: choose at least one output`, 'err'); return false; }
+      const res = await post(`/work-requests/${wr.id}/forward`, { items: chosen.map((r) => ({ taskId: r.t.id, rowVersion: r.t.row_version, ...(r.pk && !r.pk.empty ? { share: r.pk.share() } : {}) })) });
+      if (res.failed.length) {
+        const names = res.failed.map((f) => { const r = rows.find((x) => Number(x.t.id) === Number(f.taskId)); return `${r ? r.t.title : f.taskId}: ${f.message}`; });
+        toast(`Sent ${res.done.length}. Not sent: ${names.join('; ')}`, 'err');
+      } else toast(`Sent ${res.done.length} to the requester`);
+      await reload();
+      return true;
+    } }] });
+  const parts = await Promise.all(waiting.map(async (t) => {
+    const inc = h('input', { type: 'checkbox', checked: true });
+    const row = { t, inc, pk: null };
+    rows.push(row);
+    let inner;
+    try { row.pk = await outputPicker(t.id); inner = row.pk.el; } catch (e) { inner = h('p.muted', e.message); }
+    const card = h('div.fm-item', { class: t.current_revision_no > 1 ? 'k-change' : 'k-task' },
+      h('label.fm-head', inc, h('span.fm-t', t.title), h('span.small.light', t.task_no),
+        h('span.badge', { class: t.current_revision_no > 1 ? 'b-orange' : 'b-blue' }, t.current_revision_no > 1 ? `Change ${t.current_revision_no - 1}` : 'Task')),
+      h('div.fm-body', inner));
+    inc.addEventListener('change', () => { card.classList.toggle('off', !inc.checked); recount(); });
+    return card;
+  }));
+  list.replaceChildren(...parts);
+  recount();
 }
 
 const openTask = (id) => () => go(`/tasks/${id}`);
@@ -170,6 +221,7 @@ function taskRow(t, changes, act, pmt, reload) {
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
+      t.delegated ? h('span.dlg-tag', { title: 'Given to another team' }, icon('users'), ` ${t.handling_division || 'Other team'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
       t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Not assigned'),
       t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline)) : null,
       state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
@@ -244,7 +296,7 @@ function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
 const chips = (label, list) => (list && list.length
   ? h('div', h('div.label', { style: { marginBottom: '6px' } }, label), h('div.row', { style: { gap: '6px', flexWrap: 'wrap' } }, list.map((x) => h('span.badge.plain.b-indigo', x))))
   : null);
-const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
+const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', v instanceof Node ? v : String(v)))] : null);
 
 async function newTask(wr, done) {
   const types = (await get('/reference/task-types')).items;

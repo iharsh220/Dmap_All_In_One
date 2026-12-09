@@ -18,6 +18,10 @@ const ARTIST_ACTIONS = new Set(['artist_accept', 'artist_decline', 'start', 'sub
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const label = (task) => `${task.task_no} ${task.title}`.slice(0, 255);
 
+// item 26: on a task given to another division only its task manager assigns artists, accepts changes,
+// holds / resumes it; the project's managers may still view, approve, cancel and take it back
+const TASK_SIDE_ONLY = new Set(['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume']);
+
 async function lockTask(t, user, id) {
   const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ?
                             AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
@@ -26,12 +30,111 @@ async function lockTask(t, user, id) {
 }
 
 // assignee must be an active user who can accept tasks in the handling division
-async function checkAssignee(t, tenantId, userId, wr) {
+// item 26: who may take a task as its task manager: an active MANAGER / CREATIVE_LEAD (task.assign at division
+// scope) of ANOTHER division of the same department as the project. body.divisionId picks one when they lead several.
+async function taskManagerTarget(t, user, wr, body) {
+  if (!body.managerUserId) throw E.badRequest('managerUserId is required');
+  const u = await one("SELECT id, name FROM users WHERE id = ? AND tenant_id = ? AND status = 'active' AND deleted_at IS NULL",
+    [Number(body.managerUserId), user.tenantId], t);
+  if (!u) throw E.badRequest('That manager is not an active user');
+  const [home] = await select('SELECT department_id FROM divisions WHERE id = ?', [wr.handling_division_id], t);
+  const list = (await rbac.grants({ id: u.id, tenantId: user.tenantId }, 'task.assign', t))
+    .filter((g) => g.scope_type === 'division' && !['PLATFORM_ADMIN', 'TENANT_ADMIN'].includes(g.role_code)
+      && Number(g.scope_id) !== Number(wr.handling_division_id) && (!body.divisionId || Number(g.scope_id) === Number(body.divisionId)));
+  const divs = list.length ? await select(`SELECT id, name, department_id FROM divisions WHERE id IN (${list.map(() => '?').join(',')})`, list.map((g) => g.scope_id), t) : [];
+  const d = divs.find((x) => !home || Number(x.department_id) === Number(home.department_id));
+  if (!d) throw E.badRequest('Choose a manager of another division of this department');
+  return { id: u.id, name: u.name, divisionId: d.id, division: d.name };
+}
+
+// item 29: the submit form of a task (its division's fields, legacy parity)
+async function formOf(t, task) {
+  const [x] = await select(`SELECT d.name AS division, tt.quantification FROM tasks k LEFT JOIN divisions d ON d.id = k.handling_division_id
+                             LEFT JOIN task_types tt ON tt.id = k.task_type_id WHERE k.id = ?`, [task.id], t);
+  return require('../utils/submitForm').formFor(x && x.division, x && x.quantification);
+}
+
+// validates body.quantity / body.metrics against the division's form and stores them; returns { code: value }
+async function saveMetrics(t, task, subId, body) {
+  const out = {};
+  if (body.quantity !== undefined && body.quantity !== null && body.quantity !== '') {
+    const qn = Number(body.quantity);
+    if (!Number.isInteger(qn) || qn < 0 || qn > 100000) throw E.badRequest('quantity must be a whole number (0 or more)');
+  }
+  const m = body.metrics && typeof body.metrics === 'object' ? body.metrics : null;
+  if (!m || !Object.keys(m).length) return out;
+  const form = await formOf(t, task);
+  const allowed = require('../utils/submitForm').codesOf(form);
+  const bad = Object.keys(m).filter((k) => !allowed.has(k));
+  if (bad.length) throw E.badRequest(`Not asked for this team: ${bad.join(', ')}`);
+  const defs = await select(`SELECT id, code, value_type FROM metric_definitions WHERE tenant_id = ? AND status = 'active'
+                               AND code IN (${Object.keys(m).map(() => '?').join(',')})`, [task.tenant_id, ...Object.keys(m)], t);
+  for (const d of defs) {
+    let v = m[d.code];
+    if (d.value_type === 'boolean') v = v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0;
+    else {
+      v = Number(v);
+      if (!Number.isFinite(v) || v < 0 || v > 1000000 || (d.value_type === 'integer' && !Number.isInteger(v))) throw E.badRequest(`${d.code} must be a whole number (0 or more)`);
+    }
+    await exec('INSERT INTO submission_metrics (submission_id, metric_id, value_num) VALUES (?, ?, ?)', [subId, d.id, v], t);
+    out[d.code] = v;
+  }
+  return out;
+}
+
+async function submitForm(user, id) {
+  const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
+  if (!task) throw E.notFound('Task');
+  const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id]);
+  await rbac.authorize(user, 'task.view', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id });
+  return { ...(await formOf(null, task)), deadline: task.deadline, start_date: task.start_date };
+}
+
+// a task manager leaves the project's manager list when they handle no other task of it
+async function releaseTaskManager(t, wr, managerId, exceptTaskId, by, why) {
+  const [{ n }] = await select(`SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ? AND id <> ? AND deleted_at IS NULL
+                                  AND responsible_manager_id = ? AND handling_division_id <> ?`, [wr.id, exceptTaskId, managerId, wr.handling_division_id], t);
+  if (Number(n)) return;
+  await exec(`UPDATE work_request_managers SET released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = ?
+               WHERE work_request_id = ? AND manager_user_id = ? AND released_at IS NULL AND division_id <> ?`,
+  [by, String(why).slice(0, 255), wr.id, managerId, wr.handling_division_id], t);
+}
+
+// item 30: planned vs actual. planned = what was set (start date, deadline); actual = system times of the steps.
+// days_late > 0 = approved after the deadline; overdue_days > 0 = still open after the deadline (India date).
+function datesOf(task, history, submissions, assignments) {
+  const day = (v) => (v ? String(v).slice(0, 10) : null);
+  const at = (codes) => { const x = history.find((h) => codes.includes(h.transition_code)); return x ? x.occurred_at : null; };
+  const acc = assignments.filter((a) => a.accepted_at).map((a) => a.accepted_at).sort()[0] || null;
+  const today = require('../utils/leadTime').todayIndia();
+  const istDay = (v) => (v ? new Date(new Date(`${String(v).replace(' ', 'T')}Z`).getTime() + 330 * 60000).toISOString().slice(0, 10) : null);
+  const diff = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 864e5);
+  const deadline = day(task.deadline);
+  const done = task.status === 'COMPLETED' ? istDay(task.completed_at) : null;
+  return {
+    planned: { start: day(task.start_date), end: day(task.end_date), deadline },
+    actual: { accepted_at: acc, started_at: at(['start', 'auto_start']), first_delivered_at: submissions.length ? submissions[0].submitted_at : null,
+      approved_at: task.status === 'COMPLETED' ? task.completed_at : null },
+    days_late: deadline && done && done > deadline ? diff(done, deadline) : 0,
+    overdue_days: deadline && !done && !['CANCELLED'].includes(task.status) && today > deadline ? diff(today, deadline) : 0,
+    on_time: deadline && done ? done <= deadline : null,
+  };
+}
+
+// item 31 (user 2026-12-08): an end date is never before its start date, a deadline is never in the past
+function dateRules(b, errors) {
+  const today = require('../utils/leadTime').todayIndia();
+  if (b.deadline && b.deadline < today) errors.push(`deadline cannot be in the past (today is ${today})`);
+  if (b.startDate && b.endDate && b.endDate < b.startDate) errors.push('endDate cannot be before the start date');
+  if (b.startDate && b.deadline && b.startDate > b.deadline) errors.push('startDate cannot be after the deadline');
+}
+
+async function checkAssignee(t, tenantId, userId, wr, task = null) {
   const u = await one("SELECT id, tenant_id, name FROM users WHERE id = ? AND tenant_id = ? AND status = 'active' AND deleted_at IS NULL",
     [userId, tenantId], t);
   if (!u) throw E.badRequest('Assignee is not an active user');
   try {
-    await rbac.authorize({ id: u.id, tenantId }, 'task.accept', wrs.scopeOf(wr), { t });
+    await rbac.authorize({ id: u.id, tenantId }, 'task.accept', task ? wrs.taskScope(wr, task, false) : wrs.scopeOf(wr), { t });
   } catch (_) { throw E.badRequest('Assignee has no artist access to the handling division'); }
   return u;
 }
@@ -53,6 +156,7 @@ async function create(user, wrId, b) {
   if (!String(b.title || '').trim()) errors.push('title is required');
   if (!Number(b.taskTypeId)) errors.push('taskTypeId is required');
   for (const k of ['deadline', 'startDate', 'endDate']) if (b[k] && !DATE.test(b[k])) errors.push(`${k} must be YYYY-MM-DD`);
+  if (!errors.length) dateRules(b, errors);
   if (errors.length) throw E.badRequest('Invalid task', errors);
 
   return tx(async (t) => {
@@ -115,7 +219,7 @@ async function transition(user, id, code, body = {}) {
       if (!task.current_submission_id) throw E.unprocessable('There is no submission to review');
       return task.current_submission_id;
     };
-    const decide = async (stage, decision, changeRequestId) => insert('review_decisions', {
+    const decide = async (stage, decision, changeRequestId, extra = {}) => insert('review_decisions', { ...extra,
       tenant_id: task.tenant_id, task_id: task.id, revision_id: task.current_revision_id,
       submission_id: await currentSubmission(), work_request_id: wr.id, stage, decision, reason,
       reviewer_user_id: user.id, change_request_id: changeRequestId || null, idempotency_key: body.idempotencyKey || null,
@@ -123,6 +227,11 @@ async function transition(user, id, code, body = {}) {
 
     // opens change request + revision R(n+1); used by pmt_request_changes and post_completion_change
     const openChange = async (origin, withDecision) => {
+      if (body.deadline) { // item 31: the new deadline of a change is a real date, not in the past
+        const today = require('../utils/leadTime').todayIndia();
+        if (!DATE.test(String(body.deadline))) throw E.badRequest('deadline must be YYYY-MM-DD');
+        if (String(body.deadline) < today) throw E.badRequest(`The new deadline cannot be in the past (today is ${today})`);
+      }
       // next round = highest round so far + 1 (a taken-back change leaves a cancelled round behind)
       const [{ mx }] = await select('SELECT COALESCE(MAX(revision_no), 0) AS mx FROM task_revisions WHERE task_id = ?', [task.id], t);
       const revNo = Math.max(Number(task.current_revision_no), Number(mx)) + 1;
@@ -155,14 +264,68 @@ async function transition(user, id, code, body = {}) {
 
     const assign = async () => {
       if (!body.assigneeUserId) throw E.badRequest('assigneeUserId is required');
-      await checkAssignee(t, task.tenant_id, Number(body.assigneeUserId), wr);
+      const to = await checkAssignee(t, task.tenant_id, Number(body.assigneeUserId), wr, task);
+      // who had it last (user 2026-12-08: changes may go to another artist; logs say who did it first)
+      const prev = await one(`SELECT a.assignee_user_id AS id, u.name FROM task_assignments a JOIN users u ON u.id = a.assignee_user_id
+                               WHERE a.task_id = ? ORDER BY a.id DESC LIMIT 1`, [task.id], t);
+      const first = await one(`SELECT a.assignee_user_id AS id, u.name FROM task_assignments a JOIN users u ON u.id = a.assignee_user_id
+                                WHERE a.task_id = ? ORDER BY a.id LIMIT 1`, [task.id], t);
       await releaseActive(t, task.id, user.id, reason || code);
       await newAssignment(t, task, task.current_revision_id, Number(body.assigneeUserId), user.id);
-      return { after: { assignee_user_id: Number(body.assigneeUserId) } };
+      const moved = prev && Number(prev.id) !== Number(body.assigneeUserId);
+      if (moved) { // the artist who had it keeps read access and is told where it went
+        await require('./notify.service').toUsers(t, { tenantId: task.tenant_id, actorId: user.id, userIds: [Number(prev.id)],
+          eventCode: 'TASK.REASSIGNED', entityType: 'task', entityId: task.id, version: Number(task.row_version) + 1, workRequest: wr, task,
+          title: `${code === 'assign_change' ? 'Changes' : 'Task'} ${task.task_no} given to ${to.name}.${reason ? ` Reason: ${String(reason).slice(0, 150)}.` : ''} You can still see everything.`,
+          linkPath: `/tasks/${task.public_id}` });
+      }
+      return { after: { assignee_user_id: Number(body.assigneeUserId) },
+        metadata: { given_to: { id: to.id, name: to.name }, ...(moved ? { taken_from: { id: Number(prev.id), name: prev.name } } : {}),
+          ...(first ? { first_by: { id: Number(first.id), name: first.name } } : {}) } };
     };
 
     const handlers = {
       assign, reassign: assign,
+      // item 26 (user 2026-12-08): the project manager gives the task to a manager of another Digilabs division;
+      // that manager becomes the task manager and picks one of their own artists
+      delegate: async () => {
+        const to = await taskManagerTarget(t, user, wr, body);
+        if (Number(task.responsible_manager_id) === Number(to.id) && Number(task.handling_division_id) === Number(to.divisionId)) {
+          throw E.conflict(`${to.name} already handles this task`, 'NO_CHANGE');
+        }
+        const fromDiv = await one('SELECT id, name FROM divisions WHERE id = ?', [task.handling_division_id], t);
+        await releaseActive(t, task.id, user.id, `given to ${to.name} (${to.division})`);
+        await exec(`INSERT IGNORE INTO work_request_managers (tenant_id, work_request_id, manager_user_id, division_id, assigned_by)
+                    VALUES (?, ?, ?, ?, ?)`, [wr.tenant_id, wr.id, to.id, to.divisionId, user.id], t);
+        if (task.responsible_manager_id && Number(task.handling_division_id) !== Number(wr.handling_division_id)) {
+          await releaseTaskManager(t, wr, task.responsible_manager_id, task.id, user.id, `task ${task.task_no} given to ${to.name}`);
+        }
+        await require('./notify.service').toUsers(t, { tenantId: task.tenant_id, actorId: user.id, userIds: [to.id],
+          eventCode: 'TASK.DELEGATED', entityType: 'task', entityId: task.id, version: Number(task.row_version) + 1, workRequest: wr, task,
+          title: `${user.name || 'The project manager'} gave you task ${task.task_no} of ${wr.request_no}. Assign one of your artists.`,
+          linkPath: `/tasks/${task.public_id}` });
+        const meta = { delegated_to: { id: to.id, name: to.name, division: to.division }, delegated_by: { id: user.id, name: user.name || null },
+          from_division: fromDiv ? fromDiv.name : null, to_division: to.division };
+        return { patch: { handling_division_id: to.divisionId, responsible_manager_id: to.id }, after: meta, metadata: meta };
+      },
+      // the task goes back to the project's own division (task manager or project manager)
+      give_back: async () => {
+        if (Number(task.handling_division_id) === Number(wr.handling_division_id)) throw E.conflict('This task was not given to another team', 'NOT_DELEGATED');
+        const pm = await one(`SELECT m.manager_user_id AS id, u.name FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
+                               WHERE m.work_request_id = ? AND m.released_at IS NULL AND (m.division_id IS NULL OR m.division_id = ?)
+                               ORDER BY m.id LIMIT 1`, [wr.id, wr.handling_division_id], t);
+        const tm = await one('SELECT id, name FROM users WHERE id = ?', [task.responsible_manager_id], t);
+        const fromDiv = await one('SELECT name FROM divisions WHERE id = ?', [task.handling_division_id], t);
+        await releaseActive(t, task.id, user.id, reason ? `given back: ${reason}` : 'given back to the project team');
+        if (tm) await releaseTaskManager(t, wr, tm.id, task.id, user.id, `task ${task.task_no} given back`);
+        await require('./notify.service').toUsers(t, { tenantId: task.tenant_id, actorId: user.id, userIds: [pm && pm.id, tm && tm.id].filter(Boolean),
+          eventCode: 'TASK.GIVEN_BACK', entityType: 'task', entityId: task.id, version: Number(task.row_version) + 1, workRequest: wr, task,
+          title: `Task ${task.task_no} is back with the project team${reason ? `. Reason: ${reason.slice(0, 150)}` : ''}.`,
+          linkPath: `/tasks/${task.public_id}` });
+        const meta = { given_back_by: { id: user.id, name: user.name || null }, task_manager: tm ? { id: tm.id, name: tm.name } : null,
+          from_division: fromDiv ? fromDiv.name : null, back_to: pm ? { id: pm.id, name: pm.name } : null };
+        return { patch: { handling_division_id: wr.handling_division_id, responsible_manager_id: pm ? pm.id : null }, after: meta, metadata: meta };
+      },
       assign_change: async () => {
         const out = await assign();
         const cr = await openCR();
@@ -170,8 +333,21 @@ async function transition(user, id, code, body = {}) {
         return { ...out, changeRequestId: cr && cr.id };
       },
       artist_accept: async () => {
+        // item 29 (legacy TaskModalUserAccept): the artist says when they start: a working day from today up to the deadline
+        let patch = {};
+        if (body.startDate !== undefined && body.startDate !== null && body.startDate !== '') {
+          const sd = String(body.startDate);
+          const today = require('../utils/leadTime').todayIndia();
+          const dl = task.deadline ? String(task.deadline).slice(0, 10) : null;
+          const wd = new Date(`${sd}T00:00:00Z`).getUTCDay();
+          if (!DATE.test(sd) || Number.isNaN(wd)) throw E.badRequest('startDate must be YYYY-MM-DD');
+          if (sd < today) throw E.badRequest(`Start date cannot be in the past (today is ${today})`);
+          if (dl && sd > dl) throw E.badRequest(`Start date cannot be after the deadline (${dl})`);
+          if (wd === 0 || wd === 6) throw E.badRequest('Start date must be a working day (Monday to Friday)');
+          patch = { start_date: sd };
+        }
         await exec("UPDATE task_assignments SET status = 'ACCEPTED', accepted_at = UTC_TIMESTAMP(3) WHERE id = ?", [assignment.id], t);
-        return {};
+        return { patch, after: patch.start_date ? { start_date: patch.start_date } : undefined };
       },
       artist_decline: async () => {
         await exec("UPDATE task_assignments SET status = 'DECLINED', declined_at = UTC_TIMESTAMP(3), decline_reason = ? WHERE id = ?",
@@ -185,10 +361,42 @@ async function transition(user, id, code, body = {}) {
           revision_id: task.current_revision_id, work_request_id: wr.id, submission_no: n,
           version_label: `R${task.current_revision_no}.S${n}`, submitted_by: user.id, comments: body.comment || null,
           link: body.link || null, idempotency_key: body.idempotencyKey || null }, t);
-        return { patch: { current_submission_id: subId }, after: { submission: `R${task.current_revision_no}.S${n}` },
+        // item 29: the division's numbers (legacy submit form): quantity -> tasks.quantity, the rest -> submission_metrics
+        const metrics = await saveMetrics(t, task, subId, body);
+        const qty = body.quantity !== undefined && body.quantity !== '' && body.quantity !== null ? Number(body.quantity) : null;
+        return { patch: { current_submission_id: subId, ...(qty !== null ? { quantity: qty } : {}) },
+          after: { submission: `R${task.current_revision_no}.S${n}`, ...(qty !== null ? { quantity: qty } : {}), ...(Object.keys(metrics).length ? { metrics } : {}) },
           result: { submissionId: subId, versionLabel: `R${task.current_revision_no}.S${n}` } };
       },
-      manager_approve: async () => ({ result: { decisionId: await decide('manager', 'approved') } }),
+      manager_approve: async () => {
+        // item 25 (user 2026-12-08): the manager picks what the PMT gets from this submission
+        // (files one by one, the link, the artist's note). No choice sent = everything is shared.
+        const subId = await currentSubmission();
+        const sub = await one('SELECT id, link, comments FROM submissions WHERE id = ?', [subId], t);
+        const subFiles = await select(`SELECT id, original_name FROM attachments WHERE submission_id = ? AND deleted_at IS NULL
+                                         AND upload_status = 'UPLOADED'`, [subId], t);
+        const sh = body.share && typeof body.share === 'object' ? body.share : null;
+        const wantIds = sh ? [].concat(sh.fileIds || []).map(Number) : subFiles.map((f) => Number(f.id));
+        const bad = wantIds.filter((x) => !subFiles.some((f) => Number(f.id) === x));
+        if (bad.length) throw E.badRequest('share.fileIds: only files of this submission can be shared');
+        const link = sh ? Boolean(sh.link) && Boolean(sub.link) : Boolean(sub.link);
+        const note = sh ? Boolean(sh.note) && Boolean(sub.comments) : Boolean(sub.comments);
+        if (sh && !wantIds.length && !link && !note && (subFiles.length || sub.link || sub.comments)) {
+          throw E.badRequest('Choose at least one output for the requester (a file, the link or the note)');
+        }
+        const on = subFiles.filter((f) => wantIds.includes(Number(f.id)));
+        const off = subFiles.filter((f) => !wantIds.includes(Number(f.id)));
+        if (on.length) {
+          await exec(`UPDATE attachments SET shared_with_pmt = 1, shared_with_pmt_at = UTC_TIMESTAMP(3), shared_by = ?
+                       WHERE id IN (${on.map(() => '?').join(',')}) AND shared_with_pmt = 0`, [user.id, ...on.map((f) => f.id)], t);
+        }
+        if (off.length) {
+          await exec(`UPDATE attachments SET shared_with_pmt = 0, shared_with_pmt_at = NULL, shared_by = NULL
+                       WHERE id IN (${off.map(() => '?').join(',')})`, off.map((f) => f.id), t);
+        }
+        const shared = { files: on.map((f) => f.original_name), kept_back: off.map((f) => f.original_name), link, note };
+        return { result: { decisionId: await decide('manager', 'approved', null, { share_link: link ? 1 : 0, share_note: note ? 1 : 0 }), shared }, after: { shared_with_pmt: shared }, metadata: { shared_with_pmt: shared } };
+      },
       manager_reject: async () => ({ result: { decisionId: await decide('manager', 'rejected') } }),
       pmt_approve: async () => {
         const decisionId = await decide('pmt', 'approved');
@@ -239,7 +447,8 @@ async function transition(user, id, code, body = {}) {
 
     const result = await wf.apply(t, { user, entityType: 'task', row: task, code, rowVersion: body.rowVersion, reason,
       to: code === 'resume' ? (row) => row.status_before_hold : undefined,
-      scopeRecord: wrs.scopeOf(wr), workRequest: wr, entityLabel: label(task), divisionId: task.handling_division_id,
+      scopeRecord: code === 'delegate' ? wrs.scopeOf(wr) : wrs.taskScope(wr, task, !TASK_SIDE_ONLY.has(code)),
+      workRequest: wr, entityLabel: label(task), divisionId: task.handling_division_id,
       handler: handlers[code] });
     if (syncRequest) await wrs.systemSync(t, user, wr.id);
     return result;
@@ -250,7 +459,7 @@ async function transition(user, id, code, body = {}) {
 // ?sort=newest = plain newest first. Filters: status, workRequestId, mine (assigned to me), turn=mine, pinned=true.
 const IS_CHANGE = '(t.current_revision_no > 1)';
 async function list(user, q = {}) {
-  const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't' });
+  const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const turn = await myTurn.task(user, 't', 'wr');
   const pinSql = "EXISTS (SELECT 1 FROM user_pins up WHERE up.user_id = ? AND up.entity_type = 'task' AND up.entity_id = t.id)";
   const where = ['t.tenant_id = ?', 't.deleted_at IS NULL', f.sql];
@@ -297,7 +506,7 @@ async function get(user, id) {
   const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!task) throw E.notFound('Task');
   const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id]);
-  const g = await rbac.authorize(user, 'task.view', wrs.scopeOf(wr), { resourceType: 'task', resourceId: task.id });
+  const g = await rbac.authorize(user, 'task.view', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id });
   if (g.role_code === 'ARTIST' && !['tenant', 'platform'].includes(g.scope_type)) {
     const mine = await one('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [task.id, user.id]);
     if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', resourceType: 'task', resourceId: task.id });
@@ -306,16 +515,25 @@ async function get(user, id) {
     select('SELECT id, revision_no, origin, status, deadline, opened_at, closed_at FROM task_revisions WHERE task_id = ? ORDER BY revision_no', [task.id]),
     select(`SELECT s.id, s.revision_id, s.submission_no, s.version_label, s.submitted_by, u.name AS submitted_by_name, s.comments, s.link, s.submitted_at
               FROM submissions s LEFT JOIN users u ON u.id = s.submitted_by WHERE s.task_id = ? ORDER BY s.id`, [task.id]),
-    select(`SELECT d.id, d.submission_id, d.stage, d.decision, d.reason, d.reviewer_user_id, u.name AS reviewer_name, d.change_request_id, d.decided_at
+    select(`SELECT d.id, d.submission_id, d.stage, d.decision, d.reason, d.reviewer_user_id, u.name AS reviewer_name, d.change_request_id, d.decided_at, d.share_link, d.share_note
               FROM review_decisions d LEFT JOIN users u ON u.id = d.reviewer_user_id WHERE d.task_id = ? ORDER BY d.id`, [task.id]),
     select(`SELECT a.id, a.revision_id, a.assignee_user_id, u.name AS assignee_name, a.status, a.assigned_at, a.accepted_at, a.released_at
               FROM task_assignments a LEFT JOIN users u ON u.id = a.assignee_user_id WHERE a.task_id = ? ORDER BY a.id`, [task.id]),
-    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of,
+                   JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.taken_from') AS taken_from, JSON_EXTRACT(sh.metadata, '$.first_by') AS first_by,
+                   JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to, JSON_EXTRACT(sh.metadata, '$.from_division') AS from_division,
+                   JSON_EXTRACT(sh.metadata, '$.back_to') AS back_to
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id WHERE sh.entity_type = 'task' AND sh.entity_id = ? ORDER BY sh.id`, [task.id]),
-    select(`SELECT tt.name AS task_type, hd.name AS handling_division FROM tasks x LEFT JOIN task_types tt ON tt.id = x.task_type_id
-              LEFT JOIN divisions hd ON hd.id = x.handling_division_id WHERE x.id = ?`, [task.id]),
+    select(`SELECT tt.name AS task_type, hd.name AS handling_division, pd.name AS project_division, tm.name AS task_manager_name
+              FROM tasks x LEFT JOIN task_types tt ON tt.id = x.task_type_id
+              LEFT JOIN divisions hd ON hd.id = x.handling_division_id LEFT JOIN divisions pd ON pd.id = ?
+              LEFT JOIN users tm ON tm.id = x.responsible_manager_id WHERE x.id = ?`, [wr.handling_division_id, task.id]),
     one("SELECT 1 AS p FROM user_pins WHERE user_id = ? AND entity_type = 'task' AND entity_id = ?", [user.id, task.id]),
   ]);
+  // item 26: which manager side am I on (buttons): project side may give the task to another team,
+  // the task's own side assigns the artist (the server checks again on every step)
+  const may = async (rec) => { try { await rbac.authorize(user, 'task.assign', rec); return true; } catch (_) { return false; } };
+  const [canDelegate, canAssign] = await Promise.all([may(wrs.scopeOf(wr)), may(wrs.taskScope(wr, task, false))]);
   // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
   const changes = await select(`SELECT c.id, c.change_no, c.revision_id, r.revision_no, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
           DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
@@ -335,6 +553,11 @@ async function get(user, id) {
   await audit.logSafe('DATA.TASK_VIEWED', { resourceType: 'task', resourceId: task.id, roleCode: g.role_code,
     divisionId: task.handling_division_id, workRequestId: wr.id, taskId: task.id });
   // PMT: no artist names anywhere (user 2026-12-08); managers stay visible
+  // item 29: the division's numbers on each submission (creative side; never sent to the PMT)
+  const mrows = submissions.length ? await select(`SELECT sm.submission_id, md.code, md.label, md.value_type, sm.value_num FROM submission_metrics sm
+      JOIN metric_definitions md ON md.id = sm.metric_id WHERE sm.submission_id IN (${submissions.map(() => '?').join(',')}) ORDER BY md.sort_order`,
+  submissions.map((x) => x.id)) : [];
+  for (const x of submissions) x.metrics = mrows.filter((r) => Number(r.submission_id) === Number(x.id)).map((r) => ({ code: r.code, label: r.label, value: Number(r.value_num), type: r.value_type }));
   let shownSubs = submissions; let shownDecisions = decisions;
   if (await rbac.hidesArtists(user)) {
     // flow rule (user 2026-12-08): the PMT gets the work only after the manager approved and forwarded it;
@@ -343,28 +566,52 @@ async function get(user, id) {
     shownSubs = submissions.filter((x) => forwarded.has(Number(x.id)));
     shownDecisions = decisions.filter((d) => !(d.stage === 'manager' && d.decision === 'rejected'));
     for (const x of history) if (x.transition_code === 'manager_reject') x.reason = null;
-    for (const x of shownSubs) { x.submitted_by = null; x.submitted_by_name = rbac.CREATIVE_TEAM; }
+    for (const x of shownSubs) { x.submitted_by = null; x.submitted_by_name = rbac.CREATIVE_TEAM; x.metrics = []; }
+    for (const x of shownSubs) { // item 25: only what the manager shared (NULL on old rows = shared)
+      const d = decisions.find((y) => y.stage === 'manager' && y.decision === 'approved' && Number(y.submission_id) === Number(x.id)) || {};
+      if (d.share_link === 0 || d.share_link === '0') x.link = null;
+      if (d.share_note === 0 || d.share_note === '0') x.comments = null;
+    }
     for (const x of assignments) { x.assignee_user_id = null; x.assignee_name = rbac.CREATIVE_TEAM; }
     for (const x of history) if (x.actor_role_code === 'ARTIST') { x.actor_user_id = null; x.actor_name = rbac.CREATIVE_TEAM; }
+    for (const x of history) { x.given_to = null; x.taken_from = null; x.first_by = null; }
   }
+  // an artist who worked on it before keeps read access (user 2026-12-08): say who has it now
+  const mineRows = assignments.filter((a) => Number(a.assignee_user_id) === Number(user.id));
+  const nowWith = assignments.filter((a) => ['PENDING', 'ACCEPTED'].includes(a.status)).pop();
+  const myPart = !mineRows.length ? null : mineRows.some((a) => ['PENDING', 'ACCEPTED'].includes(a.status)) ? 'current' : 'former';
+  const nowWithName = myPart === 'former' && nowWith ? nowWith.assignee_name : null;
   // user 2026-12-08: a teammate's project not handed over to me = view + comment only
   const viewOnly = g.role_code === 'PMT' && !g.cover && Number(wr.requester_user_id) !== Number(user.id)
     && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
-  return { ...task, ...names, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
+  return { ...task, ...names, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly,
+    delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
+    can_delegate: canDelegate, can_assign: canAssign,
+    // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
+    dates: datesOf(task, history, shownSubs, assignments), my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }
 
 // people a manager can assign tasks of this work request to (same rule as checkAssignee:
 // an active user with task.accept covering the handling division; admin roles left out),
 // with their open task count so the manager can pick someone free.
-async function assignees(user, wrId) {
+async function assignees(user, wrId, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
-  await rbac.authorize(user, 'task.assign', wrs.scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+  let taskId = null; let div = wr.handling_division_id; let rec = wrs.scopeOf(wr);
+  if (q.taskId) {
+    const tk = await one('SELECT id, handling_division_id FROM tasks WHERE id = ? AND work_request_id = ? AND deleted_at IS NULL', [Number(q.taskId), wr.id]);
+    // item 26: a delegated task takes artists of its own division, picked by its task manager
+    if (tk) { taskId = tk.id; div = tk.handling_division_id; rec = wrs.taskScope(wr, tk, false); }
+  }
+  await rbac.authorize(user, 'task.assign', rec, { resourceType: 'work_request', resourceId: wr.id });
   const items = await select(
     `SELECT u.id, u.name, u.email,
             (SELECT COUNT(*) FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
               WHERE ta.assignee_user_id = u.id AND ta.status IN ('PENDING','ACCEPTED') AND tk.deleted_at IS NULL
-                AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks
+                AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks,
+            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave,
+            ${taskId ? 'EXISTS (SELECT 1 FROM task_assignments wa WHERE wa.task_id = ? AND wa.assignee_user_id = u.id)' : '0'} AS worked_on,
+            ${taskId ? "EXISTS (SELECT 1 FROM task_assignments ca WHERE ca.task_id = ? AND ca.assignee_user_id = u.id AND ca.status IN ('PENDING','ACCEPTED'))" : '0'} AS has_it_now
        FROM users u
       WHERE u.tenant_id = ? AND u.status = 'active' AND u.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM user_role_scopes g
@@ -376,8 +623,33 @@ async function assignees(user, wrId) {
                        AND (g.scope_type = 'tenant'
                             OR (g.scope_type = 'division' AND g.scope_id = ?)
                             OR (g.scope_type = 'department' AND g.scope_id = (SELECT department_id FROM divisions WHERE id = ?))))
-      ORDER BY open_tasks, u.name`, [user.tenantId, wr.handling_division_id, wr.handling_division_id]);
-  return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks) })) };
+      ORDER BY worked_on DESC, on_leave, open_tasks, u.name`, [...(taskId ? [taskId, taskId] : []), user.tenantId, div, div]);
+  // picker: who did this task before comes first, who is on leave today is marked (user 2026-12-08)
+  return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)),
+    worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)) })) };
+}
+
+// item 26: managers of OTHER divisions of the project's department who may take a task (task manager),
+// with their division, open work and leave today. Needs task.assign on the project (the project manager).
+async function taskManagers(user, wrId) {
+  const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
+  if (!wr) throw E.notFound('Work request');
+  await rbac.authorize(user, 'task.assign', wrs.scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+  const rows = await select(
+    `SELECT DISTINCT u.id, u.name, r.code AS role_code, d.id AS division_id, d.name AS division,
+            (SELECT COUNT(*) FROM tasks tk WHERE tk.responsible_manager_id = u.id AND tk.deleted_at IS NULL
+               AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks,
+            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave
+       FROM users u
+       JOIN user_role_scopes g ON g.user_id = u.id AND g.revoked_at IS NULL AND g.scope_type = 'division'
+        AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
+       JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code NOT IN ('PLATFORM_ADMIN','TENANT_ADMIN')
+       JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id AND p.code = 'task.assign'
+       JOIN divisions d ON d.id = g.scope_id AND d.id <> ?
+        AND d.department_id <=> (SELECT department_id FROM divisions WHERE id = ?)
+      WHERE u.tenant_id = ? AND u.status = 'active' AND u.deleted_at IS NULL
+      ORDER BY d.name, on_leave, open_tasks, u.name`, [wr.handling_division_id, wr.handling_division_id, user.tenantId]);
+  return { items: rows.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)) })) };
 }
 
 // soft delete of one task (project / task manager, admin: task.delete). Reason required, logged, never a real DELETE.
@@ -388,7 +660,7 @@ async function remove(user, id, b = {}) {
     const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
     if (!task) throw E.notFound('Task');
     const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
-    const g = await rbac.authorize(user, 'task.delete', wrs.scopeOf(wr), { resourceType: 'task', resourceId: task.id, t });
+    const g = await rbac.authorize(user, 'task.delete', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id, t });
     await exec('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, row_version = row_version + 1 WHERE id = ?', [user.id, task.id], t);
     await exec(`UPDATE task_assignments SET status = 'RELEASED', released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = ?
                  WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')`, [user.id, `deleted: ${reason}`.slice(0, 255), task.id], t);
@@ -400,4 +672,33 @@ async function remove(user, id, b = {}) {
   });
 }
 
-module.exports = { remove, create, transition, list, get, assignees };
+// item 25b (user 2026-12-08): the manager approves several tasks / changes of one project at once,
+// each with its own chosen outputs. Every task runs the normal manager_approve step on its own
+// (own transaction, own log, own notification); one that fails does not stop the others.
+async function forwardMany(user, wrId, body = {}) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length || items.length > 50) throw E.badRequest('items: send 1 to 50 tasks');
+  const wr = await one(`SELECT id, request_no FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`,
+    [wrId, user.tenantId]);
+  if (!wr) throw E.notFound('Work request');
+  const done = []; const failed = [];
+  for (const it of items) {
+    const taskId = it && it.taskId;
+    try {
+      const tk = await one('SELECT id, task_no, work_request_id FROM tasks WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL', [Number(taskId), user.tenantId]);
+      if (!tk || Number(tk.work_request_id) !== Number(wr.id)) throw E.badRequest('Task is not part of this project');
+      const r = await transition(user, tk.id, 'manager_approve', { rowVersion: it.rowVersion, ...(it.share ? { share: it.share } : {}) });
+      done.push({ taskId: tk.id, taskNo: tk.task_no, to: r.to, rowVersion: r.rowVersion, shared: r.shared });
+    } catch (err) {
+      // same logging as the error handler: security denials and unexpected errors are never lost
+      const { AppError, fromDbError } = require('../utils/errors');
+      const e = err instanceof AppError ? err : fromDbError(err);
+      if (e && e.securityEvent) { const { code, ...rest } = e.securityEvent; await audit.logSafe(code, rest); }
+      if (!e) await audit.logError(err, { level: 'error', source: 'api' });
+      failed.push({ taskId, code: e ? e.code : 'INTERNAL', message: e ? e.message : 'Something went wrong. The error was logged.' });
+    }
+  }
+  return { workRequestId: wr.id, done, failed };
+}
+
+module.exports = { remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };

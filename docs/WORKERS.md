@@ -69,12 +69,20 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 | Code | When | What | Tenant-aware |
 |---|---|---|---|
 | `task_auto_start` | 00:01 IST daily | `ARTIST_ACCEPTED` tasks with `start_date <= today (IST)` → `IN_PROGRESS` (system transition `auto_start`, legacy parity) | yes |
-| `pmt_review_reminder` | 09:00 IST Mon–Sat, **off** by default | One reminder per PMT per day about tasks waiting in PMT_REVIEW | yes |
+| `pmt_review_reminder` | 09:00 + 17:00 IST Mon–Sat (item 33) | PMT (+ their leave backup): "You have not approved N items: ..." with the list (task, round, project). Stops when nothing waits in PMT_REVIEW | yes |
+| `deadline_alerts` | 09:30 IST Mon–Sat (item 34) | Task due today / tomorrow / overdue (every day until done) → artist (while the artist holds it) + managers; project due / overdue → PMT + managers. Saturday also covers Monday | yes |
+| `pending_reminders` | 10:00 IST Mon–Sat (item 35) | Waiting longer than 24 h: task not accepted (artist + managers), submission not reviewed / PMT changes not accepted (managers), new request not accepted (team managers). After 3 days the team's Creative Lead too | yes |
 | `outbox_dispatch_sweep` | every minute | Release rows of crashed workers + drain the outbox | no |
 | `role_grant_expiry` | every 15 min | Grants past `valid_to` → closed (`revoked_at = valid_to`) + `ACCESS.GRANT_EXPIRED` | no |
 | `session_cleanup` | 03:00 UTC | Expired sessions → `revoke_reason = expired` | no |
 | `idempotency_cleanup` | 03:15 UTC | Delete expired idempotency keys | no |
 | `log_retention_purge` | 02:30 UTC | `CALL sp_purge_logs` for each retention policy | yes |
+
+Alerts (items 33-35, `worker/jobs/alerts.js`):
+- In-app + email. Event codes `PMT.REVIEW_PENDING_REMINDER`, `TASK.DEADLINE_NEAR`, `TASK.OVERDUE`, `WORK_REQUEST.DEADLINE_NEAR`, `WORK_REQUEST.OVERDUE`, `TASK.ACCEPT_REMINDER`, `TASK.REVIEW_REMINDER`, `CHANGE_REQUEST.ACCEPT_REMINDER`, `WORK_REQUEST.ACCEPT_REMINDER` (a user can switch the email off per code in `notification_preferences`).
+- No duplicates: one alert per item per person per day (PMT reminder: per half day). Every alert is a `notifications` row; every run a `scheduled_job_runs` row with counts per kind.
+- Tenant settings: `notify.pmt_review_reminder_enabled`, `notify.deadline_alerts_enabled`, `notify.deadline_alert_days_before` (1), `notify.pending_reminders_enabled`, `notify.reminder_after_hours` (24), `notify.escalate_after_days` (3). Times = the job cron.
+- PMT alerts never name an artist.
 
 Rules:
 - A new row (`next_run_at` empty) is only scheduled on the first tick, not run at once.

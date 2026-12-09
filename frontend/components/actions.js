@@ -21,6 +21,7 @@ const META = {
     post_completion_change: ['Ask for changes (reopen)', 'warn', 1], reassign: ['Change artist', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Resume', 'primary', 1], cancel: ['Cancel task', 'danger', 0],
     withdraw_change: ['Take back this change', 'secondary', 0],
+    delegate: ['Give to another team', 'secondary', 0], give_back: ['Give back to project team', 'secondary', 0],
   },
 };
 const ARTIST_ONLY = ['artist_accept', 'artist_decline', 'start', 'submit'];
@@ -35,6 +36,12 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   // dedupe codes (resume has one row per target state)
   list = list.filter((t, i) => list.findIndex((x) => x.transition_code === t.transition_code) === i);
   if (entity === 'task') list = list.filter((t) => (ARTIST_ONLY.includes(t.transition_code) ? isAssignee : true));
+  if (entity === 'task' && row.can_delegate !== undefined) { // item 26: project side vs the task's own side
+    const TASK_SIDE = ['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume'];
+    list = list.filter((t) => (t.transition_code === 'delegate' ? row.can_delegate
+      : t.transition_code === 'give_back' ? row.delegated
+        : TASK_SIDE.includes(t.transition_code) ? row.can_assign : true));
+  }
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
   const main = list.filter((t) => meta[t.transition_code][2]);
@@ -79,7 +86,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
 
   // ---- dialogs per action
   if (['assign', 'reassign', 'assign_change'].includes(code)) {
-    const picker = await peoplePicker(workRequestId);
+    const picker = await peoplePicker(workRequestId, { taskId: entity === 'task' ? row.id : null, code });
     const r = code === 'reassign' ? reasonBox('Why change the artist?') : null;
     return dlg(h('div.stack', picker.el, r ? r.el : null), () => {
       if (!picker.value()) { toast('Choose an artist', 'err'); return false; }
@@ -88,16 +95,48 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     });
   }
   if (code === 'submit') {
+    // item 29: the team's numbers (legacy submit form per division)
+    let form = null;
+    try { form = await get(`/tasks/${row.id}/submit-form`); } catch (_) { /* the rest still works */ }
+    const num = (ph) => h('input.input', { type: 'number', min: '0', step: '1', inputmode: 'numeric', placeholder: ph || '0' });
+    const qty = form ? num() : null;
+    const fieldInputs = form ? form.fields.map((f) => ({ f, el: num() })) : [];
+    const checkInputs = form ? form.checks.map((c) => {
+      const cb = h('input', { type: 'checkbox' }); const cnt = c.count ? num() : null;
+      const wrap = h('div.sf-count.hidden', cnt ? field(c.count.label, cnt) : null);
+      cb.addEventListener('change', () => wrap.classList.toggle('hidden', !cb.checked || !cnt));
+      return { c, cb, cnt, el: h('div.sf-check', h('label.sf-tick', cb, h('span', c.label)), wrap) };
+    }) : [];
+    const groups = [...new Set(fieldInputs.filter((x) => x.f.group).map((x) => x.f.group))];
+    const teamBox = form ? h('div.sf-team',
+      h('div.label', `Numbers for ${form.division || 'this team'}`),
+      h('div.sf-grid', field(form.quantity.label, qty, { required: true }),
+        ...fieldInputs.filter((x) => !x.f.group).map((x) => field(x.f.label, x.el)),
+        ...groups.map((g) => h('div.field', h('span.label', g), h('div.sf-dur', ...fieldInputs.filter((x) => x.f.group === g).map((x) => h('label.sf-unit', x.el, h('span', x.f.label))))))),
+      checkInputs.length ? h('div.sf-checks', checkInputs.map((x) => x.el)) : null) : null;
+    const collectTeam = () => {
+      if (!form) return {};
+      if (qty.value === '' || Number(qty.value) < 0) { qty.setAttribute('aria-invalid', 'true'); qty.focus(); toast(`Enter ${form.quantity.label}`, 'err'); return false; }
+      const metrics = {};
+      for (const x of fieldInputs) if (x.el.value !== '') metrics[x.f.code] = Number(x.el.value);
+      for (const x of checkInputs) {
+        if (!x.cb.checked) continue;
+        if (x.c.code) metrics[x.c.code] = true;
+        if (x.cnt && x.cnt.value !== '') metrics[x.c.count.code] = Number(x.cnt.value);
+      }
+      return { quantity: Number(qty.value), metrics };
+    };
     const note = h('textarea.textarea', { rows: '3', placeholder: 'What did you deliver? Anything the reviewer should know?' });
     const link = h('input.input', { type: 'url', placeholder: 'https://… (optional: Drive / Figma / video link)' });
     const files = []; const fl = h('div.files');
     const paint = () => fl.replaceChildren(...files.map((f, i) => h('div.file', h('div.ico', icon('file')), h('div.nm', f.name),
       h('button.icon-btn', { type: 'button', 'aria-label': 'Remove', onclick: () => { files.splice(i, 1); paint(); } }, icon('x')))));
     return modal({ title: 'Submit work', wide: true,
-      body: h('div.stack', field('Note for the reviewer', note), field('Link', link), h('div.field', h('span.label', 'Files'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
+      body: h('div.stack', teamBox, field('Note for the reviewer', note), field('Link', link), h('div.field', h('span.label', 'Files'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
       actions: [{ label: 'Cancel' }, { label: 'Submit for review', kind: 'primary', onClick: async () => {
         if (!note.value.trim() && !link.value.trim() && !files.length) { toast('Add a note, a link or a file', 'err'); return false; }
-        const res = await post(`${base}/transitions/submit`, { rowVersion: row.row_version, comment: note.value.trim() || undefined, link: link.value.trim() || undefined },
+        const team = collectTeam(); if (team === false) return false;
+        const res = await post(`${base}/transitions/submit`, { rowVersion: row.row_version, comment: note.value.trim() || undefined, link: link.value.trim() || undefined, ...team },
           { headers: { 'Idempotency-Key': idemKey() } });
         if (files.length) await uploadFiles(`${base}/attachments`, files, { purpose: 'submission', submissionId: res.submissionId });
         toast(`Submitted ${res.versionLabel || ''} for review`);
@@ -129,25 +168,132 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     return dlg(r.el, () => (needReason(r) ? { reason: r.get() } : false));
   }
   // simple confirm for the rest (accept, start, approve…): one tap
-  if (['accept', 'artist_accept', 'start', 'manager_approve', 'accept_change', 'resume', 'submit_draft', 'resubmit'].includes(code)) {
+  if (code === 'manager_approve') return forwardDialog(row, label, send);
+  if (code === 'delegate') { // item 26: pick a manager of another division (task manager)
+    const pk = await managerPicker(workRequestId);
+    const r = reasonBox('Anything the other team should know? (optional)', false);
+    return dlg(h('div.stack', pk.el, r.el), () => {
+      if (!pk.value()) { toast('Choose a manager', 'err'); return false; }
+      return { managerUserId: pk.value().id, divisionId: pk.value().division_id, reason: r.get() || undefined };
+    }, 'Give the task');
+  }
+  if (code === 'give_back') {
+    const r = reasonBox('Why give it back? (optional)', false);
+    return dlg(h('div.stack', h('p.muted', 'The task goes back to the project team. Its current artist (if any) is taken off; the project manager assigns it again.'), r.el),
+      () => ({ reason: r.get() || undefined }), 'Give back');
+  }
+  if (code === 'artist_accept' && row.deadline) { // item 29 (legacy): the artist says when they start
+    const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    const dl = String(row.deadline).slice(0, 10);
+    const sd = h('input.input', { type: 'date', min: today, max: dl, value: row.start_date && String(row.start_date).slice(0, 10) >= today ? String(row.start_date).slice(0, 10) : today });
+    const hint = h('div.small.muted', `A working day (Monday to Friday) between today and the deadline (${dl}).`);
+    return dlg(h('div.stack', field('When will you start?', sd, { required: true }), hint), () => {
+      const v = sd.value; const wd = v ? new Date(`${v}T00:00:00Z`).getUTCDay() : -1;
+      if (!v || v < today || v > dl) { toast(`Pick a date from today to ${dl}`, 'err'); return false; }
+      if (wd === 0 || wd === 6) { toast('Pick a working day (Monday to Friday)', 'err'); return false; }
+      return { startDate: v };
+    }, 'Accept task');
+  }
+  if (['accept', 'artist_accept', 'start', 'accept_change', 'resume', 'submit_draft', 'resubmit'].includes(code)) {
     try { await send(); } catch (e) { toast(e.message, 'err'); }
     return undefined;
   }
   return dlg(h('p.muted', 'Are you sure?'), () => ({}));
 }
 
+// item 25 (user 2026-12-08): the outputs of a task's latest submission as tick boxes (files, link, note),
+// all ticked to start with. Used by the single Approve window and by "Approve & send" for many tasks.
+export async function outputPicker(taskId, { onChange } = {}) {
+  const [task, att] = await Promise.all([get(`/tasks/${taskId}`), get(`/tasks/${taskId}/attachments`)]);
+  const sub = (task.submissions || []).find((x) => Number(x.id) === Number(task.current_submission_id)) || (task.submissions || []).slice(-1)[0] || {};
+  const mine = (att.items || []).filter((f) => sub.id && Number(f.submission_id) === Number(sub.id));
+  const box = (txt, sub2, extra = {}) => {
+    const c = h('input', { type: 'checkbox', checked: true, ...extra });
+    return { c, el: h('label.out-pick', c, h('span.op-txt', h('span.op-nm', txt), sub2 ? h('span.op-sub', sub2) : null)) };
+  };
+  const fileBoxes = mine.map((f) => ({ f, ...box(f.original_name, `${Math.max(1, Math.round((f.size_bytes || 0) / 1024))} KB`, { value: String(f.id) }) }));
+  const linkBox = sub.link ? box('Link', sub.link) : null;
+  const noteBox = sub.comments ? box('Artist\'s note', String(sub.comments).slice(0, 140)) : null;
+  const all = fileBoxes.length + (linkBox ? 1 : 0) + (noteBox ? 1 : 0);
+  const count = h('div.small.muted.op-count');
+  const picked = () => fileBoxes.filter((b) => b.c.checked).length + (linkBox && linkBox.c.checked ? 1 : 0) + (noteBox && noteBox.c.checked ? 1 : 0);
+  const recount = () => {
+    const n = picked();
+    count.textContent = n === all ? 'The requester gets everything.' : n ? `The requester gets ${n} of ${all}. The rest stays with the creative team.` : 'Choose at least one.';
+    if (onChange) onChange();
+  };
+  [...fileBoxes, linkBox, noteBox].filter(Boolean).forEach((b) => b.c.addEventListener('change', recount));
+  recount();
+  const el = h('div.stack.op-wrap',
+    fileBoxes.length ? h('div.field', h('span.label', `Files (${fileBoxes.length})`), h('div.out-picks', fileBoxes.map((b) => b.el))) : null,
+    linkBox || noteBox ? h('div.field', h('span.label', 'Other'), h('div.out-picks', [linkBox, noteBox].filter(Boolean).map((b) => b.el))) : null,
+    all ? count : h('p.small.muted', 'Nothing attached to this version.'));
+  return {
+    el, task, empty: all === 0, picked,
+    share: () => ({ fileIds: fileBoxes.filter((b) => b.c.checked).map((b) => b.f.id), link: Boolean(linkBox && linkBox.c.checked), note: Boolean(noteBox && noteBox.c.checked) }),
+  };
+}
+
+async function forwardDialog(row, label, send) {
+  let pk;
+  try { pk = await outputPicker(row.id); } catch (e) { toast(e.message, 'err'); return undefined; }
+  if (pk.empty) { // nothing to choose
+    try { await send(); } catch (e) { toast(e.message, 'err'); }
+    return undefined;
+  }
+  const body = h('div.stack', h('p.muted', 'Choose what the requester (PMT) gets. Anything not ticked stays inside the creative team.'), pk.el);
+  return modal({ title: `${label} and send to requester`, body, wide: true,
+    actions: [{ label: 'Cancel' }, { label: 'Approve & send', kind: 'success', onClick: async () => {
+      if (!pk.picked()) { toast('Choose at least one output for the requester', 'err'); return false; }
+      await send({ share: pk.share() });
+      return true;
+    } }] });
+}
+
+// item 26: managers of the other divisions (grouped by division), least busy first, leave marked
+async function managerPicker(workRequestId) {
+  const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Manager' }, h('div.center', h('div.spinner')));
+  let chosen = null;
+  const el = h('div.field', h('span.label', 'Give the task to'),
+    h('div.small.muted', 'A manager of another team. They become the task manager and give it to one of their artists. You can still see it and approve it.'), box);
+  try {
+    const { items } = await get(`/work-requests/${workRequestId}/task-managers`);
+    const groups = [...new Set(items.map((m) => m.division))];
+    box.replaceChildren(...(items.length ? groups.flatMap((g) => [h('div.label.mp-div', g), ...items.filter((m) => m.division === g).map((m) => {
+      const r = h('input', { type: 'radio', name: 'mgr', value: `${m.id}:${m.division_id}` });
+      r.addEventListener('change', () => { chosen = m; });
+      return h('label.person', { class: m.on_leave ? 'on-leave' : '' }, r,
+        h('span.nm', m.name, m.on_leave ? h('span.ptag.t-leave', 'On leave today') : null),
+        h('span.load', `${m.open_tasks} open`));
+    })]) : [h('p.muted', 'No manager of another team found. Ask your admin.')]));
+  } catch (e) { box.replaceChildren(h('p.muted', e.message)); }
+  return { el, value: () => chosen };
+}
+
 // artists who may take the task, least busy first
-async function peoplePicker(workRequestId) {
+// artist picker (user 2026-12-08): who did this task before comes first ("Worked on this task"), who has it now and
+// who is on leave today are marked, each person shows their open work so the manager picks someone free
+async function peoplePicker(workRequestId, { taskId = null, code = 'assign' } = {}) {
   const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Artist' }, h('div.center', h('div.spinner')));
   let chosen = null;
-  const el = h('div.field', h('span.label', 'Choose the artist'), box);
+  const title = code === 'assign_change' ? 'Give the changes to' : code === 'reassign' ? 'Move the task to' : 'Choose the artist';
+  const hint = h('div.small.muted');
+  const el = h('div.field', h('span.label', title), hint, box);
   try {
-    const { items } = await get(`/work-requests/${workRequestId}/assignees`);
+    const { items } = await get(`/work-requests/${workRequestId}/assignees${taskId ? `?taskId=${encodeURIComponent(taskId)}` : ''}`);
+    const before = items.filter((p) => p.worked_on).map((p) => p.name);
+    if (code === 'assign_change' && before.length) {
+      hint.textContent = `First done by ${before.join(', ')}. If they are not free, give it to someone else: both will see the full task.`;
+    }
     box.replaceChildren(...(items.length ? items.map((p) => {
-      const r = h('input', { type: 'radio', name: 'artist', value: String(p.id) });
+      const r = h('input', { type: 'radio', name: 'artist', value: String(p.id), disabled: p.has_it_now && code === 'reassign' });
       r.addEventListener('change', () => { chosen = p.id; });
       const lv = p.open_tasks >= 6 ? 'high' : p.open_tasks >= 3 ? 'mid' : '';
-      return h('label.person', r, h('span.nm', p.name), h('span.load', { class: lv }, `${p.open_tasks} open`));
+      return h('label.person', { class: `${p.on_leave ? 'on-leave' : ''}${p.has_it_now ? ' has-it' : ''}` }, r,
+        h('span.nm', p.name,
+          p.has_it_now ? h('span.ptag.t-now', 'Has it now') : p.worked_on ? h('span.ptag.t-before', 'Worked on this task') : null,
+          p.on_leave ? h('span.ptag.t-leave', 'On leave today') : null),
+        h('span.load', { class: lv }, `${p.open_tasks} open`));
     }) : [h('p.muted', 'No artist has access to this team. Ask your admin.')]));
   } catch (e) { box.replaceChildren(h('p.muted', e.message)); }
   return { el, value: () => chosen };

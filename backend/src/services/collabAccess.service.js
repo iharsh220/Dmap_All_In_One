@@ -32,13 +32,15 @@ async function loadTarget(user, { workRequestId, taskId }, t) {
 }
 
 async function isCreative(user, wr, t) {
-  try { await rbac.authorize(user, 'comment.view_internal', wrs.scopeOf(wr), { t }); return true; } catch (_) { return false; }
+  try { await rbac.authorize(user, 'comment.view_internal', await wrs.viewScope(wr, t), { t }); return true; } catch (_) { return false; }
 }
 
 // Checks `permission` on the target; returns { wr, task, grant, creative, side }.
 async function resolve(user, permission, target, { t, resourceType } = {}) {
   const { wr, task } = await loadTarget(user, target, t);
-  const grant = await rbac.authorize(user, permission, wrs.scopeOf(wr), { resourceType: resourceType || (task ? 'task' : 'work_request'),
+  // item 26: a task given to another division: its task manager / artists of that division too
+  const rec = task ? wrs.taskScope(wr, task) : await wrs.viewScope(wr, t);
+  const grant = await rbac.authorize(user, permission, rec, { resourceType: resourceType || (task ? 'task' : 'work_request'),
     resourceId: task ? task.id : wr.id, t });
   if (grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(grant.scope_type)) {
     // artists: only tasks they are / were assigned to; on request level only if they have a task in it

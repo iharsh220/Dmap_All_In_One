@@ -36,10 +36,19 @@ export default async function taskDetail({ el, params, title }) {
   const cur = (t.changes || []).find((c) => c.current);
   if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length));
 
+  if (t.delegated) { // item 26: handled by another division's manager for this project
+    el.append(h('div.dlg-box', icon('users'), h('div', h('b', `With the ${t.handling_division || 'other'} team${t.task_manager_name ? ` · task manager ${t.task_manager_name}` : ''}`),
+      h('div.small', `Given by the project team (${t.project_division || 'project'}). The task manager assigns their artist; either manager may approve the work. It can be given back.`))));
+  }
+  if (t.my_part === 'former') { // user 2026-12-08: the artist who did it before keeps read access
+    el.append(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to another artist'),
+      h('div.small', 'You worked on this before, so you can still see everything here (brief, files, rounds, comments). Only the artist who has it now can submit.'))));
+  }
   if (t.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
+  if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
@@ -60,6 +69,7 @@ export default async function taskDetail({ el, params, title }) {
           h('div.row', h('b', s.version_label), h('span.small.muted', `${s.submitted_by_name || ''} · ${fmtDateTime(s.submitted_at)}`)),
           s.comments ? h('div.prose', { style: { marginTop: '4px' } }, s.comments) : null,
           s.link ? h('div', { style: { marginTop: '4px' } }, safeLink(s.link)) : null,
+          (s.metrics || []).length ? h('div.met-chips', s.metrics.map((m) => h('span.met', m.type === 'boolean' ? (m.value ? `✓ ${m.label}` : null) : [h('b', String(m.value)), ` ${m.label}`])).filter((x) => x.textContent)) : null,
           ds.map((d) => h('div.small', { style: { marginTop: '6px', display: 'flex', gap: '6px', alignItems: 'baseline', flexWrap: 'wrap' } },
             h('span.badge', { class: d.decision === 'approved' ? 'b-green' : 'b-orange' }, `${d.stage === 'pmt' ? 'PMT' : 'Manager'} ${d.decision.replace(/_/g, ' ')}`),
             h('span.muted', `${d.reviewer_name || ''} · ${fmtDateTime(d.decided_at)}`), d.reason ? h('span', `“${d.reason}”`) : null)));
@@ -103,4 +113,19 @@ const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
 function safeLink(url) {
   const ok = /^https?:\/\//i.test(String(url));
   return ok ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, icon('external'), ' ', url) : h('span', String(url));
+}
+
+// item 30 (user 2026-12-08): planned dates next to what really happened (system times, never typed)
+function datesCard(d, status) {
+  const p = d.planned || {}; const a = d.actual || {};
+  const tag = d.days_late ? h('span.badge.b-orange', `${d.days_late} day${d.days_late > 1 ? 's' : ''} late`)
+    : d.overdue_days ? h('span.badge.b-red', `Overdue ${d.overdue_days} day${d.overdue_days > 1 ? 's' : ''}`)
+      : d.on_time ? h('span.badge.b-green', 'On time') : status !== 'CANCELLED' && p.deadline ? h('span.badge.b-blue', 'On track') : null;
+  const cell = (k, v, when) => h('div.dt-cell', h('span.small.muted', k), h('b', v ? (when ? fmtDateTime(v) : fmtDate(v)) : '—'));
+  return h('div.card.dates-card', h('div.card-body',
+    h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } }, h('b', 'Dates'), tag),
+    h('div.dt-grid',
+      h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), cell('Deadline', p.deadline)),
+      h('div.dt-col', h('div.label', 'Actual'), cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
+        cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true)))));
 }

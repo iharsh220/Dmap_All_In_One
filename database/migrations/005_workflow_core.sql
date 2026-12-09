@@ -467,6 +467,8 @@ CREATE TABLE IF NOT EXISTS review_decisions (
   reviewer_role_code VARCHAR(50)  NULL COMMENT 'Effective role at decision time',
   change_request_id  INT UNSIGNED NULL COMMENT 'Set when PMT decision opened a change request',
   idempotency_key    VARCHAR(100) NULL,
+  share_link         TINYINT(1)   NULL COMMENT 'Manager approval: link sent to the PMT (item 25); NULL = old row, shared',
+  share_note         TINYINT(1)   NULL COMMENT 'Manager approval: artist note sent to the PMT (item 25); NULL = old row, shared',
   decided_at         DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_review_once_per_stage (submission_id, stage),

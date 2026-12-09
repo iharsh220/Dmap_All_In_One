@@ -17,6 +17,17 @@ const DEFER_REASONS = ['insufficient_details', 'incorrect_request_type', 'other'
 const label = (wr) => `${wr.request_no} ${wr.title}`.slice(0, 255);
 const scopeOf = (wr) => ({ tenant_id: wr.tenant_id, requester_division_id: wr.requester_division_id, requester_user_id: wr.requester_user_id,
   handling_division_id: wr.handling_division_id, project_id: wr.project_id });
+// item 26: a task given to another division's manager is handled there. projectSide = the project's
+// managers may still act on it (view, approve, cancel, take back); false = only the task's own division
+// (assign the artist, accept a change, hold: the task manager's job).
+const taskScope = (wr, task, projectSide = true) => ({ ...scopeOf(wr),
+  handling_division_ids: [...new Set([task.handling_division_id, ...(projectSide ? [wr.handling_division_id] : [])].map(Number))] });
+// the project as seen by everyone who handles one of its tasks (task managers of other divisions)
+async function viewScope(wr, t) {
+  const rows = await select(`SELECT DISTINCT handling_division_id AS d FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL
+                               AND handling_division_id <> ?`, [wr.id, wr.handling_division_id], t);
+  return { ...scopeOf(wr), handling_division_ids: [Number(wr.handling_division_id), ...rows.map((r) => Number(r.d))] };
+}
 
 async function lock(t, user, id) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ?
@@ -188,16 +199,24 @@ async function systemSync(t, user, wrId) {
   else if (wr.status === 'IN_PROGRESS' && Number(open) === 0 && Number(done) > 0) code = 'complete';
   else if (wr.status === 'COMPLETED' && Number(open) > 0) code = 'reopen';
   if (!code) return null;
-  return wf.apply(t, { user, system: true, entityType: 'work_request', row: wr, code, workRequest: wr,
+  const out = await wf.apply(t, { user, system: true, entityType: 'work_request', row: wr, code, workRequest: wr,
     entityLabel: label(wr), divisionId: wr.handling_division_id,
     handler: async () => ({ patch: code === 'complete' ? { completed_at: new Date() } : code === 'reopen' ? { completed_at: null } : {},
-      metadata: { triggered_by_user_id: user.id } }) });
+      metadata: { triggered_by_user_id: user.id, tasks_done: Number(done) || 0, tasks_total: Number(total) || 0 } }) });
+  if (code === 'complete') { // item 24: the PMT is told by the step itself; the project's managers are told too
+    const notify = require('./notify.service');
+    const ids = await notify.recipients('manager', { workRequest: wr }, t);
+    await notify.toUsers(t, { tenantId: wr.tenant_id, actorId: user.id, userIds: ids, eventCode: 'WORK_REQUEST.COMPLETED',
+      entityType: 'work_request', entityId: wr.id, version: Number(wr.row_version) + 1, workRequest: wr,
+      title: `Project ${wr.request_no} is complete: every task is approved.`, linkPath: `/work-requests/${wr.public_id}` });
+  }
+  return out;
 }
 
 // Default order (D-031 / D-032): my pins, then waiting for me, then open, then latest activity.
 // ?sort=newest = plain newest first. Filters: status, mine (I raised it), turn=mine, pinned=true, q (search).
 async function list(user, q = {}) {
-  const f = await rbac.scopeFilter(user, 'work_request.view', 'wr');
+  const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const turn = await myTurn.workRequest(user, 'wr');
   const pinSql = "EXISTS (SELECT 1 FROM user_pins up WHERE up.user_id = ? AND up.entity_type = 'work_request' AND up.entity_id = wr.id)";
   const where = ['wr.tenant_id = ?', 'wr.deleted_at IS NULL', f.sql];
@@ -307,15 +326,21 @@ function normal(v) {
 async function get(user, id) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
-  const g = await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+  const g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), { resourceType: 'work_request', resourceId: wr.id });
   const [tasks, managers, history, [names], pinned] = await Promise.all([
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, au.name AS assignee_name,
-                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at
+                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
+                   t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
+                   (t.handling_division_id <> ?) AS delegated
               FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
               LEFT JOIN users au ON au.id = ta.assignee_user_id
-             WHERE t.work_request_id = ? AND t.deleted_at IS NULL ORDER BY t.id`, [wr.id]),
-    select(`SELECT m.manager_user_id, u.name, m.assigned_at FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
-             WHERE m.work_request_id = ? AND m.released_at IS NULL`, [wr.id]),
+              LEFT JOIN divisions td ON td.id = t.handling_division_id LEFT JOIN users tm ON tm.id = t.responsible_manager_id
+             WHERE t.work_request_id = ? AND t.deleted_at IS NULL ORDER BY t.id`, [wr.handling_division_id, wr.id]),
+    // item 27: every manager of the project (project manager + task managers of other divisions)
+    select(`SELECT m.manager_user_id, u.name, m.assigned_at, m.division_id, d.name AS division,
+                   IF(m.division_id IS NULL OR m.division_id = ?, 'project', 'task') AS role
+              FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id LEFT JOIN divisions d ON d.id = m.division_id
+             WHERE m.work_request_id = ? AND m.released_at IS NULL ORDER BY role = 'task', m.id`, [wr.handling_division_id, wr.id]),
     select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
              WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
@@ -343,6 +368,7 @@ async function get(user, id) {
     WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
   for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
+  for (const x of tasks) x.delegated = Boolean(Number(x.delegated));
   const mine = await mayEdit(user, wr);
   // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
   const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
@@ -375,4 +401,29 @@ async function remove(user, id, b = {}) {
   });
 }
 
-module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, label };
+// item 32 (user 2026-12-08): every update of a project in one list (project steps + every task's steps), newest first.
+// PMT (flow rule): no artist names, no unforwarded work (submit / rework), no rework notes, no hand-over details.
+const PMT_HIDDEN = new Set(['submit', 'manager_reject']);
+async function activity(user, id, q = {}) {
+  const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
+  if (!wr) throw E.notFound('Work request');
+  await rbac.authorize(user, 'work_request.view', await viewScope(wr), { resourceType: 'work_request', resourceId: wr.id });
+  const limit = Math.min(Number(q.limit) || 100, 300);
+  const rows = await select(
+    `SELECT sh.id, sh.entity_type, sh.entity_id, sh.transition_code, sh.from_status, sh.to_status, sh.actor_user_id, u.name AS actor_name,
+            sh.actor_role_code, sh.reason, sh.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no,
+            JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to
+       FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
+       LEFT JOIN tasks t ON sh.entity_type = 'task' AND t.id = sh.entity_id
+      WHERE (sh.entity_type = 'work_request' AND sh.entity_id = ?)
+         OR (sh.entity_type = 'task' AND sh.entity_id IN (SELECT id FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL))
+      ORDER BY sh.occurred_at DESC, sh.id DESC LIMIT ?`, [wr.id, wr.id, limit]);
+  let items = rows;
+  if (await rbac.hidesArtists(user)) {
+    items = rows.filter((x) => !PMT_HIDDEN.has(x.transition_code)).map((x) => ({ ...x,
+      ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null }));
+  }
+  return { items, total: items.length };
+}
+
+module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity };

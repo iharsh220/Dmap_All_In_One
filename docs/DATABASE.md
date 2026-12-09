@@ -145,6 +145,7 @@ Views: `v_active_role_grants`, `v_effective_permissions`, `v_task_board`, `v_tas
 - **Readable numbers**: `request_no` (WR-2026-000123), `task_no`, `change_no` come from `id_sequences` (row locked with `SELECT ... FOR UPDATE` in the same transaction).
 - **Soft delete**: `deleted_at` / `deleted_by`. Triggers refuse a hard `DELETE` on users, work requests, tasks, change requests, attachments, comments, grants, assignments and request managers.
 - **Optimistic locking**: `row_version` on `work_requests`, `tasks`, `change_requests`. The API runs `UPDATE ... WHERE id = ? AND row_version = ?` and returns 409 when 0 rows change.
+- **Output sharing (item 25)**: per file `attachments.shared_with_pmt` (+ `shared_with_pmt_at`, `shared_by`); link and artist note per manager approval `review_decisions.share_link` / `share_note` (NULL on old rows = shared). Submissions and decisions stay immutable. Live patch: `database/patches/2026-12-09_output_sharing.sql`.
 - **Idempotency**: `idempotency_keys` (per user + `Idempotency-Key` header). `submissions` and `review_decisions` also store the key.
 - **Historical identity**: actor ids (`requester_user_id`, `submitted_by`, `reviewer_user_id`, `actor_user_id` ...) are never rewritten. Who may act now (scope, responsibility) is stored separately.
 - **Status columns** are ENUMs that match `workflow_states`. Allowed moves are rows in `workflow_transitions`.

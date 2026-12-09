@@ -6,7 +6,6 @@
  */
 const { one, select, exec, tx } = require('../../utils/db');
 const audit = require('../../services/audit.service');
-const notify = require('../../services/notify.service');
 const wf = require('../../services/workflow.service');
 const outbox = require('../outbox');
 const env = require('../../config/env');
@@ -27,11 +26,8 @@ async function callPurge(tenantId, table) {
   return purgeDb.query('CALL sp_purge_logs(?, ?, NULL)', { replacements: [tenantId, table] });
 }
 
-const tenants = async (job) => (job.tenant_id ? [{ id: job.tenant_id }]
-  : select("SELECT id FROM tenants WHERE status IN ('active','trial') AND deleted_at IS NULL ORDER BY id"));
-
-// 'YYYY-MM-DD' of `now` in a time zone
-const localDate = (now, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+const { tenants, localDate } = require('./common');
+const alerts = require('./alerts');
 
 // legacy 00:01 job: ARTIST_ACCEPTED -> IN_PROGRESS when start_date <= today (IST)
 async function taskAutoStart({ job, now }) {
@@ -55,23 +51,6 @@ async function taskAutoStart({ job, now }) {
     }
   }
   return { processed, failed, summary: { today, errors: errors.slice(0, 20) } };
-}
-
-// daily reminder to PMT users with tasks waiting in PMT_REVIEW (legacy, disabled by default)
-async function pmtReviewReminder({ job, now }) {
-  let processed = 0;
-  const day = localDate(now, job.timezone || 'Asia/Kolkata');
-  for (const tn of await tenants(job)) {
-    const rows = await select(`SELECT wr.requester_user_id AS uid, COUNT(*) AS n FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-                                WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL GROUP BY wr.requester_user_id`, [tn.id]);
-    for (const r of rows) {
-      await tx((t) => notify.toUsers(t, { tenantId: tn.id, actorId: null, userIds: [r.uid], eventCode: 'PMT.REVIEW_PENDING_REMINDER',
-        entityType: 'reminder', entityId: r.uid, version: day, title: `${r.n} item(s) are waiting for your review`,
-        linkPath: '/tasks?status=PMT_REVIEW' }));
-      processed++;
-    }
-  }
-  return { processed, failed: 0, summary: { day } };
 }
 
 // grants past valid_to: close them (revoked_at = valid_to) and log ACCESS.GRANT_EXPIRED once
@@ -127,7 +106,9 @@ async function logRetentionPurge({ job }) {
 
 module.exports = {
   task_auto_start: taskAutoStart,
-  pmt_review_reminder: pmtReviewReminder,
+  pmt_review_reminder: alerts.pmtReviewReminder, // items 33-35: jobs/alerts.js
+  deadline_alerts: alerts.deadlineAlerts,
+  pending_reminders: alerts.pendingReminders,
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,
   idempotency_cleanup: idempotencyCleanup,

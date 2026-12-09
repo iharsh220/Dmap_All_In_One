@@ -38,8 +38,11 @@ async function workRequest(user, alias = 'wr') {
 // t = tasks alias, w = its work_requests alias
 async function task(user, t = 't', w = 'wr') {
   const [assign, mgr, pmt, change] = await Promise.all([
-    scope(user, 'task.assign', w), scope(user, 'review.manager_decide', w),
-    scope(user, 'review.pmt_decide', w), scope(user, 'change_request.accept', w)]);
+    // item 26: assigning / accepting changes is the task manager's turn (task division only); review is either side's
+    rbac.scopeFilter(user, 'task.assign', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true }),
+    rbac.scopeFilter(user, 'review.manager_decide', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t }),
+    scope(user, 'review.pmt_decide', w),
+    rbac.scopeFilter(user, 'change_request.accept', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true })]);
   return {
     sql: `(CASE WHEN ${t}.status IN ('ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','MANAGER_REWORK')
                   THEN EXISTS (SELECT 1 FROM task_assignments mx WHERE mx.task_id = ${t}.id AND mx.assignee_user_id = ? AND mx.status IN ('PENDING','ACCEPTED'))
