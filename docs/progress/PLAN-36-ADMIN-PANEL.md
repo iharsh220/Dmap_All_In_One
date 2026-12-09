@@ -21,8 +21,8 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 ## Phases
 | # | Phase | State |
 |---|---|---|
-| A | Serve UI files + login + shell + `filter-options` + `whats-new` | ⏳ |
-| B | Overview (`overview/data`) | ⏳ |
+| A | Serve UI files + login + shell + `filter-options` + `whats-new` | ✅ 2026-12-09 |
+| B | Overview (`overview/data`) | ✅ 2026-12-09 |
 | C | Work grids: clients, projects, tasks, changes, raw data (+ linked drawer, edit, delete, cancel) | ⏳ |
 | D | Leaves page (data, KPIs, add / edit / delete, upload, export) | ⏳ |
 | E | Daily work report page | ⏳ |
@@ -31,8 +31,26 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 | H | Feedback, Rate card (master-card), Power BI, tokens | ⏳ |
 | I | Tests, Chrome checks 1366 + 390 side by side with legacy, docs | ⏳ |
 
-## Adapter edits to legacy files
-(none yet)
+## Link in the app (user 2026-12-09)
+- Side menu "Dashboard" (renamed from "Admin dashboard", user 2026-12-09) + avatar menu item for admin, manager, creative team -> `/admin` -> opens `<api>/datatable/admin/overview`.
+- PMT: same item with a "Soon" tag -> `/admin` shows "Coming soon"; the data API answers 403; opening an admin URL directly sends PMT back to `/admin`.
+
+## Adapter edits to legacy files (frontend/admin/admin-app.js, marked [DMAP-NEW n])
+1. `APP` = the new app base (API base minus `api/`).
+2. Sign in / out through the new app (`login?next=/admin`; sign out calls `POST auth/logout`). `<api>/datatable/admin/login` redirects there.
+3. Error text from the new API shape `{ error: { message } }`.
+4. User menu "Back to D-Map".
+5. PMT is sent to the app's "Coming soon" page.
+6. "D-Map" back to the app: first sidebar item, brand logo (sub-title "Dashboard") and the top crumb; tab title "· D-Map Dashboard" (user 2026-12-09).
+- The app writes `userData` (`jobRole.id` 1 admin / 2 manager / 3 lead / 0 others, `jobRole.role_title`, `department.department_name`, `pmt`) on every load (session.js). `/auth/me` returns `department`.
+
+## Code
+- `backend/src/routes/legacyAdmin.routes.js` (pages public with CSP hashes for the inline scripts; data behind sign-in, PMT 403).
+- `backend/src/services/legacyAdmin/`: `common.service.js` (filter-options, what's new from docs/CHANGELOG.md, legacy role id), `legacyMap.js` (new states -> legacy codes), `overview.service.js`.
+- `frontend/pages/adminPanel.js` (/admin), nav in `components/shell.js`.
+- Chrome check: `scratchpad/demo/admin36.js` (mgr / art / pmt, 1366 + 390).
 
 ## Gaps (legacy columns with no new source)
-(filled while porting phase C)
+- Change pages: the new DB keeps pages on the task (`tasks.quantity`), not per change, so "Change pages" = 0.
+- What's new popup: not shown (the list on the page comes from docs/CHANGELOG.md).
+- Master data request alerts: empty until phase F.

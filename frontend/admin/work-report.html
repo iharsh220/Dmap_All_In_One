@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daily Report · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+    <style>
+        .wr-tabs { margin-bottom: 14px; }
+        /* the entry is a compact form in one table row: every field visible without scrolling sideways */
+        .dm-table tr.wr-edit > td { padding: 0; background: var(--surface); border-top: 2px solid var(--brand); border-bottom: 2px solid var(--brand); }
+        .wr-form { position: sticky; left: 0; box-sizing: border-box; padding: 12px 14px; }
+        .wr-form-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+        .wr-form-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+        /* wide screens: 2 rows (6 short fields, then Status + Work Name + Remark); medium: 3 per row; phone: 1 */
+        .wr-form-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
+        .wr-form-grid [data-key="work_name"] { grid-column: span 3; }
+        .wr-form-grid [data-key="remark"] { grid-column: span 2; }
+        @media (max-width: 1100px) {
+            .wr-form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .wr-form-grid [data-key="work_name"], .wr-form-grid [data-key="remark"] { grid-column: span 3; }
+        }
+        .wr-form .dm-field { gap: 4px; }
+        .wr-form .dm-label { font-size: 12px; }
+        .wr-form .dm-input, .wr-form .dm-select { height: 34px; font-size: 13px; padding: 0 8px; width: 100%; }
+        .wr-form .dm-textarea { min-height: 34px; font-size: 13px; padding: 7px 8px; width: 100%; resize: vertical; }
+        .wr-form .dm-dd-btn { height: 34px; font-size: 13px; width: 100%; }
+        .wr-form .wr-static { display: block; padding: 8px 0 0; color: var(--text-2); }
+        .wr-form .wr-hint { font-size: 11.5px; color: var(--text-3, var(--text-2)); }
+        .wr-form-actions { display: flex; gap: 8px; }
+        @media (max-width: 640px) { .wr-form-grid { grid-template-columns: 1fr; } .wr-form-grid [data-key="work_name"], .wr-form-grid [data-key="remark"] { grid-column: auto; } }
+    </style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+document.addEventListener('DOMContentLoaded', async function () {
+    const D = window.DMap;
+    const endpoint = 'work-report/';
+    const C = (key, title, type, extra) => ({ key, title, type, ...extra });
+    let settings;
+    const body = D.shell({ page: 'work-report', title: 'Daily Report', icon: 'file-earmark-bar-graph' });
+    body.innerHTML = '<div class="dm-state" role="status">Loading reports…</div>';
+    try {
+        ({ data: settings } = await D.api(endpoint + 'options'));
+    } catch (error) {
+        body.firstElementChild.textContent = error.message;
+        return;
+    }
+
+    // Super Admin: every entry; add (pick vertical → employee → task type), edit, delete. Managers: "My entries" (own: add, edit, delete) and
+    // "Team entries" (their team incl. own: add for a team member, edit, delete). Everyone else: own entries only.
+    const { admin, manager, statuses } = settings;
+    const statusBadge = { Completed: 'completed', Ongoing: 'in_progress', Upcoming: 'pending' };
+    // Work type "Operational": task type from a fixed list (no task type id). Super Admin's vertical
+    // "Operational" (value OP_VERTICAL): no division, any Digilabs employee.
+    const OPERATIONAL = settings.operationalWorkType;
+    const OP_VERTICAL = 'operational';
+    const verticalChoices = admin ? [{ id: OP_VERTICAL, title: OPERATIONAL }, ...settings.divisions] : settings.divisions;
+    // fields of the entry form, in order (the entry has ONE date: it is saved as start date = end date)
+    const FORM_FIELDS = [
+        ['vertical', 'Vertical'], ['employee_name', 'Employee Name'], ['work_type', 'Work Type'], ['task_type', 'Task Type'],
+        ['work_date', 'Date'], ['no_of_work', 'No of Work (Pages)'], ['status', 'Status'],
+        ['work_name', 'Work Name'], ['remark', 'Remark']
+    ];
+    const options = (items, key) => [...new Map(items.map(item => [item.id, item[key]])).entries()]
+        .map(([value, label]) => ({ value: String(value), label }));
+    const selectFilter = (filterKey, items, label) => ({ filter: 'select', filterKey, options: options(items, label) });
+    const today = () => new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+
+    let tab = manager && sessionStorage.getItem('dmWorkReportTab') === 'team' ? 'team' : 'mine';
+    let grid = null;
+    let editor = null; // open inline entry: { row: null (new) | saved row, draft: field values, focused }
+
+    if (manager) {
+        const tabs = document.createElement('div');
+        tabs.className = 'dm-seg wr-tabs';
+        tabs.setAttribute('role', 'tablist');
+        tabs.setAttribute('aria-label', 'Report entries');
+        [['mine', 'My entries', 'person'], ['team', 'Team entries', 'people']].forEach(([key, label, icon]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.tab = key;
+            button.setAttribute('role', 'tab');
+            button.innerHTML = '<i class="bi bi-' + icon + '"></i> ';
+            button.append(label);
+            button.addEventListener('click', () => switchTab(key));
+            tabs.appendChild(button);
+        });
+        body.replaceChildren(tabs);
+    } else {
+        body.replaceChildren();
+    }
+    const mount = document.createElement('div');
+    body.appendChild(mount);
+    window.addEventListener('resize', () => {
+        const form = mount.querySelector('.wr-form');
+        if (form && grid) form.style.width = Math.max(280, grid.el.wrap.clientWidth) + 'px';
+    });
+
+    function switchTab(key) {
+        if (key === tab && grid) return;
+        tab = key;
+        sessionStorage.setItem('dmWorkReportTab', key);
+        editor = null;
+        // filters of one tab do not carry over to the other
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        buildGrid();
+    }
+
+    function dateCell(value, row) {
+        if (!value) return '<span class="dm-empty-cell">—</span>';
+        const show = v => D.esc(D.fmt.date(v) || v);
+        return row && row.start_date && row.start_date !== value ? show(row.start_date) + ' – ' + show(value) : show(value);
+    }
+
+    function buildGrid() {
+        body.querySelectorAll('[data-tab]').forEach(button => {
+            const active = button.dataset.tab === tab;
+            button.classList.toggle('is-active', active);
+            button.setAttribute('aria-selected', String(active));
+        });
+        const team = tab === 'team';
+        let employeeFilter = {};
+        if (admin) {
+            employeeFilter = selectFilter('user_id', settings.reportEmployees.map(e => ({ ...e, label: e.name + ' (#' + e.id + ')' })), 'label');
+        } else if (team) {
+            employeeFilter = selectFilter('user_id', settings.team.map(e => ({ ...e, label: e.name + ' (#' + e.id + ')' })), 'label');
+        }
+        grid = D.grid(mount, {
+            id: team ? 'work-reports-team' : 'work-reports', version: 3,
+            title: admin ? 'All report entries' : team ? 'Team report entries' : 'My report entries',
+            icon: 'file-earmark-bar-graph', endpoint: endpoint + 'data', pinned: 2,
+            params: team ? { view: 'team' } : {},
+            exportable: true, exportEndpoint: endpoint + 'export', exportName: team ? 'team-work-report' : 'work-report',
+            // Super Admin: the Daily work-report pivot workbook (Pivot, Format, Overall data)
+            exportMenu: admin ? [{ icon: 'grid-3x3-gap', label: 'Pivot report (Excel) – by date', onClick: openPivotReport }] : [],
+            pageSizes: [25, 50, 100, 200], defaultSort: { key: 'id', dir: 'desc' },
+            searchPlaceholder: 'Search reports…',
+            quick: admin ? ['status', 'vertical', 'employee_name', 'task_type', 'end_date']
+                : team ? ['status', 'employee_name', 'end_date'] : ['status', 'end_date'],
+            columns: [
+                C('id', 'ID', 'id', { filter: 'range' }),
+                C('vertical', 'Vertical', 'text', admin ? selectFilter('division_id',
+                    [...verticalChoices, ...settings.reportDivisions.map(d => ({ ...d, id: d.id ?? OP_VERTICAL }))], 'title') : {}),
+                C('work_name', 'Work Name', 'longtext'),
+                C('work_type', 'Work Type', 'text', { filter: 'select', filterKey: 'work_type', options: settings.workTypes.map(v => ({ value: v, label: v })) }),
+                C('task_type', 'Task Type', 'text', admin ? {
+                    filter: 'select', filterKey: 'task_type',
+                    options: [...new Set([...settings.operationalTaskTypes, ...settings.reportTaskTypes.map(t => t.task_type), ...settings.taskTypes.map(t => t.task_type)])]
+                        .sort((a, b) => a.localeCompare(b)).map(v => ({ value: v, label: v }))
+                } : {}),
+                // one Date (saved as start = end); an older entry spanning several days shows its range
+                C('end_date', 'Date', 'date', { render: dateCell }),
+                C('no_of_work', 'No of Work (Pages)', 'number'),
+                C('employee_name', 'Employee Name', 'text', employeeFilter),
+                C('user_id', 'Employee ID', 'id', { adminOnly: true, filter: false }),
+                C('status', 'Status', 'status', { options: statuses, render: value => D.pill(statusBadge[value], value) }),
+                C('remark', 'Remark', 'longtext')
+            ],
+            detailTitle: row => row.work_name,
+            detailSubtitle: row => 'Report #' + row.id,
+            detailGroups: [
+                { title: 'Work', keys: ['id', 'end_date', 'work_name', 'work_type', 'task_type', 'status', 'no_of_work', 'remark'] },
+                { title: 'Employee', keys: ['employee_name', 'user_id', 'vertical'] }
+            ],
+            // "+" in the Actions column header adds a new entry as an editable row; in the Team tab the
+            // manager picks the team member it is for, Super Admin picks the vertical and the employee
+            headAction: {
+                label: admin ? 'Add entry for an employee' : team ? 'Add entry for a team member' : 'Add report entry',
+                icon: 'plus-lg', onClick: () => startEdit(null)
+            },
+            allowRowActions: true,
+            rowActions: [
+                { label: 'Edit report entry', icon: 'pencil', onClick: row => startEdit(row) },
+                { label: 'Duplicate report entry', icon: 'copy', onClick: row => startEdit(null, row) },
+                { label: 'Delete report entry', icon: 'trash3', tone: 'danger', onClick: row => deleteEntry(row) }
+            ],
+            afterRender: mountEditor
+        });
+    }
+
+    // ---- inline entry row. row = entry to edit; source = entry to duplicate (a NEW entry with the same
+    // values and today's date, opened right below the source row)
+    function startEdit(row, source = null) {
+        if (editor) {
+            D.toast('Save or cancel the entry you are editing first.', 'warning');
+            const open = mount.querySelector('tr.wr-edit .dm-input, tr.wr-edit .dm-select, tr.wr-edit .dm-textarea');
+            if (open) open.focus();
+            return;
+        }
+        // a duplicate of the manager's own entry is a plain own entry
+        const forTeam = !row && !admin && tab === 'team' && !(source && source.user_id === settings.userId); // manager adds an entry for a team member
+        const forAdmin = !row && admin; // Super Admin: vertical, then employee, then task type
+        if (forTeam && !source && settings.divisions[0] && !(settings.verticalTeam || []).length) {
+            D.toast('There is nobody else in your vertical yet.', 'warning');
+            return;
+        }
+        // a team entry uses the manager's own vertical and its task types
+        // Super Admin starts on the Operational vertical (and work type)
+        const base = row || source; // values to start from
+        const divisionId = base ? (base.division_id ?? (forAdmin ? OP_VERTICAL : null)) : forAdmin ? OP_VERTICAL : settings.divisions[0]?.id;
+        if (!divisionId && !forAdmin && !base) {
+            D.toast('You are not assigned to a vertical, so you cannot add report entries. Ask your admin to assign you one.', 'danger', 6000);
+            return;
+        }
+        editor = {
+            row,
+            source,
+            forTeam,
+            forAdmin,
+            draft: {
+                user_id: source && (forTeam || forAdmin) ? String(source.user_id) : '',
+                division_id: divisionId,
+                vertical: base ? base.vertical : forAdmin ? OPERATIONAL : settings.divisions[0].title,
+                employee_name: base ? base.employee_name : forTeam || forAdmin ? '' : settings.employeeName,
+                work_name: base?.work_name || '',
+                work_type: base?.work_type || (forAdmin ? OPERATIONAL : ''),
+                // an Operational task type has no id: its name is the value
+                task_type_id: base ? String(base.task_type_id ?? base.task_type) : '',
+                // a duplicate is for today
+                work_date: row?.end_date || today(),
+                no_of_work: base?.no_of_work ?? '',
+                status: base?.status || '',
+                remark: base?.remark || ''
+            },
+            focused: false
+        };
+        grid.renderTable();
+    }
+
+    function closeEditor() {
+        editor = null;
+        grid.renderTable();
+    }
+
+    // task types for the open row: the Operational list for work type Operational, else the vertical's
+    // (every Digilabs task type when there is no vertical, i.e. the Operational vertical)
+    function taskTypesFor(draft) {
+        if (draft.work_type === OPERATIONAL) return settings.operationalTaskTypes.map(name => ({ id: name, task_type: name }));
+        const all = ((editor.row || editor.source) && settings.editTaskTypes) || settings.taskTypes;
+        const anyVertical = draft.division_id === OP_VERTICAL || draft.division_id === null;
+        const tasks = all.filter(task => anyVertical || Number(task.division_id) === Number(draft.division_id));
+        const row = editor.row || editor.source;
+        if (row && row.task_type_id && !tasks.some(task => task.id === row.task_type_id)) tasks.push({ id: row.task_type_id, task_type: row.task_type });
+        return tasks;
+    }
+
+    function control(key) {
+        const draft = editor.draft;
+        const row = editor.row;
+        const make = (tag, cls, name) => {
+            const el = document.createElement(tag);
+            el.className = cls;
+            el.name = name;
+            el.addEventListener('input', () => { draft[name] = el.value; });
+            el.addEventListener('change', () => { draft[name] = el.value; });
+            return el;
+        };
+        const select = (name, label, items) => {
+            const el = make('select', 'dm-select', name);
+            el.required = true;
+            el.setAttribute('aria-label', label);
+            el.append(new Option(items.length ? 'Select…' : 'None available', ''),
+                ...items.map(item => typeof item === 'object' ? new Option(item.label, item.value) : new Option(item, item)));
+            el.value = draft[name] ?? '';
+            if (!items.length) el.disabled = true;
+            return el;
+        };
+        const staticText = text => {
+            const span = document.createElement('span');
+            span.className = 'wr-static';
+            span.textContent = text === null || text === undefined || text === '' ? '—' : String(text);
+            return span;
+        };
+        switch (key) {
+            case 'id': return staticText(row ? '#' + row.id : 'New');
+            case 'vertical': {
+                if (!editor.forAdmin) return staticText(draft.vertical);
+                // Super Admin picks the vertical first; employee and task type lists follow it
+                const picker = D.multiSelect({
+                    placeholder: 'Select vertical', block: true, single: true, search: true,
+                    options: options(verticalChoices, 'title'),
+                    values: draft.division_id ? [String(draft.division_id)] : [],
+                    onChange: values => {
+                        const division = verticalChoices.find(item => String(item.id) === values[0]);
+                        Object.assign(draft, {
+                            division_id: division ? division.id : '', vertical: division ? division.title : '',
+                            user_id: '', employee_name: '', task_type_id: ''
+                        });
+                        grid.renderTable();
+                    }
+                });
+                picker.el.dataset.field = 'division_id';
+                picker.el.setAttribute('aria-label', 'Vertical');
+                return picker.el;
+            }
+            case 'employee_name': {
+                if (!editor.forTeam && !editor.forAdmin) return staticText(draft.employee_name);
+                // Operational vertical: every active user; otherwise the vertical's active members
+                const members = !editor.forAdmin ? settings.verticalTeam
+                    : draft.division_id === OP_VERTICAL ? settings.activeUsers
+                    : [...new Map(settings.employees.filter(user => Number(user.division_id) === Number(draft.division_id))
+                        .map(user => [user.id, user])).values()];
+                const picker = D.multiSelect({
+                    placeholder: editor.forAdmin && !draft.division_id ? 'Select a vertical first'
+                        : members.length ? (editor.forAdmin ? 'Select employee' : 'Select team member') : 'Nobody in this vertical',
+                    block: true, single: true, search: true,
+                    options: members.map(member => ({ value: String(member.id), label: member.name + ' (#' + member.id + ')' })),
+                    values: draft.user_id ? [draft.user_id] : [],
+                    onChange: values => {
+                        const member = members.find(user => String(user.id) === values[0]);
+                        draft.user_id = member ? String(member.id) : '';
+                        draft.employee_name = member ? member.name : '';
+                    }
+                });
+                picker.el.dataset.field = 'user_id';
+                picker.el.setAttribute('aria-label', 'Employee Name');
+                picker.el.disabled = !members.length;
+                return picker.el;
+            }
+            case 'user_id': return staticText(row ? row.user_id : '');
+            case 'work_name': case 'remark': {
+                const el = make('textarea', 'dm-textarea', key);
+                el.rows = 1;
+                el.maxLength = 4000;
+                el.required = key === 'work_name';
+                el.placeholder = key === 'work_name' ? 'Describe the work' : 'Remark (optional)';
+                el.setAttribute('aria-label', key === 'work_name' ? 'Work Name' : 'Remark');
+                el.value = draft[key];
+                return el;
+            }
+            case 'work_type': {
+                const types = [...settings.workTypes];
+                if (row?.work_type && !types.includes(row.work_type)) types.push(row.work_type);
+                const el = select('work_type', 'Work Type', types);
+                // the task type list depends on the work type (Operational has its own list)
+                el.addEventListener('change', () => { draft.task_type_id = ''; grid.renderTable(); });
+                return el;
+            }
+            case 'task_type': {
+                // searchable picker: some verticals have long task type lists
+                const items = options(taskTypesFor(draft), 'task_type');
+                const picker = D.multiSelect({
+                    placeholder: editor.forAdmin && !draft.division_id ? 'Select a vertical first'
+                        : items.length ? 'Select task type' : 'No task types mapped', block: true, single: true, search: true,
+                    options: items, values: draft.task_type_id ? [draft.task_type_id] : [],
+                    onChange: values => { draft.task_type_id = values[0] || ''; }
+                });
+                picker.el.dataset.field = 'task_type_id';
+                picker.el.setAttribute('aria-label', 'Task Type');
+                picker.el.disabled = !items.length;
+                return picker.el;
+            }
+            case 'status': return select('status', 'Status', statuses);
+            case 'work_date': {
+                const el = make('input', 'dm-input', key);
+                el.type = 'date';
+                el.required = true;
+                el.setAttribute('aria-label', 'Date');
+                el.value = draft.work_date;
+                return el;
+            }
+            case 'no_of_work': {
+                const el = make('input', 'dm-input', key);
+                el.type = 'number';
+                el.min = 1;
+                el.max = 100000;
+                el.step = 1;
+                el.required = true;
+                el.placeholder = 'Pages';
+                el.setAttribute('aria-label', 'No of Work (Pages)');
+                el.value = draft.no_of_work;
+                return el;
+            }
+            default: return staticText('');
+        }
+    }
+
+    function mountEditor(g) {
+        g.el.state.hidden = !!editor;
+        if (!editor || g !== grid) return;
+        const row = editor.row;
+        const tr = document.createElement('tr');
+        tr.className = 'wr-edit';
+        const td = document.createElement('td');
+        td.colSpan = g.visibleColumns().length + 1;
+        const form = document.createElement('div');
+        form.className = 'wr-form';
+        form.innerHTML = '<div class="wr-form-head"><h3></h3><span class="wr-form-actions">'
+            + '<button type="button" class="dm-btn" data-cancel><i class="bi bi-x-lg"></i> Cancel</button>'
+            + '<button type="button" class="dm-btn dm-btn-primary" data-save><i class="bi bi-check2"></i> Save</button></span></div>'
+            + '<div class="wr-form-grid"></div>';
+        form.querySelector('h3').textContent = row ? 'Edit report #' + row.id : editor.source ? 'Duplicate of report #' + editor.source.id
+            : editor.forAdmin ? 'New entry for an employee'
+            : editor.forTeam ? 'New entry for a team member' : 'New report entry';
+        const fields = form.querySelector('.wr-form-grid');
+        FORM_FIELDS.forEach(([key, label]) => {
+            const field = document.createElement('div');
+            field.className = 'dm-field';
+            field.dataset.key = key;
+            const caption = document.createElement('span');
+            caption.className = 'dm-label';
+            caption.textContent = label;
+            field.append(caption, control(key));
+            // an older entry spanning several days keeps its range until the date is changed
+            if (key === 'work_date' && row && row.start_date && row.start_date !== row.end_date) {
+                const hint = document.createElement('span');
+                hint.className = 'wr-hint';
+                hint.textContent = 'Saved as ' + row.start_date + ' to ' + row.end_date + '; picking a date sets one day.';
+                field.append(hint);
+            }
+            fields.appendChild(field);
+        });
+        td.appendChild(form);
+        tr.appendChild(td);
+
+        const save = form.querySelector('[data-save]');
+        save.addEventListener('click', e => saveEntry(tr, e.currentTarget));
+        form.querySelector('[data-cancel]').addEventListener('click', closeEditor);
+        tr.addEventListener('keydown', e => {
+            if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
+            else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && (e.target.tagName !== 'TEXTAREA' || e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                saveEntry(tr, save);
+            }
+        });
+
+        // an edited row is replaced in place; a duplicate opens right below its source; a new entry goes on top
+        const anchor = row || editor.source;
+        const index = anchor ? g.rows.findIndex(r => r.id === anchor.id) : -1;
+        const original = index >= 0 ? g.el.tbody.querySelector('tr[data-i="' + index + '"]') : null;
+        if (original && row) { original.hidden = true; original.before(tr); }
+        else if (original) original.after(tr);
+        else g.el.tbody.prepend(tr);
+        g.pin();
+        td.classList.remove('is-pinned', 'is-pinned-last');
+        td.style.left = '';
+        // the form is as wide as the visible table area (the table itself may be wider)
+        const fit = () => { form.style.width = Math.max(280, g.el.wrap.clientWidth) + 'px'; };
+        fit();
+        if (!editor.focused) {
+            editor.focused = true;
+            const first = tr.querySelector('[data-field="division_id"]') || tr.querySelector('[data-field="user_id"]:not(:disabled)')
+                || tr.querySelector('textarea, select:not(:disabled), input');
+            if (first) first.focus();
+            g.el.wrap.scrollLeft = 0;
+            tr.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+    async function saveEntry(tr, button) {
+        const invalid = [...tr.querySelectorAll('input, select, textarea')].find(input => !input.checkValidity());
+        if (invalid) { invalid.reportValidity(); return; }
+        const d = editor.draft;
+        if (editor.forAdmin && !d.division_id) {
+            D.toast('Select the vertical.', 'warning');
+            tr.querySelector('[data-field="division_id"]')?.focus();
+            return;
+        }
+        if ((editor.forTeam || editor.forAdmin) && !d.user_id) {
+            D.toast(editor.forAdmin ? 'Select the employee this entry is for.' : 'Select the team member this entry is for.', 'warning');
+            tr.querySelector('[data-field="user_id"]')?.focus();
+            return;
+        }
+        if (!d.task_type_id) {
+            D.toast('Select a task type.', 'warning');
+            tr.querySelector('[data-field="task_type_id"]')?.focus();
+            return;
+        }
+        const row = editor.row;
+        // one date = start date and end date (database unchanged); an older multi-day entry keeps its
+        // range while its date is not changed
+        const keepRange = row && d.work_date === row.end_date && row.start_date;
+        const values = {
+            work_name: d.work_name, work_type: d.work_type, task_type_id: d.task_type_id,
+            start_date: keepRange ? row.start_date : d.work_date, end_date: d.work_date, no_of_work: d.no_of_work,
+            status: d.status, remark: d.remark
+        };
+        if (!row) values.division_id = d.division_id;
+        if (!row && (editor.forTeam || editor.forAdmin)) values.user_id = d.user_id;
+        if (d.work_type === OPERATIONAL) { values.task_type = d.task_type_id; delete values.task_type_id; }
+        const busy = on => {
+            button.disabled = on;
+            button.innerHTML = '<i class="bi bi-' + (on ? 'arrow-repeat dm-spin' : 'check2') + '"></i>';
+        };
+        busy(true);
+        try {
+            await D.api(endpoint + 'data' + (row ? '/' + row.id : ''), { method: row ? 'PUT' : 'POST', body: values });
+            const duplicate = !!editor.source;
+            editor = null;
+            D.toast(row ? 'Report entry updated' : duplicate ? 'Duplicate saved' : 'Report entry saved');
+            if (!row) grid.state.page = 1;
+            grid.reload();
+        } catch (error) {
+            busy(false);
+            D.toast(error.message, 'danger', 6000);
+        }
+    }
+
+    // ---- Super Admin pivot report: pick the End Date (or a range), download the 3-sheet workbook
+    function openPivotReport(g) {
+        const range = g.state.filters.end_date;
+        const from = (range && range.from) || today();
+        const to = (range && range.to) || from;
+        const form = D.form([
+            { name: 'pivot_from', label: 'Date from', type: 'date', required: true, value: from },
+            { name: 'pivot_to', label: 'Date to', type: 'date', required: true, value: to }
+        ]);
+        const help = document.createElement('p');
+        help.className = 'dm-help span-2';
+        help.textContent = 'Pivot and Format count the entries whose Date is in this period (one day = daily report with "Absent today"). Overall data lists every entry of the current filters.';
+        form.el.append(help);
+        D.modal({
+            title: 'Pivot report', subtitle: 'Daily work-report Excel', icon: 'grid-3x3-gap', size: 'sm', body: form.el,
+            actions: [{ label: 'Cancel' }, {
+                label: 'Download', icon: 'download', variant: 'primary',
+                onClick: async (dlg, button) => {
+                    const values = form.values();
+                    const invalid = Object.values(form.inputs).find(input => !input.checkValidity());
+                    if (invalid) { invalid.reportValidity(); return; }
+                    if (values.pivot_to < values.pivot_from) { D.toast('"To" cannot be before "from".', 'warning'); return; }
+                    D.setBusy(button, true, 'Preparing…');
+                    try {
+                        const params = g.params(true);
+                        params.set('pivot_from', values.pivot_from);
+                        params.set('pivot_to', values.pivot_to);
+                        const blob = await D.api(endpoint + 'export-pivot?' + params, { responseType: 'blob' });
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement('a');
+                        link.href = url;
+                        link.download = 'Daily work-report_' + values.pivot_to + '.xlsx';
+                        link.click();
+                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        dlg.close();
+                    } catch (error) {
+                        D.setBusy(button, false);
+                        D.toast(error.message, 'danger', 6000);
+                    }
+                }
+            }]
+        });
+    }
+
+    async function deleteEntry(row) {
+        if (editor) { D.toast('Save or cancel the entry you are editing first.', 'warning'); return; }
+        if (!await D.confirm({
+            title: 'Delete report entry?',
+            message: 'Report #' + row.id + (row.user_id !== settings.userId ? ' of ' + row.employee_name : '') + ' will be permanently deleted.',
+            icon: 'trash3', tone: 'danger', confirmLabel: 'Delete'
+        })) return;
+        try {
+            await D.api(endpoint + 'data/' + row.id, { method: 'DELETE' });
+            D.toast('Report entry deleted');
+            grid.reload();
+        } catch (error) {
+            D.toast(error.message, 'danger', 6000);
+        }
+    }
+
+    buildGrid();
+});
+</script>
+</body>
+</html>

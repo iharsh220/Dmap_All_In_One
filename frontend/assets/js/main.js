@@ -25,6 +25,7 @@ route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));
 route('/reports', page('reports'));
+route('/admin', page('adminPanel'));
 
 const app = document.getElementById('app');
 let renderSeq = 0;

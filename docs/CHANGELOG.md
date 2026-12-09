@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.45.0 (2026-12-09): Dashboard link (item 36, phases A + B)
+- Side menu and avatar menu: **Dashboard** for admin, manager and creative team (renamed from "Admin dashboard", user 2026-12-09). Inside it, **D-Map** (first sidebar item, the logo and the top "D-Map" crumb) goes back to the D-Map app. It opens the admin panel, an exact copy of the legacy one (D-033), with the same sign-in.
+- PMT: the same item with a "Soon" tag opens a "Coming soon" page.
+- Done so far: pages, sign-in / sign-out, menus per role, filter options, What's new list and the **Overview** with live data. The other admin pages show their layout; their data comes in the next phases (see docs/progress/PLAN-36-ADMIN-PANEL.md).
+- API: `GET /datatable/admin/overview/data`, `/datatable/admin/filter-options`, `/datatable/admin/whats-new/data` (PMT 403). `/auth/me` adds `department`.
+- No DB change.
+
 ## 0.44.0 (2026-12-09): Timeline table + TAT report
 - **Timeline table**: the Timeline card on the task and project pages has a **Time taken** button. It opens a table: step, by, when, time taken since the step before, total.
 - **TAT report** (`/reports`, side menu "Reports" + avatar menu; managers / leads / admins, not PMT):

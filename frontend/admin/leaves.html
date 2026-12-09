@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leaves · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
+    const DAY_TYPES = ['Full day', 'Half day', 'Short Hours', 'WFH', 'Optional Leave'];
+    // Allowed leave reasons per day type
+    const REASONS = {
+        'Full day': ['Emergency', 'Medical', 'Optional', 'Personal', 'Sick Leave'],
+        'Half day': ['Emergency', 'Medical', 'Personal', 'Sick Leave', 'Going Early'],
+        'Short Hours': ['Personal', 'Reached late', 'Going Early'],
+        'WFH': ['FWFH', 'Medical', 'RWFH'],
+        'Optional Leave': ['Optional'] // one day, counts 1
+    };
+    // Days of a leave: Saturdays and Sundays are not counted; Half day 0.5, every other day type 1 per working day (same rule as the API)
+    const leaveDays = (from, to, dayType) => {
+        const a = Date.parse(from), b = Date.parse(to);
+        if (isNaN(a) || isNaN(b) || b < a) return 0;
+        let days = 0;
+        for (let t = a; t <= b && t - a < 400 * 864e5; t += 864e5) { const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) days += 1; }
+        return dayType === 'Half day' ? days * 0.5 : days;
+    };
+    // Who sees what (the API enforces the same): Super Admin every user's leaves; managers
+    // (roles 2, 3) "My leaves" and "Team leaves" (themselves + their division colleagues, all
+    // editable); everyone else only their own leaves (add / edit / delete).
+    const admin = D.isAdmin();
+    const manager = !admin && D.canEditWork();
+
+    const actions = [];
+    if (admin) actions.push({ label: 'Upload', icon: 'cloud-arrow-up', onClick: () => D.uploadWithProgress({ title: 'Importing leaves', endpoint: 'leaves/upload', progress: id => 'leaves/upload/progress/' + id, onDone: () => grid.reload() }) });
+    actions.push({ label: 'Add leave', icon: 'plus-lg', variant: 'primary', onClick: () => openLeave() });
+    const body = D.shell({
+        page: 'leaves', title: 'Leaves', icon: 'calendar2-week',
+        subtitle: admin ? 'Team leave register: planned vs unplanned, informed vs not, by day type'
+            : manager ? 'Your leaves and your team\'s leaves' : 'Your leaves',
+        actions
+    });
+
+    let tab = manager && sessionStorage.getItem('dmLeavesTab') === 'team' ? 'team' : 'mine';
+    let grid = null;
+    let tabs = null;
+    if (manager) {
+        tabs = document.createElement('div');
+        tabs.className = 'dm-seg';
+        tabs.style.marginBottom = '14px';
+        tabs.setAttribute('role', 'tablist');
+        tabs.setAttribute('aria-label', 'Leaves');
+        [['mine', 'My leaves', 'person'], ['team', 'Team leaves', 'people']].forEach(([key, label, icon]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.tab = key;
+            button.setAttribute('role', 'tab');
+            button.innerHTML = '<i class="bi bi-' + icon + '"></i> ';
+            button.append(label);
+            button.addEventListener('click', () => {
+                if (key === tab) return;
+                tab = key;
+                sessionStorage.setItem('dmLeavesTab', key);
+                // filters of one tab do not carry over to the other
+                history.replaceState(null, '', window.location.pathname + window.location.search);
+                buildGrid();
+            });
+            tabs.appendChild(button);
+        });
+    }
+    const mount = document.createElement('div');
+    body.appendChild(mount);
+
+    function buildGrid() {
+    if (tabs) tabs.querySelectorAll('[data-tab]').forEach(button => {
+        const active = button.dataset.tab === tab;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-selected', String(active));
+    });
+    const team = manager && tab === 'team';
+    grid = D.grid(mount, {
+        id: team ? 'leaves-team' : 'leaves', version: 5,
+        title: admin ? 'Leaves' : team ? 'Team leaves' : 'My leaves', icon: 'calendar2-week',
+        endpoint: 'leaves/data', params: team ? { view: 'team' } : {}, exportName: team ? 'team-leaves' : 'leaves', pinned: 3,
+        allowRowActions: true, // own / team leaves are editable for every role (scoped by the API)
+        searchPlaceholder: 'Search name, reason, vertical, remark…',
+        quick: ['leave_day_type', 'leave_type', 'status', 'from_date'],
+        kpis: [
+            { label: 'Leaves', icon: 'calendar2-week', tone: 'brand', value: s => s.total, hint: s => `${D.fmt.num(s.days)} days in total` },
+            { label: 'Full day', icon: 'sun', tone: 'info', value: s => s.full_day, share: true, filter: { key: 'leave_day_type', values: ['Full day'] } },
+            { label: 'Half day', icon: 'brightness-alt-high', tone: 'accent', value: s => s.half_day, share: true, filter: { key: 'leave_day_type', values: ['Half day'] } },
+            { label: 'Short hours', icon: 'clock', tone: 'neutral', value: s => s.short_hours, share: true, filter: { key: 'leave_day_type', values: ['Short Hours'] } },
+            { label: 'Work from home', icon: 'house-door', tone: 'success', value: s => s.wfh, share: true, filter: { key: 'leave_day_type', values: ['WFH'] } },
+            { label: 'Optional leave', icon: 'calendar-heart', tone: 'info', value: s => s.optional || 0, share: true, filter: { key: 'leave_day_type', values: ['Optional Leave'] } },
+            { label: 'Unplanned', icon: 'lightning', tone: 'warning', value: s => s.unplanned, share: true, filter: { key: 'leave_type', values: ['Unplanned'] } },
+            { label: 'Not informed', icon: 'bell-slash', tone: 'danger', value: s => s.not_informed, share: true, filter: { key: 'status', values: ['Not Inform'] } }
+        ],
+        columns: [
+            C('id', 'ID', 'id'),
+            C('user_id', 'User ID', 'id', { filter: 'text' }),
+            C('name', 'Username', 'name', { get: r => r.user && r.user.name }),
+            C('from_date', 'From Date', 'date'),
+            C('to_date', 'To Date', 'date'),
+            C('day', 'Day', 'text'),
+            C('leave_day_type', 'Leave Day Type', 'text', { filter: 'select', options: DAY_TYPES }),
+            C('leave_type', 'Leave Type', 'enum', { options: ['Planned', 'Unplanned'] }),
+            C('status', 'Status', 'enum', { options: ['Inform', 'Not Inform'] }),
+            C('leave_reason', 'Leave Reason', 'text', { filter: 'select', options: [...new Set([].concat(...Object.values(REASONS)))].sort() }),
+            C('vertical', 'Division', 'text', { filter: 'select', options: 'divisions' }),
+            C('days_count', 'Days Count', 'number'),
+            C('remark', 'Remark', 'longtext'),
+            C('checker_remark', 'Checker Remark', 'longtext'),
+            C('month', 'Month', 'text'),
+            C('year', 'Year', 'text')
+        ],
+        detailTitle: row => `${(row.user && row.user.name) || 'Leave'} · ${row.leave_day_type || ''}`,
+        detailSubtitle: row => `${D.fmt.date(row.from_date) || ''}${row.to_date && row.to_date !== row.from_date ? ' – ' + D.fmt.date(row.to_date) : ''}`,
+        rowActions: [
+            { icon: 'pencil', label: 'Edit leave', onClick: row => editLeave(row.id) },
+            { icon: 'trash3', label: 'Delete leave', tone: 'danger', onClick: row => deleteLeave(row) }
+        ].concat(admin ? [{ icon: 'clock-history', label: 'History (changes and emails)', onClick: row => showLogs(row) }] : [])
+    });
+    // Managers: the My / Team tabs sit below the KPI cards, above the search bar
+    if (tabs) mount.querySelector('.dm-grid').before(tabs);
+    }
+    buildGrid();
+
+    // ---------------- add / edit ----------------
+    let usersPromise = null;
+    // Employees the caller may add a leave for (API: admin all active users, manager the active team, others themselves)
+    const loadUsers = () => usersPromise || (usersPromise = D.api('leaves/users?limit=-1').then(r => r.data || []).catch(() => { usersPromise = null; return []; }));
+    const today = () => D.isoDay(new Date());
+
+    async function editLeave(id) {
+        try {
+            const res = await D.api('leaves/' + encodeURIComponent(id));
+            openLeave(res.data);
+        } catch (err) {
+            D.toast('Could not load the leave: ' + err.message, 'danger');
+        }
+    }
+
+    async function openLeave(leave) {
+        const users = await loadUsers();
+        const me = D.user() || {};
+        const isEdit = !!leave;
+        // Only the Super Admin and a manager in the Team tab pick the employee; otherwise it is yourself
+        const pickEmployee = !isEdit && (admin || (manager && tab === 'team'));
+        const from0 = isEdit ? String(leave.from_date || '').split('T')[0] : today();
+        const to0 = isEdit ? String(leave.to_date || '').split('T')[0] : from0;
+        const dayType0 = isEdit ? leave.leave_day_type : 'Full day';
+        const form = D.form([
+            { name: 'user_id', label: 'Employee', type: 'select', required: true, span: 2, disabled: !pickEmployee,
+              value: isEdit ? leave.user_id : (pickEmployee && !users.some(u => String(u.id) === String(me.id)) ? '' : me.id),
+              options: isEdit ? [{ value: leave.user_id, label: leave.user ? `${leave.user.name} (${leave.user.email})` : '#' + leave.user_id }]
+                  : pickEmployee ? [{ value: '', label: 'Select employee' }].concat(users.map(u => ({ value: u.id, label: `${u.name} (${u.email})` })))
+                  : [{ value: me.id, label: `${me.name || 'Me'}${me.email ? ' (' + me.email + ')' : ''}` }] },
+            { name: 'leave_day_type', label: 'Day type', type: 'select', required: true, value: dayType0, options: DAY_TYPES },
+            { name: 'vertical', label: 'Vertical', type: 'readonly', value: isEdit ? leave.vertical || '' : '', help: 'Taken from the employee’s division' },
+            { name: 'from_date', label: 'From', type: 'date', required: true, value: from0 },
+            { name: 'to_date', label: 'To', type: 'date', required: true, value: to0 },
+            { name: 'leave_type', label: 'Leave type', type: 'select', value: isEdit ? leave.leave_type : 'Planned', options: ['Planned', 'Unplanned'], disabled: true, help: 'Planned when booked 24 h ahead' },
+            { name: 'status', label: 'Informed', type: 'select', value: isEdit ? leave.status : 'Inform', options: [{ value: 'Inform', label: 'Informed' }, { value: 'Not Inform', label: 'Not informed' }], disabled: true, help: 'Not informed when entered after the day' },
+            { name: 'leave_reason', label: 'Leave reason', type: 'select', required: true, value: isEdit ? leave.leave_reason : '', options: REASONS[dayType0] || [] },
+            { name: 'days_count', label: 'Days', type: 'number', readonly: true, value: isEdit ? leave.days_count : 1, step: 0.5 },
+            { name: 'remark', label: 'Remark', type: 'textarea', value: isEdit ? leave.remark || '' : '' },
+            { name: 'checker_remark', label: 'Checker remark', type: 'textarea', value: isEdit ? leave.checker_remark || '' : '', hidden: !D.isAdmin() }
+        ]);
+        const f = form.inputs;
+
+        const setReasons = (dayType, selected) => {
+            f.leave_reason.innerHTML = '';
+            (REASONS[dayType] || []).forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; f.leave_reason.appendChild(o); });
+            if (selected && (REASONS[dayType] || []).includes(selected)) f.leave_reason.value = selected;
+        };
+        const setDerived = () => {
+            const dayType = f.leave_day_type.value;
+            const from = f.from_date.value;
+            if (from) {
+                // Planned when the leave starts at least 24 hours from now; "Not informed" when entered after the day
+                f.leave_type.value = (new Date(from) - new Date()) / 36e5 >= 24 ? 'Planned' : 'Unplanned';
+                f.status.value = from >= today() ? 'Inform' : 'Not Inform';
+            }
+            if (dayType === 'Full day' || dayType === 'WFH') {
+                f.to_date.disabled = false; f.to_date.min = from; f.to_date.removeAttribute('max');
+                if (f.to_date.value < from) f.to_date.value = from;
+            } else {
+                f.to_date.value = from; f.to_date.disabled = true;
+            }
+            f.days_count.value = from && f.to_date.value ? leaveDays(from, f.to_date.value, dayType) : 0;
+        };
+        const loadVertical = async () => {
+            if (!f.user_id.value) { f.vertical.value = ''; return; }
+            try {
+                const res = await D.api(`leaves/users/${encodeURIComponent(f.user_id.value)}/division`);
+                f.vertical.value = (res.data && res.data.division_name) || '';
+            } catch (e) { f.vertical.value = ''; }
+        };
+        setReasons(dayType0, isEdit ? leave.leave_reason : null);
+        setDerived();
+        if (!isEdit) loadVertical();
+        f.leave_day_type.addEventListener('change', () => { setReasons(f.leave_day_type.value); setDerived(); });
+        f.from_date.addEventListener('change', setDerived);
+        f.to_date.addEventListener('change', setDerived);
+        f.user_id.addEventListener('change', loadVertical);
+
+        D.modal({
+            title: isEdit ? 'Edit leave' : 'Add leave', subtitle: isEdit ? `${(leave.user && leave.user.name) || ''}` : 'Leave type, informed status and days are filled in automatically',
+            icon: 'calendar-plus', size: 'lg', body: form.el,
+            actions: [{ label: 'Cancel' }, { label: isEdit ? 'Save changes' : 'Add leave', icon: 'check2', variant: 'primary', onClick: async (dlg, btn) => {
+                const v = form.values();
+                const data = {
+                    from_date: v.from_date, to_date: f.to_date.value, user_id: parseInt(f.user_id.value, 10),
+                    leave_day_type: v.leave_day_type.trim(), leave_type: f.leave_type.value.trim(), status: f.status.value.trim(),
+                    leave_reason: v.leave_reason.trim(), vertical: v.vertical.trim() || null, days_count: parseFloat(v.days_count) || 1,
+                    remark: v.remark.trim() || null, checker_remark: v.checker_remark.trim() || null
+                };
+                if (!data.from_date || !data.to_date || !data.user_id) { D.toast('Please choose the employee and the dates', 'warning'); return; }
+                if (data.leave_day_type !== 'Full day' && data.leave_day_type !== 'WFH' && data.from_date !== data.to_date) { D.toast(`${data.leave_day_type} leave must be a single day`, 'warning'); return; }
+                D.setBusy(btn, true, 'Saving…');
+                try {
+                    const res = await D.api(isEdit ? 'leaves/' + encodeURIComponent(leave.id) : 'leaves', { method: isEdit ? 'PUT' : 'POST', body: data });
+                    dlg.close();
+                    const mail = res && res.email;
+                    if (isEdit) D.toast('Leave updated');
+                    else if (mail && mail.status === 'queued') D.toast(`Leave added. Email sent to ${mail.to}${mail.cc && mail.cc.length ? ', cc ' + mail.cc.join(', ') : ''}`, 'success', 6000);
+                    else D.toast('Leave added, but the email could not be sent' + (mail && mail.error ? ': ' + mail.error : ''), 'warning', 6000);
+                    grid.reload();
+                } catch (err) {
+                    D.setBusy(btn, false);
+                    D.toast(err.message || 'Failed to save leave', 'danger', 6000);
+                }
+            } }]
+        });
+    }
+
+    // Super Admin: everything logged for one leave (add / edit / delete and the email steps)
+    const LOG_LABELS = { created: 'Added', updated: 'Edited', deleted: 'Deleted', email_queued: 'Email queued', email_sent: 'Email delivered', email_failed: 'Email failed' };
+    async function showLogs(row) {
+        let logs = [];
+        try { logs = (await D.api('leaves/' + encodeURIComponent(row.id) + '/logs')).data || []; }
+        catch (err) { D.toast('Could not load the history: ' + err.message, 'danger'); return; }
+        const e = D.esc;
+        const changeText = c => Object.entries(c || {}).map(([k, v]) => `${e(k)}: ${e(v.from ?? '–')} → ${e(v.to ?? '–')}`).join('<br>');
+        const html = !logs.length ? '<p style="color:var(--text-3)">Nothing logged for this leave yet.</p>' : '<div style="display:grid;gap:10px">' + logs.map(l => `
+<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px">
+  <div style="display:flex;justify-content:space-between;gap:8px;font-weight:600"><span>${e(LOG_LABELS[l.action] || l.action)}</span><span style="font-weight:400;color:var(--text-3);font-size:12.5px">${e(D.fmt.datetime(l.created_at) || l.created_at)}</span></div>
+  <div style="font-size:12.5px;color:var(--text-2);margin-top:4px">
+    ${l.actor_name ? 'By ' + e(l.actor_name) + (l.actor_role ? ' (' + e(l.actor_role) + ')' : '') + (Number(l.on_behalf) ? ' for the employee' : '') : (l.action.startsWith('email') ? 'Mail server' : '')}
+    ${l.email_to ? '<br>To: ' + e(l.email_to) : ''}${l.email_cc ? '<br>CC: ' + e(l.email_cc) : ''}${l.email_subject ? '<br>Subject: ' + e(l.email_subject) : ''}
+    ${l.error ? '<br><span style="color:var(--danger)">' + e(l.error) + '</span>' : ''}
+    ${l.action === 'updated' ? '<br>' + changeText(l.changes) : ''}
+  </div>
+</div>`).join('') + '</div>';
+        D.modal({ title: 'Leave history', subtitle: `${(row.user && row.user.name) || ''} · ${row.leave_day_type || ''} · ${D.fmt.date(row.from_date) || row.from_date}`, icon: 'clock-history', size: 'lg', body: html, actions: [{ label: 'Close' }] });
+    }
+
+    async function deleteLeave(row) {
+        const who = (row.user && row.user.name) || 'this employee';
+        if (!(await D.confirm({ title: 'Delete this leave?', message: `${row.leave_day_type || 'Leave'} for ${who} on ${D.fmt.date(row.from_date) || row.from_date} will be removed.`, confirmLabel: 'Delete', tone: 'danger', icon: 'trash3' }))) return;
+        try {
+            await D.api('leaves/' + encodeURIComponent(row.id), { method: 'DELETE' });
+            D.toast('Leave deleted');
+            grid.reload();
+        } catch (err) {
+            D.toast(err.message || 'Failed to delete leave', 'danger', 6000);
+        }
+    }
+});
+</script>
+</body>
+</html>

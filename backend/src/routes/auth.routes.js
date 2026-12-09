@@ -45,8 +45,9 @@ router.get('/auth/me', authenticate, h(async (req) => {
        FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
       WHERE g.user_id = ? AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [req.user.id]);
   const perms = await select('SELECT DISTINCT permission_code FROM v_effective_permissions WHERE user_id = ?', [req.user.id]);
+  const dept = await select('SELECT dp.name FROM users u JOIN departments dp ON dp.id = u.department_id WHERE u.id = ?', [req.user.id]);
   const { id, publicId, name, email, tenantId, mustChangePassword } = req.user;
-  return { id, publicId, name, email, tenantId, mustChangePassword, roles, permissions: perms.map((p) => p.permission_code) };
+  return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions: perms.map((p) => p.permission_code) };
 }));
 
 router.post('/auth/change-password', authenticate, h(async (req) => {

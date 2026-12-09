@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+</head>
+<body>
+<div class="dm-login">
+    <aside class="dm-login-art">
+        <div style="display:flex;align-items:center;gap:12px">
+            <div class="dm-brand-mark">D</div>
+            <div><div class="dm-brand-name">D-Map</div><div style="color:rgba(255,255,255,.6);font-size:12px">Alembic Digilabs</div></div>
+        </div>
+        <div>
+            <h2>Every request, task and change, in one place.</h2>
+            <p>Track demand across verticals, keep delivery on time and see how clients rate the work.</p>
+            <div class="dm-login-points">
+                <div><i class="bi bi-speedometer2"></i>Live KPIs and turnaround times</div>
+                <div><i class="bi bi-funnel"></i>Filter and export any report</div>
+                <div><i class="bi bi-people"></i>Team workload at a glance</div>
+            </div>
+        </div>
+        <div style="color:rgba(255,255,255,.5);font-size:12px">© Alembic Digilabs</div>
+    </aside>
+    <main class="dm-login-form-wrap">
+        <button class="dm-icon-btn is-bordered dm-login-theme" id="themeToggle" type="button" aria-label="Toggle theme"><i data-theme-icon class="bi bi-moon-stars"></i></button>
+        <div class="dm-login-card">
+            <h1>Welcome back</h1>
+            <p class="sub">Sign in with your D-Map account to open the admin panel.</p>
+            <form id="loginForm" novalidate>
+                <div id="alertBox" class="dm-alert" role="alert" hidden><i class="bi"></i><div></div></div>
+                <div class="dm-field">
+                    <label for="identifier">Email</label>
+                    <div class="dm-input-icon"><i class="bi bi-envelope"></i><input class="dm-input" type="email" id="identifier" name="identifier" placeholder="you@company.com" autocomplete="email" required></div>
+                </div>
+                <div class="dm-field">
+                    <label for="password">Password</label>
+                    <div class="dm-input-icon"><i class="bi bi-lock"></i><input class="dm-input" type="password" id="password" name="password" placeholder="Your password" autocomplete="current-password" required>
+                        <button type="button" class="dm-icon-btn dm-eye" id="togglePassword" aria-label="Show password"><i class="bi bi-eye"></i></button></div>
+                </div>
+                <button type="submit" class="dm-btn dm-btn-primary" id="btnLogin"><i class="bi bi-box-arrow-in-right"></i><span>Sign in</span></button>
+            </form>
+        </div>
+    </main>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const home = D.pageUrl('overview');
+    try { if (localStorage.getItem('accessToken')) { window.location.replace(home); return; } } catch (e) { /* storage unavailable */ }
+
+    const form = document.getElementById('loginForm');
+    const btn = document.getElementById('btnLogin');
+    const alertBox = document.getElementById('alertBox');
+    const email = document.getElementById('identifier');
+    const password = document.getElementById('password');
+    document.querySelectorAll('[data-theme-icon]').forEach(i => { i.className = 'bi ' + (D.theme() === 'dark' ? 'bi-sun' : 'bi-moon-stars'); });
+    document.getElementById('themeToggle').addEventListener('click', D.toggleTheme);
+    document.getElementById('togglePassword').addEventListener('click', e => {
+        const show = password.type === 'password';
+        password.type = show ? 'text' : 'password';
+        e.currentTarget.innerHTML = `<i class="bi bi-${show ? 'eye-slash' : 'eye'}"></i>`;
+        e.currentTarget.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+
+    function showAlert(message, tone) {
+        alertBox.hidden = false;
+        alertBox.className = 'dm-alert tone-' + (tone || 'danger');
+        alertBox.querySelector('i').className = 'bi bi-' + (tone === 'success' ? 'check-circle' : 'exclamation-triangle');
+        alertBox.querySelector('div').textContent = message;
+    }
+    [email, password].forEach(i => i.addEventListener('input', () => { alertBox.hidden = true; }));
+
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!email.value.trim() || !password.value) { showAlert('Please enter your email and password'); return; }
+        D.setBusy(btn, true, 'Signing in…');
+        try {
+            const res = await fetch(D.apiBase + 'auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifier: email.value.trim(), password: password.value, loginType: 'email' })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) { showAlert(data.error || 'Sign in failed'); D.setBusy(btn, false); return; }
+            localStorage.setItem('accessToken', data.accessToken);
+            localStorage.setItem('refreshToken', data.refreshToken);
+            localStorage.setItem('userData', JSON.stringify(data.user));
+            showAlert('Signed in. Opening the dashboard…', 'success');
+            window.location.href = home;
+        } catch (err) {
+            showAlert('Network error. Please try again.');
+            D.setBusy(btn, false);
+        }
+    });
+});
+</script>
+</body>
+</html>

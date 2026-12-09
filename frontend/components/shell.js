@@ -13,11 +13,13 @@ const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', ba
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
 const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile' };
 const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true }; // TAT report (phone: avatar menu)
+// item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
+const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true };
 const NAV = {
-  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile],
-  artist: [home, tasks, requests(), team, profile],
-  manager: [home, requests(), tasks, team, reports, profile],
-  admin: [home, requests(), tasks, team, reports, profile],
+  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, { ...adminDash, soon: true }],
+  artist: [home, tasks, requests(), team, profile, adminDash],
+  manager: [home, requests(), tasks, team, reports, profile, adminDash],
+  admin: [home, requests(), tasks, team, reports, profile, adminDash],
   viewer: [home, requests(), tasks, team, profile],
 };
 
@@ -36,7 +38,7 @@ export function shell() {
   const mkCount = () => h('span.count.hidden');
   const sideNav = h('ul.nav', items.map((it) => {
     const c = mkCount();
-    const a = h('a', { href: href(it.path), title: it.label, 'data-area': it.area }, h('i.nav-ico', icon(it.icon)), h('span', it.label), c);
+    const a = h('a', { href: href(it.path), title: it.label, 'data-area': it.area }, h('i.nav-ico', icon(it.icon)), h('span', it.label), it.soon ? h('span.soon-tag', 'Soon') : null, c);
     navLinks.push({ a, it, c });
     return h('li', a);
   }));
@@ -125,6 +127,7 @@ function openMenu(wrap) {
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
+    items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

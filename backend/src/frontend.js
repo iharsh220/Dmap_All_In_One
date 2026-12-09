@@ -27,7 +27,7 @@ function indexHtml() {
 
 function mount(app) {
   if (!fs.existsSync(path.join(DIR, 'index.html'))) return;
-  const files = express.static(DIR, { index: false, maxAge: 0, etag: true, lastModified: true });
+  const files = express.static(DIR, { index: false, redirect: false, maxAge: 0, etag: true, lastModified: true });
   const page = (req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (req.path.includes('/api/') || /\.[a-z0-9]{2,5}$/i.test(req.path)) return next();

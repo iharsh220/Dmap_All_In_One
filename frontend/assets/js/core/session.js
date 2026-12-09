@@ -14,8 +14,8 @@ export async function loadSession() {
   // keep the legacy admin panel happy: it reads userData.jobRole.id (1 = admin, 2 / 3 = managers)
   try {
     const roles = me.roles.map((r) => r.role);
-    const jobRoleId = roles.some((r) => ADMIN.includes(r)) ? 1 : roles.includes('MANAGER') ? 2 : roles.includes('CREATIVE_LEAD') ? 3 : 0;
-    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId } }));
+    const jobRoleId = roles.some((r) => ADMIN.includes(r)) ? 1 : roles.includes('MANAGER') ? 2 : roles.includes('CREATIVE_LEAD') ? 3 : 0; // 0 = creative team / others (legacy role 4 shows the same pages)
+    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId, role_title: ['Creative Team', 'Super Admin', 'Creative Manager', 'Creative Lead'][jobRoleId] || 'Member' }, department: me.department ? { department_name: me.department } : null, pmt: kind() === 'pmt' }));
   } catch (_) { /* storage not available */ }
   return me;
 }

@@ -9,6 +9,8 @@ const { E } = require('../utils/errors');
 
 router.use(require('./health.routes'));
 router.use(require('./auth.routes'));
+// item 36: legacy admin panel pages (public files; data below needs sign-in)
+router.use(require('./legacyAdmin.routes').pages);
 
 // everything below needs a signed-in user
 router.use(authenticate);
@@ -23,6 +25,7 @@ router.use(rateLimit({
 router.use(idempotency);
 router.use(require('./workflow.routes'));
 router.use(require('./admin.routes'));
+router.use(require('./legacyAdmin.routes').data);
 router.use(require('./collab.routes'));
 router.use(require('./leave.routes'));
 router.use(require('./workReport.routes'));
