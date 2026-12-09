@@ -47,7 +47,7 @@ function emailStep(box) {
     try {
       const r = await post('/auth/signup/start', { email: email.value.trim() });
       box.replaceChildren(h('div.stack', head('Check your email', null), h('div.ok-box', icon('mail'),
-        h('div', `We sent a link to ${r.email}. Open it on this or any device to finish your account. It works once and expires in 24 hours.`)),
+        h('div', `We sent a link to ${r.email}. Open it on this or any device to finish your account. It works once and expires in ${r.minutes || 30} minutes.`)),
       h('button.btn.btn-secondary.btn-block', { type: 'button', onclick: () => emailStep(box) }, 'Use another email'), signIn()));
     } catch (x) { showErr(msg, x.message); } finally { stop(); }
   });

@@ -12,6 +12,7 @@ async function start() {
   await audit.logSafe('SYSTEM.STARTED', { actorType: 'system', metadata: { port: env.port, env: env.nodeEnv, pid: process.pid, workers: env.workers.inApi } });
   const worker = require('./worker');
   if (env.workers.inApi) worker.start();
+  require('./services/mailQueue.service').start(); // link emails: BullMQ on Redis (else background send)
 
   const stop = async (signal) => {
     console.log(`[dmap] ${signal} - stopping`);

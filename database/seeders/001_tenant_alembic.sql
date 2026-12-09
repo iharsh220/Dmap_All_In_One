@@ -31,6 +31,7 @@ INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description)
  (1, 'workflow.hold_max_days', '30', 'Alert when a task / project is on hold this long (item 45)'),
  (1, 'workflow.hold_max_extensions', '3', 'How many times "Keep on hold" may be used per item; then resume or cancel'),
  (1, 'notify.escalate_after_days', '3', 'After this many days the Creative Lead of the team is reminded too'),
+ (1, 'auth.link_expiry_minutes',  '30', 'Emailed links (sign-up, forgot password, invite) expire after this many minutes'),
  (1, 'notify.environment_mail_block', 'true', 'Block real email outside production'),
  (1, 'audit.log_reads_of_sensitive', 'true', 'Write data_access_logs for sensitive views'),
  (1, 'audit.log_api_requests',     'true',  'Write api_request_logs'),

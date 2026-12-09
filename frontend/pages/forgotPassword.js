@@ -22,7 +22,7 @@ export default async function forgotPassword({ el }) {
     const stop = busy(submit);
     try {
       const r = await post('/auth/forgot-password', { email: email.value.trim() });
-      box.replaceChildren(h('div.stack', h('h2', 'Check your email'), h('div.ok-box', icon('mail'), h('div', `${r.message} The link works once and expires in 24 hours.`)), back));
+      box.replaceChildren(h('div.stack', h('h2', 'Check your email'), h('div.ok-box', icon('mail'), h('div', `${r.message} The link works once and expires in ${r.minutes || 30} minutes.`)), back));
     } catch (x) { msg.replaceChildren(icon('alert'), h('div', x.message)); msg.classList.remove('hidden'); } finally { stop(); }
   });
 }

@@ -2,7 +2,7 @@
 /*
  * Invite / set-password links (D-029, replaces the returned temporary password of D-023).
  *   issue  -> random 32-byte token; ONLY its sha256 is stored (user_tokens); older unused
- *             links of the user are closed. invite: 7 days, password_reset: 24 hours.
+ *             links of the user are closed. Every link: auth.link_expiry_minutes (30) - user 2026-12-09.
  *   email  -> sent right away (not through the outbox), so the plain token is never written to
  *             the DB; a failed send is reported to the admin, who can send a new link.
  *             USER.INVITE_SENT records purpose, expiry, masked address and the result.
@@ -21,13 +21,16 @@ const auth = require('./auth.service');
 const mail = require('./mail.service');
 const settings = require('./settings.service');
 
-const TTL_HOURS = { invite: 24 * 7, password_reset: 24 };
+// every emailed link expires after auth.link_expiry_minutes (default 30, user 2026-12-09)
+const TTL_HOURS = { invite: 0.5, password_reset: 0.5 };
+const linkMinutes = async (tenantId) => { const n = Number(await settings.get(tenantId, 'auth.link_expiry_minutes', 30)); return n > 0 ? n : 30; };
+const mailQueue = () => require('./mailQueue.service');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 async function issue(t, { tenantId, userId, purpose }) {
   const token = crypto.randomBytes(32).toString('base64url');
   await exec(`UPDATE user_tokens SET used_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND purpose IN ('invite','password_reset') AND used_at IS NULL`, [userId], t);
-  const expires = new Date(Date.now() + TTL_HOURS[purpose] * 3600e3);
+  const expires = new Date(Date.now() + (await linkMinutes(tenantId)) * 60000);
   await insert('user_tokens', { tenant_id: tenantId, user_id: userId, purpose, token_hash: sha(token), expires_at: expires }, t);
   return { token, expires };
 }
@@ -37,7 +40,7 @@ async function issue(t, { tenantId, userId, purpose }) {
 async function email({ tenantId, user, purpose, token, expires, actorFields = {}, selfRequested = false }) {
   const link = `${env.frontendUrl}/set-password?token=${encodeURIComponent(token)}`;
   const to = String(user.email).toLowerCase();
-  let sent = false; let reason = null;
+  let sent = false; let reason = null; let via = null;
   if (!env.mail.enabled) reason = 'mail_disabled';
   else if (env.mail.allowList.length && !env.mail.allowList.includes(to)) reason = 'not_in_allow_list';
   else if (!env.frontendUrl) reason = 'frontend_url_missing';
@@ -45,19 +48,21 @@ async function email({ tenantId, user, purpose, token, expires, actorFields = {}
     const invite = purpose === 'invite';
     const subject = invite ? 'Your D-Map account is ready: set your password' : 'Set a new D-Map password';
     const lines = [invite ? 'An account was created for you in D-Map.' : selfRequested ? 'Someone (we hope you) asked for a new password for your D-Map account.' : 'An administrator asked for a new password for your D-Map account.',
-      `Use the button below to set your password. The link works once and expires on ${expires.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
+      `Use the button below to set your password. The link works once and expires in ${Math.round((expires.getTime() - Date.now()) / 60000)} minutes.`,
       selfRequested ? 'If it was not you, ignore this email: your password stays the same.' : 'If you did not expect this email, ignore it and tell your D-Map administrator.'];
     const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:auto;padding:16px">
 <p>Hi ${mail.esc(user.name || '')},</p><h2 style="font-size:18px">${mail.esc(subject)}</h2>${lines.map((l) => `<p>${mail.esc(l)}</p>`).join('\n')}
 <p style="margin:24px 0"><a href="${mail.esc(link)}" style="background:#1f4fd8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Set password</a></p>
 <p style="color:#888;font-size:12px">This is an automatic message from D-Map. Please do not reply.</p></body></html>`;
     try {
-      await mail.send(to, { subject, html, text: `${subject}\n\n${lines.join('\n')}\n\n${link}` });
-      sent = true;
+      // queued (BullMQ on Redis, else background): the page does not wait for the mail server
+      const q = await mailQueue().enqueue(to, { subject, html, text: `${subject}\n\n${lines.join('\n')}\n\n${link}` },
+        { topic: invite ? 'Account Invite' : selfRequested ? 'Forgot Password' : 'Password Reset' }, { tenantId, userId: user.id, kind: purpose });
+      sent = true; via = q.via;
     } catch (e) { reason = `smtp_error${e.responseCode ? `_${e.responseCode}` : ''}`; await audit.logError(e, { level: 'warn', source: 'api' }); }
   }
   await audit.logEvent('USER.INVITE_SENT', { ...actorFields, tenantId, entityType: 'user', entityId: user.id, entityLabel: user.email,
-    outcome: sent ? 'success' : 'failure', metadata: { purpose, self_requested: selfRequested, sent, reason, expires_at: expires.toISOString(), to: mail.mask(to) } });
+    outcome: sent ? 'success' : 'failure', metadata: { purpose, self_requested: selfRequested, sent, queued_via: via, reason, expires_at: expires.toISOString(), to: mail.mask(to) } });
   return { sent, ...(reason ? { reason } : {}), purpose, expiresAt: expires.toISOString() };
 }
 

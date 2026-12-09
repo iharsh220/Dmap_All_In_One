@@ -1357,8 +1357,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const tok1 = im ? tokenOf(im) : '';
     ok('create with sendInvite: no password in the answer, invite emailed with a one-time link', r.status === 201 && !('temporaryPassword' in inv)
       && inv.invite.sent === true && inv.invite.purpose === 'invite' && tok1.length >= 40 && im.text.includes('https://dmap.test/digilabs/dmap/set-password?token='), r.body);
-    const [ut] = await q("SELECT token_hash, purpose, TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(3), expires_at) h FROM user_tokens WHERE user_id = ? ORDER BY id DESC LIMIT 1", [inv.id]);
-    ok('only the sha256 of the token is stored, invite valid 7 days', ut.token_hash === require('crypto').createHash('sha256').update(tok1).digest('hex') && ut.token_hash !== tok1 && ut.h >= 167, ut);
+    const [ut] = await q("SELECT token_hash, purpose, TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(3), expires_at) m FROM user_tokens WHERE user_id = ? ORDER BY id DESC LIMIT 1", [inv.id]);
+    ok('only the sha256 of the token is stored, link valid 30 minutes (user 2026-12-09)', ut.token_hash === require('crypto').createHash('sha256').update(tok1).digest('hex') && ut.token_hash !== tok1 && ut.m >= 28 && ut.m <= 30, ut);
     const [leakT] = await q('SELECT (SELECT COUNT(*) FROM audit_logs WHERE CAST(metadata AS CHAR) LIKE ? OR CAST(after_data AS CHAR) LIKE ?) + (SELECT COUNT(*) FROM notifications WHERE link_path LIKE ? OR CAST(payload AS CHAR) LIKE ?) + (SELECT COUNT(*) FROM outbox_jobs WHERE CAST(payload AS CHAR) LIKE ?) n', Array(5).fill(`%${tok1}%`));
     ok('the plain token is nowhere in the DB (logs, notifications, outbox)', leakT.n === 0, leakT);
     const [is] = await q("SELECT outcome, JSON_EXTRACT(metadata, '$.sent') s, JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.to')) t FROM audit_logs WHERE event_code = 'USER.INVITE_SENT' AND entity_id = ?", [inv.id]);
@@ -2111,6 +2111,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const tok = tokenIn(/signup\?token=([A-Za-z0-9_%-]+)/);
       const [pu] = await q("SELECT status, password_hash FROM users WHERE email = 'new.joiner@alembic.co.in'");
       ok('sign-up start: verify link emailed, user pending without password', x.status === 200 && tok && pu.status === 'pending' && pu.password_hash === null, { b: x.body, pu });
+      ok('email sender name says what it is: "D-Map Sign Up", link 30 minutes', /^"D-Map Sign Up" </.test(sent[sent.length - 1].from) && x.body.minutes === 30
+        && /expires in 30 minutes/.test(sent[sent.length - 1].text), { from: sent[sent.length - 1].from, m: x.body.minutes });
       x = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'x' } });
       ok('a pending sign-up cannot log in', x.status !== 200, x.status);
       x = await call('POST', '/auth/signup/check', { body: { token: tok } });
@@ -2159,6 +2161,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await call('POST', '/auth/forgot-password', { body: { email: 'new.joiner@alembic.co.in' } });
       const rt = tokenIn(/set-password\?token=([A-Za-z0-9_%-]+)/);
       ok('forgot password: known email -> set-password link emailed ("you asked")', x.status === 200 && rt && /asked for a new password/.test(sent[sent.length - 1].text), x.body);
+      ok('forgot password email comes from "D-Map Forgot Password"', /^"D-Map Forgot Password" </.test(sent[sent.length - 1].from), sent[sent.length - 1].from);
+      const mq = require('../../backend/src/services/mail.service');
+      ok('sender name per email kind: Project Request / Task Update / Approval Reminder / Deadline Alert / Leave', mq.topicFor('WORK_REQUEST.CREATED') === 'Project Request'
+        && mq.topicFor('TASK.ASSIGNED') === 'Task Update' && mq.topicFor('PMT.REVIEW_PENDING_REMINDER') === 'Approval Reminder' && mq.topicFor('TASK.OVERDUE') === 'Deadline Alert'
+        && mq.topicFor('LEAVE.APPLIED') === 'Leave' && mq.fromFor(null).startsWith('"D-Map" <'), [mq.topicFor('WORK_REQUEST.CREATED'), mq.fromFor('Leave')]);
       x = await call('POST', '/auth/password-link/use', { body: { token: rt, newPassword: 'Joiner-Newpass-2026' } });
       const lg2 = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'Joiner-Newpass-2026' } });
       ok('forgot password: new password works', x.status === 200 && lg2.status === 200, { a: x.body, b: lg2.status });

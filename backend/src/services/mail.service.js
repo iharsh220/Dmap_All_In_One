@@ -61,12 +61,25 @@ async function render(n, recipient, vars = {}) {
   };
 }
 
-// opts.cc: extra addresses (leave emails)
+// sender name shows what the email is about: "D-Map Project Request", "D-Map Forgot Password" ... (user 2026-12-09)
+const TOPICS = [[/^PMT\.REVIEW_PENDING_REMINDER$/, 'Approval Reminder'], [/DEADLINE_NEAR|OVERDUE/, 'Deadline Alert'], [/HOLD_CHECK/, 'Hold Alert'],
+  [/REMINDER/, 'Reminder'], [/^WORK_REQUEST\./, 'Project Request'], [/^(TASK|REVIEW|CHANGE_REQUEST)\./, 'Task Update'], [/^LEAVE\./, 'Leave'],
+  [/^COMMENT\./, 'Comment'], [/^(ACCESS|USER|AUTH)\./, 'Account'], [/^MASTER_DATA/, 'Master Data']];
+const topicFor = (eventCode) => { const c = String(eventCode || '').toUpperCase(); const x = TOPICS.find(([re]) => re.test(c)); return x ? x[1] : null; };
+function fromFor(topic) {
+  const raw = String(env.mail.from || '').trim();
+  const m = raw.match(/<([^>]+)>/);
+  const addr = m ? m[1].trim() : raw;
+  if (!addr) return raw;
+  return `"${(topic ? `D-Map ${topic}` : 'D-Map').replace(/["<>]/g, '')}" <${addr}>`;
+}
+
+// opts.cc: extra addresses (leave emails); opts.topic: sender name "D-Map <topic>"
 async function send(to, msg, opts = {}) {
   const started = Date.now();
   const cc = opts.cc && opts.cc.length ? opts.cc : undefined;
-  const info = await getTransport().sendMail({ from: env.mail.from, to, cc, subject: msg.subject, html: msg.html, text: msg.text });
+  const info = await getTransport().sendMail({ from: fromFor(opts.topic), to, cc, subject: msg.subject, html: msg.html, text: msg.text });
   return { messageId: info && info.messageId ? String(info.messageId).slice(0, 255) : null, durationMs: Date.now() - started };
 }
 
-module.exports = { render, send, setTransport, mask, esc };
+module.exports = { render, send, setTransport, mask, esc, fromFor, topicFor };

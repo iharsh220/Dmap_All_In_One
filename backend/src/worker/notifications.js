@@ -50,7 +50,7 @@ async function deliver(job) {
   const { c } = await one('SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ?', [n.id]);
   const attempt = Number(c) + 1;
   try {
-    const r = await mail.send(to, msg, { cc });
+    const r = await mail.send(to, msg, { cc, topic: mail.topicFor(n.event_code) });
     await insert('notification_deliveries', { tenant_id: n.tenant_id, notification_id: n.id, attempt_no: attempt, channel: 'email',
       recipient_masked: mail.mask(to), provider: 'smtp', provider_message_id: r.messageId, status: 'SENT', duration_ms: r.durationMs });
     await exec("UPDATE notifications SET status = 'SENT', sent_at = UTC_TIMESTAMP(3), skip_reason = NULL WHERE id = ?", [n.id]);

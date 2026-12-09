@@ -26,7 +26,8 @@ const passwordLink = require('./passwordLink.service');
 const access = require('./admin/access.service');
 const ctx = require('../utils/context');
 
-const VERIFY_HOURS = 24;
+const mailQueue = require('./mailQueue.service');
+const settings = require('./settings.service');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const NO_SELF_ROLES = new Set(['TENANT_ADMIN', 'PLATFORM_ADMIN']);
 
@@ -45,7 +46,8 @@ async function start(body = {}) {
   if (!EMAIL_RE.test(email) || email.length > 190) throw E.badRequest('Enter a valid work email');
   await auth.assertEmailAllowed(tenantId, email);
   const token = crypto.randomBytes(32).toString('base64url');
-  const expires = new Date(Date.now() + VERIFY_HOURS * 3600e3);
+  const minutes = Number(await settings.get(tenantId, 'auth.link_expiry_minutes', 30)) || 30; // user 2026-12-09: links expire in 30 min
+  const expires = new Date(Date.now() + minutes * 60000);
   const user = await tx(async (t) => {
     let u = await one('SELECT id, status, deleted_at FROM users WHERE tenant_id = ? AND email = ? FOR UPDATE', [tenantId, email], t);
     if (u && (u.deleted_at || u.status !== 'pending')) {
@@ -68,19 +70,23 @@ async function start(body = {}) {
   if (!reason) {
     const subject = 'Verify your D-Map email';
     const lines = ['Use the button below to verify your work email and finish creating your D-Map account.',
-      `The link works once and expires in ${VERIFY_HOURS} hours.`, 'If you did not ask for this, ignore this email.'];
+      `The link works once and expires in ${minutes} minutes.`, 'If you did not ask for this, ignore this email.'];
     const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:auto;padding:16px">
 <h2 style="font-size:18px">${mail.esc(subject)}</h2>${lines.map((l) => `<p>${mail.esc(l)}</p>`).join('\n')}
 <p style="margin:24px 0"><a href="${mail.esc(link)}" style="background:#1f4fd8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Verify email</a></p>
 <p style="color:#888;font-size:12px">This is an automatic message from D-Map. Please do not reply.</p></body></html>`;
-    try { await mail.send(email, { subject, html, text: `${subject}\n\n${lines.join('\n')}\n\n${link}` }); sent = true; } catch (e) {
+    let via = null;
+    try {
+      ({ via } = await mailQueue.enqueue(email, { subject, html, text: `${subject}\n\n${lines.join('\n')}\n\n${link}` },
+        { topic: 'Sign Up' }, { tenantId, userId: user.id, kind: 'email_verification' })); sent = true;
+    } catch (e) {
       reason = `smtp_error${e.responseCode ? `_${e.responseCode}` : ''}`; await audit.logError(e, { level: 'warn', source: 'api' });
     }
   }
   await audit.logSafe('AUTH.EMAIL_VERIFICATION_SENT', { tenantId, userId: user.id, entityType: 'user', entityId: user.id, entityLabel: email,
-    outcome: sent ? 'success' : 'failure', metadata: { sent, reason, to: mail.mask(email), expires_at: expires.toISOString() } });
+    outcome: sent ? 'success' : 'failure', metadata: { sent, reason, to: mail.mask(email), expires_at: expires.toISOString(), minutes } });
   if (!sent) throw E.unprocessable('We could not send the email right now. Please try again in a few minutes.', 'MAIL_NOT_SENT');
-  return { sent: true, email: mail.mask(email), expiresAt: expires.toISOString() };
+  return { sent: true, email: mail.mask(email), expiresAt: expires.toISOString(), minutes };
 }
 
 // ---- 2. link check ---------------------------------------------------------------------------
@@ -187,7 +193,8 @@ async function complete(body = {}) {
 async function forgot(body = {}) {
   const tenantId = await tenant();
   const email = cleanEmail(body.email);
-  const answer = { ok: true, message: 'If this email has a D-Map account, a link to set a new password is on its way.' };
+  const minutes = Number(await settings.get(tenantId, 'auth.link_expiry_minutes', 30)) || 30;
+  const answer = { ok: true, minutes, message: 'If this email has a D-Map account, a link to set a new password is on its way.' };
   if (!EMAIL_RE.test(email)) return answer;
   const u = await one("SELECT id, name, email, status FROM users WHERE tenant_id = ? AND email = ? AND deleted_at IS NULL", [tenantId, email]);
   await audit.logSafe('AUTH.PASSWORD_RESET_REQUESTED', { tenantId, userId: u ? u.id : null, entityType: 'user', entityId: u ? u.id : null,

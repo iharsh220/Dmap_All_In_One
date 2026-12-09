@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.39.0 (2026-12-09): mail queue (BullMQ), sender name per email, links 30 minutes
+- Sign-up, forgot password and invite emails no longer make the button wait: they go to a **BullMQ queue on Redis** (`REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`), 5 tries (30 s, 1, 2, 4 min), job removed when done (it holds a one-time link). No Redis or Redis down -> sent in the background with the same tries; the app never stops. Every result logged (NOTIFICATION.SENT / FAILED / DEAD). Notification emails keep the DB outbox (already queued + retried, D-026).
+- Sender name says what the email is about: "D-Map Sign Up", "D-Map Forgot Password", "D-Map Account Invite", "D-Map Project Request", "D-Map Task Update", "D-Map Approval Reminder", "D-Map Deadline Alert", "D-Map Leave" ... (address = MAIL_FROM).
+- Every emailed link expires in **30 minutes** (setting `auth.link_expiry_minutes`). **Live: run `database/patches/2026-12-09_link_expiry.sql`.**
+- New packages: bullmq, ioredis (run `npm install` on the server).
+- Tests: API 718/718, DB 52/52.
+
 ## 0.38.0 (2026-12-09): self sign-up + forgot password (item 37)
 - Login page: "Forgot password?" and "Create your account" links (the old "ask your admin" line is gone).
 - Sign-up like the legacy 4 steps: 1 work email (allowed domain only) -> verification link by email (24 h, once); 2 first / last name, mobile; 3 department, division(s), designation, office location; 4 password (normal policy). User's choice: the account is **active at once** (like legacy) and gets its role from the designation (designation -> job role -> default role) on each chosen division. Admin roles (Super Admin) are never given by sign-up: the account is made and an admin gives that access.

@@ -50,6 +50,12 @@ const env = {
     pollMs: int(process.env.WORKER_POLL_MS, 5000),
     batch: int(process.env.WORKER_BATCH, 20),
   },
+  // link emails (sign-up, forgot password, invite) go through a BullMQ queue on Redis; empty REDIS_HOST = background send without Redis
+  redis: {
+    host: process.env.REDIS_HOST || '',
+    port: int(process.env.REDIS_PORT, 6379),
+    password: process.env.REDIS_PASSWORD || '',
+  },
   // uploaded files live here (relative paths are from the project root); never inside a public web folder
   uploadDir: path.resolve(path.join(__dirname, '..', '..', '..'), process.env.UPLOAD_DIR || './storage/uploads'),
 };
