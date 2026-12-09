@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.44.0 (2026-12-09): Timeline table + TAT report
+- **Timeline table**: the Timeline card on the task and project pages has a **Time taken** button. It opens a table: step, by, when, time taken since the step before, total.
+- **TAT report** (`/reports`, side menu "Reports" + avatar menu; managers / leads / admins, not PMT):
+  - Filters: from / to (task created, max 366 days), complexity, division (API).
+  - Tiles: average time Request -> accepted, Assigned -> artist accepts, Accepted -> first delivery, manager review, PMT review, rework rounds.
+  - Tabs: **Artists**, **Managers**, **Requesters** (PMT), **Tasks** (one row per task, with QC answers).
+  - Time on hold is left out (item 45).
+  - **Excel** button: CSV download (needs report.export, logged DATA.REPORT_EXPORTED). Viewing is logged DATA.REPORT_VIEWED.
+- API: `GET /reports/tat?from&to&divisionId&complexity[&format=csv]`. JSON lists at most 500 tasks (`totalTasks` = full count).
+- No DB change.
+
 ## 0.43.0 (2026-12-09): QC questions about the client (item 47)
 - When the client (PMT) approves a task (first approval), D-Map asks two people a short form about the client:
   - **CM** (the task's manager): Was the date they asked for genuine? (4 choices) · One clear decision-maker? (Yes / No, several people) · How easy were they to work with? (1-5 stars) · Comment (optional).

@@ -2269,6 +2269,40 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await call('DELETE', `/work-requests/${qw.id}`, { token: T.admin, body: { reason: 'Test data' } });
     }
 
+    console.log('\n-- TAT report (time per step)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'TAT test' } });
+      const tw = x.body;
+      await call('POST', `/work-requests/${tw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'TAT banner', taskTypeId: tt.id, complexity: 'ultra', assigneeUserId: PA } });
+      const tk2 = x.body; let tv = 1;
+      const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk2.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
+      await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'v1', link: 'https://example.com/v1' });
+      await ta(T.pm, 'manager_reject', { reason: 'Fix the logo' }); await ta(T.pa, 'submit', { comment: 'v2', link: 'https://example.com/v2' });
+      await ta(T.pm, 'manager_approve');
+      x = await ta(T.pmt, 'pmt_approve');
+      ok('setup: task with 1 rework round, approved', x.status === 200 && x.body.to === 'COMPLETED', x.body);
+      x = await call('GET', '/reports/tat?complexity=ultra', { token: T.pm });
+      const row = (x.body.tasks || []).find((r) => r.task_id === tk2.id) || {};
+      ok('TAT: the task with its steps (2 manager reviews, 1 rework, 1 PMT review, total time)', x.status === 200 && row.manager_reviews === 2 && row.rework_rounds === 1
+        && row.pmt_reviews === 1 && row.changes === 0 && row.total_h !== null && row.assign_to_accept_h !== null && row.complexity === 'ultra' && row.artist_id === Number(PA), row);
+      ok('TAT: per artist / manager / PMT averages + by complexity', x.body.byArtist.some((g) => g.id === Number(PA)) && x.body.byManager.length >= 1 && x.body.byPmt.some((g) => g.id === Number(U.pmt))
+        && x.body.summary.by_complexity.find((c) => c.complexity === 'ultra').tasks >= 1, x.body.summary);
+      x = await call('GET', '/reports/tat?complexity=low', { token: T.pm });
+      ok('TAT: complexity filter', x.status === 200 && !(x.body.tasks || []).some((r) => r.task_id === tk2.id), x.body.totalTasks);
+      x = await call('GET', '/reports/tat', { token: T.pmt });
+      ok('TAT: PMT cannot open it (names artists) -> 403', x.status === 403, x.status);
+      x = await call('GET', '/reports/tat?from=2026-01-01&to=2027-06-01', { token: T.pm });
+      ok('TAT: window over 366 days -> 400', x.status === 400, x.status);
+      const raw = await fetch(`${base}/reports/tat?format=csv&complexity=ultra`, { headers: { Authorization: `Bearer ${T.pm}` } });
+      const csv = await raw.text();
+      ok('TAT: CSV export for Excel (header + the task row)', raw.status === 200 && /task_no,title,project/.test(csv) && csv.includes('TAT banner'), csv.slice(0, 80));
+      const [ex] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'tat_report'");
+      ok('TAT: export logged', ex.n >= 1, ex);
+      await call('DELETE', `/tasks/${tk2.id}`, { token: T.pm, body: { reason: 'Test data' } });
+      await call('DELETE', `/work-requests/${tw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
     console.log('\n-- raw file on request (item 49)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Raw file test' } });

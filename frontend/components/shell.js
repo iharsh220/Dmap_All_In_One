@@ -12,11 +12,12 @@ const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'proje
 const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
 const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile' };
+const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true }; // TAT report (phone: avatar menu)
 const NAV = {
   pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile],
   artist: [home, tasks, requests(), team, profile],
-  manager: [home, requests(), tasks, team, profile],
-  admin: [home, requests(), tasks, team, profile],
+  manager: [home, requests(), tasks, team, reports, profile],
+  admin: [home, requests(), tasks, team, reports, profile],
   viewer: [home, requests(), tasks, team, profile],
 };
 
@@ -64,7 +65,7 @@ export function shell() {
   menuWrap.append(avatar);
 
   const topbar = h('header.topbar', title, h('div.grow'), bellWrap, menuWrap);
-  const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.map((it) => {
+  const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
     bottomLinks.push({ a, it, c });
@@ -123,6 +124,7 @@ function openMenu(wrap) {
     h('div.who', h('b', me.name), h('span.small.muted', me.email), h('div.small.light', roles)),
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
+    items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

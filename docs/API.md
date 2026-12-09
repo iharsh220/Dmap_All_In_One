@@ -158,6 +158,11 @@ Audit / login / security / API / error / data-access logs, export, security summ
 ## Leaves
 Record / edit / list leaves, team view, KPIs, export, "Leave applied" email (`/leaves...`): see **docs/LEAVES.md**.
 
+## TAT report
+| Method | Path | Notes |
+|---|---|---|
+| GET | /reports/tat | `from, to` (YYYY-MM-DD, max 366 days), `divisionId`, `complexity`; returns summary (+ by_complexity), byArtist, byManager, byPmt, tasks (max 500, `totalTasks`). Not for PMT (403). `format=csv` = Excel (report.export, DATA.REPORT_EXPORTED) |
+
 ## Work reports
 Daily work report: own / team entries, export (`/work-reports...`): see **docs/WORK_REPORTS.md**.
 

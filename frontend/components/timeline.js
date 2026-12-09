@@ -1,7 +1,7 @@
 // Status history as a vertical timeline (newest first).
 import { h } from '../assets/js/core/dom.js';
 import { stateOf } from '../assets/js/core/session.js';
-import { fmtDateTime } from '../assets/js/core/ui.js';
+import { fmtDateTime, modal } from '../assets/js/core/ui.js';
 
 const VERB = {
   create: 'Raised', save_draft: 'Saved as draft', submit_draft: 'Sent', accept: 'Accepted', defer: 'Sent back for details', resubmit: 'Sent again',
@@ -70,4 +70,45 @@ export function activityFeed(items = []) {
       handOver(x),
       x.reason ? h('div.tl-r', x.reason) : null);
   }));
+}
+
+// time between two moments: "45 min", "3 h 20 min", "2 d 4 h"
+export function took(msx) {
+  if (msx == null || msx < 0) return '—';
+  const m = Math.round(msx / 60000);
+  if (m < 1) return '< 1 min';
+  if (m < 60) return `${m} min`;
+  const hh = Math.floor(m / 60); const mm = m % 60;
+  if (hh < 24) return mm ? `${hh} h ${mm} min` : `${hh} h`;
+  const d = Math.floor(hh / 24); const rh = hh % 24;
+  return rh ? `${d} d ${rh} h` : `${d} d`;
+}
+const tms = (x) => new Date(String(x).replace(' ', 'T') + (/Z$|[+-]\d\d:?\d\d$/.test(String(x)) ? '' : 'Z')).getTime();
+
+// timeline as a table (oldest first): step, who, when, time since the step before, total so far
+export function timelineTable(entity, history = []) {
+  if (!history.length) return h('p.muted.small', 'No history yet.');
+  const rows = [...history].sort((a, b) => tms(a.occurred_at) - tms(b.occurred_at));
+  const start = tms(rows[0].occurred_at);
+  const body = rows.map((x, i) => {
+    const to = stateOf(entity, x.to_status);
+    const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
+    const gap = i ? tms(x.occurred_at) - tms(rows[i - 1].occurred_at) : null;
+    return h('tr',
+      h('td.tt-n', String(i + 1)),
+      h('td', h('div.tt-step', `${what[0].toUpperCase()}${what.slice(1)}`), h('div.small.muted', `→ ${to.label}`), x.reason ? h('div.small.tt-r', `“${x.reason}”`) : null),
+      h('td', x.actor_name || 'System'),
+      h('td.nowrap', fmtDateTime(x.occurred_at)),
+      h('td.nowrap.tt-took', i ? took(gap) : 'Start'),
+      h('td.nowrap.muted', took(tms(x.occurred_at) - start)));
+  });
+  const total = tms(rows[rows.length - 1].occurred_at) - start;
+  return h('div.stack',
+    h('div.small.muted', `${rows.length} steps · ${took(total)} from the first step to the last`),
+    h('div.tt-wrap', h('table.tt', h('thead', h('tr', ['#', 'Step', 'By', 'When', 'Time taken', 'Total'].map((c) => h('th', c)))), h('tbody', body))));
+}
+
+// "Time taken" button for a Timeline card head
+export function timelineTableButton(entity, history, title = 'Time per step') {
+  return h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => modal({ title, wide: true, body: timelineTable(entity, history), actions: [{ label: 'Close' }] }) }, 'Time taken');
 }

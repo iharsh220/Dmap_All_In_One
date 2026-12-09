@@ -9,7 +9,7 @@ import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
-import { timeline } from '../components/timeline.js';
+import { timeline, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { rawFileCard } from '../components/rawFile.js';
 import { qcCard } from '../components/qc.js';
@@ -96,7 +96,7 @@ export default async function taskDetail({ el, params, title }) {
     h('div.stack', details, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el))),
     h('div.stack',
       h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
-      h('div.card', h('div.card-head', h('h2', 'Timeline')), h('div.card-body', timeline('task', t.history))))));
+      h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))))));
   const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });
   if (delBtn) el.append(h('div.danger-zone', delBtn));
 }

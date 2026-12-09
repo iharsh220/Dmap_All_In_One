@@ -9,7 +9,7 @@ import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar, outputPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
-import { timeline, activityFeed } from '../components/timeline.js';
+import { timeline, activityFeed, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
 
@@ -74,7 +74,7 @@ export default async function requestDetail({ el, params, title }) {
   const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined });
   const right = h('div.stack',
     h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
-    h('div.card', h('div.card-head', h('h2', 'Timeline')), h('div.card-body', timeline('work_request', wr.history))));
+    h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))));
 
   el.append(h('div.grid-2', left, right));
   const delBtn = deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
