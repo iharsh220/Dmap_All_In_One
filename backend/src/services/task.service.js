@@ -20,7 +20,7 @@ const label = (task) => `${task.task_no} ${task.title}`.slice(0, 255);
 
 // item 26: on a task given to another division only its task manager assigns artists, accepts changes,
 // holds / resumes it; the project's managers may still view, approve, cancel and take it back
-const TASK_SIDE_ONLY = new Set(['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume']);
+const TASK_SIDE_ONLY = new Set(['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume', 'keep_hold']);
 
 async function lockTask(t, user, id) {
   const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ?
@@ -111,13 +111,21 @@ function datesOf(task, history, submissions, assignments) {
   const diff = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 864e5);
   const deadline = day(task.deadline);
   const done = task.status === 'COMPLETED' ? istDay(task.completed_at) : null;
+  // item 45: days on hold are left out of late / overdue (TAT)
+  let held = 0; let from = null;
+  for (const x of [...history].sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)))) {
+    if (x.transition_code === 'hold' && !from) from = istDay(x.occurred_at);
+    else if (from && ['resume', 'cancel'].includes(x.transition_code)) { held += diff(istDay(x.occurred_at), from); from = null; }
+  }
+  if (from) held += diff(today, from);
   return {
     planned: { start: day(task.start_date), end: day(task.end_date), deadline },
     actual: { accepted_at: acc, started_at: at(['start', 'auto_start']), first_delivered_at: submissions.length ? submissions[0].submitted_at : null,
       approved_at: task.status === 'COMPLETED' ? task.completed_at : null },
-    days_late: deadline && done && done > deadline ? diff(done, deadline) : 0,
-    overdue_days: deadline && !done && !['CANCELLED'].includes(task.status) && today > deadline ? diff(today, deadline) : 0,
-    on_time: deadline && done ? done <= deadline : null,
+    held_days: held,
+    days_late: deadline && done && done > deadline ? Math.max(0, diff(done, deadline) - held) : 0,
+    overdue_days: deadline && !done && !['CANCELLED'].includes(task.status) && today > deadline ? Math.max(0, diff(today, deadline) - held) : 0,
+    on_time: deadline && done ? diff(done, deadline) - held <= 0 : null,
   };
 }
 
@@ -417,7 +425,11 @@ async function transition(user, id, code, body = {}) {
         return { changeRequestId: cr.id };
       },
       hold: async () => ({ patch: { status_before_hold: task.status } }),
-      resume: async () => ({ patch: { status_before_hold: null } }),
+      resume: async () => {
+        if (wr.status === 'ON_HOLD') throw E.unprocessable('The project is on hold: resume the project first', 'PROJECT_ON_HOLD');
+        return { patch: { status_before_hold: null } };
+      },
+      keep_hold: async () => ({ metadata: await wrs.keepHold(t, 'task', task) }), // item 45
       cancel: async () => {
         await releaseActive(t, task.id, user.id, reason);
         await exec("UPDATE task_revisions SET status = 'cancelled', closed_at = UTC_TIMESTAMP(3) WHERE id = ? AND status = 'open'", [task.current_revision_id], t);

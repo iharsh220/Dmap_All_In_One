@@ -23,8 +23,15 @@ router.post('/auth/login', loginLimiter, h(async (req) => {
 
 // one-time invite / set-password links (D-029), no login needed; rate limited like login
 const passwordLink = require('../services/passwordLink.service');
+const signup = require('../services/signup.service');
 router.post('/auth/password-link/check', loginLimiter, h((req) => passwordLink.check(req.body || {})));
 router.post('/auth/password-link/use', loginLimiter, h((req) => passwordLink.use(req.body || {})));
+// item 37: self sign-up + forgot password (public, rate limited like login)
+router.get('/auth/signup/options', h(() => signup.options()));
+router.post('/auth/signup/start', loginLimiter, h((req) => signup.start(req.body || {})));
+router.post('/auth/signup/check', loginLimiter, h((req) => signup.check(req.body || {})));
+router.post('/auth/signup/complete', loginLimiter, h((req) => signup.complete(req.body || {})));
+router.post('/auth/forgot-password', loginLimiter, h((req) => signup.forgot(req.body || {})));
 
 router.post('/auth/logout', authenticate, h(async (req) => { await auth.logout(req.user); return { ok: true }; }));
 

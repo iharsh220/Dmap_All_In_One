@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.38.0 (2026-12-09): self sign-up + forgot password (item 37)
+- Login page: "Forgot password?" and "Create your account" links (the old "ask your admin" line is gone).
+- Sign-up like the legacy 4 steps: 1 work email (allowed domain only) -> verification link by email (24 h, once); 2 first / last name, mobile; 3 department, division(s), designation, office location; 4 password (normal policy). User's choice: the account is **active at once** (like legacy) and gets its role from the designation (designation -> job role -> default role) on each chosen division. Admin roles (Super Admin) are never given by sign-up: the account is made and an admin gives that access.
+- Forgot password: work email -> set-password link (24 h, once); the answer is the same for any email (no account leak).
+- Every step logged: AUTH.EMAIL_VERIFICATION_SENT, AUTH.EMAIL_VERIFIED, USER.REGISTERED, ACCESS.GRANTED, AUTH.PASSWORD_RESET_REQUESTED, AUTH.TOKEN_INVALID.
+- API: `/auth/signup/options|start|check|complete`, `/auth/forgot-password`. New `services/signup.service.js`, pages `signup.js`, `forgotPassword.js`. No DB change (tables and event codes were there).
+- Tests: API 715/715, DB 52/52. Chrome 1366 + 390 (login links, email step, wrong domain, bad link, forgot password). Steps 2-4 checked by API tests (they need the emailed link).
+
+## 0.37.0 (2026-12-09): hold with limits (item 45)
+- A **project** can go on hold (manager, reason required): every open task of it goes on hold too (also ones in review). "Resume project" brings back exactly the tasks the hold stopped; a task held on its own stays held. While the project is on hold no task can be resumed alone and no new task added.
+- "Keep on hold" (reason required) for tasks and projects, at most 3 times per item; then only Resume or Cancel. A held project can be cancelled (cancels its tasks).
+- Job `hold_check` 09:15 IST Mon-Sat: anything on hold 30+ days -> managers alerted daily ("resume it, cancel it or keep it on hold (2 of 3 left)").
+- TAT: days on hold are not counted as late / overdue; task Dates card shows "On hold N days: not counted as late". API task `dates.held_days`.
+- Every hold / keep / resume logged with reason, time and count (`TASK.HOLD_EXTENDED`, `WORK_REQUEST.HELD` / `RESUMED` / `HOLD_EXTENDED`).
+- Settings `workflow.hold_max_days` (30), `workflow.hold_max_extensions` (3).
+- **Live: run `database/patches/2026-12-09_hold_limits.sql` (work_requests: ON_HOLD status + status_before_hold column).**
+- Tests: API 698/698, DB 52/52.
+
+## 0.36.0 (2026-12-09): next step on items waiting for me (item 48)
+- My work (and the Requests / Tasks lists): every item waiting for me shows one line on how to go on, e.g. "Accept the task and choose your start date", "Review the work: approve and send to the PMT, or send it back", "Check the work: approve it or ask for changes", "Read the request: accept it or ask for more details". Frontend only (`components/nextStep.js`), no API / DB change.
+- Chrome 1366 + 390 (manager, artist, PMT): no errors.
+
 ## 0.35.0 (2026-12-09): alerts and reminders (items 33-35)
 - Item 33: PMT reminder is ON, at 09:00 and 17:00 IST (Mon-Sat): "You have not approved N items: ..." with the list (task, round, project) and a link. Also goes to the PMT's leave backup. Stops by itself when nothing waits.
 - Item 34: deadline alerts 09:30 IST: task due today / tomorrow -> artist (while they hold it) + managers; overdue -> every day until done; project due / overdue -> PMT + managers. Saturday also warns about Monday.

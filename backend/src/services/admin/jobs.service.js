@@ -14,7 +14,7 @@ const rbac = require('../rbac.service');
 const audit = require('../audit.service');
 const scheduler = require('../../worker/scheduler');
 
-const TENANT_AWARE = new Set(['task_auto_start', 'pmt_review_reminder', 'deadline_alerts', 'pending_reminders', 'log_retention_purge']);
+const TENANT_AWARE = new Set(['task_auto_start', 'pmt_review_reminder', 'deadline_alerts', 'pending_reminders', 'hold_check', 'log_retention_purge']);
 const OUTBOX_STATUSES = ['PENDING', 'PROCESSING', 'DONE', 'FAILED', 'DEAD'];
 
 const parseJson = (v) => { if (v == null) return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (_) { return v; } };

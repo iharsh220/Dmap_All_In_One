@@ -28,6 +28,8 @@ INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description)
  (1, 'notify.deadline_alert_days_before', '1', 'Alert this many days before a deadline (0 = only on the day)'),
  (1, 'notify.pending_reminders_enabled', 'true', 'Not accepted / not reviewed / new request reminders (item 35)'),
  (1, 'notify.reminder_after_hours', '24', 'Remind when something waits longer than this'),
+ (1, 'workflow.hold_max_days', '30', 'Alert when a task / project is on hold this long (item 45)'),
+ (1, 'workflow.hold_max_extensions', '3', 'How many times "Keep on hold" may be used per item; then resume or cancel'),
  (1, 'notify.escalate_after_days', '3', 'After this many days the Creative Lead of the team is reminded too'),
  (1, 'notify.environment_mail_block', 'true', 'Block real email outside production'),
  (1, 'audit.log_reads_of_sensitive', 'true', 'Write data_access_logs for sensitive views'),

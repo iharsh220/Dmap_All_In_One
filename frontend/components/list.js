@@ -35,7 +35,7 @@ export function pinButton(type, row, onChange) {
  * itemList({
  *   load: (params) => Promise<{ items, total }>,
  *   columns: [{ label, cell: (row) => Node|string, cls }],
- *   card: (row) => ({ title, sub, badges: [], meta: [] }),
+ *   card: (row) => ({ title, sub, badges: [], meta: [], note? }),  note = item 48 next-step line
  *   link: (row) => '/tasks/5', pinType: 'tasks' | 'work-requests',
  *   pageSize, empty: { icon, title, text, action },
  *   rowClass: (row) => 'k-task', onLoad: (res) => {}   (optional)
@@ -80,7 +80,7 @@ export function itemList(cfg) {
       return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' ') },
         h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
           cfg.pinType ? pinButton(cfg.pinType, row, onPin) : null),
-        h('div.meta', c.badges || [], c.meta || []));
+        h('div.meta', c.badges || [], c.meta || []), c.note || null);
     }));
     el.append(h('table.table', thead, tbody), cards);
     if (total > pageSize) {

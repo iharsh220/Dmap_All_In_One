@@ -39,7 +39,8 @@ export default async function login({ el }) {
     h('div.field', h('label', { for: 'email' }, 'Email'), h('div.input-icon', icon('mail'), email)),
     h('div.field', h('label', { for: 'password' }, 'Password'), h('div.input-icon', icon('lock'), pw, eye)),
     submit,
-    h('p.small.muted', { style: { textAlign: 'center' } }, 'Forgot your password? Ask your admin to send you a new link.'));
+    h('p.small.muted', { style: { textAlign: 'center' } }, h('a', { href: document.baseURI + 'forgot-password' }, 'Forgot password?')),
+    h('p.small.muted', { style: { textAlign: 'center', marginTop: '-6px' } }, 'New here? ', h('a', { href: document.baseURI + 'signup' }, 'Create your account')));
 
   const showError = (text) => { msg.replaceChildren(icon('alert'), h('div', text)); msg.classList.remove('hidden'); };
 

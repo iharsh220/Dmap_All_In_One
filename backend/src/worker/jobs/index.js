@@ -109,6 +109,7 @@ module.exports = {
   pmt_review_reminder: alerts.pmtReviewReminder, // items 33-35: jobs/alerts.js
   deadline_alerts: alerts.deadlineAlerts,
   pending_reminders: alerts.pendingReminders,
+  hold_check: alerts.holdCheck, // item 45
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,
   idempotency_cleanup: idempotencyCleanup,

@@ -12,6 +12,7 @@ const META = {
   work_request: {
     submit_draft: ['Send request', 'primary', 1], accept: ['Accept request', 'success', 1], resubmit: ['Send again', 'primary', 1],
     defer: ['Send back for details', 'warn', 1], reject: ['Reject', 'danger', 1], cancel: ['Cancel request', 'danger', 0],
+    hold: ['Put project on hold', 'secondary', 0], resume: ['Resume project', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], // item 45
   },
   task: {
     assign: ['Assign artist', 'primary', 1], assign_change: ['Assign change', 'primary', 1], accept_change: ['Accept change', 'success', 1],
@@ -19,7 +20,7 @@ const META = {
     submit: ['Submit work', 'primary', 1], manager_approve: ['Approve', 'success', 1], manager_reject: ['Send back for rework', 'warn', 1],
     pmt_approve: ['Approve (final)', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
     post_completion_change: ['Ask for changes (reopen)', 'warn', 1], reassign: ['Change artist', 'secondary', 0],
-    hold: ['Put on hold', 'secondary', 0], resume: ['Resume', 'primary', 1], cancel: ['Cancel task', 'danger', 0],
+    hold: ['Put on hold', 'secondary', 0], resume: ['Resume', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
     withdraw_change: ['Take back this change', 'secondary', 0],
     delegate: ['Give to another team', 'secondary', 0], give_back: ['Give back to project team', 'secondary', 0],
   },
@@ -37,7 +38,7 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   list = list.filter((t, i) => list.findIndex((x) => x.transition_code === t.transition_code) === i);
   if (entity === 'task') list = list.filter((t) => (ARTIST_ONLY.includes(t.transition_code) ? isAssignee : true));
   if (entity === 'task' && row.can_delegate !== undefined) { // item 26: project side vs the task's own side
-    const TASK_SIDE = ['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume'];
+    const TASK_SIDE = ['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume', 'keep_hold'];
     list = list.filter((t) => (t.transition_code === 'delegate' ? row.can_delegate
       : t.transition_code === 'give_back' ? row.delegated
         : TASK_SIDE.includes(t.transition_code) ? row.can_assign : true));

@@ -33,7 +33,8 @@ async function issue(t, { tenantId, userId, purpose }) {
 }
 
 // email the link now. Returns { sent, reason?, expiresAt }. Never throws for SMTP problems.
-async function email({ tenantId, user, purpose, token, expires, actorFields = {} }) {
+// selfRequested: the user asked on the "Forgot password" page (item 37), not an admin
+async function email({ tenantId, user, purpose, token, expires, actorFields = {}, selfRequested = false }) {
   const link = `${env.frontendUrl}/set-password?token=${encodeURIComponent(token)}`;
   const to = String(user.email).toLowerCase();
   let sent = false; let reason = null;
@@ -43,9 +44,9 @@ async function email({ tenantId, user, purpose, token, expires, actorFields = {}
   if (!reason) {
     const invite = purpose === 'invite';
     const subject = invite ? 'Your D-Map account is ready: set your password' : 'Set a new D-Map password';
-    const lines = [invite ? 'An account was created for you in D-Map.' : 'An administrator asked for a new password for your D-Map account.',
+    const lines = [invite ? 'An account was created for you in D-Map.' : selfRequested ? 'Someone (we hope you) asked for a new password for your D-Map account.' : 'An administrator asked for a new password for your D-Map account.',
       `Use the button below to set your password. The link works once and expires on ${expires.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
-      'If you did not expect this email, ignore it and tell your D-Map administrator.'];
+      selfRequested ? 'If it was not you, ignore this email: your password stays the same.' : 'If you did not expect this email, ignore it and tell your D-Map administrator.'];
     const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:auto;padding:16px">
 <p>Hi ${mail.esc(user.name || '')},</p><h2 style="font-size:18px">${mail.esc(subject)}</h2>${lines.map((l) => `<p>${mail.esc(l)}</p>`).join('\n')}
 <p style="margin:24px 0"><a href="${mail.esc(link)}" style="background:#1f4fd8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Set password</a></p>
@@ -56,7 +57,7 @@ async function email({ tenantId, user, purpose, token, expires, actorFields = {}
     } catch (e) { reason = `smtp_error${e.responseCode ? `_${e.responseCode}` : ''}`; await audit.logError(e, { level: 'warn', source: 'api' }); }
   }
   await audit.logEvent('USER.INVITE_SENT', { ...actorFields, tenantId, entityType: 'user', entityId: user.id, entityLabel: user.email,
-    outcome: sent ? 'success' : 'failure', metadata: { purpose, sent, reason, expires_at: expires.toISOString(), to: mail.mask(to) } });
+    outcome: sent ? 'success' : 'failure', metadata: { purpose, self_requested: selfRequested, sent, reason, expires_at: expires.toISOString(), to: mail.mask(to) } });
   return { sent, ...(reason ? { reason } : {}), purpose, expiresAt: expires.toISOString() };
 }
 

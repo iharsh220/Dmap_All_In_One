@@ -58,6 +58,7 @@ INSERT INTO scheduled_jobs (tenant_id, code, description, cron_expression, timez
  (NULL,'task_auto_start',         'Move ARTIST_ACCEPTED tasks to IN_PROGRESS when start_date <= today (legacy 00:01)', '1 0 * * *',   'Asia/Kolkata', 1),
  (NULL,'pmt_review_reminder',     'PMT has not approved: reminder with the list, Mon-Sat 09:00 + 17:00 (item 33)',      '0 9,17 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'deadline_alerts',         'Task / project due today or tomorrow, overdue every day (item 34)',                  '30 9 * * 1-6', 'Asia/Kolkata', 1),
+ (NULL,'hold_check',              'On hold for 30 days: alert the managers to resume / cancel / keep on hold (item 45)', '15 9 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'pending_reminders',       'Not accepted / not reviewed / new request waiting; Creative Lead after N days (item 35)', '0 10 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'outbox_dispatch_sweep',   'Re-dispatch outbox rows left PENDING (Redis outage recovery)',                        '* * * * *',   'UTC', 1),
  (NULL,'role_grant_expiry',       'Log ACCESS.GRANT_EXPIRED for grants past valid_to',                                   '*/15 * * * *','UTC', 1),

@@ -11,6 +11,8 @@ const page = (name) => () => import(`../../pages/${name}.js`);
 
 route('/login', page('login'), { public: true });
 route('/set-password', page('setPassword'), { public: true });
+route('/signup', page('signup'), { public: true }); // item 37
+route('/forgot-password', page('forgotPassword'), { public: true });
 route('/change-password', page('changePassword'), { bare: true });
 route('/', page('home'));
 route('/work-requests', page('requests'));

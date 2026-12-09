@@ -386,7 +386,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', `/notifications/${r.body.items[0].id}/read`, { token: T.pmt });
     ok('notification marked read', r.body.ok === true, r.body);
     r = await call('GET', '/workflow', { token: T.pmt });
-    ok('workflow definitions for UI', r.status === 200 && r.body.states.length === 26, r.body && r.body.states && r.body.states.length);
+    ok('workflow definitions for UI', r.status === 200 && r.body.states.length === 27, r.body && r.body.states && r.body.states.length);
     r = await call('GET', '/nope', { token: T.pmt });
     ok('unknown API route -> 404 JSON', r.status === 404 && r.body.error.code === 'NOT_FOUND', r.body);
 
@@ -2020,6 +2020,150 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('jobs: PMT reminder ON at 09:00 + 17:00, deadline + pending jobs ON', jr.cron_expression === '0 9,17 * * 1-6' && jr.is_enabled === 1 && jn.n === 2, { jr, jn });
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id IN (?, ?)', [aw.id, aw2.id]);
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id IN (?, ?)', [aw.id, aw2.id]);
+    }
+
+    console.log('\n-- hold with limits: project hold, keep on hold x3, 30-day check (item 45)');
+    {
+      const jobs = require('../../backend/src/worker/jobs');
+      const [[pm]] = await root.query("SELECT id FROM users WHERE email = 'pinmgr@alembic.co.in'");
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Hold test' } });
+      const hw = x.body; let wv = 1;
+      const wa = async (code, b = {}, tok = T.pm) => { const r2 = await call('POST', `/work-requests/${hw.id}/transitions/${code}`, { token: tok, body: { rowVersion: wv, ...b } }); if (r2.status === 200) wv = r2.body.rowVersion; return r2; };
+      await wa('accept');
+      const mkT = async (title) => {
+        const res = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, assigneeUserId: PA, deadline: FAR } });
+        const tk = res.body;
+        tk.go = async (tok, code, b = {}) => { const [[r0]] = await root.query('SELECT row_version FROM tasks WHERE id = ?', [tk.id]);
+          return call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: r0.row_version, ...b } }); };
+        return tk;
+      };
+      const h1 = await mkT('Hold: working'); await h1.go(T.pa, 'artist_accept'); await h1.go(T.pa, 'start');
+      const h2 = await mkT('Hold: in review'); await h2.go(T.pa, 'artist_accept'); await h2.go(T.pa, 'start'); await h2.go(T.pa, 'submit', { comment: 'v1', link: 'https://example.com/h' });
+      const h3 = await mkT('Hold: held on its own'); x = await h3.go(T.pm, 'hold', { reason: 'Waiting for the product photo' });
+      ok('setup: one task held on its own', x.status === 200 && x.body.to === 'ON_HOLD', x.body);
+      const [[w0]] = await root.query('SELECT row_version FROM work_requests WHERE id = ?', [hw.id]); wv = w0.row_version;
+      x = await wa('hold');
+      ok('project hold needs a reason (400)', x.status === 400 || x.status === 422, x.body);
+      x = await wa('hold', { reason: 'Client paused the launch' });
+      const st = async () => (await q('SELECT id, status, status_before_hold AS b FROM tasks WHERE id IN (?, ?, ?) ORDER BY id', [h1.id, h2.id, h3.id]));
+      let s1 = await st();
+      ok('item 45: project on hold -> every open task on hold too (in work + in review), old status kept', x.status === 200 && x.body.to === 'ON_HOLD'
+        && s1[0].status === 'ON_HOLD' && s1[0].b === 'IN_PROGRESS' && s1[1].status === 'ON_HOLD' && s1[1].b === 'MANAGER_REVIEW', { b: x.body, s1 });
+      x = await h1.go(T.pm, 'resume');
+      ok('a task cannot be resumed while its project is on hold', x.status === 422 && /project is on hold/.test(x.body.error.message), x.body);
+      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title: 'New while held', taskTypeId: tt.id } });
+      ok('no new task while the project is on hold', x.status === 422, x.body);
+      // keep on hold: 3 times, then refused
+      const kh = [];
+      for (let i = 0; i < 4; i++) kh.push((await wa('keep_hold', { reason: `Still paused ${i + 1}` })).status);
+      ok('item 45: "keep on hold" works 3 times, the 4th is refused (resume or cancel)', kh.join() === '200,200,200,422', kh);
+      x = await wa('keep_hold');
+      ok('"keep on hold" needs a reason', x.status === 400 || x.status === 422, x.body);
+      // 30-day check
+      const later = new Date(Date.now() + 31 * 86400000);
+      const r1 = await jobs.hold_check({ job: { tenant_id: 1, timezone: 'Asia/Kolkata' }, now: later });
+      const nw = await q("SELECT recipient_user_id AS u, title FROM notifications WHERE event_code = 'WORK_REQUEST.HOLD_CHECK' AND work_request_id = ?", [hw.id]);
+      const nt = await q("SELECT recipient_user_id AS u, title FROM notifications WHERE event_code = 'TASK.HOLD_CHECK' AND task_id IN (?, ?, ?)", [h1.id, h2.id, h3.id]);
+      ok('item 45: on hold 30+ days -> managers alerted for the project ("resume or cancel" after 3 keeps), not for its tasks one by one',
+        nw.some((n) => n.u === pm.id) && /resume or cancel it/.test(nw[0].title) && nt.length === 0 && !r1.failed, { nw, nt, r1: r1.summary });
+      // resume: the tasks the hold stopped come back, the one held on its own stays held
+      x = await wa('resume');
+      s1 = await st();
+      ok('item 45: project resume -> its tasks back where they were; the task held on its own stays on hold', x.status === 200 && x.body.to === 'IN_PROGRESS'
+        && s1[0].status === 'IN_PROGRESS' && s1[1].status === 'MANAGER_REVIEW' && s1[2].status === 'ON_HOLD', { b: x.body, s1 });
+      const r2 = await jobs.hold_check({ job: { tenant_id: 1, timezone: 'Asia/Kolkata' }, now: later });
+      const nt2 = await q("SELECT recipient_user_id AS u, title FROM notifications WHERE event_code = 'TASK.HOLD_CHECK' AND task_id = ?", [h3.id]);
+      ok('item 45: a task on hold on its own for 30+ days -> managers alerted (3 of 3 keeps left)', nt2.some((n) => n.u === pm.id) && /3 of 3 left/.test(nt2[0].title), { nt2, r2: r2.summary });
+      x = await h3.go(T.pm, 'keep_hold', { reason: 'Photo next month' });
+      ok('task "keep on hold" logged with the count', x.status === 200, x.body);
+      const [lg] = await q("SELECT JSON_EXTRACT(metadata, '$.extension') AS n FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'keep_hold'", [h3.id]);
+      ok('log: keep on hold 1 of 3 with the reason', Number(lg.n) === 1, lg);
+      const hh = await q("SELECT transition_code, reason FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code IN ('hold','keep_hold','resume') ORDER BY id", [hw.id]);
+      ok('log: project hold / keep x3 / resume with reasons', hh.map((r) => r.transition_code).join() === 'hold,keep_hold,keep_hold,keep_hold,resume' && hh[0].reason === 'Client paused the launch', hh);
+      // TAT: held days are not late days
+      x = await call('GET', `/tasks/${h3.id}`, { token: T.pm });
+      ok('task dates: held_days given (hold time left out of late days)', x.status === 200 && typeof x.body.dates.held_days === 'number', x.body.dates);
+      await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [hw.id]);
+      await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [hw.id]);
+    }
+
+    console.log('\n-- self sign-up + forgot password (item 37)');
+    {
+      const mailS = require('../../backend/src/services/mail.service');
+      const sent = [];
+      mailS.setTransport({ sendMail: async (m) => { sent.push(m); return { messageId: `<su${sent.length}@test.invalid>` }; } });
+      const tokenIn = (re) => { const m = sent.length ? String(sent[sent.length - 1].text).match(re) : null; return m ? decodeURIComponent(m[1]) : null; };
+      // a designation whose job role gives ARTIST, its department, a division of it, a location
+      const [[pick]] = await root.query(`SELECT djr.designation_id AS des, djr.department_id AS dep,
+                                                (SELECT id FROM divisions WHERE department_id = djr.department_id AND status = 'active' ORDER BY id LIMIT 1) AS divi,
+                                                (SELECT id FROM locations WHERE status = 'active' ORDER BY id LIMIT 1) AS loc
+                                           FROM designation_job_roles djr JOIN job_roles jr ON jr.id = djr.job_role_id AND jr.default_role_code = 'ARTIST'
+                                           JOIN designation_departments dd ON dd.designation_id = djr.designation_id AND dd.department_id = djr.department_id
+                                          WHERE EXISTS (SELECT 1 FROM divisions WHERE department_id = djr.department_id AND status = 'active') LIMIT 1`);
+      let x = await call('GET', '/auth/signup/options');
+      ok('sign-up form options (public): departments, divisions, designations, locations', x.status === 200 && x.body.departments.length && x.body.divisions.length
+        && x.body.designations.some((d) => d.id === pick.des) && x.body.locations.length, x.body && Object.keys(x.body));
+      x = await call('POST', '/auth/signup/start', { body: { email: 'someone@gmail.com' } });
+      ok('sign-up: other email domains refused', x.status === 400 || x.status === 403 || x.status === 422, x.body);
+      x = await call('POST', '/auth/signup/start', { body: { email: 'pmt@alembic.co.in' } });
+      ok('sign-up: an existing account -> 409 "sign in or forgot password"', x.status === 409, x.body);
+      x = await call('POST', '/auth/signup/start', { body: { email: 'New.Joiner@alembic.co.in' } });
+      const tok = tokenIn(/signup\?token=([A-Za-z0-9_%-]+)/);
+      const [pu] = await q("SELECT status, password_hash FROM users WHERE email = 'new.joiner@alembic.co.in'");
+      ok('sign-up start: verify link emailed, user pending without password', x.status === 200 && tok && pu.status === 'pending' && pu.password_hash === null, { b: x.body, pu });
+      x = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'x' } });
+      ok('a pending sign-up cannot log in', x.status !== 200, x.status);
+      x = await call('POST', '/auth/signup/check', { body: { token: tok } });
+      ok('link check -> valid with the email', x.status === 200 && x.body.email === 'new.joiner@alembic.co.in', x.body);
+      x = await call('POST', '/auth/signup/check', { body: { token: 'A'.repeat(43) } });
+      ok('unknown link -> 400 (logged)', x.status === 400, x.body);
+      const form = { token: tok, firstName: 'New', lastName: 'Joiner', phone: '9876543210', password: 'Joiner-Pass-2026',
+        departmentId: pick.dep, divisionIds: [pick.divi], designationId: pick.des, locationId: pick.loc };
+      x = await call('POST', '/auth/signup/complete', { body: { ...form, phone: '12' } });
+      ok('complete: bad phone -> 400', x.status === 400, x.body);
+      x = await call('POST', '/auth/signup/complete', { body: { ...form, password: 'short' } });
+      ok('complete: weak password -> 400 (policy)', x.status === 400, x.body);
+      x = await call('POST', '/auth/signup/complete', { body: form });
+      const [nu] = await q(`SELECT u.id, u.status, u.name, u.email_verified_at IS NOT NULL AS ver, u.phone,
+                                   (SELECT COUNT(*) FROM division_members m WHERE m.user_id = u.id AND m.division_id = ?) AS mem,
+                                   (SELECT GROUP_CONCAT(r.code) FROM user_role_scopes g JOIN roles r ON r.id = g.role_id WHERE g.user_id = u.id AND g.revoked_at IS NULL) AS roles
+                              FROM users u WHERE u.email = 'new.joiner@alembic.co.in'`, [pick.divi]);
+      ok('complete: account ACTIVE at once, verified, member of the division, ARTIST from the designation', x.status === 200 && nu.status === 'active' && Number(nu.ver) === 1
+        && nu.name === 'New Joiner' && nu.mem === 1 && nu.roles === 'ARTIST', { b: x.body, nu });
+      x = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'Joiner-Pass-2026' } });
+      ok('the new user logs in', x.status === 200 && x.body.token, x.status);
+      x = await call('POST', '/auth/signup/complete', { body: form });
+      ok('the link works once', x.status === 400, x.body);
+      const [lg] = await q(`SELECT (SELECT COUNT(*) FROM auth_events WHERE user_id = ? AND event_code = 'AUTH.EMAIL_VERIFICATION_SENT') s,
+                                   (SELECT COUNT(*) FROM auth_events WHERE user_id = ? AND event_code = 'AUTH.EMAIL_VERIFIED') v,
+                                   SUM(event_code = 'USER.REGISTERED') r, SUM(event_code = 'ACCESS.GRANTED') g
+                              FROM audit_logs WHERE entity_type = 'user' AND entity_id = ?`, [nu.id, nu.id, nu.id]);
+      ok('log: link sent, email verified, registered, access granted', Number(lg.s) >= 1 && Number(lg.v) === 1 && Number(lg.r) === 1 && Number(lg.g) === 1, lg);
+      // admin designation: account made, but no admin role by itself
+      const [[adm]] = await root.query(`SELECT djr.designation_id AS des, djr.department_id AS dep,
+                                               (SELECT id FROM divisions WHERE department_id = djr.department_id AND status = 'active' ORDER BY id LIMIT 1) AS divi
+                                          FROM designation_job_roles djr JOIN job_roles jr ON jr.id = djr.job_role_id AND jr.default_role_code = 'TENANT_ADMIN'
+                                          JOIN designation_departments dd ON dd.designation_id = djr.designation_id AND dd.department_id = djr.department_id
+                                         WHERE EXISTS (SELECT 1 FROM divisions WHERE department_id = djr.department_id AND status = 'active') LIMIT 1`);
+      if (adm) {
+        await call('POST', '/auth/signup/start', { body: { email: 'want.admin@alembic.co.in' } });
+        const t2 = tokenIn(/signup\?token=([A-Za-z0-9_%-]+)/);
+        x = await call('POST', '/auth/signup/complete', { body: { ...form, token: t2, departmentId: adm.dep, divisionIds: [adm.divi], designationId: adm.des } });
+        const [ar] = await q(`SELECT COUNT(*) n FROM user_role_scopes g JOIN users u ON u.id = g.user_id WHERE u.email = 'want.admin@alembic.co.in'`);
+        ok('admin designation: account made, NO admin role by sign-up (admin grants it)', x.status === 200 && x.body.needsAdmin === true && ar.n === 0, { b: x.body, ar });
+      }
+      // forgot password
+      const before = sent.length;
+      x = await call('POST', '/auth/forgot-password', { body: { email: 'nobody.here@alembic.co.in' } });
+      ok('forgot password: unknown email -> same answer, no email', x.status === 200 && x.body.ok && sent.length === before, x.body);
+      x = await call('POST', '/auth/forgot-password', { body: { email: 'new.joiner@alembic.co.in' } });
+      const rt = tokenIn(/set-password\?token=([A-Za-z0-9_%-]+)/);
+      ok('forgot password: known email -> set-password link emailed ("you asked")', x.status === 200 && rt && /asked for a new password/.test(sent[sent.length - 1].text), x.body);
+      x = await call('POST', '/auth/password-link/use', { body: { token: rt, newPassword: 'Joiner-Newpass-2026' } });
+      const lg2 = await call('POST', '/auth/login', { body: { email: 'new.joiner@alembic.co.in', password: 'Joiner-Newpass-2026' } });
+      ok('forgot password: new password works', x.status === 200 && lg2.status === 200, { a: x.body, b: lg2.status });
+      const [fr] = await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.PASSWORD_RESET_REQUESTED'");
+      ok('log: every forgot-password request (known or not)', fr.n >= 2, fr);
     }
 
     console.log('\n-- leave cover: PMT backup (D-038)');

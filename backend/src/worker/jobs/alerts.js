@@ -3,6 +3,7 @@
  * Alerts and reminders (items 33-35 = user list items 25 + 22), in-app + email (notify.toUsers -> outbox -> mail worker).
  *  - pmt_review_reminder  09:00 + 17:00 IST Mon-Sat: "You have not approved X" with the list, until nothing waits.
  *  - deadline_alerts      09:30 IST Mon-Sat: task / project due today or tomorrow, overdue (every day until done).
+ *  - hold_check           09:15 IST Mon-Sat: on hold for 30 days -> managers: resume / cancel / keep on hold (item 45).
  *  - pending_reminders    10:00 IST Mon-Sat: artist has not accepted, manager has not reviewed / accepted a change,
  *                         manager has not accepted a new request; after N days the Creative Lead of the team is added.
  * No duplicates: dedupe key = event + item + day (+ am / pm slot) + person, so a re-run on the same day adds nothing.
@@ -193,4 +194,44 @@ async function pendingReminders({ job, now }) {
   return st.result({ today });
 }
 
-module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders };
+// ---- item 45: on hold too long -> managers choose Resume / Cancel / Keep on hold (max 3) -------------
+async function holdCheck({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    const days = num(await settings.get(tn.id, 'workflow.hold_max_days', 30), 30, 1);
+    const max = num(await settings.get(tn.id, 'workflow.hold_max_extensions', 3), 3, 0);
+    const cutoff = sqlTime(new Date(now.getTime() - days * 86400000));
+    const since = (type, col) => `(SELECT MAX(sh.occurred_at) FROM status_history sh WHERE sh.entity_type = '${type}' AND sh.entity_id = ${col}
+                                    AND sh.transition_code IN ('hold','keep_hold'))`;
+    const ext = (type, col) => `(SELECT COUNT(*) FROM status_history sh WHERE sh.entity_type = '${type}' AND sh.entity_id = ${col} AND sh.transition_code = 'keep_hold')`;
+    const what = (r) => {
+      const d = Math.floor((now.getTime() - Date.parse(`${String(r.since).replace(' ', 'T')}Z`)) / 86400000);
+      const left = Math.max(0, max - Number(r.ext));
+      return `has been on hold for ${plural(d, 'day')}: ${left ? `resume it, cancel it or keep it on hold (${left} of ${max} left)` : `resume or cancel it ("keep on hold" used ${max} times)`}`;
+    };
+    // tasks held on their own (a task stopped by its project's hold is covered by the project alert)
+    const tasks = await select(`SELECT * FROM (SELECT ${TASK_COLS}, ${since('task', 'tk.id')} AS since, ${ext('task', 'tk.id')} AS ext
+                                   FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                  WHERE tk.tenant_id = ? AND tk.status = 'ON_HOLD' AND wr.status <> 'ON_HOLD' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL) x
+                                 WHERE x.since <= ? ORDER BY x.id LIMIT 2000`, [tn.id, cutoff]);
+    for (const r of tasks) {
+      const task = taskOf(r);
+      await st.send('task_hold', { tenantId: tn.id, userIds: await notify.recipients('manager', { workRequest: wrOf(r), task }),
+        eventCode: 'TASK.HOLD_CHECK', entityType: 'task', entityId: r.id, version: today, workRequest: wrOf(r), task,
+        linkPath: `/tasks/${r.id}`, title: `${r.task_no} ${r.title} ${what(r)}` });
+    }
+    const wrs = await select(`SELECT * FROM (SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title,
+                                     ${since('work_request', 'wr.id')} AS since, ${ext('work_request', 'wr.id')} AS ext
+                                FROM work_requests wr WHERE wr.tenant_id = ? AND wr.status = 'ON_HOLD' AND wr.deleted_at IS NULL) x
+                               WHERE x.since <= ? ORDER BY x.wr_id LIMIT 1000`, [tn.id, cutoff]);
+    for (const r of wrs) {
+      await st.send('project_hold', { tenantId: tn.id, userIds: await notify.recipients('manager', { workRequest: wrOf(r) }),
+        eventCode: 'WORK_REQUEST.HOLD_CHECK', entityType: 'work_request', entityId: r.wr_id, version: today, workRequest: wrOf(r),
+        linkPath: `/work-requests/${r.wr_id}`, title: `Project ${r.request_no} ${r.title} ${what(r)}` });
+    }
+  }
+  return st.result({ today });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck };

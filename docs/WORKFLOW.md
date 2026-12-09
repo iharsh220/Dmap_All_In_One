@@ -1,5 +1,7 @@
 # Workflow and state machine
 
+> **Item 45 (v0.37.0) hold with limits:** work request `hold` (MANAGER_ACCEPTED / IN_PROGRESS → ON_HOLD, reason, holds every open task, ids kept in the log metadata `held_task_ids`), `resume` (→ status_before_hold, resumes only those tasks), `keep_hold` (ON_HOLD → ON_HOLD, reason, max `workflow.hold_max_extensions` = 3 per item, counted from status_history), `cancel` from ON_HOLD. Task: `hold` also from MANAGER_REVIEW / PMT_REVIEW / CHANGES_REQUESTED, `keep_hold`; `resume` refused while the project is on hold. Permission `task.hold`.
+
 PMT → Manager → Artist → Manager → PMT, repeated until final approval. The allowed moves are **data** (`workflow_states`, `workflow_transitions`, seeder 004). The API refuses anything not listed and logs `SECURITY.INVALID_TRANSITION`.
 
 ## 1. Identity model: one task, many revisions, many submissions

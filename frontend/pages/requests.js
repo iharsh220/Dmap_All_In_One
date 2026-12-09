@@ -5,12 +5,13 @@ import { href, query, setQuery } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
+import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
 export const requestColumns = () => [
-  { label: 'Request', cell: (r) => h('div', h('span.cell-title', r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`)) },
+  { label: 'Request', cell: (r) => h('div', h('span.cell-title', r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`), nextStep('work_request', r)) },
   { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', r.status, r.status_label), turnPill(r.my_turn)) },
   { label: 'Requested by', cls: 'nowrap', cell: (r) => h('div', h('div', r.requester_name || '—'), h('span.cell-sub', r.handling_division || '')) },
   { label: 'Priority', cell: (r) => prio(r.priority) },
@@ -24,6 +25,7 @@ export const requestCard = (r) => {
     title: r.title,
     sub: `${r.request_no || '—'} · ${r.requester_name || ''}`,
     badges: [statusBadge('work_request', r.status, r.status_label), turnPill(r.my_turn)],
+    note: nextStep('work_request', r),
     meta: [prio(r.priority), d ? h('span', { class: d.cls }, icon('calendar', 'small-ico'), ' ', d.text) : null, r.request_type ? h('span', r.request_type) : null],
   };
 };

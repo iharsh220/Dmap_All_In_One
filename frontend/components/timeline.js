@@ -9,7 +9,7 @@ const VERB = {
   create_unassigned: 'Created', create_assign: 'Created and assigned', assign: 'Assigned', reassign: 'Artist changed', artist_accept: 'Accepted',
   artist_decline: 'Declined', auto_start: 'Started automatically', submit: 'Submitted', manager_approve: 'Approved', manager_reject: 'Sent back for rework',
   pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked', post_completion_change: 'Change requested', accept_change: 'Change accepted',
-  assign_change: 'Change assigned', withdraw_change: 'Change taken back', hold: 'Put on hold', resume: 'Resumed',
+  assign_change: 'Change assigned', withdraw_change: 'Change taken back', hold: 'Put on hold', resume: 'Resumed', keep_hold: 'Kept on hold',
   delegate: 'Given to another team', give_back: 'Given back to the project team',
 };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };

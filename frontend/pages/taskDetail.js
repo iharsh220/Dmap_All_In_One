@@ -127,5 +127,6 @@ function datesCard(d, status) {
     h('div.dt-grid',
       h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), cell('Deadline', p.deadline)),
       h('div.dt-col', h('div.label', 'Actual'), cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
-        cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true)))));
+        cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true))),
+    d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
 }

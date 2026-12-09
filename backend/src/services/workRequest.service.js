@@ -154,6 +154,50 @@ async function cascadeCancelTasks(t, user, wr, reason) {
   return tasks.length;
 }
 
+// ---- item 45: hold with limits ------------------------------------------------------------
+// statuses a task can be held from (a project hold stops every open task)
+const HOLDABLE = ['UNASSIGNED', 'ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REVIEW', 'MANAGER_REWORK', 'PMT_REVIEW', 'CHANGES_REQUESTED', 'CHANGE_ACCEPTED'];
+const ids2sql = (ids) => ids.map(() => '?').join(',');
+
+// "Keep on hold" at most workflow.hold_max_extensions times per item (counted from the log)
+async function keepHold(t, entityType, row) {
+  const settings = require('./settings.service');
+  const max = Number(await settings.get(row.tenant_id, 'workflow.hold_max_extensions', 3));
+  const [{ n }] = await select("SELECT COUNT(*) AS n FROM status_history WHERE entity_type = ? AND entity_id = ? AND transition_code = 'keep_hold'",
+    [entityType, row.id], t);
+  if (Number(n) >= max) throw E.unprocessable(`Kept on hold ${max} times already: resume or cancel it`, 'HOLD_LIMIT');
+  return { extension: Number(n) + 1, of: max };
+}
+
+// project hold: every open task goes on hold too (system step, own log row each); the ids are kept in the project's log
+async function cascadeHold(t, user, wr, reason) {
+  const tasks = await select(`SELECT * FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL AND status IN (${ids2sql(HOLDABLE)}) FOR UPDATE`,
+    [wr.id, ...HOLDABLE], t);
+  for (const task of tasks) {
+    await wf.apply(t, { user, system: true, entityType: 'task', row: task, code: 'hold', reason, workRequest: wr,
+      entityLabel: `${task.task_no} ${task.title}`, divisionId: task.handling_division_id,
+      handler: async () => ({ patch: { status_before_hold: task.status }, metadata: { cascade: 'work_request_held' } }) });
+  }
+  return tasks.map((x) => Number(x.id));
+}
+
+// project resume: only the tasks the project hold stopped come back (a task held on its own stays held)
+async function cascadeResume(t, user, wr) {
+  const last = await one(`SELECT JSON_EXTRACT(metadata, '$.held_task_ids') AS ids FROM status_history
+                           WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'hold' ORDER BY id DESC LIMIT 1`, [wr.id], t);
+  let ids = last ? last.ids : null;
+  if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch (_) { ids = null; } }
+  if (!Array.isArray(ids) || !ids.length) return 0;
+  const tasks = await select(`SELECT * FROM tasks WHERE id IN (${ids2sql(ids)}) AND work_request_id = ? AND status = 'ON_HOLD' AND deleted_at IS NULL FOR UPDATE`,
+    [...ids, wr.id], t);
+  for (const task of tasks) {
+    await wf.apply(t, { user, system: true, entityType: 'task', row: task, code: 'resume', to: (row) => row.status_before_hold, workRequest: wr,
+      entityLabel: `${task.task_no} ${task.title}`, divisionId: task.handling_division_id,
+      handler: async () => ({ patch: { status_before_hold: null }, metadata: { cascade: 'work_request_resumed' } }) });
+  }
+  return tasks.length;
+}
+
 async function transition(user, id, code, body = {}) {
   return tx(async (t) => {
     const wr = await lock(t, user, id);
@@ -180,9 +224,16 @@ async function transition(user, id, code, body = {}) {
         const n = await cascadeCancelTasks(t, user, wr, reason);
         return { patch: { cancelled_at: new Date(), cancel_reason: reason }, metadata: { tasks_cancelled: n } };
       },
+      hold: async () => {
+        const ids = await cascadeHold(t, user, wr, reason);
+        return { patch: { status_before_hold: wr.status }, metadata: { held_task_ids: ids, tasks_held: ids.length } };
+      },
+      resume: async () => ({ patch: { status_before_hold: null }, metadata: { tasks_resumed: await cascadeResume(t, user, wr) } }),
+      keep_hold: async () => ({ metadata: await keepHold(t, 'work_request', wr) }),
     };
     if (!handlers[code]) throw E.unprocessable(`Unknown action "${code}"`, 'INVALID_TRANSITION');
     return wf.apply(t, { user, entityType: 'work_request', row: wr, code, rowVersion: body.rowVersion, reason,
+      to: code === 'resume' ? (row) => row.status_before_hold : undefined,
       scopeRecord: scopeOf(wr), workRequest: wr, entityLabel: label(wr), divisionId: wr.handling_division_id,
       handler: handlers[code] });
   });
@@ -426,4 +477,4 @@ async function activity(user, id, q = {}) {
   return { items, total: items.length };
 }
 
-module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity };
+module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
