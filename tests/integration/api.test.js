@@ -207,13 +207,13 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('manager accepts -> MANAGER_ACCEPTED', r.status === 200 && r.body.to === 'MANAGER_ACCEPTED' && r.body.rowVersion === 2, r.body);
 
     console.log('\n-- tasks');
-    r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Banner 1080x1080', taskTypeId: tt.id, assigneeUserId: U.art, deadline: FAR } });
+    r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Banner 1080x1080', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art, deadline: FAR } });
     ok('task created + assigned -> ASSIGNED', r.status === 201 && r.body.status === 'ASSIGNED', r.body);
     const task = r.body;
     let [w] = await q('SELECT status FROM work_requests WHERE id = ?', [wr.id]);
     ok('request moved to IN_PROGRESS by system', w.status === 'IN_PROGRESS', w);
 
-    r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Spare task', taskTypeId: tt.id } });
+    r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Spare task', taskTypeId: tt.id, complexity: 'medium' } });
     const t2 = r.body;
     ok('unassigned task -> UNASSIGNED', r.status === 201 && t2.status === 'UNASSIGNED', r.body);
     r = await call('POST', `/tasks/${t2.id}/transitions/hold`, { token: T.mgr, body: { rowVersion: 1 } });
@@ -659,7 +659,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Handover test' } });
     const hwr = r.body;
     await call('POST', `/work-requests/${hwr.id}/transitions/accept`, { token: T.mgr, body: { rowVersion: 1 } });
-    r = await call('POST', `/work-requests/${hwr.id}/tasks`, { token: T.mgr, body: { title: 'Handover task', taskTypeId: tt.id, assigneeUserId: U.art } });
+    r = await call('POST', `/work-requests/${hwr.id}/tasks`, { token: T.mgr, body: { title: 'Handover task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art } });
     const htk = r.body;
     r = await call('POST', '/admin/handovers', { token: T.admin, body: { fromUserId: U.mgr, toUserId: U.art, scopeId: handling, reason: 'x' } });
     ok('successor without a manager role -> 422', r.status === 422 && r.body.error.code === 'SUCCESSOR_NO_ACCESS', r.body);
@@ -846,7 +846,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', '/work-requests', { token: T.pmt2, body: { ...wrBody, title: 'Auto start test' } });
     const awr = r.body;
     await call('POST', `/work-requests/${awr.id}/transitions/accept`, { token: tM2, body: { rowVersion: 1 } });
-    r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, assigneeUserId: U.art3, startDate: '2026-01-05' } });
+    r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, startDate: '2026-01-05' } });
     const atk = r.body;
     r = await call('POST', `/tasks/${atk.id}/transitions/artist_accept`, { token: T.art3, body: { rowVersion: 1 } });
     ok('setup: task ARTIST_ACCEPTED with start date in the past', r.status === 200 && r.body.to === 'ARTIST_ACCEPTED', r.body);
@@ -1504,7 +1504,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', `/work-requests/${pw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
     r = await call('GET', '/work-requests', { token: T.pm });
     ok('accepted request (tasks still to make) stays "my turn" for the manager', find(r, pw.id).my_turn === true, find(r, pw.id));
-    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Pin task', taskTypeId: tt.id, assigneeUserId: PA } });
+    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Pin task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
     const pt = r.body;
     r = await call('GET', '/tasks', { token: T.pa });
     ok('artist list: newly assigned task on top and waiting for them', r.status === 200 && r.body.items[0].id === pt.id && r.body.items[0].my_turn === true, r.body.items && r.body.items[0]);
@@ -1593,7 +1593,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('first /me/updates (no afterId): summary + latestId, no items (old news never pops up)', r.status === 200 && first.summary && first.summary.myTurn
       && first.latestId > 0 && Array.isArray(first.items) && first.items.length === 0, first);
     await root.query('UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE WHERE user_id = ? AND revoked_at IS NULL', [PA]);
-    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Live popup task', taskTypeId: tt.id, assigneeUserId: PA } });
+    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Live popup task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
     ok('manager gives the artist a second task', r.status === 201 || r.status === 200, r.body);
     r = await call('GET', `/me/updates?afterId=${first.latestId}`, { token: T.pa });
     ok('/me/updates?afterId -> only the new in-app notification (newest first) + fresh counts', r.status === 200 && r.body.items.length >= 1
@@ -1637,7 +1637,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const tw = x.body;
       x = await call('POST', `/work-requests/${tw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       ok('setup: manager accepts', x.status === 200, x.body);
-      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, assigneeUserId: PA, deadline: FAR } });
+      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const tk = x.body; let tv = 1;
       ok('setup: task created', x.status === 201 && tk.id, x.body);
       const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
@@ -1694,7 +1694,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Move test' } });
       const mw = x.body;
       await call('POST', `/work-requests/${mw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${mw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${mw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
       const mt = x.body; let mv = 1;
       ok('setup: task for the move test', x.status === 201 && mt.id, x.body);
       const ma = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${mt.id}/transitions/${code}`, { token: tok, body: { rowVersion: mv, ...b } }); if (res.status === 200) mv = res.body.rowVersion; return res; };
@@ -1723,7 +1723,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Output pick test' } });
       const ow = x.body;
       await call('POST', `/work-requests/${ow.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Web page', taskTypeId: tt.id, assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Web page', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
       const ot = x.body; let ov = 1;
       const oa = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${ot.id}/transitions/${code}`, { token: tok, body: { rowVersion: ov, ...b } }); if (res.status === 200) ov = res.body.rowVersion; return res; };
       await oa(T.pa, 'artist_accept'); await oa(T.pa, 'start');
@@ -1764,7 +1764,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const bw = x.body;
       await call('POST', `/work-requests/${bw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       const mkDone = async (title, link) => { // a task waiting for the manager, with a link and a note
-        const r0 = await call('POST', `/work-requests/${bw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, assigneeUserId: PA } });
+        const r0 = await call('POST', `/work-requests/${bw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
         let v = 1; const go = async (code, b = {}) => { const r = await call('POST', `/tasks/${r0.body.id}/transitions/${code}`, { token: T.pa, body: { rowVersion: v, ...b } }); if (r.status === 200) v = r.body.rowVersion; return r; };
         await go('artist_accept'); await go('start'); if (link) await go('submit', { comment: `${title} note`, link });
         return { id: r0.body.id, v };
@@ -1805,7 +1805,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Fields test' } });
       const fw = x.body;
       await call('POST', `/work-requests/${fw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet A5', taskTypeId: tt.id, assigneeUserId: PA, deadline: dl } });
+      x = await call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet A5', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: dl } });
       const ft = x.body; let fv = 1;
       const fa = async (code, b = {}) => { const res = await call('POST', `/tasks/${ft.id}/transitions/${code}`, { token: T.pa, body: { rowVersion: fv, ...b } }); if (res.status === 200) fv = res.body.rowVersion; return res; };
       x = await fa('artist_accept', { startDate: '2020-01-06' });
@@ -1856,7 +1856,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 30: open after the deadline -> overdue days counted', od.body.dates.overdue_days > 300, od.body.dates);
       await root.query("UPDATE tasks SET deadline = ? WHERE id = ?", [dl, ft.id]);
       // item 31: end date never before start date, deadline never in the past
-      const mk2 = (b) => call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Date rule', taskTypeId: tt.id, ...b } });
+      const mk2 = (b) => call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Date rule', taskTypeId: tt.id, complexity: 'medium', ...b } });
       x = await mk2({ deadline: '2020-01-01' });
       ok('item 31: task deadline in the past -> 400', x.status === 400 && /past/.test(JSON.stringify(x.body)), x.body);
       x = await mk2({ deadline: dl, startDate: dl, endDate: sd < dl ? sd : '2020-01-01' });
@@ -1877,7 +1877,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Delegation test' } });
       const dw = x.body;
       await call('POST', `/work-requests/${dw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Web banner', taskTypeId: tt.id } });
+      x = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Web banner', taskTypeId: tt.id, complexity: 'medium' } });
       const dt = x.body; let dv = 1;
       const da = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${dt.id}/transitions/${code}`, { token: tok, body: { rowVersion: dv, ...b } }); if (res.status === 200) dv = res.body.rowVersion; return res; };
       x = await call('GET', `/work-requests/${dw.id}/task-managers`, { token: T.pm });
@@ -1954,7 +1954,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await call('POST', `/work-requests/${aw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       await root.query('UPDATE work_requests SET due_date = ? WHERE id = ?', [today, aw.id]);
       const mkTask = async (title) => {
-        const res = await call('POST', `/work-requests/${aw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, assigneeUserId: PA, deadline: FAR } });
+        const res = await call('POST', `/work-requests/${aw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
         const tk = res.body; let v = 1;
         tk.go = async (tok, code, b = {}) => { const r2 = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: v, ...b } }); if (r2.status === 200) v = r2.body.rowVersion; return r2; };
         return tk;
@@ -2035,7 +2035,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const wa = async (code, b = {}, tok = T.pm) => { const r2 = await call('POST', `/work-requests/${hw.id}/transitions/${code}`, { token: tok, body: { rowVersion: wv, ...b } }); if (r2.status === 200) wv = r2.body.rowVersion; return r2; };
       await wa('accept');
       const mkT = async (title) => {
-        const res = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, assigneeUserId: PA, deadline: FAR } });
+        const res = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
         const tk = res.body;
         tk.go = async (tok, code, b = {}) => { const [[r0]] = await root.query('SELECT row_version FROM tasks WHERE id = ?', [tk.id]);
           return call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: r0.row_version, ...b } }); };
@@ -2055,7 +2055,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && s1[0].status === 'ON_HOLD' && s1[0].b === 'IN_PROGRESS' && s1[1].status === 'ON_HOLD' && s1[1].b === 'MANAGER_REVIEW', { b: x.body, s1 });
       x = await h1.go(T.pm, 'resume');
       ok('a task cannot be resumed while its project is on hold', x.status === 422 && /project is on hold/.test(x.body.error.message), x.body);
-      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title: 'New while held', taskTypeId: tt.id } });
+      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title: 'New while held', taskTypeId: tt.id, complexity: 'medium' } });
       ok('no new task while the project is on hold', x.status === 422, x.body);
       // keep on hold: 3 times, then refused
       const kh = [];
@@ -2192,14 +2192,45 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('log: every forgot-password request (known or not)', fr.n >= 2, fr);
     }
 
+    console.log('\n-- asset complexity (item 46)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Complexity test' } });
+      const cw = x.body;
+      await call('POST', `/work-requests/${cw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'No level', taskTypeId: tt.id, assigneeUserId: PA } });
+      ok('create without complexity -> 400', x.status === 400 && /complexity/.test(JSON.stringify(x.body)), x.body);
+      x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'Bad level', taskTypeId: tt.id, complexity: 'extreme' } });
+      ok('create with an unknown level -> 400', x.status === 400, x.body);
+      x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'Hero video', taskTypeId: tt.id, complexity: 'High', assigneeUserId: PA } });
+      const ct = x.body;
+      let g = await call('GET', `/tasks/${ct.id}`, { token: T.pmt });
+      ok('create with "High" -> stored as high, PMT sees it on the task', x.status === 201 && g.body.complexity === 'high', g.body.complexity);
+      const ls = await call('GET', `/tasks?limit=100`, { token: T.pm });
+      const wd = await call('GET', `/work-requests/${cw.id}`, { token: T.pm });
+      ok('complexity in the task list and on the project tasks', (ls.body.items.find((i) => i.id === ct.id) || {}).complexity === 'high'
+        && ((wd.body.tasks || []).find((i) => i.id === ct.id) || {}).complexity === 'high', null);
+      x = await call('PUT', `/tasks/${ct.id}/complexity`, { token: T.pa, body: { complexity: 'low' } });
+      ok('artist cannot change complexity (403)', x.status === 403, x.status);
+      x = await call('PUT', `/tasks/${ct.id}/complexity`, { token: T.pmt, body: { complexity: 'low' } });
+      ok('PMT cannot change complexity (403)', x.status === 403, x.status);
+      x = await call('PUT', `/tasks/${ct.id}/complexity`, { token: T.pm, body: { complexity: 'ultra', reason: 'Needs 3D' } });
+      g = await call('GET', `/tasks/${ct.id}`, { token: T.pm });
+      ok('manager changes to ultra', x.status === 200 && x.body.changed === true && g.body.complexity === 'ultra', x.body);
+      const [al] = await q("SELECT before_data, after_data, reason FROM audit_logs WHERE event_code = 'TASK.COMPLEXITY_CHANGED' AND task_id = ?", [ct.id]);
+      const bd = typeof al.before_data === 'string' ? JSON.parse(al.before_data) : al.before_data; const ad = typeof al.after_data === 'string' ? JSON.parse(al.after_data) : al.after_data;
+      ok('change logged with before / after / reason', bd.complexity === 'high' && ad.complexity === 'ultra' && al.reason === 'Needs 3D', al);
+      await call('DELETE', `/tasks/${ct.id}`, { token: T.pm, body: { reason: 'Test data' } });
+      await call('DELETE', `/work-requests/${cw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
     console.log('\n-- raw file on request (item 49)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Raw file test' } });
       const rw = x.body;
       await call('POST', `/work-requests/${rw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
       const rt = x.body; let rv = 1;
-      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
       const r2 = x.body; let v2 = 1;
       const ra = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${rt.id}/transitions/${code}`, { token: tok, body: { rowVersion: rv, ...b } }); if (res.status === 200) rv = res.body.rowVersion; return res; };
       await ra(T.pa, 'artist_accept'); await ra(T.pa, 'start'); await ra(T.pa, 'submit', { comment: 'Final', link: 'https://example.com/poster' });

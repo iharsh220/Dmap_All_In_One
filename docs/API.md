@@ -68,6 +68,7 @@ Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = i
 | GET | /work-requests/:id/task-managers | item 26: managers of other divisions of the same department who may take a task `{ items: [{ id, name, role_code, division_id, division, open_tasks, on_leave }] }`. Needs task.assign on the project |
 | GET | /work-requests/:id/activity | item 32: every update of the project + its tasks, newest first `{ total, items: [{ entity_type, entity_id, task_no, task_title, from_status, to_status, transition_code, actor_user_id, actor_name, actor_role_code, reason, given_to, delegated_to, current_revision_no, occurred_at }] }` (`?limit=` up to 300, default 100). PMT: no `submit` / `manager_reject` rows, artist actors shown as Creative team |
 | POST | /tasks/:id/transitions/delegate | `{ rowVersion, managerUserId, divisionId?, reason? }` give the task to that manager (task manager). See DELEGATION.md |
+| PUT | /tasks/:id/complexity | `{ complexity: low\|medium\|high\|ultra, reason? }` manager changes the asset complexity (item 46, logged) |
 | POST | /tasks/:id/raw-file/answer | `{ want: true \| false }` requester answers "Do you want the raw file?" (item 49) |
 | POST | /tasks/:id/raw-file/share | `{ fileIds?, link?, note? }` artist who did the work or a manager sends the raw file (files = uploads with `purpose: raw_file`) |
 | POST | /tasks/:id/transitions/give_back | `{ rowVersion, reason? }` back to the project team |

@@ -1,10 +1,10 @@
 // One task: whose turn + one-tap actions, deliveries (R1.S1, R1.S2 …) with the
 // review decisions under each, files, comments and the timeline.
 import { h, icon } from '../assets/js/core/dom.js';
-import { get, download } from '../assets/js/core/api.js';
+import { get, put, download } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
-import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError } from '../assets/js/core/ui.js';
+import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
@@ -12,6 +12,7 @@ import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { rawFileCard } from '../components/rawFile.js';
+import { complexityBadge, complexityPicker } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
@@ -30,6 +31,9 @@ export default async function taskDetail({ el, params, title }) {
       h('h1', t.title),
       h('div.row', statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version R${t.current_revision_no}`),
         t.kind === 'change' ? h('span.badge.plain.b-change', `Change ${t.current_revision_no - 1}`) : null,
+        complexityBadge(t.complexity, { withLabel: true }) || (kind() !== 'pmt' ? h('span.cx.cx-none', 'Complexity: not set') : null),
+        can('task.create') && kind() !== 'pmt' && !t.view_only && !['CANCELLED'].includes(t.status)
+          ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => editComplexity(t) }, 'Change') : null,
         due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     pinButton('tasks', t, null)));
 
@@ -132,4 +136,16 @@ function datesCard(d, status) {
       h('div.dt-col', h('div.label', 'Actual'), cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
         cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true))),
     d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
+}
+
+// item 46: a manager changes the complexity (reason optional, logged)
+function editComplexity(t) {
+  const cx = complexityPicker({ value: t.complexity });
+  const reason = h('input.input', { maxlength: '200', placeholder: 'Why? (optional)' });
+  modal({ title: `Complexity · ${t.task_no}`, body: h('div.stack', cx.el, field('Reason', reason)),
+    actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: async () => {
+      if (!cx.value()) { toast('Choose a level', 'err'); return false; }
+      try { await put(`/tasks/${t.id}/complexity`, { complexity: cx.value(), reason: reason.value.trim() || undefined }); } catch (e) { toastError(e); return false; }
+      toast('Complexity saved'); refreshPage(); return true;
+    } }] });
 }

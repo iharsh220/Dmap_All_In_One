@@ -234,6 +234,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   current_submission_id   BIGINT UNSIGNED NULL COMMENT 'Only this submission may be reviewed (stale-submission guard)',
   responsible_manager_id  INT UNSIGNED NULL COMMENT 'Operational responsibility; changes by reassignment/handover',
   quantity                INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Legacy task_count',
+  complexity              ENUM('low','medium','high','ultra') NULL COMMENT 'Item 46: picked by the manager on create (required for new tasks); NULL = older task',
   link                    VARCHAR(500) NULL,
   notify_team             TINYINT(1)   NOT NULL DEFAULT 0 COMMENT 'Legacy intimate_team',
   deadline                DATE         NULL,

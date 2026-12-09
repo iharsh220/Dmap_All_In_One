@@ -379,7 +379,7 @@ async function get(user, id) {
   if (!wr) throw E.notFound('Work request');
   const g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), { resourceType: 'work_request', resourceId: wr.id });
   const [tasks, managers, history, [names], pinned] = await Promise.all([
-    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, au.name AS assignee_name,
+    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity, au.name AS assignee_name,
                    IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
                    (t.handling_division_id <> ?) AS delegated

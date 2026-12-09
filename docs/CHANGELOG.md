@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.0 (2026-12-09): asset complexity (item 46)
+- **Add task** asks for **Complexity: Low / Medium / High / Ultra** (required, 4 buttons with a short hint). The API refuses a new task without it.
+- Shown as a coloured pill on the task page header, the project's task rows and the Tasks list (table column + card). Older tasks show "Complexity: not set" to the creative team.
+- A manager can **Change** it on the task page (optional reason). Logged as TASK.COMPLEXITY_CHANGED with before / after / reason. Artists and PMTs cannot change it.
+- API: `POST /work-requests/:id/tasks` needs `complexity`; `PUT /tasks/:id/complexity {complexity, reason?}`; task list / detail / project tasks return `complexity`.
+- DB: `tasks.complexity` ENUM (NULL for older tasks). **Live: run `database/patches/2026-12-09_task_complexity.sql`.**
+- Reports: complexity will be a column / filter in the TAT report (proposed, waiting for the user's yes).
+- Tests: API 753/753, DB 52/52.
+
 ## 0.41.0 (2026-12-09): raw file on request (item 49)
 - **Approve window** (single and "Approve & send"): new tick **Raw file available**. When ticked, the requester (PMT) is asked "Do you want the raw file?" (task page card + email "D-Map Raw File").
 - **PMT**: Yes / No on the task page. A "No" can become a "Yes" later, even after the task is completed. Colleague PMTs (not handed over) and the creative team cannot answer.

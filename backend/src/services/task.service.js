@@ -22,6 +22,24 @@ const label = (task) => `${task.task_no} ${task.title}`.slice(0, 255);
 // holds / resumes it; the project's managers may still view, approve, cancel and take it back
 const TASK_SIDE_ONLY = new Set(['assign', 'reassign', 'assign_change', 'accept_change', 'hold', 'resume', 'keep_hold']);
 
+// item 46 (user 2026-12-09): asset complexity, picked on create, a manager may change it (logged)
+const COMPLEXITY = ['low', 'medium', 'high', 'ultra'];
+async function setComplexity(user, id, body = {}) {
+  const c = String(body.complexity || '').toLowerCase();
+  if (!COMPLEXITY.includes(c)) throw E.badRequest('Please check the form', ['complexity: low, medium, high or ultra']);
+  return tx(async (t) => {
+    const task = await lockTask(t, user, id);
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
+    const g = await rbac.authorize(user, 'task.create', wrs.taskScope(wr, task), { t, resourceType: 'task', resourceId: task.id });
+    if (task.complexity === c) return { id: task.id, complexity: c, rowVersion: task.row_version, changed: false };
+    await exec('UPDATE tasks SET complexity = ?, row_version = row_version + 1, updated_by = ? WHERE id = ?', [c, user.id, task.id], t);
+    await audit.logEvent('TASK.COMPLEXITY_CHANGED', { action: 'update', actorUserId: user.id, roleCode: g.role_code, entityType: 'task', entityId: task.id,
+      entityPublicId: task.public_id, entityLabel: task.task_no, workRequestId: wr.id, taskId: task.id, divisionId: task.handling_division_id,
+      reason: body.reason ? String(body.reason).slice(0, 500) : null, before: { complexity: task.complexity }, after: { complexity: c } }, t);
+    return { id: task.id, complexity: c, rowVersion: Number(task.row_version) + 1, changed: true };
+  });
+}
+
 async function lockTask(t, user, id) {
   const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ?
                             AND deleted_at IS NULL FOR UPDATE`, [id, user.tenantId], t);
@@ -163,6 +181,7 @@ async function create(user, wrId, b) {
   const errors = [];
   if (!String(b.title || '').trim()) errors.push('title is required');
   if (!Number(b.taskTypeId)) errors.push('taskTypeId is required');
+  if (!COMPLEXITY.includes(String(b.complexity || '').toLowerCase())) errors.push('complexity is required: low, medium, high or ultra'); // item 46
   for (const k of ['deadline', 'startDate', 'endDate']) if (b[k] && !DATE.test(b[k])) errors.push(`${k} must be YYYY-MM-DD`);
   if (!errors.length) dateRules(b, errors);
   if (errors.length) throw E.badRequest('Invalid task', errors);
@@ -183,7 +202,7 @@ async function create(user, wrId, b) {
       tenant_id: user.tenantId, public_id: crypto.randomUUID(), task_no: taskNo, work_request_id: wr.id,
       handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId),
       title: String(b.title).trim().slice(0, 255), description: b.description || null, status: tr.to_state,
-      current_revision_no: 1, responsible_manager_id: user.id, quantity: Number(b.quantity) || 0, link: b.link || null,
+      current_revision_no: 1, responsible_manager_id: user.id, quantity: Number(b.quantity) || 0, complexity: String(b.complexity).toLowerCase(), link: b.link || null,
       notify_team: b.notifyTeam ? 1 : 0, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
@@ -200,7 +219,7 @@ async function create(user, wrId, b) {
 
     await wf.record(t, { user, tr, grant, entityType: 'task', entityId: id, entityPublicId: row.public_id, entityLabel: label(task),
       from: null, version: 1, workRequest: wr, task, divisionId: wr.handling_division_id,
-      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, assignee_user_id: b.assigneeUserId || null } });
+      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, complexity: row.complexity, assignee_user_id: b.assigneeUserId || null } });
     await wrs.systemSync(t, user, wr.id);
     return { id, publicId: row.public_id, taskNo, status: tr.to_state, rowVersion: 1, revisionNo: 1 };
   });
@@ -498,7 +517,7 @@ async function list(user, q = {}) {
   const order = q.sort === 'newest' ? 't.id DESC'
     : "pinned DESC, my_turn DESC, t.status NOT IN ('COMPLETED','CANCELLED') DESC, t.updated_at DESC, t.id DESC";
   const rows = await select(
-    `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version,
+    `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity,
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
             ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change
        FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
@@ -719,4 +738,4 @@ async function forwardMany(user, wrId, body = {}) {
   return { workRequestId: wr.id, done, failed };
 }
 
-module.exports = { remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };
+module.exports = { COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };

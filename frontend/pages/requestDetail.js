@@ -11,6 +11,7 @@ import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { timeline, activityFeed } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
+import { complexityPicker, complexityBadge } from '../components/complexity.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -222,6 +223,7 @@ function taskRow(t, changes, act, pmt, reload) {
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
       t.delegated ? h('span.dlg-tag', { title: 'Given to another team' }, icon('users'), ` ${t.handling_division || 'Other team'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
+      complexityBadge(t.complexity),
       t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Not assigned'),
       t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline)) : null,
       state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
@@ -304,16 +306,19 @@ async function newTask(wr, done) {
   const typeSel = h('select.select', h('option', { value: '' }, 'Choose…'), types.map((t) => h('option', { value: String(t.id) }, t.name)));
   const dl = h('input.input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
   const qty = h('input.input', { type: 'number', min: '1', value: '1' });
+  const cx = complexityPicker(); // item 46: required
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'Instructions for the artist (optional)' });
   const people = await get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }));
   const who = h('select.select', h('option', { value: '' }, 'Assign later'),
     people.items.map((p) => h('option', { value: String(p.id) }, `${p.name} · ${p.open_tasks} open`)));
   modal({ title: 'Add task', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), field('Task type', typeSel, { required: true }), field('Artist', who),
+      h('div.span-2', field('Complexity', cx.el, { required: true })),
       field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),
     actions: [{ label: 'Cancel' }, { label: 'Create task', kind: 'primary', onClick: async () => {
       if (!titleIn.value.trim() || !typeSel.value) { toast('Title and task type are needed', 'err'); return false; }
-      const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), taskTypeId: Number(typeSel.value),
+      if (!cx.value()) { toast('Choose the complexity: Low, Medium, High or Ultra', 'err'); return false; }
+      const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), taskTypeId: Number(typeSel.value), complexity: cx.value(),
         assigneeUserId: Number(who.value) || undefined, deadline: dl.value || undefined, quantity: Number(qty.value) || undefined,
         description: desc.value.trim() || undefined });
       toast(`Task ${res.taskNo || ''} created${who.value ? ' and assigned' : ''}`);

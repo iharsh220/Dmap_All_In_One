@@ -7,12 +7,14 @@ import { session, can, isArtist, kind } from '../assets/js/core/session.js';
 import { dueInfo, ago, debounce } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
 import { nextStep } from '../components/nextStep.js';
+import { complexityBadge } from '../components/complexity.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 
 export const taskColumns = () => [
   { label: 'Task', cell: (t) => h('div', h('span.cell-title', kindMark(t), t.title), h('span.cell-sub', `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`), nextStep('task', t)) },
   { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)) },
+  { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
   { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Not assigned')) },
   { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
@@ -24,7 +26,7 @@ export const taskCard = (t) => {
   return {
     title: [kindMark(t), t.title],
     sub: `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`,
-    badges: [statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)],
+    badges: [statusBadge('task', t.status, t.status_label), turnPill(t.my_turn), complexityBadge(t.complexity)],
     meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : null],
     note: nextStep('task', t),
   };
