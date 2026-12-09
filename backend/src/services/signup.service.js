@@ -109,7 +109,8 @@ async function options() {
   const [departments, divisions, designations, locations] = await Promise.all([
     select("SELECT id, name FROM departments WHERE tenant_id = ? AND status = 'active' ORDER BY sort_order, name", [tenantId]),
     select("SELECT id, department_id, name FROM divisions WHERE tenant_id = ? AND status = 'active' ORDER BY name", [tenantId]),
-    select(`SELECT d.id, d.name, dd.department_id FROM designations d JOIN designation_departments dd ON dd.designation_id = d.id
+    // department_id null = designation not linked to any department (shown for departments without links)
+    select(`SELECT d.id, d.name, dd.department_id FROM designations d LEFT JOIN designation_departments dd ON dd.designation_id = d.id
              WHERE d.tenant_id = ? AND d.status = 'active' ORDER BY d.name`, [tenantId]),
     select("SELECT id, name FROM locations WHERE tenant_id = ? AND status = 'active' ORDER BY name", [tenantId]),
   ]);
@@ -145,14 +146,18 @@ async function complete(body = {}) {
     const dep = await one("SELECT id FROM departments WHERE id = ? AND tenant_id = ? AND status = 'active'", [departmentId, tenantId], t);
     const divs = await select(`SELECT id, name FROM divisions WHERE id IN (${divisionIds.map(() => '?').join(',')}) AND tenant_id = ? AND department_id = ? AND status = 'active'`,
       [...divisionIds, tenantId, departmentId], t);
-    const des = await one(`SELECT d.id FROM designations d JOIN designation_departments dd ON dd.designation_id = d.id AND dd.department_id = ?
-                            WHERE d.id = ? AND d.tenant_id = ? AND d.status = 'active'`, [departmentId, designationId, tenantId], t);
+    // designation must be linked to the department; a department with no links at all accepts any active designation
+    const des = await one(`SELECT d.id FROM designations d
+                            WHERE d.id = ? AND d.tenant_id = ? AND d.status = 'active'
+                              AND (EXISTS (SELECT 1 FROM designation_departments dd WHERE dd.designation_id = d.id AND dd.department_id = ?)
+                                   OR NOT EXISTS (SELECT 1 FROM designation_departments dd WHERE dd.department_id = ?))`,
+    [designationId, tenantId, departmentId, departmentId], t);
     const loc = await one("SELECT id FROM locations WHERE id = ? AND tenant_id = ? AND status = 'active'", [locationId, tenantId], t);
     const bad = [!dep && 'department', divs.length !== divisionIds.length && 'division (must belong to the department)', !des && 'designation (must belong to the department)', !loc && 'location'].filter(Boolean);
     if (bad.length) throw E.badRequest('Please check the form', bad.map((b) => `unknown ${b}`));
     // role from the designation (legacy designation_job_roles)
     const jr = await one(`SELECT jr.id, jr.title, jr.default_role_code FROM designation_job_roles djr JOIN job_roles jr ON jr.id = djr.job_role_id AND jr.status = 'active'
-                           WHERE djr.designation_id = ? AND djr.department_id = ? ORDER BY jr.id LIMIT 1`, [designationId, departmentId], t);
+                           WHERE djr.designation_id = ? ORDER BY djr.department_id = ? DESC, jr.id LIMIT 1`, [designationId, departmentId], t);
     const now = new Date();
     const expiryDays = Number(await require('./settings.service').get(tenantId, 'auth.password_expiry_days', 90));
     await exec(`UPDATE users SET name = ?, phone = ?, department_id = ?, designation_id = ?, job_role_id = ?, location_id = ?, password_hash = ?,

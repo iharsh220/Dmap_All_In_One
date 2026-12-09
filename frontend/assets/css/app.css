@@ -923,3 +923,17 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 .mp-chips:empty { display: none; }
 .mp-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--accent-soft, rgba(91,45,224,.1)); font-size: 13px; }
 .mp-chip button { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 6px; color: inherit; }
+/* item 49: raw file card */
+.raw-card .card-head h2 svg { width: 18px; height: 18px; vertical-align: -3px; }
+.raw-note { padding: 12px 14px; border-radius: 10px; border-left: 4px solid; background: var(--surface-2, rgba(0,0,0,.03)); }
+.raw-note.info { border-color: #7c5cff; background: rgba(124,92,255,.08); }
+.raw-note.warn { border-color: #f59e0b; background: rgba(245,158,11,.10); }
+.raw-note.ok { border-color: #16a34a; background: rgba(22,163,74,.09); }
+.raw-note.muted { border-color: var(--border, #d1d5db); }
+.raw-files { display: flex; flex-direction: column; gap: 6px; }
+.raw-files:empty { display: none; }
+.raw-file { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border, rgba(0,0,0,.1)); border-radius: 10px; flex-wrap: wrap; }
+.raw-file input { width: 16px; height: 16px; }
+.raw-file svg { width: 16px; height: 16px; }
+.raw-nm { font-weight: 600; word-break: break-all; }
+.raw-pick { border-style: dashed; }

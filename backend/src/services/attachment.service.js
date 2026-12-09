@@ -42,7 +42,7 @@ const NEVER_INLINE = new Set(['svg', 'html', 'htm']);
 // file preview in place (user 2026-12-08): only these types may be shown inline; everything else downloads
 const PREVIEW = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4' };
-const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference'], creative: ['other', 'submission', 'comment', 'change_reference'] };
+const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference'], creative: ['other', 'submission', 'comment', 'change_reference', 'raw_file'] };
 
 // --------------------------------------------------------------- sniffing
 const starts = (b, sig, at = 0) => b.length >= at + sig.length && sig.every((x, i) => b[at + i] === x);
@@ -126,6 +126,10 @@ async function upload(user, target, file, b = {}) {
       v.oneOf(purpose, 'purpose', list);
       for (const k of ['submissionId', 'changeRequestId', 'commentId']) v.int(b[k], k);
       v.done();
+      if (purpose === 'raw_file') { // item 49: only on a task, once the requester asked
+        if (!a.task) throw E.badRequest('Invalid upload', ['purpose raw_file: upload it on the task']);
+        await require('./rawFile.service').assertUploadOpen(a.task.id, t);
+      }
       const link = {};
       if (b.submissionId) {
         const s = await one('SELECT id, task_id, revision_id FROM submissions WHERE id = ? AND task_id = ?', [b.submissionId, a.task ? a.task.id : 0], t);

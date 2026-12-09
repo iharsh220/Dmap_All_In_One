@@ -31,7 +31,7 @@ export async function uploadFiles(path, files, fields = {}) {
   return done;
 }
 
-const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File' };
+const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File', raw_file: 'Raw file' };
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 // one file line: name (opens the preview when possible), details, preview + download buttons

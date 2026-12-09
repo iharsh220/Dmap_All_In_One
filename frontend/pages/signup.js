@@ -17,7 +17,13 @@ const signIn = () => h('p.small.muted', { style: { textAlign: 'center' } }, 'Alr
 
 export default async function signup({ el }) {
   setTitle('Create account');
-  const tok = query().get('token') || '';
+  // the token leaves the address bar, but stays in this tab (sessionStorage) so a refresh continues the form
+  const KEY = 'dmap.signup.token';
+  const store = { get: () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } },
+    set: (v) => { try { if (v) sessionStorage.setItem(KEY, v); else sessionStorage.removeItem(KEY); } catch (e) { /* private mode */ } } };
+  const fromUrl = query().get('token') || '';
+  if (fromUrl) store.set(fromUrl);
+  const tok = fromUrl || store.get();
   const box = h('div.auth-box');
   el.append(authLayout(box));
   if (!tok) return emailStep(box);
@@ -25,6 +31,7 @@ export default async function signup({ el }) {
   box.append(h('div.center', h('div.spinner')));
   let info; let opts;
   try { [info, opts] = await Promise.all([post('/auth/signup/check', { token: tok }), get('/auth/signup/options')]); } catch (e) {
+    store.set(''); // used / expired: forget it
     box.replaceChildren(head('Link not valid', null), h('div.error-box', icon('alert'), h('div', e.message || 'This link is used, expired or wrong.')),
       h('a.btn.btn-primary.btn-block', { href: document.baseURI + 'signup' }, 'Start again'), signIn());
     return;
@@ -69,8 +76,11 @@ function detailSteps(box, tok, info, opts) {
   const pw = passwordFields();
   dep.addEventListener('change', () => {
     const d = Number(dep.value);
-    des.replaceChildren(h('option', { value: '' }, 'Choose designation'),
-      opts.designations.filter((x) => x.department_id === d).map((o) => h('option', { value: String(o.id) }, o.name)));
+    // designations linked to the department; none linked -> every designation (once each)
+    let dl = opts.designations.filter((x) => x.department_id === d);
+    if (!dl.length) { const seen = new Set(); dl = opts.designations.filter((x) => !seen.has(x.id) && seen.add(x.id)); }
+    des.replaceChildren(h('option', { value: '' }, dl.length ? 'Choose designation' : 'No designation set up yet'),
+      ...dl.map((o) => h('option', { value: String(o.id) }, o.name))); // spread: replaceChildren does not take an array
     const divs = opts.divisions.filter((x) => x.department_id === d);
     divPick.setOptions(divs, divs.length ? 'Choose division(s)' : 'No division in this department');
   });
@@ -106,6 +116,7 @@ function detailSteps(box, tok, info, opts) {
     try {
       const r = await post('/auth/signup/complete', { token: tok, firstName: first.value.trim(), lastName: last.value.trim(), phone: phone.value.trim(),
         password: pw.value(), departmentId: Number(dep.value), divisionIds: divisionIds(), designationId: Number(des.value), locationId: Number(loc.value) });
+      try { sessionStorage.removeItem('dmap.signup.token'); } catch (x) { /* private mode */ }
       box.replaceChildren(h('div.stack', head('Your account is ready', null), h('div.ok-box', icon('checkCircle'),
         h('div', r.needsAdmin ? 'Your account is active. An administrator will give you your access.' : `You can sign in now${r.granted && r.granted.length ? ` (${r.granted.map((g) => `${g.role.toLowerCase()} · ${g.division}`).join(', ')})` : ''}.`)),
       h('button.btn.btn-primary.btn-lg.btn-block', { type: 'button', onclick: () => go('/login', { replace: true }) }, 'Sign in')));

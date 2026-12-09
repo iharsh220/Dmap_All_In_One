@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS attachments (
   submission_id      BIGINT UNSIGNED NULL,
   change_request_id  INT UNSIGNED NULL,
   comment_id         BIGINT UNSIGNED NULL,
-  purpose            ENUM('request_brief','submission','change_reference','comment','pmt_upload','avatar','other') NOT NULL,
+  purpose            ENUM('request_brief','submission','change_reference','comment','pmt_upload','avatar','other','raw_file') NOT NULL,
   original_name      VARCHAR(255) NOT NULL,
   storage_driver     ENUM('local','s3','azure') NOT NULL DEFAULT 'local',
   storage_key        VARCHAR(700) NOT NULL COMMENT 'Relative path / object key (no absolute host paths)',

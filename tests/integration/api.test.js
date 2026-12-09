@@ -2192,6 +2192,75 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('log: every forgot-password request (known or not)', fr.n >= 2, fr);
     }
 
+    console.log('\n-- raw file on request (item 49)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Raw file test' } });
+      const rw = x.body;
+      await call('POST', `/work-requests/${rw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, assigneeUserId: PA } });
+      const rt = x.body; let rv = 1;
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, assigneeUserId: PA } });
+      const r2 = x.body; let v2 = 1;
+      const ra = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${rt.id}/transitions/${code}`, { token: tok, body: { rowVersion: rv, ...b } }); if (res.status === 200) rv = res.body.rowVersion; return res; };
+      await ra(T.pa, 'artist_accept'); await ra(T.pa, 'start'); await ra(T.pa, 'submit', { comment: 'Final', link: 'https://example.com/poster' });
+      x = await call('POST', `/tasks/${rt.id}/raw-file/answer`, { token: T.pmt, body: { want: true } });
+      ok('raw file: PMT cannot ask before the team offers it (422)', x.status === 422 && x.body.error.code === 'RAW_FILE_NOT_OFFERED', x.body);
+      x = await ra(T.pm, 'manager_approve', { rawAvailable: true });
+      ok('manager approves with "Raw file available" -> PMT_REVIEW + raw file OFFERED (task moves as normal)', x.status === 200 && x.body.to === 'PMT_REVIEW' && x.body.rawFile === 'OFFERED', x.body);
+      let pv = await call('GET', `/tasks/${rt.id}`, { token: T.pmt });
+      ok('PMT sees the question; no artist name, no upload flag', pv.body.raw_file && pv.body.raw_file.status === 'OFFERED' && pv.body.raw_file.offered_by_name === 'Creative team' && pv.body.raw_file.can_upload === undefined, pv.body.raw_file);
+      const [n1] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'RAW_FILE.OFFERED' AND task_id = ? AND recipient_user_id = ?", [rt.id, U.pmt]);
+      ok('PMT notified RAW_FILE.OFFERED', n1.n === 1, n1);
+      x = await upload(`/tasks/${rt.id}/attachments`, T.pa, 'poster-layers.png', PNG, { purpose: 'raw_file' });
+      ok('raw file upload refused before the PMT asks (422)', x.status === 422, x.body);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/answer`, { token: T.pmt2, body: { want: true } });
+      ok('a colleague PMT cannot answer (403)', x.status === 403, x.body);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/answer`, { token: T.pm, body: { want: true } });
+      ok('the manager cannot answer for the requester (403)', x.status === 403, x.body);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/answer`, { token: T.pmt, body: { want: false } });
+      ok('PMT says no -> DECLINED', x.status === 200 && x.body.status === 'DECLINED', x.body);
+      x = await ra(T.pmt, 'pmt_approve');
+      ok('PMT approves the work: task COMPLETED (raw file is a side request)', x.status === 200 && x.body.to === 'COMPLETED', x.body);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/answer`, { token: T.pmt, body: { want: true } });
+      ok('PMT changes mind after completion -> REQUESTED, task stays COMPLETED', x.status === 200 && x.body.status === 'REQUESTED', x.body);
+      const [n2] = await q("SELECT GROUP_CONCAT(recipient_user_id ORDER BY recipient_user_id) ids FROM notifications WHERE event_code = 'RAW_FILE.REQUESTED' AND task_id = ?", [rt.id]);
+      const [pmU] = await q("SELECT id FROM users WHERE email = 'pinmgr@alembic.co.in'");
+      ok('artist who did it + manager notified RAW_FILE.REQUESTED', String(n2.ids).split(',').map(Number).includes(Number(PA)) && String(n2.ids).split(',').map(Number).includes(Number(pmU.id)), n2);
+      const up = await upload(`/tasks/${rt.id}/attachments`, T.pa, 'poster-layers.png', PNG, { purpose: 'raw_file' });
+      ok('artist uploads the raw file now', up.status === 201 && up.body.purpose === 'raw_file' && up.body.sharedWithPmt === false, up.body);
+      let pf = await call('GET', `/tasks/${rt.id}/attachments`, { token: T.pmt });
+      ok('PMT cannot see the raw file before it is sent', !pf.body.items.some((f) => f.purpose === 'raw_file'), pf.body.items.map((f) => f.original_name));
+      x = await call('POST', `/tasks/${rt.id}/raw-file/share`, { token: T.art, body: { link: 'https://example.com/not-mine' } });
+      ok('an artist who did not work on it cannot send (403/404)', [403, 404].includes(x.status), x.status);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/share`, { token: T.pa, body: {} });
+      ok('send with nothing -> 400', x.status === 400, x.body);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/share`, { token: T.pa, body: { fileIds: [up.body.id], link: 'https://example.com/raw', note: 'Layers named' } });
+      ok('artist sends file + link -> SHARED', x.status === 200 && x.body.status === 'SHARED' && x.body.shared.files.join() === 'poster-layers.png' && x.body.shared.link === true, x.body);
+      pf = await call('GET', `/tasks/${rt.id}/attachments`, { token: T.pmt });
+      pv = await call('GET', `/tasks/${rt.id}`, { token: T.pmt });
+      ok('PMT now sees the raw file, link and note; sender shown as Creative team; task still COMPLETED',
+        pf.body.items.some((f) => f.purpose === 'raw_file' && f.original_name === 'poster-layers.png') && pv.body.raw_file.status === 'SHARED' && pv.body.raw_file.link === 'https://example.com/raw'
+        && pv.body.raw_file.note === 'Layers named' && pv.body.raw_file.shared_by_name === 'Creative team' && pv.body.status === 'COMPLETED', pv.body.raw_file);
+      const dl = await call('GET', `/attachments/${up.body.publicId}/download`, { token: T.pmt });
+      ok('PMT can download the raw file', dl.status === 200, dl.status);
+      x = await call('POST', `/tasks/${rt.id}/raw-file/share`, { token: T.pm, body: { link: 'https://example.com/raw2' } });
+      ok('sending twice -> 422', x.status === 422 && x.body.error.code === 'RAW_FILE_NOT_REQUESTED', x.body);
+      const [lg] = await q("SELECT GROUP_CONCAT(event_code ORDER BY id) c FROM audit_logs WHERE task_id = ? AND event_code LIKE 'RAW_FILE.%'", [rt.id]);
+      ok('every step logged: OFFERED, DECLINED, REQUESTED, SHARED', lg.c === 'RAW_FILE.OFFERED,RAW_FILE.DECLINED,RAW_FILE.REQUESTED,RAW_FILE.SHARED', lg);
+      const [n3] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'RAW_FILE.SHARED' AND task_id = ? AND recipient_user_id = ?", [rt.id, U.pmt]);
+      ok('PMT notified RAW_FILE.SHARED', n3.n === 1, n3);
+      // manager can send too (task 2, approved through "Approve & send")
+      const rb = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${r2.id}/transitions/${code}`, { token: tok, body: { rowVersion: v2, ...b } }); if (res.status === 200) v2 = res.body.rowVersion; return res; };
+      await rb(T.pa, 'artist_accept'); await rb(T.pa, 'start'); await rb(T.pa, 'submit', { comment: 'Done', link: 'https://example.com/leaflet' });
+      x = await call('POST', `/work-requests/${rw.id}/forward`, { token: T.pm, body: { items: [{ taskId: r2.id, rowVersion: v2, rawAvailable: true }] } });
+      ok('"Approve & send" carries the raw file tick', x.status === 200 && x.body.done.length === 1, x.body);
+      await call('POST', `/tasks/${r2.id}/raw-file/answer`, { token: T.pmt, body: { want: true } });
+      x = await call('POST', `/tasks/${r2.id}/raw-file/share`, { token: T.pm, body: { link: 'https://example.com/leaflet-raw' } });
+      ok('the manager can send the raw file (link only)', x.status === 200 && x.body.status === 'SHARED', x.body);
+      for (const id of [rt.id, r2.id]) await call('DELETE', `/tasks/${id}`, { token: T.pm, body: { reason: 'Test data' } });
+      await call('DELETE', `/work-requests/${rw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
     console.log('\n-- leave cover: PMT backup (D-038)');
     const [[thirdDiv]] = await root.query('SELECT id FROM divisions WHERE id NOT IN (?, ?) ORDER BY id LIMIT 1', [handling, reqDiv.id]);
     const PA2 = await mk('pmtaway', 'PMT', 'division', reqDiv.id);

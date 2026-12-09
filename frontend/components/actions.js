@@ -225,12 +225,17 @@ export async function outputPicker(taskId, { onChange } = {}) {
   };
   [...fileBoxes, linkBox, noteBox].filter(Boolean).forEach((b) => b.c.addEventListener('change', recount));
   recount();
+  // item 49: the team can give the raw (source) file; the requester is asked if they want it
+  const rawBox = h('input', { type: 'checkbox' });
+  const rawEl = h('label.out-pick.raw-pick', rawBox, h('span.op-txt', h('span.op-nm', 'Raw file available'),
+    h('span.op-sub', 'The requester is asked if they want the source file (PSD, AI, open files…). The task stays approved.')));
   const el = h('div.stack.op-wrap',
     fileBoxes.length ? h('div.field', h('span.label', `Files (${fileBoxes.length})`), h('div.out-picks', fileBoxes.map((b) => b.el))) : null,
     linkBox || noteBox ? h('div.field', h('span.label', 'Other'), h('div.out-picks', [linkBox, noteBox].filter(Boolean).map((b) => b.el))) : null,
-    all ? count : h('p.small.muted', 'Nothing attached to this version.'));
+    all ? count : h('p.small.muted', 'Nothing attached to this version.'),
+    h('div.field', h('span.label', 'Raw file'), h('div.out-picks', rawEl)));
   return {
-    el, task, empty: all === 0, picked,
+    el, task, empty: all === 0, picked, raw: () => rawBox.checked,
     share: () => ({ fileIds: fileBoxes.filter((b) => b.c.checked).map((b) => b.f.id), link: Boolean(linkBox && linkBox.c.checked), note: Boolean(noteBox && noteBox.c.checked) }),
   };
 }
@@ -238,15 +243,12 @@ export async function outputPicker(taskId, { onChange } = {}) {
 async function forwardDialog(row, label, send) {
   let pk;
   try { pk = await outputPicker(row.id); } catch (e) { toast(e.message, 'err'); return undefined; }
-  if (pk.empty) { // nothing to choose
-    try { await send(); } catch (e) { toast(e.message, 'err'); }
-    return undefined;
-  }
-  const body = h('div.stack', h('p.muted', 'Choose what the requester (PMT) gets. Anything not ticked stays inside the creative team.'), pk.el);
+  const body = h('div.stack', h('p.muted', pk.empty ? 'Nothing is attached to this version. Approve and send it to the requester.'
+    : 'Choose what the requester (PMT) gets. Anything not ticked stays inside the creative team.'), pk.el);
   return modal({ title: `${label} and send to requester`, body, wide: true,
     actions: [{ label: 'Cancel' }, { label: 'Approve & send', kind: 'success', onClick: async () => {
-      if (!pk.picked()) { toast('Choose at least one output for the requester', 'err'); return false; }
-      await send({ share: pk.share() });
+      if (!pk.empty && !pk.picked()) { toast('Choose at least one output for the requester', 'err'); return false; }
+      await send({ ...(pk.empty ? {} : { share: pk.share() }), ...(pk.raw() ? { rawAvailable: true } : {}) });
       return true;
     } }] });
 }

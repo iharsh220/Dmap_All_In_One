@@ -3,6 +3,7 @@ const router = require('express').Router();
 const h = require('../utils/handler');
 const wrs = require('../services/workRequest.service');
 const tasks = require('../services/task.service');
+const rawFiles = require('../services/rawFile.service');
 const { select, exec } = require('../utils/db');
 
 // --- work requests ------------------------------------------------------
@@ -26,6 +27,9 @@ router.get('/tasks/:id/submit-form', h((req) => tasks.submitForm(req.user, req.p
 router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
   { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));
+// item 49: raw file (side request, the task does not move)
+router.post('/tasks/:id/raw-file/answer', h((req) => rawFiles.answer(req.user, req.params.id, req.body || {})));
+router.post('/tasks/:id/raw-file/share', h((req) => rawFiles.share(req.user, req.params.id, req.body || {})));
 
 // --- state machine (for the UI: badges, buttons) -------------------------
 router.get('/workflow', h(async () => ({

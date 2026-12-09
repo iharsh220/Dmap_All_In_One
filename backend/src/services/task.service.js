@@ -403,7 +403,11 @@ async function transition(user, id, code, body = {}) {
                        WHERE id IN (${off.map(() => '?').join(',')})`, off.map((f) => f.id), t);
         }
         const shared = { files: on.map((f) => f.original_name), kept_back: off.map((f) => f.original_name), link, note };
-        return { result: { decisionId: await decide('manager', 'approved', null, { share_link: link ? 1 : 0, share_note: note ? 1 : 0 }), shared }, after: { shared_with_pmt: shared }, metadata: { shared_with_pmt: shared } };
+        const decisionId = await decide('manager', 'approved', null, { share_link: link ? 1 : 0, share_note: note ? 1 : 0 });
+        // item 49: "Raw file available" tick -> the requester is asked if they want it (side request)
+        const raw = body.rawAvailable === true ? await require('./rawFile.service').offer(t, { user, task, wr }) : null;
+        return { result: { decisionId, shared, ...(raw ? { rawFile: raw.status } : {}) }, after: { shared_with_pmt: shared, ...(raw ? { raw_file: raw.status } : {}) },
+          metadata: { shared_with_pmt: shared, ...(raw ? { raw_file_offered: true } : {}) } };
       },
       manager_reject: async () => ({ result: { decisionId: await decide('manager', 'rejected') } }),
       pmt_approve: async () => {
@@ -596,7 +600,9 @@ async function get(user, id) {
   // user 2026-12-08: a teammate's project not handed over to me = view + comment only
   const viewOnly = g.role_code === 'PMT' && !g.cover && Number(wr.requester_user_id) !== Number(user.id)
     && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
-  return { ...task, ...names, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly,
+  const hideNames = await rbac.hidesArtists(user);
+  const rawFile = await require('./rawFile.service').forTask(task, { creative: !hideNames, hideNames }); // item 49
+  return { ...task, ...names, raw_file: rawFile, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly,
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
@@ -699,7 +705,7 @@ async function forwardMany(user, wrId, body = {}) {
     try {
       const tk = await one('SELECT id, task_no, work_request_id FROM tasks WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL', [Number(taskId), user.tenantId]);
       if (!tk || Number(tk.work_request_id) !== Number(wr.id)) throw E.badRequest('Task is not part of this project');
-      const r = await transition(user, tk.id, 'manager_approve', { rowVersion: it.rowVersion, ...(it.share ? { share: it.share } : {}) });
+      const r = await transition(user, tk.id, 'manager_approve', { rowVersion: it.rowVersion, ...(it.share ? { share: it.share } : {}), ...(it.rawAvailable === true ? { rawAvailable: true } : {}) });
       done.push({ taskId: tk.id, taskNo: tk.task_no, to: r.to, rowVersion: r.rowVersion, shared: r.shared });
     } catch (err) {
       // same logging as the error handler: security denials and unexpected errors are never lost

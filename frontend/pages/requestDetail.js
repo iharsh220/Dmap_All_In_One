@@ -175,7 +175,7 @@ async function forwardMany(wr, waiting, reload) {
       if (!chosen.length) { toast('Tick at least one task', 'err'); return false; }
       const empty = chosen.find((r) => r.pk && !r.pk.empty && !r.pk.picked());
       if (empty) { toast(`${empty.t.title}: choose at least one output`, 'err'); return false; }
-      const res = await post(`/work-requests/${wr.id}/forward`, { items: chosen.map((r) => ({ taskId: r.t.id, rowVersion: r.t.row_version, ...(r.pk && !r.pk.empty ? { share: r.pk.share() } : {}) })) });
+      const res = await post(`/work-requests/${wr.id}/forward`, { items: chosen.map((r) => ({ taskId: r.t.id, rowVersion: r.t.row_version, ...(r.pk && !r.pk.empty ? { share: r.pk.share() } : {}), ...(r.pk && r.pk.raw() ? { rawAvailable: true } : {}) })) });
       if (res.failed.length) {
         const names = res.failed.map((f) => { const r = rows.find((x) => Number(x.t.id) === Number(f.taskId)); return `${r ? r.t.title : f.taskId}: ${f.message}`; });
         toast(`Sent ${res.done.length}. Not sent: ${names.join('; ')}`, 'err');

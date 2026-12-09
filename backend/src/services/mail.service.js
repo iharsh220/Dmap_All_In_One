@@ -54,7 +54,7 @@ async function render(n, recipient, vars = {}) {
 }
 
 // sender name shows what the email is about: "D-Map Project Request", "D-Map Forgot Password" ... (user 2026-12-09)
-const TOPICS = [[/^PMT\.REVIEW_PENDING_REMINDER$/, 'Approval Reminder'], [/DEADLINE_NEAR|OVERDUE/, 'Deadline Alert'], [/HOLD_CHECK/, 'Hold Alert'],
+const TOPICS = [[/^PMT\.REVIEW_PENDING_REMINDER$/, 'Approval Reminder'], [/^RAW_FILE\./, 'Raw File'], [/DEADLINE_NEAR|OVERDUE/, 'Deadline Alert'], [/HOLD_CHECK/, 'Hold Alert'],
   [/REMINDER/, 'Reminder'], [/^WORK_REQUEST\./, 'Project Request'], [/^(TASK|REVIEW|CHANGE_REQUEST)\./, 'Task Update'], [/^LEAVE\./, 'Leave'],
   [/^COMMENT\./, 'Comment'], [/^(ACCESS|USER|AUTH)\./, 'Account'], [/^MASTER_DATA/, 'Master Data']];
 const topicFor = (eventCode) => { const c = String(eventCode || '').toUpperCase(); const x = TOPICS.find(([re]) => re.test(c)); return x ? x[1] : null; };

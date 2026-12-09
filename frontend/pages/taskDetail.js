@@ -11,6 +11,7 @@ import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
+import { rawFileCard } from '../components/rawFile.js';
 import { canPreview, openPreview } from '../components/preview.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
@@ -49,6 +50,8 @@ export default async function taskDetail({ el, params, title }) {
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
   if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
+  const raw = rawFileCard(t, { onDone: () => refreshPage() }); // item 49
+  if (raw) el.append(raw);
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),

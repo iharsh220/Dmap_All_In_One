@@ -1,10 +1,21 @@
 # Changelog
 
+## 0.41.0 (2026-12-09): raw file on request (item 49)
+- **Approve window** (single and "Approve & send"): new tick **Raw file available**. When ticked, the requester (PMT) is asked "Do you want the raw file?" (task page card + email "D-Map Raw File").
+- **PMT**: Yes / No on the task page. A "No" can become a "Yes" later, even after the task is completed. Colleague PMTs (not handed over) and the creative team cannot answer.
+- **Yes** -> the artist who did the work and the managers are told. They upload raw files on the task (new file type `raw_file`, allowed only once asked) and / or give a link + note, then **Send raw file**. Another artist cannot send. Raw files stay hidden from the PMT until sent.
+- User's choices: a **side request** (task status, dates and TAT never change) and **artist + manager** may send.
+- Every step logged (RAW_FILE.OFFERED / REQUESTED / DECLINED / SHARED) and notified; the PMT never sees artist names ("Creative team").
+- API: `POST /tasks/:id/raw-file/answer {want}`, `POST /tasks/:id/raw-file/share {fileIds, link, note}`, `manager_approve` / `forward` items take `rawAvailable: true`, `GET /tasks/:id` has `raw_file`.
+- DB: migration `015_raw_files.sql` (table `raw_file_requests`), attachments.purpose + `raw_file`. **Live: run `database/patches/2026-12-09_raw_files.sql`.**
+- Tests: API 745/745, DB 52/52. Chrome: manager tick -> PMT Yes -> artist upload + send -> PMT download, no errors.
+
 ## 0.40.0 (2026-12-09): email templates (item 50), links follow the app URL (item 51), division dropdown (item 52)
 - **Email templates** in `backend/src/email-templates/` (legacy look): Alembic logo + topic chip, purple header, coloured notice, project card (project, brand, task, priority, deadline; never artist names), "Next step" box, button, help box, D-Map banner, footer. Logo and banner go inside the email (inline images), mobile friendly. Used by every email: notifications, alerts / reminders, leave, sign-up, invite, forgot / admin password reset. Plain-text part kept.
 - **Links follow the URL the app is opened on** (`utils/appUrl.js`): sign-up / invite / password links use the request's host + `APP_BASE_PATH` when that host is trusted (localhost / 127.x, the `FRONTEND_URL` host, or `APP_HOSTS`), else `FRONTEND_URL`. A forged Host header never moves a link to another domain. `FRONTEND_URL` without `/digilabs/dmap` now gets it added (this was why the verify link opened a blank page on localhost). Worker emails (no request) use `FRONTEND_URL`.
 - New optional `.env`: `APP_HOSTS` (comma list of extra host names, e.g. a second domain).
 - **Sign-up: division is a dropdown** with search (shows when 7+), tick many, chips to remove (`frontend/components/multiPick.js`, reusable).
+- Fix (user test 2026-12-09): sign-up designation dropdown was empty. Cause: the page passed an array to `replaceChildren` (options became text); the DB links were fine (71 designations, API checked). Extra safety: a department with no designation links shows every active designation. Refresh on the sign-up form no longer sends the user back to step 1 (token kept in this tab's sessionStorage, cleared when the account is made or the link is invalid).
 - Tests: API 722/722, DB 52/52.
 
 ## 0.39.0 (2026-12-09): mail queue (BullMQ), sender name per email, links 30 minutes
