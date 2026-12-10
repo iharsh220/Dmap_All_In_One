@@ -1,4 +1,4 @@
-# Items 61-69: user feedback round (2026-12-10)
+# Items 61-70: user feedback round (2026-12-10)
 
 The user's list from testing, in the user's order. **State: ⏳ ALL TO DO, not started.** Saved to the list only; build when the user says so.
 For each item: what the user said, what it means, and what to check in the code first (some parts may already exist, e.g. item 26 task delegation, the defer reasons and the notify rules).
@@ -65,5 +65,18 @@ User: "maine start date to dala tha 23 ko but maine start kar diya 10 ko, to sta
 - Planned dates stay visible next to them as "Planned" (the task page already has "Planned / Actual", item 22).
 - Check first: which submission counts as "end" when there are several. Probably the last one before approval. Confirm with the user when building.
 
+## 70. "Task not found" on the first sign-in when there is no data
+User: "user if data nai and login karta to error aata hai ... dusre baar login kiya to error nai aaya, vo bhi dekhna hai."
+- Seen after the DB was emptied (reset patch). First sign-in shows `{"error":{"code":"NOT_FOUND","message":"Task not found"}}`.
+  Second sign-in: no error.
+- Guess (check first, not confirmed): after sign-in the app goes back to the **last page saved in the browser**
+  (e.g. an old `/tasks/<id>` link, the "return to" address, or a saved pin / last-opened item), and that task no longer exists.
+  The raw JSON means the error was shown as plain text instead of the normal "not found" screen.
+- To do: (1) after sign-in, if the saved page gives 404, go to My work instead; (2) a missing task / project
+  shows the friendly "This item no longer exists" page, never raw JSON; (3) empty DB: every page shows a clean
+  "nothing here yet" state for all 4 roles (Chrome check on an empty DB). **Bug.**
+
 ---
-Order suggestion for building: bugs first (64, 67, 68 + 69, 62), then 66, 65, 61, 63.
+Order suggestion for building: bugs first (70, 64, 67, 68 + 69, 62), then 66, 65, 61, 63.
+
+**Plan: start on Monday 2026-12-14** (user: "sab monday karenge").
