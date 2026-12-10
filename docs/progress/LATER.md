@@ -7,7 +7,7 @@ When an item is done or decided, move it to "Done / decided" with the date.
 |---|---|---|---|---|
 | L1 | Weekly report | PowerPoint (PPT) as in legacy, or Excel only? | 2026-12-07 | `docs/progress/PLAN-2f-2-REPORTS.md` |
 | L2 | Pivot Excel export | At launch or later? | 2026-12-07 | same plan file |
-| L3 | Field-user login | Log in with SAP / employee code (legacy) instead of email? | 2026-12-07 | `docs/FIELD.md`; legacy field passwords were plain text and are not migrated |
+| L3 | Field-user login | DECIDED 2026-12-10, now item 54: see PLAN-54-SALES-LOGIN-IMPORT.md | 2026-12-07 | |
 | L4 | Old files (legacy `uploads` folder) | Not copied for now: only new files are used. If needed later, the user copies the legacy `uploads` folder to `storage/uploads/legacy/` and asks which command to run: `npm run migrate:check-files` (then `-- --record`). | 2026-12-07 | The 8053 file records ARE migrated (part 06); without the folder their download gives "file not found", nothing else breaks. `docs/MIGRATION-RUN.md` step 3 |
 | L5 | Postman | The user imports the collection only at the very end, after everything is built | 2026-12-07 | Keep extending `npm run postman:build` meanwhile |
 | L8 | Final data migration at go-live | The live import of 2026-12-07 is a trial: the legacy app is still in use (small count gaps from new rows). At go-live: stop the legacy app → restore the new DB from the pre-import backup → run 01-08 + 99 again. | 2026-12-07 | `docs/MIGRATION-RUN.md` "Go-live ke din" |

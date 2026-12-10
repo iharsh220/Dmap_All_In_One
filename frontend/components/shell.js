@@ -1,4 +1,4 @@
-// App frame: sidebar (PC), glass topbar, bottom navigation + "new request" button (phone),
+// App frame: sidebar (PC), topbar, bottom navigation + "new request" button (phone),
 // notification bell and the profile menu. Menus follow the legacy app per role.
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, token } from '../assets/js/core/api.js';
@@ -7,14 +7,17 @@ import { go, href } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
 
+// item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 const home = { path: '/', area: 'home', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
 const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'projects', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
 const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
-const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile' };
-const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true }; // TAT report (phone: avatar menu)
+const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account' };
+const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true, section: 'Insights' }; // TAT report (phone: avatar menu)
 // item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
-const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true };
+const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true, section: 'Insights' };
+const SECTIONS = ['Workspace', 'Insights', 'Account'];
+const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
   pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, { ...adminDash, soon: true }],
   artist: [home, tasks, requests(), team, profile, adminDash],
@@ -36,24 +39,31 @@ export function shell() {
   const navLinks = []; const bottomLinks = [];
 
   const mkCount = () => h('span.count.hidden');
-  const sideNav = h('ul.nav', items.map((it) => {
+  const navItem = (it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), title: it.label, 'data-area': it.area }, h('i.nav-ico', icon(it.icon)), h('span', it.label), it.soon ? h('span.soon-tag', 'Soon') : null, c);
     navLinks.push({ a, it, c });
     return h('li', a);
+  };
+  const sideNav = h('div.nav-scroll', SECTIONS.map((sec) => {
+    const list = items.filter((it) => (it.section || 'Workspace') === sec);
+    return list.length ? [h('div.nav-label', sec), h('ul.nav', list.map(navItem))] : null;
   }));
+  const roleLabel = ROLE_LABEL[kind()] || 'Member';
+  const toggleSide = () => {
+    if (window.matchMedia('(max-width: 768px)').matches) return;
+    const on = !root.classList.contains('collapsed');
+    root.classList.toggle('collapsed', on);
+    try { localStorage.setItem('dmap.sidebar', on ? 'collapsed' : 'open'); } catch (_) { /* ignore */ }
+  };
   const newBtn = can('work_request.create')
     ? h('div.sidebar-cta', h('a.btn.btn-primary.btn-block', { href: href('/work-requests/new'), title: 'New request' }, icon('plus'), h('span', 'New request')))
     : null;
   const sidebar = h('nav.sidebar', { 'aria-label': 'Main' },
     h('a.brand', { href: href('/'), style: { textDecoration: 'none' } }, h('div.brand-mark', 'D'), h('span', 'D-Map', h('small', 'Digilabs'))),
-    newBtn, h('div.nav-label', 'Workspace'), sideNav, h('div.spacer'),
-    h('div.side-user', h('div.avatar.sm', initials(me.name)), h('span', h('b', me.name), h('small', kind() === 'pmt' ? 'PMT' : kind() === 'manager' ? 'Manager' : kind() === 'artist' ? 'Creative team' : kind() === 'admin' ? 'Admin' : 'Member'))),
-    h('button.btn.btn-ghost.collapse-btn', { type: 'button', 'aria-label': 'Collapse menu', onclick: () => {
-      const on = !root.classList.contains('collapsed');
-      root.classList.toggle('collapsed', on);
-      try { localStorage.setItem('dmap.sidebar', on ? 'collapsed' : 'open'); } catch (_) { /* ignore */ }
-    } }, icon('chevronLeft')));
+    newBtn, sideNav,
+    h('div.side-foot', h('span.live-dot'), h('span.side-foot-text', 'Live updates on'),
+      h('button.btn.btn-ghost.collapse-btn', { type: 'button', 'aria-label': 'Collapse menu', onclick: toggleSide }, icon('chevronLeft'))));
 
   // bell
   const bellDot = h('span.dot.hidden');
@@ -63,10 +73,13 @@ export function shell() {
 
   // profile menu
   const menuWrap = h('div.pop-wrap');
-  const avatar = h('button.avatar', { type: 'button', 'aria-label': 'Account menu', 'aria-haspopup': 'true', onclick: () => openMenu(menuWrap) }, initials(me.name));
+  const avatar = h('button.user-chip', { type: 'button', 'aria-label': 'Account menu', 'aria-haspopup': 'true', onclick: () => openMenu(menuWrap) },
+    h('span.avatar', initials(me.name)), h('span.user-chip-text', h('b', me.name), h('small', roleLabel)), h('span.user-chip-caret', icon('chevronDown')));
   menuWrap.append(avatar);
 
-  const topbar = h('header.topbar', title, h('div.grow'), bellWrap, menuWrap);
+  const sideBtn = h('button.icon-btn.side-toggle', { type: 'button', 'aria-label': 'Show or hide the menu', onclick: toggleSide }, icon('menu'));
+  const crumbs = h('div.crumbs', h('a.crumb-home', { href: href('/') }, 'D-Map'), h('span.crumb-sep', icon('chevronRight')), title);
+  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);

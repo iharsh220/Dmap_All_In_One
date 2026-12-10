@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.47.0 (2026-12-10): The app in the Dashboard look (item 53, part 1)
+- The glass look is gone: no see-through cards, no moving background, no blur. Every page now uses solid white cards on a light grey page, the same as the Dashboard, so text is easy to read.
+- Same colours, font (Inter), buttons, inputs, status pills, tables and dialogs as the Dashboard.
+- Side menu like the Dashboard: dark panel, sections **Workspace / Insights / Account**, "Live updates on" at the bottom, collapse button.
+- Top bar: menu button, path "D-Map > page", bell, and your name + role (opens the account menu). On phones: bottom menu as before, solid.
+- Sign-in pages: the form sits in a clean white card.
+- Only the look changed: same pages, buttons, rules and logs. No API or DB change.
+
 ## 0.46.0 (2026-12-10): Dashboard: all admin pages work (item 36, phases C-H)
 - Every page of the Dashboard (the copy of the legacy admin panel) now shows live D-Map data, same look and same buttons as legacy:
   - **Clients, Projects, Tasks, Changes, Raw data**: grids with filters, search, sort, Excel, the linked drawer, edit / cancel / delete. Cost columns only for the Super Admin.
