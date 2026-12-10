@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.52.1 (2026-12-10): Pin icon instead of the star
+- The pin button is now a **pin**, not a star (lists, project page, task page, My work "Pinned", sign-in page).
+- **Pinned = blue:** the pin turns blue, and the pinned row (PC) or card (phone) gets a light blue background, straight away when you tap it.
+- Texts say "Tap the pin". Only the look changed: no API or DB change.
+
 ## 0.52.0 (2026-12-10): Dashboard look, last polish (item 53 done)
 - **TAT report:** the stray word "null" under the complexity line is gone; the table now sits in a white card like the other pages.
 - **Project and task pages:** no empty space above the details.

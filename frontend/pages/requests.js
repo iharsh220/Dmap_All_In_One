@@ -48,9 +48,9 @@ export default async function requests({ el, title }) {
     load: (p) => get('/work-requests', { ...p, status: state.status, q: state.q,
       turn: state.view === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({
-      icon: state.view === 'pinned' ? 'star' : 'inbox',
+      icon: state.view === 'pinned' ? 'pin' : 'inbox',
       title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? 'No request needs your action right now.' : state.view === 'pinned' ? 'Tap the star on any request to keep it here.' : 'Try another tab or clear the filters.',
+      text: state.view === 'turn' ? 'No request needs your action right now.' : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or clear the filters.',
       action: can('work_request.create') ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null,
     }),
   });
@@ -58,7 +58,7 @@ export default async function requests({ el, title }) {
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', pmt ? 'Projects' : 'Requests'),
-      h('p', 'Items waiting for you are always on top. Tap the star to pin what you are working on.')),
+      h('p', 'Items waiting for you are always on top. Tap the pin to keep what you are working on at the top.')),
     can('work_request.create') ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null),
     tabsBar(tabs, state.view, (id) => { state.view = id; reload(); }),
     toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload }),

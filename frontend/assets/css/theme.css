@@ -407,3 +407,17 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 .tstat, .tstat[class*="t-"] { border: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--surface); }
 .tstat.t-green b { color: var(--success); } .tstat.t-red b { color: var(--danger); } .tstat.t-violet b { color: #7c4ddb; }
 .tstat.t-orange b, .tstat.t-change b { color: var(--review); } .tstat.t-blue b, .tstat.t-task b { color: #2160c4; }
+
+/* ------------------------------------------------ pins: pushpin icon, blue when pinned (user 2026-12-10) */
+.pin-btn { color: #b4b9c8; }
+.pin-btn svg { transform: rotate(35deg); transition: transform .15s, color .15s; }
+.pin-btn:hover { background: var(--info-bg); color: var(--info); }
+.pin-btn[aria-pressed="true"] { color: #fff; background: var(--info); }
+.pin-btn[aria-pressed="true"] svg { fill: currentColor; transform: rotate(0deg); }
+.pin-btn[aria-pressed="true"]:hover { background: #1a4fa3; color: #fff; }
+.table tbody tr.is-pinned, .table tbody tr:has(.pin-btn[aria-pressed="true"]) { background: #eef4fe; }
+.table tbody tr.is-pinned:hover, .table tbody tr:has(.pin-btn[aria-pressed="true"]):hover { background: #e3edfd; }
+.item-card.is-pinned, .item-card:has(.pin-btn[aria-pressed="true"]) { background: #f3f7fe; border-color: var(--info-border); }
+.pin-mark { color: var(--info); display: inline-flex; }
+.pin-mark svg { fill: currentColor; }
+.pin-title > .svg-icon:first-child { color: var(--info); fill: currentColor; }

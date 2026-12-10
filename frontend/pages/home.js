@@ -69,13 +69,13 @@ export default async function home({ el, title }) {
       ...pins.tasks.map((t) => pinRow(`/tasks/${t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status)),
     ];
     box.append(...cards);
-    el.append(h('div.section-title', icon('star'), h('h2', 'Pinned'), h('div.grow')), box);
+    el.append(h('div.section-title.pin-title', icon('pin'), h('h2', 'Pinned'), h('div.grow')), box);
   }
 }
 
 function pinRow(link, t, sub, entity, status) {
   return h('a.item-card.is-pinned', { href: href(link), style: { display: 'flex', gap: '10px', alignItems: 'center' } },
-    h('span', { style: { color: '#f0a800' } }, icon('star')),
+    h('span.pin-mark', icon('pin')),
     h('div', { style: { flex: '1', minWidth: '0' } }, h('div.t', t), h('div.small.light', sub)),
     statusBadge(entity, status));
 }

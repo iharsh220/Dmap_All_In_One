@@ -1,5 +1,5 @@
 // One list, two looks (D-034): a table on PC and cards on phones (CSS switches at 768px).
-// Rows waiting for me get an orange edge + "Your turn"; pinned rows a star and a warm background.
+// Rows waiting for me get an orange edge + "Your turn"; pinned rows a blue pin and a light blue background (user 2026-12-10).
 // The server already sorts: pinned -> my turn -> open -> latest (D-032).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { put, del } from '../assets/js/core/api.js';
@@ -15,7 +15,7 @@ export const turnPill = (on) => (on ? h('span.turn-pill', 'Your turn') : null);
 
 export function pinButton(type, row, onChange) {
   const b = h('button.pin-btn', { type: 'button', 'aria-pressed': row.pinned ? 'true' : 'false',
-    'aria-label': row.pinned ? 'Unpin' : 'Pin to top', title: row.pinned ? 'Unpin' : 'Pin to top' }, icon('star'));
+    'aria-label': row.pinned ? 'Unpin' : 'Pin to top', title: row.pinned ? 'Unpin' : 'Pin to top' }, icon('pin'));
   b.addEventListener('click', async (e) => {
     e.preventDefault(); e.stopPropagation();
     const on = b.getAttribute('aria-pressed') !== 'true';

@@ -98,7 +98,7 @@ export default async function tasks({ el, title }) {
     onLoad: (res) => ks.set(res.kinds),
     load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
-    empty: () => ({ icon: state.view === 'pinned' ? 'star' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
+    empty: () => ({ icon: state.view === 'pinned' ? 'pin' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
       text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} needs your action right now.` : 'Try another tab or clear the filter.' }),
   });
   const reload = () => { setQuery({ kind: state.kind, view: state.view, status: state.status }); list.reload(); };
