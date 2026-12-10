@@ -1,4 +1,4 @@
-# Items 61-70: user feedback round (2026-12-10)
+# Items 61-72: user feedback round (2026-12-10)
 
 The user's list from testing, in the user's order. **State: ⏳ ALL TO DO, not started.** Saved to the list only; build when the user says so.
 For each item: what the user said, what it means, and what to check in the code first (some parts may already exist, e.g. item 26 task delegation, the defer reasons and the notify rules).
@@ -76,7 +76,22 @@ User: "user if data nai and login karta to error aata hai ... dusre baar login k
   shows the friendly "This item no longer exists" page, never raw JSON; (3) empty DB: every page shows a clean
   "nothing here yet" state for all 4 roles (Chrome check on an empty DB). **Bug.**
 
+## 71. PMT opens changes again on a COMPLETED project (on the project page itself)
+User: "pmt project completed hoga to project par hi fir se changes open kar sakte."
+- On a **completed** project, the PMT sees an **Ask changes / Reopen** button **on the project page** (not only on a task).
+- The project goes back to work for the changes; the old submissions and history stay.
+- Build together with item 64 (Reopen is gone for the PMT) and item 66 (file upload + prefilled deadline in Ask changes).
+- Check first: today's reopen rule (PMT reopen of a completed project, 2026-12-08) and which tasks reopen
+  (all tasks of the project, or the PMT picks the tasks). Ask the user when building.
+
+## 72. Change request approval shows on the project
+User: "jo request change ka aproval aaya project par dikhega."
+- When a change request is **approved** (or rejected), it shows **on the project page**: in the project's
+  Updates / timeline and on the Changes list of the project (who approved, when, which change, status).
+- Check first: where change approvals are logged today (`change_requests` status, `status_history`, project
+  Updates tab from item 32) and add the missing rows / badges.
+
 ---
-Order suggestion for building: bugs first (70, 64, 67, 68 + 69, 62), then 66, 65, 61, 63.
+Order suggestion for building: bugs first (70, 64 + 71, 67, 68 + 69, 62), then 72, 66, 65, 61, 63.
 
 **Plan: start on Monday 2026-12-14** (user: "sab monday karenge").
