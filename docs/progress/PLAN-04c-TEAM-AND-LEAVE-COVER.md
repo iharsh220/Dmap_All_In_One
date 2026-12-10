@@ -194,3 +194,13 @@ Proposed, waiting for the user's yes: Timeline as a table with time per step; Ti
 - NEW 58 (user, 2026-12-10): **unread count for comments**. See PLAN-56 (section Unread count). **DONE 2026-12-10** (v0.51.0). Patch `2026-12-10_comment_reads.sql`.
 - NEW 59 (user, 2026-12-10): **Auto-migration of the legacy data into the new DB: needed BEFORE the production launch** (to test with real data). ⏳ TO DO, not started. See PLAN-59-AUTO-MIGRATION.md.
 - NEW 60 (user, 2026-12-10): **Files expire after the project is finished**: the bytes are deleted, the UI shows "File expired" with a disabled download button and "email the manager" to get it. ⏳ TO DO, not started. See PLAN-60-FILE-EXPIRY.md.
+- NEW 61-69 (user, 2026-12-10, feedback round): ⏳ TO DO, not started. See PLAN-61-FEEDBACK-ROUND-2026-12-10.md.
+  - 61 Add task: Self (own team + own task types) / Others (only managers of other Digilabs divisions)
+  - 62 emails: request -> manager, accept -> PMT, assign -> artist, submit -> manager, approve+forward -> PMT (no other PMT mails)
+  - 63 compulsory client feedback when the PMT approves
+  - 64 BUG Reopen / Ask changes gone for the PMT
+  - 65 "wrong kind of work" -> pick another division's manager, the request moves, PMT + new manager mailed
+  - 66 Ask changes: file upload + deadline prefilled with the project deadline
+  - 67 BUG Dashboard: project end date missing
+  - 68 BUG task end date / change start + end missing
+  - 69 rule: actual start = Start pressed, actual end = submission
