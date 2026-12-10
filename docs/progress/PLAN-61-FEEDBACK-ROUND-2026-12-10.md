@@ -107,6 +107,10 @@ User: "jo request change ka aproval aaya project par dikhega."
 ---
 Order suggestion for building: bugs first (70, 64 + 71, 67, 62), then 72, 66, 65, 61, 63. (68 + 69 done 2026-12-10.)
 
+### Update from the user (2026-12-10, after 68 + 69)
+1. "The date when a creative user submits or resubmits their output should be taken as an end date for the task." -> already so (v0.53.0): every submit incl. re-submit sets the round's end date.
+2. "The date which the creative manager approves the task whenever the output is submitted, how many times repeated, should be recorded. It should be retrievable." -> stored already (review_decisions, one row per approved version, decided_at); now returned as `dates.actual.manager_approvals` and shown on the task page (v0.53.1). ✅
+
 ### Log 68 + 69 (2026-12-10)
 - `task.service.js`: `roundStarted()` (Start + auto start: today's India date on the round, the task row for round 1; the first start of a round stays; the planned start is kept in the start event as `planned_start`), `roundSubmitted()` (end = submit day; start pulled back if after the end).
 - `artist_accept`: the planned start goes on the current round; the task row only for round 1.

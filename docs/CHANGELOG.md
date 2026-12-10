@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.53.1 (2026-12-10): Every manager approval date on the task
+- Rule check (user update 2026-12-10): **end date = the day the artist submits or re-submits** (already so in 0.53.0: every submit, including a re-submit after rework, sets the end date of that round).
+- **Every manager approval is kept** (one `review_decisions` row per approved version, with `decided_at`; rows can never be deleted).
+- Now readable in one place: `GET /tasks/:id` -> `dates.actual.manager_approvals` = list of { version, submitted_at, approved_at }.
+- Task page Dates box: "Manager approvals (n)" with each version, when it was submitted and when it was approved.
+- No DB change. Tests: API 896/896.
+
 ## 0.53.0 (2026-12-10): Real start and end dates for tasks and changes (items 68 + 69)
 - **Start date** = the day the artist pressed **Start** (or the 00:01 auto start), even if the planned start was later.
 - **End date** = the day the work was **submitted**, approved or not. A re-submit after "rework" moves it to that day.

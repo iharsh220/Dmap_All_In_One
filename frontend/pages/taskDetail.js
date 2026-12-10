@@ -144,6 +144,10 @@ function datesCard(d, status) {
       h('div.dt-col', h('div.label', 'Actual'), cell('Start date', a.start_date), cell('End date (submitted)', a.end_date),
         cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
         cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true))),
+    // user 2026-12-10: each manager approval (every submitted version that was approved)
+    (a.manager_approvals || []).length ? h('div.dt-approvals', h('div.label', `Manager approvals (${a.manager_approvals.length})`),
+      ...a.manager_approvals.map((m) => h('div.small', h('b', m.version || 'Version'), ' · submitted ', m.submitted_at ? fmtDateTime(m.submitted_at) : '—',
+        ' · approved ', h('b', fmtDateTime(m.approved_at))))) : null,
     d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
 }
 

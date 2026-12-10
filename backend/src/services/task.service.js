@@ -120,7 +120,7 @@ async function releaseTaskManager(t, wr, managerId, exceptTaskId, by, why) {
 
 // item 30: planned vs actual. planned = what was set (start date, deadline); actual = system times of the steps.
 // days_late > 0 = approved after the deadline; overdue_days > 0 = still open after the deadline (India date).
-function datesOf(task, history, submissions, assignments) {
+function datesOf(task, history, submissions, assignments, decisions = []) {
   const day = (v) => (v ? String(v).slice(0, 10) : null);
   const at = (codes) => { const x = history.find((h) => codes.includes(h.transition_code)); return x ? x.occurred_at : null; };
   const acc = assignments.filter((a) => a.accepted_at).map((a) => a.accepted_at).sort()[0] || null;
@@ -141,7 +141,12 @@ function datesOf(task, history, submissions, assignments) {
     planned: { start: (() => { const s = history.find((h) => ['start', 'auto_start'].includes(h.transition_code)); return s ? (s.planned_start || null) : day(task.start_date); })(), deadline },
     actual: { start_date: at(['start', 'auto_start']) || task.end_date ? day(task.start_date) : null, end_date: day(task.end_date),
       accepted_at: acc, started_at: at(['start', 'auto_start']), first_delivered_at: submissions.length ? submissions[0].submitted_at : null,
-      approved_at: task.status === 'COMPLETED' ? task.completed_at : null },
+      approved_at: task.status === 'COMPLETED' ? task.completed_at : null,
+      // user 2026-12-10: every manager approval, however many times the work was submitted (one row per approved version)
+      manager_approvals: decisions.filter((d) => d.stage === 'manager' && d.decision === 'approved').map((d) => {
+        const s = submissions.find((x) => Number(x.id) === Number(d.submission_id)) || {};
+        return { approved_at: d.decided_at, version: s.version_label || null, submitted_at: s.submitted_at || null };
+      }) },
     held_days: held,
     days_late: deadline && done && done > deadline ? Math.max(0, diff(done, deadline) - held) : 0,
     overdue_days: deadline && !done && !['CANCELLED'].includes(task.status) && today > deadline ? Math.max(0, diff(today, deadline) - held) : 0,
@@ -662,7 +667,7 @@ async function get(user, id) {
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
-    dates: datesOf(task, history, shownSubs, assignments), my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
+    dates: datesOf(task, history, shownSubs, assignments, shownDecisions), my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }
 
 // people a manager can assign tasks of this work request to (same rule as checkAssignee:

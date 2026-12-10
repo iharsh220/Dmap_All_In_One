@@ -421,3 +421,5 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 .pin-mark { color: var(--info); display: inline-flex; }
 .pin-mark svg { fill: currentColor; }
 .pin-title > .svg-icon:first-child { color: var(--info); fill: currentColor; }
+/* user 2026-12-10: every manager approval on the task Dates box */
+.dt-approvals { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border, #e5e7eb); display: grid; gap: 4px; }

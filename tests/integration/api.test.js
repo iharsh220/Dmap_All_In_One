@@ -2092,6 +2092,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         await go(T.pa, 'submit', { comment: 'again', quantity: 1, metrics });
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         ok('item 68: end never before start (start after the end is pulled back to the end)', cr.s === today && cr.e === today, cr);
+        // user 2026-12-10: every manager approval is kept with its date and can be read back
+        x = await go(T.pm, 'manager_approve');
+        const ma = ((await call('GET', `/tasks/${ft.id}`, { token: T.pm })).body.dates || {}).actual || {};
+        const ap = ma.manager_approvals || [];
+        const [an] = await q("SELECT COUNT(*) AS n FROM review_decisions WHERE task_id = ? AND stage = 'manager' AND decision = 'approved'", [ft.id]);
+        ok('manager approvals: one per approved version with its date (R1 + R2.S2), same as the DB',
+          x.status === 200 && ap.length === 2 && an.n === 2 && ap.every((a) => a.approved_at && a.submitted_at) && ap[1].version === 'R2.S2', { ap, an });
+        const pa = ((await call('GET', `/tasks/${ft.id}`, { token: T.pmt })).body.dates || {}).actual || {};
+        ok('manager approvals: the PMT also sees the approval dates', (pa.manager_approvals || []).length === 2, pa.manager_approvals);
         // the patch for old rows (2026-12-10_fill_task_dates.sql) gives the same dates back from the log
         await root.query('UPDATE tasks SET start_date = NULL, end_date = NULL WHERE id = ?', [ft.id]);
         await root.query('UPDATE task_revisions SET start_date = NULL, end_date = NULL WHERE task_id = ?', [ft.id]);
