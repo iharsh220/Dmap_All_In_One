@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.52.0 (2026-12-10): Dashboard look, last polish (item 53 done)
+- **TAT report:** the stray word "null" under the complexity line is gone; the table now sits in a white card like the other pages.
+- **Project and task pages:** no empty space above the details.
+- **Sign-in page:** the "D-Map" name next to the logo is visible (it was white on white).
+- **Team and profile number boxes:** clean white boxes; the number carries the colour.
+- Checked every page as admin, manager, PMT and artist on PC and phone: no errors, no sideways scroll, no stray "null" / "undefined" text.
+- Only the look changed: no API or DB change.
+
 ## 0.51.0 (2026-12-10): Unread count for comments (item 58)
 - New comments by others on your work (projects you raised, tasks given to you, threads you wrote in) are counted:
   - a red number on **Profile** in the menu (phone: bottom menu);

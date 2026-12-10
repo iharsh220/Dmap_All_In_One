@@ -394,3 +394,16 @@ a.gs-item:hover, .gs-item.active { background: var(--brand-soft); text-decoratio
 .cm-row.unread { background: var(--brand-soft); }
 .cm-row.unread .cm-body { color: var(--text-1); }
 .menu .menu-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+
+/* ------------------------------------------------ item 53 polish (D-H) */
+dl.kv { margin: 0; }                       /* no browser default margin above the details */
+.rp-tcard { padding: 0; overflow: hidden; margin-top: 4px; }
+.rp-tcard .tt-wrap { margin: 0; border: 0; border-radius: 0; }
+.rp-tcard .rp-table th { background: var(--surface-2); }
+.rp-tile { border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.rp-cx { margin: 12px 0 4px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.auth-box .brand { color: var(--text-1); height: auto; }   /* login: "D-Map" was white on the light card */
+/* team / profile number boxes: clean card, the number carries the colour (no bent coloured left edge) */
+.tstat, .tstat[class*="t-"] { border: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--surface); }
+.tstat.t-green b { color: var(--success); } .tstat.t-red b { color: var(--danger); } .tstat.t-violet b { color: #7c4ddb; }
+.tstat.t-orange b, .tstat.t-change b { color: var(--review); } .tstat.t-blue b, .tstat.t-task b { color: #2160c4; }

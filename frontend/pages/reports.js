@@ -29,8 +29,8 @@ export default async function reports({ el, title }) {
   let view = qp.get('view') || 'artist';
 
   const tile = (label, v, sub) => h('div.rp-tile', h('div.rp-v', v), h('div.rp-l', label), sub ? h('div.small.muted', sub) : null);
-  const table = (cols, rows) => h('div.tt-wrap', h('table.tt.rp-table', h('thead', h('tr', cols.map((c) => h('th', c[0])))),
-    h('tbody', rows.map((r) => h('tr', cols.map((c) => h('td', { class: c[2] || '' }, c[1](r))))))));
+  const table = (cols, rows) => h('div.card.rp-tcard', h('div.tt-wrap', h('table.tt.rp-table', h('thead', h('tr', cols.map((c) => h('th', c[0])))),
+    h('tbody', rows.map((r) => h('tr', cols.map((c) => h('td', { class: c[2] || '' }, c[1](r)))))))));
 
   async function load() {
     setQuery({ from: from.value, to: to.value, complexity: cx.value || undefined, view: view === 'artist' ? undefined : view });
@@ -50,7 +50,7 @@ export default async function reports({ el, title }) {
       tile('Total per task', hrs(s.total_h), 'created → approved'),
       tile('Client (QC)', stars(s.qc_client_stars), s.qc_ease != null ? `ease ${s.qc_ease} ★` : 'no answers yet')),
     h('div.rp-cx', s.by_complexity.filter((c) => c.tasks).map((c) => h('span.rp-cxi', complexityBadge(c.complexity), ` ${c.tasks} task${c.tasks === 1 ? '' : 's'} · ${hrs(c.total_h)}`))),
-    r.truncated ? h('p.small.muted', 'Very many tasks: narrow the dates to see all of them.') : null);
+    ...(r.truncated ? [h('p.small.muted', 'Very many tasks: narrow the dates to see all of them.')] : [])); // native append() would print "null"
     const body = h('div');
     const tabs = tabsBar([{ id: 'artist', label: `Artists (${r.byArtist.length})` }, { id: 'manager', label: `Managers (${r.byManager.length})` },
       { id: 'pmt', label: `Requesters (${r.byPmt.length})` }, { id: 'tasks', label: `Tasks (${r.totalTasks})` }], view, (id) => { view = id; setQuery({ ...params(), view: id === 'artist' ? undefined : id }); show(); });
