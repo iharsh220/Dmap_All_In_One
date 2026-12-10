@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.50.1 (2026-12-10): Fix: an assigned task would not open for some artists (item 57)
+- Some artists saw a task in **My work**, but opening it said "You do not have permission: task.view". The cause: tasks from the old system were given to artists of another division (allowed in legacy), or the artist moved division later.
+- Now an artist can always open and work on a task that is or was given to them, in any division. Only that task: other tasks and projects of that division stay closed.
+- Assigning is unchanged: a manager can still only pick artists of the task's division.
+- Read-only check (changes nothing): `database/patches/2026-12-10_check_cross_division_assignments.sql` lists such assignments. No patch to run.
+
+## 0.50.0 (2026-12-10): Comments list + comments in search (item 56)
+- **Profile > Comments** (also in the account menu): every comment on the projects and tasks you can see, newest first. Filters:
+  - **On my work**: others' comments on your projects, your tasks, or threads you wrote in;
+  - **All**;
+  - **Written by me**.
+- Each row shows who, when, the project or task, and an Internal tag. A click opens that project or task, scrolled to the comment and highlighted.
+- **Search** also finds comments by their text.
+- Same rules as the comment thread: internal comments only for the creative team, and a PMT sees artists as "Creative team".
+- API: `GET /me/comments?view=to_me|all|mine`; `/search` returns `comments`. No DB change, no patch.
+
 ## 0.49.0 (2026-12-10): Universal search + profile in tabs (item 55)
 - **Search everything** from the top bar: projects (number, title, brand, type, division, who raised it), tasks (number, title), uploaded files (by file name) and people (name, email, phone, designation), in one box.
   - PC: press `Ctrl K` (Mac `⌘K`) or `/`. Phone: the search icon.

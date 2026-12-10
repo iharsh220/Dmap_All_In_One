@@ -1,4 +1,4 @@
-// Universal search in the top bar (item 55): projects, tasks, files and people in one box.
+// Universal search in the top bar (item 55): projects, tasks, files, people and comments (item 56) in one box.
 // Ctrl+K or "/" focuses it. Arrow keys move, Enter opens, Esc closes. Results follow the
 // same visibility rules as the lists (the API decides).
 import { h, icon, clear } from '../assets/js/core/dom.js';
@@ -11,7 +11,10 @@ const GROUPS = [
   { key: 'tasks', label: 'Tasks', icon: 'tasks' },
   { key: 'files', label: 'Files', icon: 'file' },
   { key: 'people', label: 'People', icon: 'users' },
+  { key: 'comments', label: 'Comments', icon: 'message' },
 ];
+// a comment opens its project / task page, scrolled to the comment
+export const commentPath = (c) => `${c.taskId ? `/tasks/${c.taskId}` : `/work-requests/${c.requestId}`}#comment-${c.id}`;
 const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b || 0} B`);
 
 // highlight the typed words inside a text
@@ -24,7 +27,7 @@ function mark(text, term) {
 }
 
 export function globalSearch() {
-  const input = h('input.gs-input', { type: 'search', placeholder: 'Search projects, tasks, files, people…', autocomplete: 'off', spellcheck: 'false',
+  const input = h('input.gs-input', { type: 'search', placeholder: 'Search projects, tasks, files, people, comments…', autocomplete: 'off', spellcheck: 'false',
     'aria-label': 'Search everything', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'gs-panel' });
   const kbd = h('kbd.gs-kbd', /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K');
   const closeBtn = h('button.icon-btn.gs-close', { type: 'button', 'aria-label': 'Close search', onclick: () => close(true) }, icon('x'));
@@ -73,6 +76,13 @@ export function globalSearch() {
         onclick: async (e) => { e.preventDefault(); e.stopPropagation(); try { await download(`/attachments/${r.public_id}/download`, r.original_name); } catch (x) { toastError(x); } } }, icon('download'));
       return row();
     }
+    if (kind === 'comments') {
+      path = commentPath(r);
+      lead = h('span.avatar.sm.gs-av', initials(r.author.name));
+      main = h('span', h('b', r.mine ? 'You' : r.author.name), ': ', mark(r.body.replace(/\s+/g, ' '), term));
+      sub = `${r.taskNo ? `${r.taskNo} ${r.taskTitle}` : `${r.requestNo} ${r.requestTitle}`}${r.visibility === 'internal' ? ' · internal' : ''}`;
+      return row();
+    }
     // people
     path = r.canOpen ? (r.me ? '/profile' : `/team/${r.id}`) : null;
     lead = h('span.avatar.sm.gs-av', initials(r.name));
@@ -92,7 +102,7 @@ export function globalSearch() {
     const term = res.q;
     if (!res.total) {
       panel.append(h('div.gs-empty', icon('search'), h('div', h('b', `Nothing found for “${term}”`),
-        h('div.small.muted', 'Try a project or task number, a title, a file name or a person.'))));
+        h('div.small.muted', 'Try a project or task number, a title, a file name, a person or words of a comment.'))));
       openPanel(); return;
     }
     for (const g of GROUPS) {

@@ -1490,6 +1490,50 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       r2 = await S(T.admin, { q: '%_' });
       ok('search: % and _ are plain letters (no match-all)', r2.status === 200 && r2.body.projects.length === 0 && r2.body.people.length === 0, r2.body);
       await root.query("UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), delete_reason = 'test' WHERE original_name LIKE 'zz-srch-%'");
+      // item 56: comments in search + the comments list
+      await call('POST', `/work-requests/${sw.id}/comments`, { token: T.pmt, body: { body: 'zz-cmt question from pmt' } });
+      await call('POST', `/work-requests/${sw.id}/comments`, { token: T.sm, body: { body: 'zz-cmt public answer' } });
+      r2 = await call('POST', `/work-requests/${sw.id}/comments`, { token: T.sm, body: { body: 'zz-cmt internal note', visibility: 'internal' } });
+      ok('comments for the list created', r2.status === 201, r2.body);
+      r2 = await S(T.sm, { q: 'zz-cmt' });
+      ok('search: manager finds all 3 comments (incl. internal)', r2.status === 200 && r2.body.comments.length === 3 && r2.body.comments.every((c) => c.requestId === sw.id), r2.body.comments);
+      r2 = await S(T.pmt, { q: 'zz-cmt' });
+      ok('search: PMT never finds internal comments', r2.status === 200 && r2.body.comments.length === 2 && !r2.body.comments.some((c) => c.visibility === 'internal'), r2.body.comments);
+      r2 = await S(T.other, { q: 'zz-cmt' });
+      ok('search: other division finds no comments', r2.status === 200 && r2.body.comments.length === 0, r2.body.comments);
+      const rv0 = (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED'"))[0].n;
+      r2 = await call('GET', '/me/comments?view=to_me', { token: T.pmt });
+      ok('comments list "on my work" (PMT): the manager reply, not own, not internal', r2.status === 200 && r2.body.items.some((c) => c.body === 'zz-cmt public answer' && c.requestNo)
+        && !r2.body.items.some((c) => c.mine || c.visibility === 'internal'), r2.body.items && r2.body.items.slice(0, 3));
+      ok('comments list is logged (DATA.REPORT_VIEWED)', (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED'"))[0].n > rv0);
+      r2 = await call('GET', '/me/comments?view=mine', { token: T.pmt });
+      ok('comments list "written by me"', r2.status === 200 && r2.body.items.length >= 1 && r2.body.items.every((c) => c.mine) && r2.body.items[0].body === 'zz-cmt question from pmt', r2.body.items && r2.body.items[0]);
+      r2 = await call('GET', '/me/comments?view=all&limit=2', { token: T.sm });
+      ok('comments list "all" (manager): newest first, internal too, paging', r2.status === 200 && r2.body.items.length === 2 && r2.body.items[0].body === 'zz-cmt internal note' && r2.body.more === true, r2.body);
+      r2 = await call('GET', '/me/comments?view=all', { token: T.other });
+      ok('comments list: other division sees none of them', r2.status === 200 && !r2.body.items.some((c) => c.body.startsWith('zz-cmt')), r2.body.items && r2.body.items.length);
+    }
+
+    console.log('\n-- artist assigned to a task of another division (item 57, legacy assignments)');
+    {
+      const [lt] = await q(`SELECT t.id, t.current_revision_id FROM tasks t WHERE t.handling_division_id = ? AND t.deleted_at IS NULL ORDER BY t.id LIMIT 1`, [handling]);
+      const [lt2] = await q(`SELECT t.id FROM tasks t WHERE t.handling_division_id = ? AND t.deleted_at IS NULL AND t.id <> ? ORDER BY t.id LIMIT 1`, [handling, lt.id]);
+      const xa = await mk('xdivart', 'ARTIST', 'division', reqDiv.id); // artist of ANOTHER division
+      await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by)
+                        VALUES (1, ?, ?, ?, 'artist', 'COMPLETED', NULL)`, [lt.id, lt.current_revision_id, xa]);
+      const tx = (await login('xdivart')).body.token;
+      let r3 = await call('GET', '/tasks?limit=200', { token: tx });
+      ok('cross-division artist: the task is in their list', r3.status === 200 && r3.body.items.some((x) => x.id === Number(lt.id)), r3.body.total);
+      r3 = await call('GET', `/tasks/${lt.id}`, { token: tx });
+      ok('cross-division artist: the assigned task opens (was 403 task.view)', r3.status === 200, r3.body);
+      r3 = await call('GET', `/tasks/${lt.id}/comments`, { token: tx });
+      ok('cross-division artist: comments of that task open', r3.status === 200, r3.body);
+      if (lt2) {
+        r3 = await call('GET', `/tasks/${lt2.id}`, { token: tx });
+        ok('cross-division artist: another task of that division stays closed', r3.status === 403, r3.status);
+      }
+      r3 = await call('GET', `/tasks/${lt.id}`, { token: T.other });
+      ok('a manager of another division still cannot open it', r3.status === 403, r3.status);
     }
 
     console.log('\n-- invite / set-password links (D-029)');

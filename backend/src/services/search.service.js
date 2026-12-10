@@ -7,6 +7,7 @@
  *   tasks    : task no, title, the project's no / title
  *   files    : file name (uploaded files of projects and tasks)
  *   people   : name, email, phone, designation
+ *   comments : comment text (item 56; same rules as the comment threads, see commentFeed.service)
  * Every group uses the SAME visibility rules as the lists (rbac.scopeFilter), so a search never shows
  * more than the user could already open:
  *   - files: PMT side sees only files shared with PMT or uploaded by PMT; artists only files of their tasks;
@@ -19,6 +20,7 @@ const { select } = require('../utils/db');
 const { E } = require('../utils/errors');
 const rbac = require('./rbac.service');
 const audit = require('./audit.service');
+const commentFeed = require('./commentFeed.service');
 
 const ACTIVE = `g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`;
 const like = (s) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -139,18 +141,20 @@ async function search(user, q = {}) {
   const limit = Math.min(Math.max(Number(q.limit) || 6, 1), 25);
   const only = q.type ? String(q.type) : null;
   const run = (k, fn) => (!only || only === k ? fn(user, term, limit) : Promise.resolve([]));
-  const [p, t, f, u] = await Promise.all([run('projects', projects), run('tasks', tasks), run('files', files), run('people', people)]);
+  const [p, t, f, u, c] = await Promise.all([run('projects', projects), run('tasks', tasks), run('files', files), run('people', people),
+    run('comments', commentFeed.search)]);
   const out = {
     q: term,
     projects: p.map((r) => ({ ...r, id: n(r.id) })),
     tasks: t.map((r) => ({ ...r, id: n(r.id), request_id: n(r.request_id) })),
     files: f.map((r) => ({ ...r, request_id: n(r.request_id), task_id: r.task_id ? n(r.task_id) : null, size_bytes: n(r.size_bytes) })),
     people: u,
+    comments: c,
     limit,
   };
-  out.total = out.projects.length + out.tasks.length + out.files.length + out.people.length;
+  out.total = out.projects.length + out.tasks.length + out.files.length + out.people.length + out.comments.length;
   await audit.logSafe('DATA.SEARCH_PERFORMED', { resourceType: 'search', metadata: { length: term.length, type: only,
-    counts: { projects: out.projects.length, tasks: out.tasks.length, files: out.files.length, people: out.people.length } } });
+    counts: { projects: out.projects.length, tasks: out.tasks.length, files: out.files.length, people: out.people.length, comments: out.comments.length } } });
   return out;
 }
 

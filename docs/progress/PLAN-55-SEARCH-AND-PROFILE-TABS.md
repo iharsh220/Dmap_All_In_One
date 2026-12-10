@@ -41,4 +41,4 @@ Asked by the user on 2026-12-10:
 No DB change and no patch: the event code and the `search.global` permission already exist.
 
 ## Later (not built)
-- Comments text in search: this needs the internal / PMT comment visibility per row. Add it if the user asks.
+- ~~Comments text in search~~: built in item 56 (PLAN-56).

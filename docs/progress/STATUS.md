@@ -1,6 +1,6 @@
 # DMap revamp: status (what is done, what is left)
 
-Last updated: Thursday 2026-12-10 (item 36 Dashboard done v0.46.0; item 53 app in Dashboard look part 1 v0.47.0; item 54 field login + upload v0.48.0; item 55 universal search + profile tabs v0.49.0 (no patch). Patch `2026-12-10_field_import_events.sql` run by the user (check = 2). Next: item 53 fine polish after user feedback).
+Last updated: Thursday 2026-12-10 (item 36 Dashboard done v0.46.0; item 53 app in Dashboard look part 1 v0.47.0; item 54 field login + upload v0.48.0; item 55 universal search + profile tabs v0.49.0; item 56 comments list + comments in search v0.50.0 (no patch); item 57 fix: assigned task opens for a cross-division artist v0.50.1 (no patch). Patch `2026-12-10_field_import_events.sql` run by the user (check = 2). Next: item 53 fine polish after user feedback).
 Details per phase: `PHASE-01-DATABASE.md`, `PHASE-02-BACKEND.md` (read its "RESUME HERE" first).
 
 ## Overall

@@ -150,6 +150,7 @@ function openMenu(wrap) {
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
     items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
+    h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments'),
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

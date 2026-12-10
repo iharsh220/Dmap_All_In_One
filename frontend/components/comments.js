@@ -32,6 +32,9 @@ export function commentsPanel(base) {
             h('div.who', h('b', c.author ? c.author.name : '—'), ` · ${ago(c.createdAt)}`, c.visibility === 'internal' ? ' · internal' : '', c.editCount ? ' · edited' : ''),
             h('div.prose', c.hidden ? h('i.muted', 'Comment hidden') : c.body))));
       }
+      // item 56: a link from the comments list / search opens the page at that comment
+      const want = /^#comment-\d+$/.test(location.hash) ? list.querySelector(location.hash) : null;
+      if (want) setTimeout(() => { want.scrollIntoView({ behavior: 'smooth', block: 'center' }); want.classList.add('flash'); }, 150);
     } catch (e) { clear(list).append(errorBox(e, load)); }
   }
   async function submit() {

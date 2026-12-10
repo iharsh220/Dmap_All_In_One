@@ -85,7 +85,7 @@ A user may perform `P` on record `R` when there is an **active** grant (`revoked
 
 Extra rules on top of scope:
 
-- **Artist**: sees tasks they are or were assigned to (`task_assignments`), plus records in their division scope only if the tenant enables it (default: own tasks).
+- **Artist**: sees tasks they are or were assigned to (`task_assignments`), plus records in their division scope only if the tenant enables it (default: own tasks). An assigned task opens **in any division**, even where the artist holds no ARTIST grant (item 57: legacy cross-division assignments, or the artist moved division). That reaches only that task, and only with the permissions of the ARTIST role. Being assigned before does not make someone assignable: a manager still picks only artists of the task's division.
 - **PMT**: legacy rule kept: requester **or** colleague in the requester's division (`tenant_settings.workflow.pmt_scope = requester_division`).
 - **Every list, search result, export and attachment download** applies the same filter server-side. Views do not.
 - Denials are written to `security_events` (`SECURITY.PERMISSION_DENIED` / `SECURITY.SCOPE_VIOLATION`).

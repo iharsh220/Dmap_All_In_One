@@ -191,6 +191,13 @@ Overview numbers, scope-filtered (`/dashboard`): see **docs/DASHBOARD.md**.
 |---|---|---|
 | GET | `/search?q=&type=&limit=` | Needs `search.global`. `q`: at least 2 letters (max 100). `type`: `projects`, `tasks`, `files` or `people` (only that group). `limit`: per group, default 6, max 25. Returns `{ q, projects[], tasks[], files[], people[], total, limit }`. Same visibility as the lists: files not shared with PMT are hidden from PMT, a PMT never sees artists, `people[].canOpen` = the member page may be opened. Logs `DATA.SEARCH_PERFORMED` (counts only). |
 
+## Comments list (item 56)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/me/comments?view=&limit=&offset=` | `view`: `to_me` (others' comments on projects I raised, tasks given to me, threads I wrote in), `all`, `mine`. `limit` default 30, max 100; `more` = older ones exist. Items: `id, body` (first 400 chars, `long`), `visibility, createdAt, edited, mine, author{id,name,role}, requestId, requestNo, requestTitle, taskId, taskNo, taskTitle`. Same rules as the comment thread (internal only for the creative side, hidden left out, PMT sees artists as "Creative team"). Logs `DATA.REPORT_VIEWED` (`comments_feed`). |
+
+`GET /search` also returns `comments[]` (same item shape; `type=comments` for only that group).
+
 ## Field force
 Activities, doctors, field users, uploads (`/field/...`) and the field-app login (`POST /salesusers/sales_login`, `GET /salesusers/sales_activities`): see **docs/FIELD.md**.
 

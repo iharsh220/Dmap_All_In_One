@@ -160,7 +160,8 @@ async function checkAssignee(t, tenantId, userId, wr, task = null) {
     [userId, tenantId], t);
   if (!u) throw E.badRequest('Assignee is not an active user');
   try {
-    await rbac.authorize({ id: u.id, tenantId }, 'task.accept', task ? wrs.taskScope(wr, task, false) : wrs.scopeOf(wr), { t });
+    // division rule only: being assigned before must not make someone assignable (no task_id = no assignment rule)
+    await rbac.authorize({ id: u.id, tenantId }, 'task.accept', task ? { ...wrs.taskScope(wr, task, false), task_id: undefined } : wrs.scopeOf(wr), { t });
   } catch (_) { throw E.badRequest('Assignee has no artist access to the handling division'); }
   return u;
 }

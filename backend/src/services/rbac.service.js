@@ -7,6 +7,7 @@
  *   department scope         -> the matching division belongs to that department
  *   project scope            -> record.project_id
  *   requester scope          -> record.requester_user_id (leave backup of that PMT, D-038)
+ *   artist + assignment      -> a task the artist is / was assigned to, in any division (item 57)
  * Leave cover (D-038) adds grants that are not in user_role_scopes:
  *   - backup of a PMT on leave: that PMT's PMT rights, only on the requests the PMT raised;
  *   - Creative Lead while every manager of their division is on leave: MANAGER rights there.
@@ -91,8 +92,18 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
   const depts = list.some((g) => g.scope_type === 'department')
     ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
   const g = list.find((x) => covers(x, rec, depts));
-  if (!g) throw deny('SECURITY.SCOPE_VIOLATION');
-  return g;
+  if (g) return g;
+  // item 57: an artist reaches a task they are / were assigned to even when it belongs to a division
+  // where they hold no ARTIST grant (legacy assignments across divisions, or the artist moved division).
+  // Same rule as the task lists ("artists: only tasks they are / were assigned to"); only that task, nothing else.
+  if (rec.task_id) {
+    const a = list.find((x) => x.role_code === 'ARTIST');
+    if (a) {
+      const [row] = await select('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [rec.task_id, user.id], t);
+      if (row) return { ...a, via: 'assignment' };
+    }
+  }
+  throw deny('SECURITY.SCOPE_VIOLATION');
 }
 
 // requesters whose DRAFT / DEFERRED requests are also "mine" today (PMT backup)

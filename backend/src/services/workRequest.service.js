@@ -20,7 +20,7 @@ const scopeOf = (wr) => ({ tenant_id: wr.tenant_id, requester_division_id: wr.re
 // item 26: a task given to another division's manager is handled there. projectSide = the project's
 // managers may still act on it (view, approve, cancel, take back); false = only the task's own division
 // (assign the artist, accept a change, hold: the task manager's job).
-const taskScope = (wr, task, projectSide = true) => ({ ...scopeOf(wr),
+const taskScope = (wr, task, projectSide = true) => ({ ...scopeOf(wr), task_id: task.id,
   handling_division_ids: [...new Set([task.handling_division_id, ...(projectSide ? [wr.handling_division_id] : [])].map(Number))] });
 // the project as seen by everyone who handles one of its tasks (task managers of other divisions)
 async function viewScope(wr, t) {

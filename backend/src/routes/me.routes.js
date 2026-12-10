@@ -6,9 +6,12 @@ const pins = require('../services/pin.service');
 const covers = require('../services/cover.service');
 const team = require('../services/team.service');
 const search = require('../services/search.service');
+const commentFeed = require('../services/commentFeed.service');
 
 // item 55: universal search (projects, tasks, files, people) with the list visibility rules
 router.get('/search', h((req) => search.search(req.user, req.query)));
+// item 56: newest comments on everything I can read (all / to_me / mine)
+router.get('/me/comments', h((req) => commentFeed.feed(req.user, req.query)));
 router.get('/me/summary', h((req) => pins.summary(req.user)));
 // polled by the app every ~30 s (D-035); not written to api_request_logs (see apiLogger)
 router.get('/me/updates', h((req) => pins.updates(req.user, req.query)));

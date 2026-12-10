@@ -1,5 +1,6 @@
 // Profile: who I am (designation, contact, roles with division names, my managers, my work),
-// leave backup for PMTs (D-038), my signed-in devices (max 5, D-030), change password.
+// leave backup for PMTs (D-038), my signed-in devices (max 5, D-030), change password,
+// comments on my work (item 56). One tab per part (item 55).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { session } from '../assets/js/core/session.js';
@@ -9,6 +10,7 @@ import { passwordFields } from './changePassword.js';
 import { signOut } from '../components/shell.js';
 import { group as teamGroup } from './team.js';
 import { tabsBar } from './tasks.js';
+import { commentPath } from '../components/search.js';
 
 export default async function profile({ el, title }) {
   title('Profile');
@@ -100,6 +102,7 @@ export default async function profile({ el, title }) {
   const pwCard = h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm));
   const panes = [
     { id: 'details', label: 'My details', el: h('div.stack', details, about, h('div', { id: 'team' }, h('h2.section-title', 'My team'), teamBox)) },
+    { id: 'comments', label: 'Comments', el: commentsTab() },
     coverCard ? { id: 'cover', label: 'Leave backup / hand over', el: coverCard } : null,
     { id: 'devices', label: 'My devices', el: devCard },
     { id: 'password', label: 'Change password', el: pwCard },
@@ -178,5 +181,42 @@ async function backupCard() {
     return f;
   }
   paint();
+  return card;
+}
+
+// item 56 (user 2026-12-10): every comment on the projects / tasks I can see, newest first; a click opens it there
+function commentsTab() {
+  const views = [['to_me', 'On my work'], ['all', 'All'], ['mine', 'Written by me']];
+  let view = 'to_me'; let offset = 0;
+  const seg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'Which comments' }, views.map(([v, label]) => h('label',
+    h('input', { type: 'radio', name: 'cm-view', value: v, checked: v === view, onchange: () => { view = v; offset = 0; load(); } }), h('span', label))));
+  const list = h('div.cm-feed');
+  const moreBtn = h('button.btn.btn-secondary.hidden', { type: 'button', onclick: () => load(true) }, 'Load older comments');
+  const hint = h('p.small.muted', 'Comments on the projects and tasks you can see, newest first. Click one to open it in its project or task.');
+  const card = h('div.card', { id: 'comments' }, h('div.card-head', h('h2', 'Comments'), seg), h('div.card-body.stack', hint, list, h('div.center', moreBtn)));
+  async function load(more) {
+    if (!more) { offset = 0; clear(list).append(h('div.center', h('div.spinner'))); }
+    const stop = more ? busy(moreBtn) : () => {};
+    try {
+      const r = await get('/me/comments', { view, offset, limit: 30 });
+      if (!more) clear(list);
+      if (!r.items.length && !more) list.append(h('div.empty-mini', icon('message'), h('div', h('b', view === 'mine' ? 'You have not written any comments yet.' : 'No comments yet.'),
+        h('div.small.muted', view === 'to_me' ? 'Comments by others on projects you raised, tasks given to you or threads you wrote in show up here.' : ''))));
+      for (const c of r.items) {
+        const where = c.taskId ? `${c.taskNo} · ${c.taskTitle}` : `${c.requestNo} · ${c.requestTitle}`;
+        list.append(h('a.cm-row', { href: href(commentPath(c)), class: c.mine ? 'mine' : '' },
+          h('div.avatar.sm', initials(c.author.name)),
+          h('div.cm-text',
+            h('div.cm-top', h('b', c.mine ? 'You' : c.author.name), h('span.muted', ` · ${ago(c.createdAt)}`),
+              c.visibility === 'internal' ? h('span.badge.plain.b-orange', 'Internal') : null, c.edited ? h('span.small.muted', ' · edited') : null),
+            h('div.cm-body', c.body + (c.long ? '…' : '')),
+            h('div.cm-where', icon(c.taskId ? 'tasks' : 'inbox'), h('span', where), c.taskId ? h('span.muted', ` · in ${c.requestNo}`) : null)),
+          h('span.cm-go', icon('chevronRight'))));
+      }
+      offset += r.items.length;
+      moreBtn.classList.toggle('hidden', !r.more);
+    } catch (e) { if (!more) clear(list).append(errorBox(e, () => load())); else toastError(e); } finally { stop(); }
+  }
+  load();
   return card;
 }
