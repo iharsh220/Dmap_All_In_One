@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
+const multer = require('multer');
 const h = require('../utils/handler');
 const { E } = require('../utils/errors');
 const rbac = require('../services/rbac.service');
@@ -23,6 +24,8 @@ const PAGES = { projectsdetails: 'admin.html' };
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
+// grid Excel export loads exactly this SheetJS file (admin-app.js loadSheetJs)
+const SHEETJS = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const cache = new Map();
 function pageFile(file) {
   const full = path.join(DIR, file);
@@ -32,7 +35,7 @@ function pageFile(file) {
   const html = fs.readFileSync(full, 'utf8');
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => sha(m[1]));
   const csp = ["default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'", "form-action 'self'",
-    `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')}`,
+    `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')} ${SHEETJS}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
     "img-src 'self' data: blob: https:", "connect-src 'self'", "frame-src 'self' https://app.powerbi.com"].join('; ');
@@ -55,6 +58,22 @@ pages.get('/datatable/admin/:page', (req, res, next) => {
   if (!file) return next();
   const p = pageFile(file);
   return res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': p.csp }).send(p.html);
+});
+
+// upload progress for the page's EventSource (it cannot send a token): only a percentage + message, by the
+// random job id the page made; unknown ids get nothing. Leaves upload has no import (answers 422), so it stays empty.
+pages.get(['/datatable/admin/master-card/upload/progress/:jobId', '/datatable/admin/leaves/upload/progress/:jobId'], (req, res) => {
+  if (!/^job_\d{10,16}_[a-z0-9]{1,10}$/.test(req.params.jobId)) return res.status(404).end();
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  res.flushHeaders();
+  let last = null; const started = Date.now();
+  const tick = setInterval(() => {
+    const p = legacy.manage.progressOf(req.params.jobId);
+    if (p && JSON.stringify(p) !== last) { last = JSON.stringify(p); res.write(`data: ${JSON.stringify({ progress: p.progress, message: p.message })}\n\n`); }
+    if ((p && p.progress >= 100) || Date.now() - started > 120000) { clearInterval(tick); res.end(); }
+  }, 400);
+  req.on('close', () => clearInterval(tick));
+  return undefined;
 });
 
 // ---- signed in: data ----
@@ -90,10 +109,47 @@ data.get('/datatable/admin/leaves/:id', h((req) => legacy.leaves.get(req.user, r
 data.post('/datatable/admin/leaves', h(async (req, res) => { res.status(201); return legacy.leaves.create(req.user, req.body || {}); }));
 data.put('/datatable/admin/leaves/:id', h((req) => legacy.leaves.update(req.user, req.params.id, req.body || {})));
 data.delete('/datatable/admin/leaves/:id', h((req) => legacy.leaves.remove(req.user, req.params.id)));
+// phase E: Daily report (through services/workReport.service.js)
+data.get('/datatable/admin/work-report/options', h((req) => legacy.workReport.options(req.user)));
+data.get('/datatable/admin/work-report/data', h((req) => legacy.workReport.data(req.user, req.query)));
+data.get('/datatable/admin/work-report/export', h((req, res) => legacy.workReport.exportExcel(req.user, req.query, res)));
+data.get('/datatable/admin/work-report/export-pivot', h((req, res) => legacy.workReport.exportPivot(req.user, req.query, res)));
+data.post('/datatable/admin/work-report/data', h(async (req, res) => { res.status(201); return legacy.workReport.create(req.user, req.body || {}); }));
+data.put('/datatable/admin/work-report/data/:id', h((req) => legacy.workReport.update(req.user, req.params.id, req.body || {})));
+data.delete('/datatable/admin/work-report/data/:id', h((req) => legacy.workReport.remove(req.user, req.params.id)));
+// phase G: Weekly report (PowerPoint), legacy weeklyReportController port
+const highlightUpload = (req, res, next) => multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 6, fields: 10, fieldSize: 1000 } })
+  .array('files', 6)(req, res, (err) => next(err ? E.badRequest(err.code === 'LIMIT_FILE_SIZE' ? 'An image is larger than 10 MB' : 'Upload at most 6 images') : undefined));
+data.get('/datatable/admin/reports/data', h((req) => legacy.weekly.data(req.user, req.query)));
+data.post('/datatable/admin/reports/action/:action', h((req) => legacy.weekly.action(req.user, req.params.action, req.query, req.body || {})));
+data.post('/datatable/admin/reports/highlight/upload', highlightUpload, h((req) => legacy.weekly.upload(req.user, req.query, req.body || {}, req.files)));
+data.post('/datatable/admin/reports/generate', h((req) => legacy.weekly.generate(req.user, req.query, req.body || {})));
+data.get('/datatable/admin/reports/download', h((req, res) => legacy.weekly.download(req.user, req.query, res)));
+data.get('/datatable/admin/reports/img', h((req, res) => legacy.weekly.image(req.user, req.query, res)));
+// phase H: Feedback + Rate card (Super Admin only)
+const rateUpload = (req, res, next) => multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5, fieldSize: 200 } })
+  .single('file')(req, res, (err) => next(err ? E.badRequest(err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB' : 'Upload one .xlsx or .csv file') : undefined));
+data.get('/datatable/admin/feedback/data', h((req) => legacy.manage.feedback(req.user, req.query)));
+data.get('/datatable/admin/master-card/data', h((req) => legacy.manage.rates(req.user, req.query)));
+data.get('/datatable/admin/master-card/financial-years', h((req) => legacy.manage.financialYears(req.user)));
+data.post('/datatable/admin/master-card/upload', rateUpload, h((req) => legacy.manage.importRates(req.user, req.file, (req.body && req.body.jobId) || req.query.jobId)));
+data.put('/datatable/admin/master-card/:id', h((req) => legacy.manage.updateRate(req.user, req.params.id, req.body || {})));
+data.delete('/datatable/admin/master-card/:id', h((req) => legacy.manage.deleteRate(req.user, req.params.id)));
 data.get('/datatable/admin/filter-options', h((req) => legacy.common.filterOptions(req.user)));
 data.get('/datatable/admin/whats-new/data', h((req) => legacy.common.whatsNew(req.user)));
 data.post('/datatable/admin/whats-new/seen', h((req) => legacy.common.whatsNewSeen(req.user, req.body)));
-data.get('/datatable/admin/master/requests/alerts', h(() => ({ success: true, data: { items: [], latest_id: 0, unseen: 0 } })));
+// phase F: Master data (Super Admin edits through services/admin/masterData.service.js; managers view + request a change)
+data.get('/datatable/admin/master/requests/alerts', h((req) => legacy.master.alerts(req.user)));
 data.post('/datatable/admin/master/requests/alerts/seen', h(() => ({ success: true })));
+data.get('/datatable/admin/master/requests', h((req) => legacy.master.requests(req.user)));
+data.post('/datatable/admin/master/requests', h(async (req, res) => { res.status(201); return legacy.master.createRequest(req.user, req.body || {}); }));
+data.get('/datatable/admin/master/requests/:id', h((req) => legacy.master.request(req.user, req.params.id)));
+data.put('/datatable/admin/master/requests/:id', h((req) => legacy.master.updateRequest(req.user, req.params.id, req.body || {})));
+data.get('/datatable/admin/master/meta', h((req) => legacy.master.meta(req.user)));
+data.get('/datatable/admin/master/:key', h((req) => legacy.master.list(req.user, req.params.key, req.query)));
+data.post('/datatable/admin/master/:key', h(async (req, res) => { res.status(201); return legacy.master.save(req.user, req.params.key, null, req.body || {}); }));
+data.get('/datatable/admin/master/:key/:id', h((req) => legacy.master.get(req.user, req.params.key, req.params.id)));
+data.put('/datatable/admin/master/:key/:id', h((req) => legacy.master.save(req.user, req.params.key, req.params.id, req.body || {})));
+data.delete('/datatable/admin/master/:key/:id', h((req) => legacy.master.remove(req.user, req.params.key)));
 
 module.exports = { pages, data };

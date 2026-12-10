@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.46.0 (2026-12-10): Dashboard: all admin pages work (item 36, phases C-H)
+- Every page of the Dashboard (the copy of the legacy admin panel) now shows live D-Map data, same look and same buttons as legacy:
+  - **Clients, Projects, Tasks, Changes, Raw data**: grids with filters, search, sort, Excel, the linked drawer, edit / cancel / delete. Cost columns only for the Super Admin.
+  - **Leaves**: list, KPIs, add / edit / delete (Super Admin: everyone, manager: team, others: own). Bulk upload says "not available".
+  - **Daily report**: own / team entries, add / edit / delete, Excel, and the pivot workbook (Super Admin).
+  - **Master data**: the Super Admin edits departments, divisions, designations, job roles, request / project / task / change types and their links. Rows are never deleted, only set inactive. Managers see them and send a **change request** to the Super Admin (emailed, with status and comments).
+  - **Weekly report**: per division, edit remarks, initiatives, highlight slide and notes, then **Generate** the PowerPoint (same template as legacy). Earlier decks stay in the history.
+  - **Feedback** (client ratings, NPS) and **Rate card** (edit, delete, import from Excel / CSV): Super Admin only.
+  - The grid **Excel** button works again (the page may load exactly one SheetJS file).
+- Every view, export, edit and delete is logged. Writes go through the normal D-Map rules.
+- Not copied: the token pages (empty in legacy too) and leaves bulk upload.
+- API: `/datatable/admin/...` data routes (see docs/API.md, "Dashboard (legacy admin panel)").
+- DB: no new table (uses `master_data_requests` and `weekly_reports`). Patch `database/patches/2026-12-10_dashboard_events.sql` adds 2 log event codes (MASTER_REQUEST.CREATED / UPDATED).
+- Server: run `npm install` (new packages exceljs, jszip, @xmldom/xmldom, image-size).
+
 ## 0.45.0 (2026-12-09): Dashboard link (item 36, phases A + B)
 - Side menu and avatar menu: **Dashboard** for admin, manager and creative team (renamed from "Admin dashboard", user 2026-12-09). Inside it, **D-Map** (first sidebar item, the logo and the top "D-Map" crumb) goes back to the D-Map app. It opens the admin panel, an exact copy of the legacy one (D-033), with the same sign-in.
 - PMT: the same item with a "Soon" tag opens a "Coming soon" page.

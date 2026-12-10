@@ -7,4 +7,8 @@ module.exports = {
   actions: require('./actions.service'),
   raw: require('./raw.service'),
   leaves: require('./leaves.service'),
+  workReport: require('./workReport.service'),
+  master: require('./master.service'),
+  weekly: require('./weeklyReport'),
+  manage: require('./manage.service'),
 };

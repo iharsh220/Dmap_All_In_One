@@ -23,13 +23,13 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 |---|---|---|
 | A | Serve UI files + login + shell + `filter-options` + `whats-new` | ✅ 2026-12-09 |
 | B | Overview (`overview/data`) | ✅ 2026-12-09 |
-| C | Work grids: clients, projects, tasks, changes, raw data (+ linked drawer, edit, delete, cancel) | ✅ 2026-12-09 (docs pending) |
-| D | Leaves page (data, KPIs, add / edit / delete, upload, export) | ✅ 2026-12-09 (`legacyAdmin/leaves.service.js`; upload = 422, no import in new app; docs pending) |
-| E | Daily work report page | ⏳ |
-| F | Master data page (+ requests / alerts) | ⏳ |
-| G | Weekly report (reports.html) | ⏳ |
-| H | Feedback, Rate card (master-card), Power BI, tokens | ⏳ |
-| I | Tests, Chrome checks 1366 + 390 side by side with legacy, docs | ⏳ |
+| C | Work grids: clients, projects, tasks, changes, raw data (+ linked drawer, edit, delete, cancel) | ✅ 2026-12-09 |
+| D | Leaves page (data, KPIs, add / edit / delete, upload, export) | ✅ 2026-12-09 (`legacyAdmin/leaves.service.js`; upload = 422, no import in new app) |
+| E | Daily work report page | ✅ 2026-12-10 (`workReport.service.js` + legacy `workReportPivot.js`) |
+| F | Master data page (+ requests / alerts) | ✅ 2026-12-10 (`master.service.js`, requests in `master_data_requests`) |
+| G | Weekly report (reports.html) | ✅ 2026-12-10 (`weeklyReport/`, state in `weekly_reports` week_start NULL, legacy pptx template) |
+| H | Feedback, Rate card (master-card), Power BI, tokens | ✅ 2026-12-10 (`manage.service.js`; Power BI = static embed; token pages not wired, empty in legacy too) |
+| I | Tests, Chrome checks 1366 + 390 side by side with legacy, docs | ✅ 2026-12-10 (API tests in "-- dashboard" section; Chrome scripts admin36 / leaves36 / wr36 / master36 / weekly36 / manage36, no page errors) |
 
 ## Link in the app (user 2026-12-09)
 - Side menu "Dashboard" (renamed from "Admin dashboard", user 2026-12-09) + avatar menu item for admin, manager, creative team -> `/admin` -> opens `<api>/datatable/admin/overview`.
@@ -47,17 +47,20 @@ Started 2026-12-09. Rule: the admin panel looks and works **exactly** like the l
 ## Code
 - `backend/src/routes/legacyAdmin.routes.js` (pages public with CSP hashes for the inline scripts; data behind sign-in, PMT 403).
 - `backend/src/services/legacyAdmin/`: `common.service.js` (filter-options, what's new from docs/CHANGELOG.md, legacy role id), `legacyMap.js` (new states -> legacy codes), `overview.service.js`.
+- Phases C-H: `legacyAdmin/` `work.service.js`, `actions.service.js`, `raw.service.js`, `leaves.service.js`, `workReport.service.js` + `workReportPivot.js`, `master.service.js`, `weeklyReport/` (engine, report, pptgen, index), `manage.service.js` (feedback + rate card). Template `backend/templates/weekly-report-template.pptx`. Weekly files under `<uploadDir>/../weekly-reports/<tenant>/<division>/`.
+- DB: no new table. Patch `database/patches/2026-12-10_dashboard_events.sql` (2 event codes). Packages: exceljs, jszip, @xmldom/xmldom, image-size.
 - `frontend/pages/adminPanel.js` (/admin), nav in `components/shell.js`.
 - Chrome check: `scratchpad/demo/admin36.js` (mgr / art / pmt, 1366 + 390).
 
 ## Gaps (legacy columns with no new source)
 - Change pages: the new DB keeps pages on the task (`tasks.quantity`), not per change, so "Change pages" = 0.
 - What's new popup: not shown (the list on the page comes from docs/CHANGELOG.md).
-- Master data request alerts: empty until phase F.
+- Master data request popup: `unseen` is always empty (the open-count badge works).
+- Leaves bulk upload: 422 NOT_AVAILABLE (no leave import in the new app).
+- Master delete: 422, D-Map keeps master rows (set inactive).
+- Rate card import never creates divisions or task types; unknown names are skipped and listed.
+- Weekly report rows come from tasks in the chosen week; an empty week gives an empty deck table.
+- The reports page shows "Admins only" for a manager / lead on one legacy call; that text comes from the legacy page script.
 
-## RESUME (paused 2026-12-09 by the user)
-- Phase E started: legacy page calls `work-report/options|data|export|export-pivot` + POST/PUT/DELETE `work-report/data[/:id]`; map to `services/workReport.service.js` (body: work_name/work_type/task_type_id/task_type(operational)/start_date/end_date/no_of_work/division_id('operational'=null)/user_id -> workName/workType/taskTypeId/operationalTask/startDate/endDate/quantity/divisionId/userId). Task types per division via request_type_divisions -> request_type_project_types -> project_type_task_types. Pivot = port legacy `services/workReportPivot.js`.
-- `exceljs@4.4.0` added to package.json (same as legacy) for the xlsx export + pivot; not used yet.
-- BUG to fix: grid Excel export loads SheetJS from cdnjs, CSP blocks it. Allow exactly `https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js` in script-src (routes/legacyAdmin.routes.js).
-- Docs pending for C + D: CHANGELOG 0.46.0, STATUS. Rerun npm test after D.
-- After item 36: NEW 53 (whole app in the Dashboard look), see PLAN-04c.
+## Next
+- NEW 53: whole D-Map app in the Dashboard look (see PLAN-04c).

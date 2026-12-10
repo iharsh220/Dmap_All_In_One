@@ -23,6 +23,7 @@
     "mysql-memory-server": "^1.18.0"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.8.15",
     "bcryptjs": "^3.0.3",
     "bullmq": "^5.81.6",
     "dotenv": "^18.0.10",
@@ -30,7 +31,9 @@
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
+    "image-size": "^1.2.1",
     "ioredis": "^5.11.1",
+    "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "mysql2": "^3.26.1",
     "nodemailer": "^10.6.4",

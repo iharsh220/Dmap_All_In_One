@@ -166,6 +166,23 @@ Record / edit / list leaves, team view, KPIs, export, "Leave applied" email (`/l
 ## Work reports
 Daily work report: own / team entries, export (`/work-reports...`): see **docs/WORK_REPORTS.md**.
 
+## Dashboard (legacy admin panel, item 36)
+Pages: `GET /datatable/admin/<page>` (public HTML, CSP with script hashes). Data: `/datatable/admin/...` behind sign-in, PMT-only users 403. Same JSON as legacy (`data`, `recordsTotal`, `recordsFiltered`, `summary`). Roles: Super Admin (TENANT / PLATFORM_ADMIN), manager / lead, others.
+| Method | Path | Notes |
+|---|---|---|
+| GET | /datatable/admin/filter-options, /whats-new/data, /overview/data | shared lists, What's new (docs/CHANGELOG.md), Overview |
+| GET | /datatable/admin/{clients,workrequesttasks,taskdetails,issuedetails}/data | grids (`page, limit, search, sort, filters`); cost columns Super Admin only |
+| GET / PUT / DELETE | /datatable/admin/... edit / cancel / delete routes | go through the normal services (rules + logs) |
+| GET / POST / PUT / DELETE | /datatable/admin/leaves/{data,users,division,logs}, /leaves/data/:id | logs = Super Admin; `POST leaves/upload` 422 NOT_AVAILABLE |
+| GET | /datatable/admin/work-report/{options,data,export,export-pivot} | export = xlsx; pivot = Super Admin |
+| POST / PUT / DELETE | /datatable/admin/work-report/data[/:id] | `division_id: 'operational'` = operational task |
+| GET | /datatable/admin/master/{meta,:key,:key/:id} | managers view only (no people setup) |
+| POST / PUT / DELETE | /datatable/admin/master/:key[/:id] | Super Admin; DELETE 422 KEEP_MASTER_ROWS (set inactive) |
+| GET / POST / PUT | /datatable/admin/master/requests[/:id], /master/requests/alerts | change requests (manager -> Super Admin); reject needs a reason |
+| GET / POST | /datatable/admin/reports/{data,action/:action,highlight/upload,generate,download,img} | weekly report per division (Super Admin: all creative, manager: own); upload max 6 images |
+| GET | /datatable/admin/feedback/data | Super Admin |
+| GET / POST / PUT / DELETE | /datatable/admin/master-card/{data,financial-years,upload,:id} | rate card, Super Admin; upload csv / xlsx; progress SSE `GET /datatable/admin/master-card/upload/progress/:jobId` |
+
 ## Dashboard
 Overview numbers, scope-filtered (`/dashboard`): see **docs/DASHBOARD.md**.
 

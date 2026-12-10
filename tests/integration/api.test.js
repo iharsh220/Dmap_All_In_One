@@ -2576,6 +2576,135 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
     }
 
+    console.log('\n-- dashboard (item 36: legacy admin panel copy)');
+    {
+      const D = '/datatable/admin/';
+      // the first manager (mgr) handed the division over earlier (handover test), so use a manager who still holds the role
+      await mk('dashmgr', 'MANAGER', 'division', handling);
+      T.dm = (await login('dashmgr')).body.token;
+      let d = await fetch(base + D + 'overview');
+      const csp = d.headers.get('content-security-policy') || '';
+      ok('dashboard page served without a token, CSP with script hashes + the one SheetJS file', d.status === 200 && /sha256-/.test(csp)
+        && csp.includes('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js') && !/script-src[^;]*'unsafe-inline'/.test(csp), csp.slice(0, 200));
+      d = await call('GET', D + 'overview/data', { token: T.pmt });
+      ok('PMT: dashboard data 403 (coming soon)', d.status === 403, d.body);
+      d = await call('GET', D + 'overview/data', { token: T.admin });
+      ok('admin: overview data', d.status === 200 && d.body.success, d.body && d.body.error);
+      d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin });
+      const at = d.body && d.body.data;
+      ok('admin: task grid rows with cost columns', d.status === 200 && at.length > 0 && 'task_cost' in at[0] && 'total_cost' in at[0], d.body && (d.body.error || Object.keys(at[0] || {})));
+      // a manager sees the tasks of their division's team (division_members). mgr2 took over the first manager's
+      // work in the handover test (a task for art), so make mgr2 + art members of that division for this check.
+      const [[m2u]] = await root.query("SELECT id FROM users WHERE email LIKE 'mgr2@%' LIMIT 1");
+      for (const uid of [m2u.id, U.art]) {
+        await root.query('INSERT IGNORE INTO division_members (tenant_id, user_id, division_id, is_primary) SELECT 1, ?, ?, 0 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM division_members WHERE user_id = ? AND division_id = ? AND valid_to IS NULL)', [uid, handling, uid, handling]);
+      }
+      d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: (await login('mgr2')).body.token });
+      ok('manager: task grid without cost columns', d.status === 200 && d.body.data.length > 0 && d.body.data.every((x) => !('task_cost' in x) && !('total_cost' in x)), d.body && d.body.data && Object.keys(d.body.data[0] || {}));
+      d = await call('GET', D + 'workrequesttasks/data?page=1&limit=5', { token: T.dm });
+      ok('raw data: manager 403', d.status === 403, d.status);
+      d = await call('GET', D + 'workrequesttasks/data?page=1&limit=5', { token: T.admin });
+      ok('raw data: admin 200', d.status === 200 && Array.isArray(d.body.data), d.status);
+
+      // leaves: own leave through the legacy page (leave.service rules + LEAVE.* events)
+      d = await call('POST', D + 'leaves', { token: T.art, body: { from_date: '2027-03-03', to_date: '2027-03-03', leave_day_type: 'Half day', leave_type: 'Planned', status: 'Inform', leave_reason: 'Personal', remark: 'dash' } });
+      const leaveId = d.body && d.body.data && d.body.data.id;
+      ok('leaves: artist adds own leave (legacy body)', d.status === 201 && leaveId && d.body.email.status === 'queued', d.body);
+      d = await call('GET', D + 'leaves/data?page=1&limit=-1', { token: T.art });
+      ok('leaves: grid row in legacy keys + KPIs', d.status === 200 && d.body.data.some((x) => x.id === leaveId && x.leave_day_type === 'Half day' && x.days_count === 0.5 && x.day === 'Wednesday') && d.body.summary.half_day >= 1, d.body.summary);
+      d = await call('GET', D + `leaves/${leaveId}/logs`, { token: T.art });
+      ok('leaves: history is Super Admin only', d.status === 403, d.status);
+      d = await call('GET', D + `leaves/${leaveId}/logs`, { token: T.admin });
+      ok('leaves: admin sees added + email steps', d.status === 200 && d.body.data.some((l) => l.action === 'created'), d.body);
+      d = await call('POST', D + 'leaves/upload', { token: T.admin, body: {} });
+      ok('leaves: bulk upload answers 422 (not in D-Map)', d.status === 422, d.status);
+      d = await call('DELETE', D + `leaves/${leaveId}`, { token: T.art });
+      ok('leaves: delete own leave', d.status === 200, d.body);
+      const [ld] = await q("SELECT COUNT(*) n FROM audit_logs WHERE entity_type = 'leave' AND entity_id = ? AND event_code IN ('LEAVE.CREATED','LEAVE.DELETED')", [leaveId]);
+      ok('leaves: LEAVE.CREATED + LEAVE.DELETED logged', ld.n === 2, ld);
+
+      // daily report
+      d = await call('GET', D + 'work-report/options', { token: T.admin });
+      ok('daily report: admin options (Operational vertical, statuses)', d.status === 200 && d.body.data.admin && d.body.data.operationalWorkType === 'Operational', d.body && d.body.error);
+      d = await call('POST', D + 'work-report/data', { token: T.admin, body: { work_name: 'Dash test', work_type: 'Operational', task_type: 'Meeting', start_date: '2027-03-03', end_date: '2027-03-03', no_of_work: 2, status: 'Completed', division_id: 'operational', user_id: U.admin } });
+      const wrId = d.body && d.body.data && d.body.data.id;
+      ok('daily report: admin adds an Operational entry', d.status === 201 && wrId, d.body);
+      d = await call('GET', D + 'work-report/data?page=1&limit=25', { token: T.admin });
+      ok('daily report: grid in legacy keys', d.status === 200 && d.body.data.some((x) => x.id === wrId && x.vertical === 'Operational' && x.no_of_work === 2 && x.task_type === 'Meeting'), d.body && d.body.data && d.body.data[0]);
+      d = await call('GET', D + 'work-report/data?view=team', { token: T.art });
+      ok('daily report: team view only for managers', d.status === 403, d.status);
+      let xr = await fetch(base + D + 'work-report/export-pivot?pivot_from=2027-03-01&pivot_to=2027-03-05', { headers: { Authorization: `Bearer ${T.admin}` } });
+      ok('daily report: pivot workbook (xlsx)', xr.status === 200 && /spreadsheetml/.test(xr.headers.get('content-type') || '') && (await xr.arrayBuffer()).byteLength > 5000, xr.status);
+      xr = await fetch(base + D + 'work-report/export-pivot?pivot_from=2027-03-01&pivot_to=2027-03-05', { headers: { Authorization: `Bearer ${T.dm}` } });
+      ok('daily report: pivot is Super Admin only', xr.status === 403, xr.status);
+      d = await call('DELETE', D + `work-report/data/${wrId}`, { token: T.admin });
+      ok('daily report: delete', d.status === 200, d.body);
+
+      // master data
+      d = await call('GET', D + 'master/meta', { token: T.art });
+      ok('master data: artist 403', d.status === 403, d.status);
+      d = await call('GET', D + 'master/meta', { token: T.dm });
+      ok('master data: manager view only, no people setup', d.status === 200 && !d.body.data.scope.all && !d.body.data.entities.some((e) => e.key === 'designation') && d.body.data.entities.every((e) => !e.canCreate), d.body && d.body.data && d.body.data.scope);
+      d = await call('POST', D + 'master/change_type', { token: T.dm, body: { name: 'Nope' } });
+      ok('master data: manager cannot create', d.status === 403, d.status);
+      const [[tt2]] = await root.query("SELECT id FROM task_types WHERE status = 'active' ORDER BY id LIMIT 1");
+      d = await call('POST', D + 'master/change_type', { token: T.admin, body: { name: 'Dash change type', quantification: 'Per page', state: 'active', links: { task_types: [tt2.id] } } });
+      const ctId = d.body && d.body.data && d.body.data.row.id;
+      ok('master data: admin creates a change type with a task type link', d.status === 201 && d.body.data.row.links.task_types.length === 1, d.body);
+      d = await call('PUT', D + `master/change_type/${ctId}`, { token: T.admin, body: { name: 'Dash change type', state: 'inactive', links: { task_types: [] } } });
+      ok('master data: set inactive + unlink', d.status === 200 && d.body.data.row.state === 'inactive' && d.body.data.row.links.task_types.length === 0, d.body);
+      d = await call('DELETE', D + `master/change_type/${ctId}`, { token: T.admin });
+      ok('master data: delete answers 422 (keep rows, set inactive)', d.status === 422, d.status);
+      const [ml] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'CATALOG.MAPPING_CHANGED' AND entity_id = ?", [ctId]);
+      ok('master data: link changes logged', ml.n >= 2, ml);
+      d = await call('POST', D + 'master/requests', { token: T.dm, body: { entity: 'task_type', action: 'add', title: 'Add Reels', details: 'Video team needs it' } });
+      const mrId = d.body && d.body.data && d.body.data.id;
+      ok('master data: manager raises a change request', d.status === 201 && mrId, d.body);
+      d = await call('PUT', D + `master/requests/${mrId}`, { token: T.dm, body: { status: 'done', remark: 'x' } });
+      ok('master data: only the Super Admin updates a request', d.status === 403, d.status);
+      d = await call('PUT', D + `master/requests/${mrId}`, { token: T.admin, body: { status: 'rejected' } });
+      ok('master data: reject needs a reason', d.status === 400, d.status);
+      d = await call('PUT', D + `master/requests/${mrId}`, { token: T.admin, body: { status: 'done', remark: 'Added' } });
+      const mr = await call('GET', D + `master/requests/${mrId}`, { token: T.dm });
+      ok('master data: request done, history for the requester', d.status === 200 && mr.body.data.status === 'done' && mr.body.data.history.some((h) => h.to_status === 'done'), mr.body);
+
+      // weekly report
+      d = await call('GET', D + 'reports/data', { token: T.art });
+      ok('weekly report: artist 403', d.status === 403, d.status);
+      d = await call('GET', D + 'reports/data', { token: T.admin });
+      ok('weekly report: admin data (division, week, settings)', d.status === 200 && d.body.data.division && d.body.data.week.start && d.body.data.settings.unit, d.body && d.body.error);
+      d = await call('POST', D + 'reports/action/nope', { token: T.admin, body: {} });
+      const alive = await call('GET', '/health');
+      ok('weekly report: unknown action 404 and the server keeps running', d.status === 404 && alive.status === 200, { s: d.status, a: alive.status });
+      d = await call('POST', D + 'reports/generate', { token: T.admin, body: {} });
+      ok('weekly report: PowerPoint generated', d.status === 200 && /\.pptx$/.test(d.body.file), d.body && (d.body.error || d.body.file));
+      xr = await fetch(base + D + `reports/download?f=${encodeURIComponent('../../../.env')}`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      ok('weekly report: download outside the report list 404', xr.status === 404, xr.status);
+
+      // feedback + rate card
+      d = await call('GET', D + 'feedback/data', { token: T.dm });
+      ok('feedback: Super Admin only', d.status === 403, d.status);
+      d = await call('GET', D + 'feedback/data', { token: T.admin });
+      ok('feedback: admin grid + NPS summary', d.status === 200 && 'nps' in d.body.summary, d.body && d.body.error);
+      const [[div1]] = await root.query('SELECT id, name FROM divisions ORDER BY id LIMIT 1');
+      const [[tt3]] = await root.query('SELECT name FROM task_types WHERE id = ?', [tt2.id]);
+      const csv = `Vertical,Task Type,Unit Basis,New Work Rate,Changes Work Rate,Financial Year\n"${div1.name}","${tt3.name}",Per page,500,50,FY 27-28\nNo Such Division,X,y,1,1,FY 27-28\n`;
+      d = await upload(D + 'master-card/upload', T.admin, 'rates.csv', Buffer.from(csv), { jobId: 'job_1234567890123_abc' });
+      ok('rate card: CSV import (unknown names skipped, never created)', d.status === 200 && d.body.added + d.body.updated === 1 && d.body.skipped.length === 1, d.body);
+      d = await call('GET', D + 'master-card/data?limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ financial_year: ['FY 27-28'] })), { token: T.admin });
+      const rate = d.body.data[0];
+      ok('rate card: imported row in legacy keys', d.status === 200 && rate && rate.new_work_rate === 500 && rate.division_name === div1.name, rate);
+      d = await call('PUT', D + `master-card/${rate.id}`, { token: T.admin, body: { ...rate, new_work_rate: 600, last_moment: '20' } });
+      ok('rate card: edit', d.status === 200, d.body);
+      d = await call('PUT', D + `master-card/${rate.id}`, { token: T.dm, body: { ...rate } });
+      ok('rate card: manager 403', d.status === 403, d.status);
+      d = await call('DELETE', D + `master-card/${rate.id}`, { token: T.admin });
+      const [rl] = await q("SELECT GROUP_CONCAT(event_code ORDER BY id) c FROM audit_logs WHERE event_code LIKE 'RATE_CARD.%'");
+      ok('rate card: delete + IMPORTED / UPDATED / DELETED logged', d.status === 200 && /IMPORTED/.test(rl.c) && /UPDATED/.test(rl.c) && /DELETED/.test(rl.c), rl);
+      xr = await fetch(base + D + 'master-card/upload/progress/not-a-job');
+      ok('upload progress: unknown job id 404', xr.status === 404, xr.status);
+    }
+
     console.log('\n-- logs');
     const [st] = await q("SELECT COUNT(*) n FROM status_history WHERE entity_type = 'task' AND entity_id = ?", [task.id]);
     ok('status_history rows for the task', st.n >= 13, st);
