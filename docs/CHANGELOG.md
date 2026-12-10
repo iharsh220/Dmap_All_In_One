@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.2 (2026-12-10): Empty the DB for testing
+- New patch `database/patches/2026-12-10_reset_test_data.sql`: clears projects, tasks, changes, files (DB rows), comments, pins, leaves, work and weekly reports, field activities, doctors, imports, notifications, all logs, sessions and the number sequences.
+- Keeps all users, roles/grants, division members, field profiles, passwords and all master data.
+- Writes one log row `SYSTEM.DATA_RESET` (new event code). Everyone signs in again afterwards. Files on disk are not deleted.
+- Tried twice on a throwaway MySQL 8.4 copy: same result both times, FK checks back on.
+
 ## 0.52.1 (2026-12-10): Pin icon instead of the star
 - The pin button is now a **pin**, not a star (lists, project page, task page, My work "Pinned", sign-in page).
 - **Pinned = blue:** the pin turns blue, and the pinned row (PC) or card (phone) gets a light blue background, straight away when you tap it.

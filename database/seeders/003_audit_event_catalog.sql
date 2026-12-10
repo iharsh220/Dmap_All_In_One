@@ -226,6 +226,7 @@ INSERT INTO audit_event_types (code, category, description, severity, log_table,
  ('SYSTEM.REDIS_UNAVAILABLE',      'SYSTEM', 'Redis down - outbox holding jobs',               'warning', 'audit_logs', 0, 0),
  ('SYSTEM.REDIS_RECOVERED',        'SYSTEM', 'Redis back',                                     'info',    'audit_logs', 0, 0),
  ('SYSTEM.SCHEMA_MIGRATED',        'SYSTEM', 'Schema migration applied',                       'notice',  'audit_logs', 0, 0),
+ ('SYSTEM.DATA_RESET',             'SYSTEM', 'Test data cleared by a DB patch (users + master data kept)', 'critical', 'audit_logs', 0, 0),
 -- ---------------------------------------------------------- MIGRATION
  ('MIGRATION.RUN_STARTED',         'MIGRATION', 'Legacy import run started',                   'notice',  'audit_logs', 0, 0),
  ('MIGRATION.STEP_FINISHED',       'MIGRATION', 'Legacy table imported (counts)',              'info',    'audit_logs', 0, 0),
