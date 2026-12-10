@@ -1438,6 +1438,60 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('send set-password links to field users without a password', r2.status === 200 && r2.body.users === 1 && r2.body.sent === 1 && mails.slice(mb2).some((m) => m.to === 'fnew1@alembic.co.in'), r2.body);
     }
 
+    console.log('\n-- universal search (item 55)');
+    {
+      // a fresh manager of the handling division (mgr lost MANAGER in the handover test)
+      await mk('srchmgr', 'MANAGER', 'division', handling);
+      T.sm = (await login('srchmgr')).body.token;
+      const S = (token, query) => call('GET', `/search?${new URLSearchParams(query)}`, { token });
+      const [sw] = await q(`SELECT wr.id, wr.request_no, wr.title FROM work_requests wr JOIN users u ON u.id = wr.requester_user_id
+                             WHERE u.email = 'pmt@alembic.co.in' AND wr.deleted_at IS NULL AND wr.handling_division_id = ? ORDER BY wr.id LIMIT 1`, [handling]);
+      const [st] = await q('SELECT id, task_no, title FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL ORDER BY id LIMIT 1', [sw.id]);
+      const uid = async (k) => (await q('SELECT id FROM users WHERE email = ?', [`${k}@alembic.co.in`]))[0].id;
+      const [pmtId, art2Id] = [await uid('pmt'), await uid('art2')];
+      let r2 = await S(T.pmt, { q: 'a' });
+      ok('search: 1 letter -> 400', r2.status === 400, r2.body);
+      const logs0 = (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.SEARCH_PERFORMED'"))[0].n;
+      r2 = await S(T.pmt, { q: sw.request_no });
+      ok('search: PMT finds own project by request no', r2.status === 200 && r2.body.projects.some((x) => x.id === sw.id), r2.body);
+      ok('search: logged (DATA.SEARCH_PERFORMED)', (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.SEARCH_PERFORMED'"))[0].n > logs0);
+      r2 = await S(T.sm, { q: sw.title.slice(0, 12) });
+      ok('search: manager finds the project by title', r2.status === 200 && r2.body.projects.some((x) => x.id === sw.id), r2.body.projects);
+      r2 = await S(T.other, { q: sw.request_no });
+      ok('search: manager of another division does not see it', r2.status === 200 && !r2.body.projects.some((x) => x.id === sw.id), r2.body.projects);
+      if (st) {
+        r2 = await S(T.sm, { q: st.task_no });
+        ok('search: manager finds the task by task no', r2.status === 200 && r2.body.tasks.some((x) => x.id === Number(st.id)), r2.body.tasks);
+        r2 = await S(T.other, { q: st.task_no });
+        ok('search: other division does not see the task', r2.status === 200 && !r2.body.tasks.some((x) => x.id === Number(st.id)), r2.body.tasks);
+      }
+      r2 = await S(T.sm, { q: 'pmt' });
+      ok('search: manager finds the PMT (people)', r2.status === 200 && r2.body.people.some((x) => x.id === Number(pmtId)), r2.body.people);
+      r2 = await S(T.sm, { q: 'art2' });
+      ok('search: manager finds the artist', r2.status === 200 && r2.body.people.some((x) => x.id === Number(art2Id) && x.canOpen), r2.body.people);
+      r2 = await S(T.pmt, { q: 'srchmgr' });
+      ok('search: PMT finds the manager of the division handling the project', r2.status === 200 && r2.body.people.some((x) => x.name === 'srchmgr'), r2.body.people);
+      r2 = await S(T.pmt, { q: 'art2' });
+      ok('search: PMT never sees artist names', r2.status === 200 && !r2.body.people.some((x) => x.id === Number(art2Id)), r2.body.people);
+      // files: one not shared with PMT, one shared
+      for (const [nm, shared] of [['zz-srch-internal.psd', 0], ['zz-srch-shared.psd', 1]]) {
+        await root.query(`INSERT INTO attachments (tenant_id, public_id, work_request_id, task_id, purpose, original_name, storage_key, mime_type, size_bytes,
+                            upload_status, uploaded_by, uploader_side, shared_with_pmt) VALUES (1, UUID(), ?, ?, 'submission', ?, 'test/none', 'image/png', 10, 'UPLOADED', ?, 'artist', ?)`,
+        [sw.id, st ? st.id : null, nm, art2Id, shared]);
+      }
+      r2 = await S(T.sm, { q: 'zz-srch' });
+      ok('search: manager finds both files by name', r2.status === 200 && r2.body.files.length === 2 && r2.body.files.every((f) => f.request_id === sw.id && f.public_id), r2.body.files);
+      r2 = await S(T.pmt, { q: 'zz-srch' });
+      ok('search: PMT finds only the file shared with PMT', r2.status === 200 && r2.body.files.length === 1 && r2.body.files[0].original_name === 'zz-srch-shared.psd', r2.body.files);
+      r2 = await S(T.other, { q: 'zz-srch' });
+      ok('search: other division finds no files', r2.status === 200 && r2.body.files.length === 0, r2.body.files);
+      r2 = await S(T.sm, { q: 'zz-srch', type: 'files', limit: '1' });
+      ok('search: type + limit (show more)', r2.status === 200 && r2.body.files.length === 1 && r2.body.projects.length === 0 && r2.body.people.length === 0, r2.body);
+      r2 = await S(T.admin, { q: '%_' });
+      ok('search: % and _ are plain letters (no match-all)', r2.status === 200 && r2.body.projects.length === 0 && r2.body.people.length === 0, r2.body);
+      await root.query("UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), delete_reason = 'test' WHERE original_name LIKE 'zz-srch-%'");
+    }
+
     console.log('\n-- invite / set-password links (D-029)');
     const tokenOf = (m) => decodeURIComponent((m.text.match(/token=([A-Za-z0-9_%-]+)/) || [])[1] || '');
     let mb = mails.length;

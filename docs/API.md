@@ -186,6 +186,11 @@ Pages: `GET /datatable/admin/<page>` (public HTML, CSP with script hashes). Data
 ## Dashboard
 Overview numbers, scope-filtered (`/dashboard`): see **docs/DASHBOARD.md**.
 
+## Universal search (item 55)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/search?q=&type=&limit=` | Needs `search.global`. `q`: at least 2 letters (max 100). `type`: `projects`, `tasks`, `files` or `people` (only that group). `limit`: per group, default 6, max 25. Returns `{ q, projects[], tasks[], files[], people[], total, limit }`. Same visibility as the lists: files not shared with PMT are hidden from PMT, a PMT never sees artists, `people[].canOpen` = the member page may be opened. Logs `DATA.SEARCH_PERFORMED` (counts only). |
+
 ## Field force
 Activities, doctors, field users, uploads (`/field/...`) and the field-app login (`POST /salesusers/sales_login`, `GET /salesusers/sales_activities`): see **docs/FIELD.md**.
 

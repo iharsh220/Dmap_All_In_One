@@ -8,6 +8,7 @@ import { href } from '../assets/js/core/router.js';
 import { passwordFields } from './changePassword.js';
 import { signOut } from '../components/shell.js';
 import { group as teamGroup } from './team.js';
+import { tabsBar } from './tasks.js';
 
 export default async function profile({ el, title }) {
   title('Profile');
@@ -95,9 +96,27 @@ export default async function profile({ el, title }) {
   });
 
   const coverCard = await backupCard();
-  el.append(h('div.stack', head, details, about, h('div', { id: 'team' }, teamBox), coverCard, devCard, h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm))));
+  // item 55 (user 2026-12-10): one tab per part instead of one long page
+  const pwCard = h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm));
+  const panes = [
+    { id: 'details', label: 'My details', el: h('div.stack', details, about, h('div', { id: 'team' }, h('h2.section-title', 'My team'), teamBox)) },
+    coverCard ? { id: 'cover', label: 'Leave backup / hand over', el: coverCard } : null,
+    { id: 'devices', label: 'My devices', el: devCard },
+    { id: 'password', label: 'Change password', el: pwCard },
+  ].filter(Boolean);
+  const alias = { team: 'details' };
+  const fromHash = () => { const k = location.hash.replace('#', ''); const id = alias[k] || k; return panes.some((x) => x.id === id) ? id : 'details'; };
+  let active = fromHash();
+  const body = h('div.profile-pane');
+  const show = () => { body.replaceChildren(panes.find((x) => x.id === active).el); };
+  const tabs = tabsBar(panes.map(({ id, label }) => ({ id, label })), active, (id) => {
+    active = id; show();
+    try { history.replaceState(history.state, '', `${location.pathname}${location.search}${id === 'details' ? '' : `#${id}`}`); } catch (_) { /* ignore */ }
+  });
+  tabs.classList.add('profile-tabs');
+  show();
+  el.append(h('div.stack', head, h('div', tabs, body)));
   loadDevices();
-  if (location.hash) setTimeout(() => { const t = document.querySelector(location.hash); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 100);
 }
 
 const stat = (n, label, tone) => h('div.tstat', { class: tone ? `t-${tone}` : '' }, h('b', String(n || 0)), h('span', label));

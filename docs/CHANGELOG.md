@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.49.0 (2026-12-10): Universal search + profile in tabs (item 55)
+- **Search everything** from the top bar: projects (number, title, brand, type, division, who raised it), tasks (number, title), uploaded files (by file name) and people (name, email, phone, designation), in one box.
+  - PC: press `Ctrl K` (Mac `⌘K`) or `/`. Phone: the search icon.
+  - Arrow keys + Enter open a result, Esc closes, "Show more" per group, download button on files.
+  - Everyone finds only what they can already open: same rules as the lists. Managers find PMTs too, PMTs find the managers handling their projects; a PMT never sees artist names; files not shared with PMT stay hidden from PMT.
+  - Every search is logged (`DATA.SEARCH_PERFORMED`, without the search text).
+- **Profile** is now in tabs: **My details** (details, my work and team), **Leave backup / hand over** (when it applies), **My devices**, **Change password**. The account-menu links open the right tab.
+- API: `GET /search?q=&type=&limit=`. No DB change, no patch.
+
 ## 0.48.0 (2026-12-10): Field force login by SAP / employee code + upload (item 54)
 - Field (sales) users sign in with **SAP code, employee code or email** + password: `POST /salesusers/sales_login` (same request as legacy, so the field app only changes its address). Real session token, hashed password, lockout, logs. `GET /salesusers/sales_activities` gives their activities.
 - New page **Field force** (menu, for HO staff with `field_activity.manage`): pick a division, then tabs **Field users**, **Doctors**, **Activities** (add / edit / remove) and **Upload**.

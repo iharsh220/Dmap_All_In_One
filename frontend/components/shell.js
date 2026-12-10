@@ -6,6 +6,7 @@ import { session, kind, can, refreshSummary } from '../assets/js/core/session.js
 import { go, href } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
+import { globalSearch } from './search.js';
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 const home = { path: '/', area: 'home', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
@@ -83,7 +84,9 @@ export function shell() {
 
   const sideBtn = h('button.icon-btn.side-toggle', { type: 'button', 'aria-label': 'Show or hide the menu', onclick: toggleSide }, icon('menu'));
   const crumbs = h('div.crumbs', h('a.crumb-home', { href: href('/') }, 'D-Map'), h('span.crumb-sep', icon('chevronRight')), title);
-  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), bellWrap, menuWrap);
+  // item 55: universal search (only for users with search.global)
+  const gs = can('search.global') ? globalSearch() : null;
+  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
@@ -117,7 +120,7 @@ export function shell() {
   const onBell = () => { if (frame && frame.root === root && !bellWrap.querySelector('.menu')) openNotifications(bellWrap); };
   document.addEventListener('dmap:summary', onSummary);
   document.addEventListener('dmap:open-bell', onBell);
-  off = () => { document.removeEventListener('dmap:summary', onSummary); document.removeEventListener('dmap:open-bell', onBell); };
+  off = () => { document.removeEventListener('dmap:summary', onSummary); document.removeEventListener('dmap:open-bell', onBell); if (gs) gs.destroy(); };
 
   frame = { root, content, setActive, setTitle: (t) => { title.textContent = t || ''; } };
   return frame;
