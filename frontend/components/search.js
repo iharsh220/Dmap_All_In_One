@@ -31,7 +31,7 @@ export function globalSearch() {
     'aria-label': 'Search everything', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'gs-panel' });
   const kbd = h('kbd.gs-kbd', /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl K');
   const closeBtn = h('button.icon-btn.gs-close', { type: 'button', 'aria-label': 'Close search', onclick: () => close(true) }, icon('x'));
-  const panel = h('div.gs-panel.hidden#gs-panel', { role: 'listbox' });
+  const panel = h('div#gs-panel.gs-panel.hidden', { role: 'listbox' });
   const box = h('div.gs-box', h('span.gs-ico', icon('search')), input, kbd, closeBtn);
   const wrap = h('div.gsearch', box, panel);
   const openBtn = h('button.icon-btn.gs-open', { type: 'button', 'aria-label': 'Search', onclick: () => { wrap.classList.add('open'); input.focus(); } }, icon('search'));

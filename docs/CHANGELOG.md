@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.51.0 (2026-12-10): Unread count for comments (item 58)
+- New comments by others on your work (projects you raised, tasks given to you, threads you wrote in) are counted:
+  - a red number on **Profile** in the menu (phone: bottom menu);
+  - next to **Comments** in the account menu;
+  - on the **Comments** tab.
+- In the Comments tab, new comments have a **New** tag and a light background. Opening the tab marks everything as read.
+- Reading a project's or task's comments on its page clears those comments from the count.
+- Old comments (before today) never count: each person's counter starts at their first visit.
+- Internal comments still count only for the creative team.
+- API: `/me/summary` has `unreadComments`; `/me/comments` items have `unread`, plus the total `unread`; `POST /me/comments/read` = mark all as read. Log: `COMMENT.READ`.
+- DB: new table `comment_reads`. **Patch: `database/patches/2026-12-10_comment_reads.sql`** (check = 1 and 1).
+- Fix: an empty white strip showed under the top-bar search box before typing.
+
 ## 0.50.1 (2026-12-10): Fix: an assigned task would not open for some artists (item 57)
 - Some artists saw a task in **My work**, but opening it said "You do not have permission: task.view". The cause: tasks from the old system were given to artists of another division (allowed in legacy), or the artist moved division later.
 - Now an artist can always open and work on a task that is or was given to them, in any division. Only that task: other tasks and projects of that division stay closed.

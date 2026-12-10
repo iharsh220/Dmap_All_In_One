@@ -88,7 +88,9 @@ async function summary(user) {
     select('SELECT COUNT(*) AS n FROM user_pins WHERE user_id = ?', [user.id]),
     select("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL", [user.id, user.tenantId]),
   ]);
-  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n) };
+  // item 58: unread comments on my work (badge on Profile / Comments)
+  const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
+  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments };
 }
 
 // live updates for the app (D-035): badge numbers + my in-app notifications newer than afterId.

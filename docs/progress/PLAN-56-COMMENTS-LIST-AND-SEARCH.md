@@ -31,5 +31,17 @@ Asked by the user on 2026-12-10:
 - Tests: 9 new checks. API 871/871, DB 52/52.
 - No DB change, no patch.
 
-## Later (only if asked)
-- "New" count or unread dot for comments. This needs a "last seen" per user and a small table, so it would need a patch.
+## Unread count (item 58, user 2026-12-10: "comments par bhi dedo unread count") ✅
+- Table `comment_reads` (migration 017, patch `2026-12-10_comment_reads.sql`). Read markers per user:
+  - 0/0 = everything up to an id (made on first use, so old comments never count; moved by "mark all read");
+  - wr/0 = a project thread;
+  - wr/task = a task thread.
+- Unread = view "to_me" comments newer than every marker.
+- Badges:
+  - Profile menu item (sidebar + phone bottom menu);
+  - account menu "Comments";
+  - Comments tab count.
+- In the list: "New" tag + light background.
+- Opening the Comments tab = mark all read (POST `/me/comments/read`). Opening a project / task comment thread marks that thread.
+- Log `COMMENT.READ` (only when the marker moves).
+- Tests: 8 new checks. API 883/883, DB 52/52.

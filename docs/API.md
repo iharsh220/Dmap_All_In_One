@@ -196,6 +196,10 @@ Overview numbers, scope-filtered (`/dashboard`): see **docs/DASHBOARD.md**.
 |---|---|---|
 | GET | `/me/comments?view=&limit=&offset=` | `view`: `to_me` (others' comments on projects I raised, tasks given to me, threads I wrote in), `all`, `mine`. `limit` default 30, max 100; `more` = older ones exist. Items: `id, body` (first 400 chars, `long`), `visibility, createdAt, edited, mine, author{id,name,role}, requestId, requestNo, requestTitle, taskId, taskNo, taskTitle`. Same rules as the comment thread (internal only for the creative side, hidden left out, PMT sees artists as "Creative team"). Logs `DATA.REPORT_VIEWED` (`comments_feed`). |
 
+| POST | `/me/comments/read` | Mark all comments as read (item 58). Returns `{ unread }`. Logs `COMMENT.READ` when something changed. |
+
+Unread (item 58): items of `/me/comments` have `unread` (others' comments on my work newer than my read markers) and the response has the total `unread`. `/me/summary` has `unreadComments`. Listing a project's or task's comments (`GET /work-requests/:id/comments`, `/tasks/:id/comments`) marks that thread as read.
+
 `GET /search` also returns `comments[]` (same item shape; `type=comments` for only that group).
 
 ## Field force

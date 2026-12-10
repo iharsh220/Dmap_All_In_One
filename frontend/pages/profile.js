@@ -3,7 +3,7 @@
 // comments on my work (item 56). One tab per part (item 55).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
-import { session } from '../assets/js/core/session.js';
+import { session, refreshSummary } from '../assets/js/core/session.js';
 import { ago, busy, toast, toastError, confirmBox, errorBox, initials, field, fmtDate } from '../assets/js/core/ui.js';
 import { href } from '../assets/js/core/router.js';
 import { passwordFields } from './changePassword.js';
@@ -102,7 +102,7 @@ export default async function profile({ el, title }) {
   const pwCard = h('div.card', { id: 'password' }, h('div.card-head', h('h2', 'Change password')), h('div.card-body', pwForm));
   const panes = [
     { id: 'details', label: 'My details', el: h('div.stack', details, about, h('div', { id: 'team' }, h('h2.section-title', 'My team'), teamBox)) },
-    { id: 'comments', label: 'Comments', el: commentsTab() },
+    (() => { const c = commentsTab(); return { id: 'comments', label: 'Comments', el: c.el, onShow: c.onShow, count: (session.summary && session.summary.unreadComments) || 0 }; })(),
     coverCard ? { id: 'cover', label: 'Leave backup / hand over', el: coverCard } : null,
     { id: 'devices', label: 'My devices', el: devCard },
     { id: 'password', label: 'Change password', el: pwCard },
@@ -111,12 +111,14 @@ export default async function profile({ el, title }) {
   const fromHash = () => { const k = location.hash.replace('#', ''); const id = alias[k] || k; return panes.some((x) => x.id === id) ? id : 'details'; };
   let active = fromHash();
   const body = h('div.profile-pane');
-  const show = () => { body.replaceChildren(panes.find((x) => x.id === active).el); };
-  const tabs = tabsBar(panes.map(({ id, label }) => ({ id, label })), active, (id) => {
+  const show = () => { const pn = panes.find((x) => x.id === active); body.replaceChildren(pn.el); if (pn.onShow) pn.onShow(); };
+  const tabs = tabsBar(panes.map(({ id, label, count }) => ({ id, label, count })), active, (id) => {
     active = id; show();
     try { history.replaceState(history.state, '', `${location.pathname}${location.search}${id === 'details' ? '' : `#${id}`}`); } catch (_) { /* ignore */ }
   });
   tabs.classList.add('profile-tabs');
+  // item 58: the Comments tab count goes away once its comments are read
+  document.addEventListener('dmap:comments-read', () => { const n = tabs.querySelectorAll('.tab')[panes.findIndex((x) => x.id === 'comments')]; const c = n && n.querySelector('.n'); if (c) c.remove(); }, { once: true });
   show();
   el.append(h('div.stack', head, h('div', tabs, body)));
   loadDevices();
@@ -187,7 +189,7 @@ async function backupCard() {
 // item 56 (user 2026-12-10): every comment on the projects / tasks I can see, newest first; a click opens it there
 function commentsTab() {
   const views = [['to_me', 'On my work'], ['all', 'All'], ['mine', 'Written by me']];
-  let view = 'to_me'; let offset = 0;
+  let view = 'to_me'; let offset = 0; let started = false;
   const seg = h('div.segmented', { role: 'radiogroup', 'aria-label': 'Which comments' }, views.map(([v, label]) => h('label',
     h('input', { type: 'radio', name: 'cm-view', value: v, checked: v === view, onchange: () => { view = v; offset = 0; load(); } }), h('span', label))));
   const list = h('div.cm-feed');
@@ -204,10 +206,10 @@ function commentsTab() {
         h('div.small.muted', view === 'to_me' ? 'Comments by others on projects you raised, tasks given to you or threads you wrote in show up here.' : ''))));
       for (const c of r.items) {
         const where = c.taskId ? `${c.taskNo} · ${c.taskTitle}` : `${c.requestNo} · ${c.requestTitle}`;
-        list.append(h('a.cm-row', { href: href(commentPath(c)), class: c.mine ? 'mine' : '' },
+        list.append(h('a.cm-row', { href: href(commentPath(c)), class: [c.mine ? 'mine' : '', c.unread ? 'unread' : ''].filter(Boolean).join(' ') },
           h('div.avatar.sm', initials(c.author.name)),
           h('div.cm-text',
-            h('div.cm-top', h('b', c.mine ? 'You' : c.author.name), h('span.muted', ` · ${ago(c.createdAt)}`),
+            h('div.cm-top', c.unread ? h('span.cm-new', 'New') : null, h('b', c.mine ? 'You' : c.author.name), h('span.muted', ` · ${ago(c.createdAt)}`),
               c.visibility === 'internal' ? h('span.badge.plain.b-orange', 'Internal') : null, c.edited ? h('span.small.muted', ' · edited') : null),
             h('div.cm-body', c.body + (c.long ? '…' : '')),
             h('div.cm-where', icon(c.taskId ? 'tasks' : 'inbox'), h('span', where), c.taskId ? h('span.muted', ` · in ${c.requestNo}`) : null)),
@@ -217,6 +219,11 @@ function commentsTab() {
       moreBtn.classList.toggle('hidden', !r.more);
     } catch (e) { if (!more) clear(list).append(errorBox(e, () => load())); else toastError(e); } finally { stop(); }
   }
-  load();
-  return card;
+  // load when the tab is first shown; then mark everything as read (the "New" tags stay until the next visit)
+  async function onShow() {
+    if (started) return; started = true;
+    await load();
+    try { await post('/me/comments/read', {}); await refreshSummary(); document.dispatchEvent(new CustomEvent('dmap:comments-read')); } catch (_) { /* badge only */ }
+  }
+  return { el: card, onShow };
 }

@@ -2,7 +2,7 @@
 // "internal" comments (not shown to the requester).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
-import { session } from '../assets/js/core/session.js';
+import { session, refreshSummary } from '../assets/js/core/session.js';
 import { ago, initials, busy, toastError, errorBox } from '../assets/js/core/ui.js';
 
 export function commentsPanel(base) {
@@ -35,6 +35,7 @@ export function commentsPanel(base) {
       // item 56: a link from the comments list / search opens the page at that comment
       const want = /^#comment-\d+$/.test(location.hash) ? list.querySelector(location.hash) : null;
       if (want) setTimeout(() => { want.scrollIntoView({ behavior: 'smooth', block: 'center' }); want.classList.add('flash'); }, 150);
+      if (res.items.length) refreshSummary(); // item 58: this thread is read now, update the unread badge
     } catch (e) { clear(list).append(errorBox(e, load)); }
   }
   async function submit() {

@@ -1491,6 +1491,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('search: % and _ are plain letters (no match-all)', r2.status === 200 && r2.body.projects.length === 0 && r2.body.people.length === 0, r2.body);
       await root.query("UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), delete_reason = 'test' WHERE original_name LIKE 'zz-srch-%'");
       // item 56: comments in search + the comments list
+      // item 58: unread counters start now (first use = nothing old is unread)
+      const sum = async (tk) => (await call('GET', '/me/summary', { token: tk })).body.unreadComments;
+      ok('unread comments start at 0 (old comments never count)', (await sum(T.pmt)) === 0 && (await sum(T.sm)) === 0);
       await call('POST', `/work-requests/${sw.id}/comments`, { token: T.pmt, body: { body: 'zz-cmt question from pmt' } });
       await call('POST', `/work-requests/${sw.id}/comments`, { token: T.sm, body: { body: 'zz-cmt public answer' } });
       r2 = await call('POST', `/work-requests/${sw.id}/comments`, { token: T.sm, body: { body: 'zz-cmt internal note', visibility: 'internal' } });
@@ -1501,15 +1504,26 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('search: PMT never finds internal comments', r2.status === 200 && r2.body.comments.length === 2 && !r2.body.comments.some((c) => c.visibility === 'internal'), r2.body.comments);
       r2 = await S(T.other, { q: 'zz-cmt' });
       ok('search: other division finds no comments', r2.status === 200 && r2.body.comments.length === 0, r2.body.comments);
+      ok('unread: PMT has 1 (the manager reply; not own, not internal)', (await sum(T.pmt)) === 1);
+      ok('unread: manager has 1 (the PMT question in a thread they wrote in)', (await sum(T.sm)) === 1);
       const rv0 = (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED'"))[0].n;
       r2 = await call('GET', '/me/comments?view=to_me', { token: T.pmt });
       ok('comments list "on my work" (PMT): the manager reply, not own, not internal', r2.status === 200 && r2.body.items.some((c) => c.body === 'zz-cmt public answer' && c.requestNo)
         && !r2.body.items.some((c) => c.mine || c.visibility === 'internal'), r2.body.items && r2.body.items.slice(0, 3));
+      ok('comments list marks the unread one as New', r2.body.unread === 1 && r2.body.items.some((c) => c.body === 'zz-cmt public answer' && c.unread), r2.body.unread);
       ok('comments list is logged (DATA.REPORT_VIEWED)', (await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED'"))[0].n > rv0);
       r2 = await call('GET', '/me/comments?view=mine', { token: T.pmt });
       ok('comments list "written by me"', r2.status === 200 && r2.body.items.length >= 1 && r2.body.items.every((c) => c.mine) && r2.body.items[0].body === 'zz-cmt question from pmt', r2.body.items && r2.body.items[0]);
       r2 = await call('GET', '/me/comments?view=all&limit=2', { token: T.sm });
       ok('comments list "all" (manager): newest first, internal too, paging', r2.status === 200 && r2.body.items.length === 2 && r2.body.items[0].body === 'zz-cmt internal note' && r2.body.more === true, r2.body);
+      const rd0 = (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'COMMENT.READ'"))[0].n;
+      await call('GET', `/work-requests/${sw.id}/comments`, { token: T.pmt });
+      ok('reading the project thread clears its unread comments + COMMENT.READ', (await sum(T.pmt)) === 0
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'COMMENT.READ'"))[0].n > rd0);
+      r2 = await call('POST', '/me/comments/read', { token: T.sm });
+      ok('mark all as read: manager back to 0', r2.status === 200 && r2.body.unread === 0 && (await sum(T.sm)) === 0, r2.body);
+      await call('POST', `/work-requests/${sw.id}/comments`, { token: T.pmt, body: { body: 'zz-cmt one more question' } });
+      ok('a new comment counts again', (await sum(T.sm)) === 1);
       r2 = await call('GET', '/me/comments?view=all', { token: T.other });
       ok('comments list: other division sees none of them', r2.status === 200 && !r2.body.items.some((c) => c.body.startsWith('zz-cmt')), r2.body.items && r2.body.items.length);
     }

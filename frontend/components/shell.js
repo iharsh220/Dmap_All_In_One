@@ -13,7 +13,7 @@ const home = { path: '/', area: 'home', icon: 'home', label: 'My work', badge: (
 const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'projects', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
 const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
-const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account' };
+const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account', badge: (s) => s.unreadComments || 0 }; // item 58: unread comments
 const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true, section: 'Insights' }; // TAT report (phone: avatar menu)
 // item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
 const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true, section: 'Insights' };
@@ -150,7 +150,8 @@ function openMenu(wrap) {
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
     items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
-    h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments'),
+    h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments',
+      session.summary && session.summary.unreadComments ? h('span.menu-count', session.summary.unreadComments > 99 ? '99+' : String(session.summary.unreadComments)) : null),
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),
