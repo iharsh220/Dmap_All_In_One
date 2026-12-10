@@ -24,5 +24,5 @@ Asked by the user 2026-12-10 (replaces LATER L3 and FIELD.md "Waiting for a deci
 ## Result (2026-12-10)
 - Backend: `services/salesApi.service.js`, `services/fieldImport.service.js`, `utils/sheet.js`, `routes/sales.routes.js`, new routes in `routes/field.routes.js`.
 - Frontend: `pages/field.js` (division picker; tabs Field users / Doctors / Activities / Upload).
-- Patch for the live DB: `2026-12-10_field_import_events.sql` (FIELD.USERS_IMPORTED, FIELD.USER_CHANGED; check = 2). User to run.
+- Patch for the live DB: `2026-12-10_field_import_events.sql` (FIELD.USERS_IMPORTED, FIELD.USER_CHANGED; check = 2). Run by the user 2026-12-10, check = 2 ✅.
 - Chrome check at 1366 and 390: preview, import, tabs, add activity work; no errors; no sideways scroll; manager does not see the item.
