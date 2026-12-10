@@ -9,8 +9,8 @@
  *                MR own sap_code, AM / RM / ZM also those of the people below them, NSM / HO the division.
  * Events: FIELD.ACTIVITY_CREATED / UPDATED / DELETED (before / after);
  * doctor and field-user lists write DATA.REPORT_VIEWED.
- * Not here yet (need a decision): field-user login by SAP / employee code, activity SSO links,
- * Excel import of doctors / field users (legacy import tool).
+ * Item 54: login by SAP / employee code = routes/sales.routes.js; imports = services/fieldImport.service.js.
+ * Activity SSO links dropped (D-028).
  */
 const { one, select, exec, insert, tx } = require('../utils/db');
 const { E } = require('../utils/errors');
@@ -181,10 +181,11 @@ async function listFieldUsers(actor, q = {}) {
   const f = inDivs('fp.division_id', divs);
   const w = [`fp.tenant_id = ?${f.sql}`]; const p = [actor.tenantId, ...f.p];
   if (q.level) { checker('filter').oneOf(q.level, 'level', [...LEVELS, 'OTHER']).done(); w.push('fp.field_level = ?'); p.push(q.level); }
+  if (q.divisionId) { checker('filter').int(q.divisionId, 'divisionId').done(); w.push('fp.division_id = ?'); p.push(Number(q.divisionId)); }
   if (q.q) { w.push('(u.name LIKE ? OR fp.sap_code LIKE ? OR fp.emp_code LIKE ? OR fp.hq LIKE ?)'); p.push(like(q.q), like(q.q), like(q.q), like(q.q)); }
   const base = `FROM field_profiles fp JOIN users u ON u.id = fp.user_id LEFT JOIN divisions d ON d.id = fp.division_id WHERE ${w.join(' AND ')}`;
   const [{ total }] = await select(`SELECT COUNT(*) total ${base}`, p);
-  const items = await select(`SELECT fp.user_id, u.name, u.status, fp.emp_code, fp.sap_code, fp.field_level, fp.hq, fp.region, fp.zone,
+  const items = await select(`SELECT fp.user_id, u.name, u.email, u.status, u.password_hash IS NOT NULL AS has_password, u.last_login_at, fp.emp_code, fp.sap_code, fp.field_level, fp.hq, fp.region, fp.zone,
                                      fp.division_id, d.name AS division_name, fp.am_sap_code, fp.rm_sap_code, fp.zm_sap_code
                                 ${base} ORDER BY d.name, fp.field_level, u.name LIMIT ? OFFSET ?`, [...p, limit, offset]);
   await audit.logEvent('DATA.REPORT_VIEWED', { accessType: 'search', resourceType: 'field_user', recordCount: items.length,

@@ -16,6 +16,8 @@ const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profi
 const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true, section: 'Insights' }; // TAT report (phone: avatar menu)
 // item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
 const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true, section: 'Insights' };
+// item 54: field force (HO staff with field_activity.manage), added to any role that has the right
+const fieldForce = { path: '/field', area: 'field', icon: 'flag', label: 'Field force', sideOnly: true, section: 'Insights', perm: 'field_activity.manage' };
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
@@ -26,12 +28,14 @@ const NAV = {
   viewer: [home, requests(), tasks, team, profile],
 };
 
+const navItems = () => [...(NAV[kind()] || NAV.viewer), ...(can(fieldForce.perm) ? [fieldForce] : [])];
+
 let frame = null;
 let off = () => {};
 
 export function shell() {
   if (frame && document.body.contains(frame.root)) return frame;
-  const items = NAV[kind()] || NAV.viewer;
+  const items = navItems();
   const me = session.me;
   const collapsed = localStorage.getItem('dmap.sidebar') === 'collapsed';
   const content = h('main#main.content', { tabindex: '-1' });
@@ -134,6 +138,7 @@ function closeOnOutside(wrap, menu) {
 function openMenu(wrap) {
   const old = wrap.querySelector('.menu'); if (old) { old.remove(); return; }
   const me = session.me;
+  const items = navItems(); // the menu items of this role (shell() keeps its own copy)
   const roles = [...new Set(me.roles.map((r) => r.role.replace(/_/g, ' ').toLowerCase()))].join(', ');
   const menu = h('div.menu', { role: 'menu' },
     h('div.who', h('b', me.name), h('span.small.muted', me.email), h('div.small.light', roles)),
@@ -141,6 +146,7 @@ function openMenu(wrap) {
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
+    items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

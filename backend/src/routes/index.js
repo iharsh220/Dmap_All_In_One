@@ -11,6 +11,8 @@ router.use(require('./health.routes'));
 router.use(require('./auth.routes'));
 // item 36: legacy admin panel pages (public files; data below needs sign-in)
 router.use(require('./legacyAdmin.routes').pages);
+// item 54: legacy field-force app API (own sign-in, legacy response shape)
+router.use(require('./sales.routes').pub);
 
 // everything below needs a signed-in user
 router.use(authenticate);
@@ -31,6 +33,7 @@ router.use(require('./leave.routes'));
 router.use(require('./workReport.routes'));
 router.use(require('./dashboard.routes'));
 router.use(require('./field.routes'));
+router.use(require('./sales.routes').data);
 router.use(require('./me.routes'));
 router.use((req, res, next) => next(E.notFound('API route')));
 

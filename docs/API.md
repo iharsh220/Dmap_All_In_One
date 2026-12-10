@@ -187,7 +187,7 @@ Pages: `GET /datatable/admin/<page>` (public HTML, CSP with script hashes). Data
 Overview numbers, scope-filtered (`/dashboard`): see **docs/DASHBOARD.md**.
 
 ## Field force
-Activities, doctors, field users (`/field/...`): see **docs/FIELD.md**.
+Activities, doctors, field users, uploads (`/field/...`) and the field-app login (`POST /salesusers/sales_login`, `GET /salesusers/sales_activities`): see **docs/FIELD.md**.
 
 ## Background jobs + emails
 Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **docs/WORKERS.md**.

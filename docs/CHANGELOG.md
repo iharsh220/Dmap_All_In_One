@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.48.0 (2026-12-10): Field force login by SAP / employee code + upload (item 54)
+- Field (sales) users sign in with **SAP code, employee code or email** + password: `POST /salesusers/sales_login` (same request as legacy, so the field app only changes its address). Real session token, hashed password, lockout, logs. `GET /salesusers/sales_activities` gives their activities.
+- New page **Field force** (menu, for HO staff with `field_activity.manage`): pick a division, then tabs **Field users**, **Doctors**, **Activities** (add / edit / remove) and **Upload**.
+- **Upload** of field users and doctors (CSV or Excel): download the template, **Preview** first, then **Import now**. Existing rows are updated, new ones added, missing ones set inactive (nothing deleted). Skipped rows show the reason. The last uploads are listed.
+- New field users get a **set-password link by email** (no default password). "Send links" re-sends to users who have not set one.
+- Every row change and every upload is logged.
+- Fix: the account menu (top right) threw "items is not defined". It now opens, and has a Field force link on phones.
+- DB: no new table. Patch `database/patches/2026-12-10_field_import_events.sql` adds 2 log event codes (FIELD.USERS_IMPORTED, FIELD.USER_CHANGED).
+
 ## 0.47.0 (2026-12-10): The app in the Dashboard look (item 53, part 1)
 - The glass look is gone: no see-through cards, no moving background, no blur. Every page now uses solid white cards on a light grey page, the same as the Dashboard, so text is easy to read.
 - Same colours, font (Inter), buttons, inputs, status pills, tables and dialogs as the Dashboard.

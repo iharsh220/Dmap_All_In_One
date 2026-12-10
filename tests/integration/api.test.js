@@ -1351,6 +1351,93 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', '/field/users', { token: TF.mr });
     ok('field user cannot list field users (403)', r.status === 403, r.body);
 
+    console.log('\n-- field force: login by SAP / employee code + imports (item 54)');
+    {
+      const csv = (lines) => Buffer.from(lines.join('\r\n'), 'utf8');
+      const UH = 'emp_code,emp_name,level,hq,region,zone,sap_code,am_sapcode,rm_sapcode,zm_sapcode,mobile_number,email_id';
+      const keep = ['E-S-MR1,F MR Renamed,MR,Surat,West,W1,S-MR1,S-AM1,0,0,9000000001,fmr@alembic.co.in',
+        'E-S-AM1,fam,AM,,,,S-AM1,0,0,0,,fam@alembic.co.in', 'E-S-NSM1,fnsm,NSM,,,,S-NSM1,0,0,0,,fnsm@alembic.co.in'];
+      const usersBefore = (await q('SELECT COUNT(*) n FROM users'))[0].n;
+      let r2 = await upload('/field/import/users', T.admin, 'field.csv', csv([UH, ...keep, 'E-N1,New Rep,mr,Baroda,,,S-N1,S-AM1,,,9000000002,fnew1@alembic.co.in',
+        'E-BAD,No Mail,MR,,,,S-BAD,,,,,', 'E-N1,Twice,MR,,,,S-N2,,,,,fnew2@alembic.co.in', 'E-X,Staff Mail,MR,,,,S-X,,,,,art@alembic.co.in']), { divisionId: handling, dryRun: 'true' });
+      ok('field import preview: counts, nothing written', r2.status === 200 && r2.body.dryRun && r2.body.added === 1 && r2.body.updated === 1 && r2.body.unchanged === 2
+        && r2.body.skipped.length === 3 && r2.body.deactivated === 0 && (await q('SELECT COUNT(*) n FROM users'))[0].n === usersBefore, r2.body);
+      ok('field import: why rows were skipped', r2.body.skipped.some((x) => /email_id is missing/.test(x.reason)) && r2.body.skipped.some((x) => /twice/.test(x.reason))
+        && r2.body.skipped.some((x) => /staff user/.test(x.reason)), r2.body.skipped);
+      const mb54 = mails.length;
+      r2 = await upload('/field/import/users', T.admin, 'field.csv', csv([UH, ...keep, 'E-N1,New Rep,mr,Baroda,,,S-N1,S-AM1,,,9000000002,fnew1@alembic.co.in']), { divisionId: handling });
+      const [nu] = await q("SELECT u.id, u.user_type, u.status, u.password_hash, fp.sap_code, fp.field_level FROM users u JOIN field_profiles fp ON fp.user_id = u.id WHERE u.email = 'fnew1@alembic.co.in'");
+      ok('field import: new field user (no password) + FIELD_USER on the division', r2.status === 200 && r2.body.added === 1 && r2.body.updated === 1 && nu && nu.user_type === 'field'
+        && !nu.password_hash && nu.field_level === 'MR' && (await q("SELECT COUNT(*) n FROM user_role_scopes g JOIN roles ro ON ro.id = g.role_id WHERE g.user_id = ? AND ro.code = 'FIELD_USER' AND g.scope_id = ? AND g.revoked_at IS NULL", [nu && nu.id, handling]))[0].n === 1, r2.body);
+      ok('field import: data_imports row + FIELD.USERS_IMPORTED + FIELD.USER_CHANGED (before / after)', (await q("SELECT COUNT(*) n FROM data_imports WHERE id = ? AND import_type = 'field_users' AND status = 'SUCCESS'", [r2.body.importId]))[0].n === 1
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'FIELD.USERS_IMPORTED' AND entity_id = ?", [r2.body.importId]))[0].n === 1
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'FIELD.USER_CHANGED' AND entity_id = ? AND JSON_EXTRACT(after_data, '$.name') = 'F MR Renamed'", [UF.mr]))[0].n === 1, r2.body.importId);
+      const lm = mails.slice(mb54).find((m) => m.to === 'fnew1@alembic.co.in');
+      ok('field import: the new user gets a set-password link (no default password)', r2.body.links && r2.body.links.sent === 1 && lm, r2.body.links);
+      const tk = lm ? decodeURIComponent((lm.text.match(/token=([A-Za-z0-9_%-]+)/) || [])[1] || '') : '';
+      r2 = await call('POST', '/auth/password-link/use', { body: { token: tk, newPassword: 'Field-Pass-2026' } });
+      // the Field Force app: same request / response as legacy
+      r2 = await call('POST', '/salesusers/sales_login', { body: { identifier: 'S-N1', password: 'Field-Pass-2026', loginType: 'sapcode' } });
+      const st = r2.body && r2.body.token;
+      ok('sales_login by SAP code: legacy shape, real session token', r2.status === 200 && r2.body.success === true && /^dms_/.test(st || '') && r2.body.data[0].sap_code === 'S-N1'
+        && r2.body.data[0].emp_name === 'New Rep' && r2.body.data[0].division_id === handling && !('password' in r2.body.data[0]), r2.body);
+      r2 = await call('POST', '/salesusers/sales_login', { body: { identifier: 'E-N1', password: 'Field-Pass-2026', loginType: 'empcode' } });
+      ok('sales_login by employee code', r2.status === 200 && r2.body.success === true, r2.body);
+      r2 = await call('POST', '/salesusers/sales_login', { body: { identifier: 'S-N1', password: 'wrong-one', loginType: 'sapcode' } });
+      ok('sales_login wrong password: 401 legacy error + AUTH.LOGIN_FAILED', r2.status === 401 && r2.body.success === false && r2.body.error === 'Invalid login details.'
+        && (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.LOGIN_FAILED' AND user_id = ?", [nu.id]))[0].n >= 1, r2.body);
+      r2 = await call('POST', '/salesusers/sales_login', { body: { identifier: 'S-N1', password: 'x' } });
+      ok('sales_login without loginType: 400 like legacy', r2.status === 400 && r2.body.error === 'Identifier, password, and loginType are required', r2.body);
+      r2 = await call('POST', '/salesusers/sales_login', { body: { identifier: 'admin@alembic.co.in', password: PW, loginType: 'email' } });
+      ok('sales_login: staff (no field profile) cannot sign in here', r2.status === 401 && r2.body.success === false, r2.body);
+      let ar = await fetch(base + '/salesusers/sales_activities', { headers: { Authorization: `Bearer ${st}` } });
+      let aj = await ar.json();
+      ok('sales_activities: legacy keys, only active ones of the division', ar.status === 200 && aj.success === true && Array.isArray(aj.data)
+        && aj.data.every((a) => 'activity_name' in a && a.activity_status === 1 && a.division_id === handling), aj);
+      ar = await fetch(base + '/salesusers/sales_activities', { headers: { Authorization: `Bearer ${Buffer.from(JSON.stringify({ id: 'S-N1' })).toString('base64url')}` } });
+      ok('sales_activities: the legacy forged token (base64 SAP code) is refused', ar.status === 401, ar.status);
+      // re-upload without the new user: set inactive, signed out
+      r2 = await upload('/field/import/users', T.admin, 'field2.csv', csv([UH, ...keep]), { divisionId: handling });
+      ok('field re-import: missing user set inactive (not deleted)', r2.status === 200 && r2.body.deactivated === 1
+        && (await q("SELECT status FROM users WHERE id = ?", [nu.id]))[0].status === 'inactive', r2.body);
+      ar = await fetch(base + '/salesusers/sales_activities', { headers: { Authorization: `Bearer ${st}` } });
+      ok('inactive field user: old token refused', ar.status === 401, ar.status);
+      r2 = await upload('/field/import/users', T.admin, 'field3.csv', csv([UH, ...keep, 'E-N1,New Rep,MR,Baroda,,,S-N1,S-AM1,,,9000000002,fnew1@alembic.co.in']), { divisionId: handling });
+      ok('field re-import: the user comes back active', r2.status === 200 && r2.body.reactivated === 1 && (await q("SELECT status FROM users WHERE id = ?", [nu.id]))[0].status === 'active', r2.body);
+      r2 = await upload('/field/import/users', TL.a, 'field.csv', csv([UH, ...keep]), { divisionId: handling });
+      ok('artist cannot import field users (403)', r2.status === 403, r2.body);
+      r2 = await upload('/field/import/users', T.admin, 'field.txt', Buffer.from('x'), { divisionId: handling });
+      ok('only .csv / .xlsx accepted', r2.status === 400, r2.body);
+      r2 = await upload('/field/import/users', T.admin, 'field.csv', csv(['emp_code,emp_name', 'E1,A']), { divisionId: handling });
+      ok('missing columns are named', r2.status === 400 && JSON.stringify(r2.body).includes('sap_code'), r2.body);
+      // doctors
+      const DH = 'dr_name,dr_pcode,sap_code,speciality,prescriber_status';
+      r2 = await upload('/field/import/doctors', T.admin, 'drs.csv', csv([DH, 'Dr. P One,P1,S-MR1,GP,Yes', 'Dr. P Two,P2,S-MR1,Cardio,No', 'No Code,,S-MR1,GP,No']), { divisionId: handling });
+      ok('doctor import: added, no-code row skipped, old rows without a code set inactive', r2.status === 200 && r2.body.added === 2 && r2.body.skipped.length === 1 && r2.body.deactivated === 4, r2.body);
+      r2 = await upload('/field/import/doctors', T.admin, 'drs.csv', csv([DH, 'Dr. P One,P1,S-MR1,Cardio,Yes']), { divisionId: handling });
+      ok('doctor re-import: changed + missing set inactive + FIELD.DOCTOR_CHANGED', r2.status === 200 && r2.body.updated === 1 && r2.body.deactivated === 1
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'FIELD.DOCTOR_CHANGED' AND JSON_EXTRACT(after_data, '$.speciality') = 'Cardio'"))[0].n >= 1, r2.body);
+      r2 = await call('GET', '/field/doctors', { token: T.admin });
+      ok('inactive doctors are hidden from the lists', r2.status === 200 && r2.body.total === 1 && r2.body.items[0].pcode === 'P1', r2.body && r2.body.items.map((d) => d.pcode));
+      // legacy HO paths
+      const fd = new FormData(); fd.append('division_id', String(handling)); fd.append('csv_file', new Blob([csv([DH, 'Dr. P One,P1,S-MR1,Cardio,Yes'])]), 'old.csv');
+      ar = await fetch(base + '/salesusers/upload_doctors', { method: 'POST', headers: { Authorization: `Bearer ${T.admin}` }, body: fd });
+      aj = await ar.json();
+      ok('legacy upload_doctors (csv_file + division_id) runs the same import', ar.status === 200 && aj.success === true && aj.unchanged === 1, aj);
+      ar = await fetch(base + '/salesusers/my_sales_users', { headers: { Authorization: `Bearer ${T.admin}` } });
+      aj = await ar.json();
+      ok('legacy my_sales_users: legacy keys', ar.status === 200 && aj.success && aj.data.some((x) => x.sap_code === 'S-N1' && x.emp_name === 'New Rep' && 'am_sapcode' in x), aj.data && aj.data.length);
+      ar = await fetch(base + '/salesusers/my_doctors?sap_code=S-MR1', { headers: { Authorization: `Bearer ${T.admin}` } });
+      aj = await ar.json();
+      ok('legacy my_doctors by sap_code', ar.status === 200 && aj.success && aj.data.length === 1 && aj.data[0].dr_pcode === 'P1', aj);
+      ar = await fetch(base + '/field/import/template/users', { headers: { Authorization: `Bearer ${T.admin}` } });
+      ok('CSV template with the legacy column names', ar.status === 200 && (await ar.text()).startsWith('emp_code,emp_name,level'), ar.status);
+      const mb2 = mails.length;
+      await root.query('UPDATE users SET password_hash = NULL WHERE id = ?', [nu.id]);
+      r2 = await call('POST', '/field/users/send-links', { token: T.admin, body: { divisionId: handling } });
+      ok('send set-password links to field users without a password', r2.status === 200 && r2.body.users === 1 && r2.body.sent === 1 && mails.slice(mb2).some((m) => m.to === 'fnew1@alembic.co.in'), r2.body);
+    }
+
     console.log('\n-- invite / set-password links (D-029)');
     const tokenOf = (m) => decodeURIComponent((m.text.match(/token=([A-Za-z0-9_%-]+)/) || [])[1] || '');
     let mb = mails.length;

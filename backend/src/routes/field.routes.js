@@ -17,4 +17,20 @@ router.delete('/field/activities/:id', h((req) => field.deleteActivity(req.user,
 router.get('/field/doctors', h((req) => field.listDoctors(req.user, req.query)));
 router.get('/field/users', h((req) => field.listFieldUsers(req.user, req.query)));
 
+// item 54: imports for HO staff (field_activity.manage on the division); dryRun=true = preview only
+const fieldImport = require('../services/fieldImport.service');
+const { upload } = require('./sales.routes');
+router.post('/field/import/users', upload, h((req) => fieldImport.importUsers(req.user, req.body || {}, req.file)));
+router.post('/field/import/doctors', upload, h((req) => fieldImport.importDoctors(req.user, req.body || {}, req.file)));
+router.get('/field/imports', h((req) => fieldImport.imports(req.user, req.query)));
+router.get('/field/divisions', h((req) => fieldImport.divisions(req.user)));
+router.post('/field/users/send-links', h((req) => fieldImport.sendLinks(req.user, body(req))));
+// empty CSV with the legacy column names, to fill in
+router.get('/field/import/template/:kind', (req, res, next) => {
+  const head = { users: fieldImport.USER_HEAD, doctors: fieldImport.DOC_HEAD }[req.params.kind];
+  if (!head) return next(E.notFound('Template'));
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="field-${req.params.kind}-template.csv"` });
+  return res.send(head.join(',') + '\r\n');
+});
+
 module.exports = router;
