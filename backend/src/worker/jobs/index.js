@@ -34,8 +34,11 @@ async function taskAutoStart({ job, now }) {
   const today = localDate(now, job.timezone || 'Asia/Kolkata');
   let processed = 0; let failed = 0; const errors = [];
   for (const tn of await tenants(job)) {
-    const due = await select(`SELECT id FROM tasks WHERE tenant_id = ? AND status = 'ARTIST_ACCEPTED' AND start_date IS NOT NULL
-                                AND start_date <= ? AND deleted_at IS NULL ORDER BY id LIMIT 1000`, [tn.id, today]);
+    // item 68: a change round has its own planned start (task_revisions); round 1 uses the task's
+    const due = await select(`SELECT t.id FROM tasks t LEFT JOIN task_revisions r ON r.id = t.current_revision_id
+                               WHERE t.tenant_id = ? AND t.status = 'ARTIST_ACCEPTED' AND t.deleted_at IS NULL
+                                 AND COALESCE(IF(t.current_revision_no > 1, r.start_date, t.start_date), '9999-12-31') <= ?
+                               ORDER BY t.id LIMIT 1000`, [tn.id, today]);
     for (const { id } of due) {
       try {
         await tx(async (t) => {
@@ -44,7 +47,8 @@ async function taskAutoStart({ job, now }) {
           const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
           await wf.apply(t, { user: null, system: true, entityType: 'task', row: task, code: 'auto_start', workRequest: wr,
             entityLabel: `${task.task_no} ${task.title}`.slice(0, 255), divisionId: task.handling_division_id,
-            handler: async () => ({ metadata: { job: 'task_auto_start', start_date: String(task.start_date) } }) });
+            handler: async () => { const s = await require('../../services/task.service').roundStarted(t, task);
+              return { patch: s.patch, metadata: { job: 'task_auto_start', ...s.metadata } }; } });
         });
         processed++;
       } catch (e) { failed++; errors.push({ task_id: id, error: e.message.slice(0, 200) }); await audit.logError(e, { level: 'warn', source: 'scheduler' }); }

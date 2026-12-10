@@ -856,6 +856,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [ash] = await q("SELECT actor_user_id, actor_type, transition_code FROM status_history WHERE entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 1", [atk.id]);
     ok('due tick runs task_auto_start: task -> IN_PROGRESS by the system', ran.some((j) => j.code === 'task_auto_start' && j.processed >= 1) && atr.status === 'IN_PROGRESS'
       && ash.transition_code === 'auto_start' && ash.actor_user_id === null, { ran, atr, ash });
+    const [asd] = await q("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM tasks WHERE id = ?", [atk.id]);
+    ok('item 68: auto start writes the real start day (today), not the old planned one', asd.s === new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), asd);
     const [sr] = await q(`SELECT r.status, r.items_processed, r.run_key, r.duration_ms FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.scheduled_job_id
                            WHERE j.code = 'task_auto_start' ORDER BY r.id DESC LIMIT 1`);
     ok('scheduled_job_runs: SUCCEEDED, items, run key = code + slot', sr.status === 'SUCCEEDED' && sr.items_processed >= 1 && /^task_auto_start:0:/.test(sr.run_key), sr);
@@ -2054,6 +2056,54 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const od = await call('GET', `/tasks/${ft.id}`, { token: T.pm });
       ok('item 30: open after the deadline -> overdue days counted', od.body.dates.overdue_days > 300, od.body.dates);
       await root.query("UPDATE tasks SET deadline = ? WHERE id = ?", [dl, ft.id]);
+      // item 68 + 69 (user 2026-12-10): real dates. start = the day Start was pressed (planned was later), end = the day it was submitted
+      {
+        const today = ymd(ist());
+        const dts = async (sql) => (await q(sql, [ft.id]))[0] || {};
+        const rd = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
+        const r1 = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 1");
+        ok('item 68: task start = day Start was pressed (planned later), end = submission day, before approval; round 1 the same',
+          sd > today && rd.s === today && rd.e === today && r1.s === today && r1.e === today, { rd, r1, sd, today });
+        ok('item 68: task page shows planned start + real start / end', dd.planned.start === sd && dd.actual.start_date === today && dd.actual.end_date === today, dd);
+        const rv = async () => (await dts('SELECT row_version AS v FROM tasks WHERE id = ?')).v;
+        const go = async (tok, code, b = {}) => call('POST', `/tasks/${ft.id}/transitions/${code}`, { token: tok, body: { rowVersion: await rv(), ...b } });
+        x = await go(T.pmt, 'pmt_request_changes', { reason: 'Bigger logo', deadline: dl });
+        ok('setup: PMT asks changes', x.status === 200, x.body);
+        let cr = await dts("SELECT start_date AS s, end_date AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        ok('item 68: a new change has no dates yet', cr.s === null && cr.e === null, cr);
+        await go(T.pm, 'accept_change'); await go(T.pm, 'assign_change', { assigneeUserId: PA });
+        await go(T.pa, 'artist_accept', { startDate: sd });
+        let tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
+        cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        ok('item 68: planned start of the change goes on the change round, the task dates stay', tk.s === today && tk.e === today && cr.s === sd, { tk, cr });
+        x = await go(T.pa, 'start');
+        cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, end_date AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        ok('item 68: change start = day Start was pressed, no end yet', x.status === 200 && cr.s === today && cr.e === null, { b: x.body, cr });
+        x = await go(T.pa, 'submit', { comment: 'changed', quantity: 1, metrics });
+        cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
+        ok('item 68: change end = its submission day; the task keeps its own dates', x.status === 200 && cr.s === today && cr.e === today && tk.s === today && tk.e === today, { b: x.body, cr, tk });
+        const cd = await call('GET', `/tasks/${ft.id}`, { token: T.pm });
+        const c2 = (cd.body.changes || [])[0] || {};
+        ok('item 68: task page change box carries the change dates', c2.start_date === today && c2.end_date === today, c2);
+        // the end is never before the start (a broken old row is put right on submit)
+        await root.query("UPDATE task_revisions SET start_date = '2099-01-01' WHERE task_id = ? AND revision_no = 2", [ft.id]);
+        await go(T.pm, 'manager_reject', { reason: 'again' });
+        await go(T.pa, 'submit', { comment: 'again', quantity: 1, metrics });
+        cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        ok('item 68: end never before start (start after the end is pulled back to the end)', cr.s === today && cr.e === today, cr);
+        // the patch for old rows (2026-12-10_fill_task_dates.sql) gives the same dates back from the log
+        await root.query('UPDATE tasks SET start_date = NULL, end_date = NULL WHERE id = ?', [ft.id]);
+        await root.query('UPDATE task_revisions SET start_date = NULL, end_date = NULL WHERE task_id = ?', [ft.id]);
+        let chk = null;
+        for (const s of require('../helpers/sql').split(require('fs').readFileSync(path.join(__dirname, '../../database/patches/2026-12-10_fill_task_dates.sql'), 'utf8'))) {
+          const [res] = await root.query(s); if (Array.isArray(res)) chk = res[0];
+        }
+        tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
+        cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
+        ok('item 68: fill patch for old rows: task + change dates back from the log, check row = 0 / 0',
+          tk.s === today && tk.e === today && cr.s === today && cr.e === today && chk && chk.tasks_end_before_start_0 === 0 && chk.changes_end_before_start_0 === 0, { tk, cr, chk });
+      }
       // item 31: end date never before start date, deadline never in the past
       const mk2 = (b) => call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Date rule', taskTypeId: tt.id, complexity: 'medium', ...b } });
       x = await mk2({ deadline: '2020-01-01' });

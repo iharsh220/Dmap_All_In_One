@@ -52,18 +52,31 @@ User: "admin panel par project end date nai dikh rahi, project jab ki end ho gay
 - In the Dashboard (admin panel) projects grid, a finished project shows **no end date**.
 - Check first: which column the Dashboard reads (legacy `end_date`) vs the new `work_requests.completed_at`; map it in `legacyAdmin` projects data. **Bug.**
 
-## 68. Task / change dates are empty
+## 68. Task / change dates are empty ✅ DONE v0.53.0 (2026-12-10)
 User: "task and change par dekha: task ka start date hai, end date nai, and changes ka to na start hai na end date hai."
 - Tasks show a start date but **no end date**. Changes show **neither**.
 - Check first: where the dates come from (planned `start_date` / `deadline` vs actual), on the task page, in the lists and in the Dashboard grids (Tasks, Changes). Fill them using the rule in item 69. **Bug.**
+- **Found 2026-12-10 (code read, nothing changed yet):**
+  - `tasks.end_date` is written only once, when the task is made, and only if the request sends `endDate`; the Add task form does not, so it stays empty. Nothing fills it on submit.
+  - `tasks.start_date` = the planned start typed in the form, not the real start.
+  - A change round (`task_revisions` with origin `change_request`) gets only a `deadline`; its `start_date` / `end_date` are never written.
+  - The admin panel Tasks / Changes grids read exactly these columns (`legacyAdmin/work.service.js`), so they show empty.
+  - The real times ARE recorded already: Start press (`status_history` 'start' / 'auto_start'), each submission (`submissions.submitted_at`), approval (`tasks.completed_at`, `task_revisions.closed_at`, `change_requests.resolved_at`).
+- **Fix:** on Start of a round write the actual start; on that round's submission write its end (task = round 1, each change = its own round); keep the planned dates in their own fields. One-time fill for old rows from `status_history` + `submissions`.
 
-## 69. Rule: actual start = when work started, actual end = submission
+## 69. Rule: actual start = when work started, actual end = submission ✅ DONE v0.53.0 (2026-12-10)
 User: "maine start date to dala tha 23 ko but maine start kar diya 10 ko, to start date 10 ka hoga na, and end date jab submit kiya tab ka hoga, task and change ka submission date, right?"
 - **Yes, that is the rule to build.**
   - **Actual start** = when the artist really started (pressed Start), even if the planned start was later (planned 23rd, started 10th -> start = 10th).
   - **Actual end** = when the work was submitted. For a change, its own submission.
 - Planned dates stay visible next to them as "Planned" (the task page already has "Planned / Actual", item 22).
-- Check first: which submission counts as "end" when there are several. Probably the last one before approval. Confirm with the user when building.
+- **ANSWERED 2026-12-10** (user: "task ka start date end date jab task end hoga tab aproval aaye ya na aaye end ho gaya vo task and changes; vo dusre changes denge tab jake uska bhi start date end date dalenge"):
+  - The **task** ends when the artist **submits** it. The end date is fixed then, **approved or not**. Waiting for approval does not move it.
+  - Every **change** is its **own round** with its own start and end:
+    change start = when the artist starts work on that change; change end = when that change is submitted (approval does not matter).
+  - A new change later does **not** change the task's dates or older changes' dates; it only gets its own dates.
+  - So: task row = first round (start -> first submission); change 1, change 2 ... each = start -> its submission.
+  - Show this in the task page, lists, Dashboard Tasks + Changes grids and the TAT report.
 
 ## 70. "Task not found" on the first sign-in when there is no data
 User: "user if data nai and login karta to error aata hai ... dusre baar login kiya to error nai aaya, vo bhi dekhna hai."
@@ -92,6 +105,14 @@ User: "jo request change ka aproval aaya project par dikhega."
   Updates tab from item 32) and add the missing rows / badges.
 
 ---
-Order suggestion for building: bugs first (70, 64 + 71, 67, 68 + 69, 62), then 72, 66, 65, 61, 63.
+Order suggestion for building: bugs first (70, 64 + 71, 67, 62), then 72, 66, 65, 61, 63. (68 + 69 done 2026-12-10.)
+
+### Log 68 + 69 (2026-12-10)
+- `task.service.js`: `roundStarted()` (Start + auto start: today's India date on the round, the task row for round 1; the first start of a round stays; the planned start is kept in the start event as `planned_start`), `roundSubmitted()` (end = submit day; start pulled back if after the end).
+- `artist_accept`: the planned start goes on the current round; the task row only for round 1.
+- `worker/jobs/index.js`: auto start is due by the planned start of the CURRENT round, and writes the real start.
+- `GET /tasks/:id`: `dates.actual.start_date / end_date`, `dates.planned.start` from the start event; `revisions` + `changes` carry `start_date / end_date`.
+- `taskDetail.js`: Dates box + change box show them.
+- Patch `2026-12-10_fill_task_dates.sql` (old rows, optional). Tests: 11 new, API 894/894, DB 52/52.
 
 **Plan: start on Monday 2026-12-14** (user: "sab monday karenge").

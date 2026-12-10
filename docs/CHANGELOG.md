@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.53.0 (2026-12-10): Real start and end dates for tasks and changes (items 68 + 69)
+- **Start date** = the day the artist pressed **Start** (or the 00:01 auto start), even if the planned start was later.
+- **End date** = the day the work was **submitted**, approved or not. A re-submit after "rework" moves it to that day.
+- **Task = round 1; every change = its own round** with its own start and end. A new change never moves the task dates or older change dates.
+- The end is **never before** the start.
+- The planned start the artist picked when accepting a change now goes on that change, not on the task.
+- Task page: the Dates box shows "Start date" and "End date (submitted)" (planned start still shown); each change box shows "started" and "submitted".
+- Admin panel Tasks / Changes grids, TAT and weekly report read these dates, so they are filled now.
+- Old rows: optional patch `database/patches/2026-12-10_fill_task_dates.sql` fills them from the log (skip it if the DB was reset).
+- No new table or column. Tests: API 894/894, DB 52/52.
+
 ## 0.52.2 (2026-12-10): Empty the DB for testing
 - New patch `database/patches/2026-12-10_reset_test_data.sql`: clears projects, tasks, changes, files (DB rows), comments, pins, leaves, work and weekly reports, field activities, doctors, imports, notifications, all logs, sessions and the number sequences.
 - Keeps all users, roles/grants, division members, field profiles, passwords and all master data.

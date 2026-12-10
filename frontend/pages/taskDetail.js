@@ -112,7 +112,9 @@ function changeBox(c, total) {
       h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'), total > 1 ? h('span.cb-round', `round ${total}`) : null),
       h('span.cb-status', CR_STATUS[c.status] || c.status)),
     h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,
-      c.deadline ? h('span', ' · new deadline ', h('b', fmtDate(c.deadline))) : null),
+      c.deadline ? h('span', ' · new deadline ', h('b', fmtDate(c.deadline))) : null,
+      c.start_date ? h('span', ' · started ', h('b', fmtDate(c.start_date))) : null,
+      c.end_date ? h('span', ' · submitted ', h('b', fmtDate(c.end_date))) : null),
     h('div.cb-reason', c.reason),
     c.description ? h('div.cb-desc', c.description) : null,
     c.types.length ? h('div.cb-tags', c.types.map((x) => h('span.cb-tag', x))) : null,
@@ -139,7 +141,8 @@ function datesCard(d, status) {
     h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } }, h('b', 'Dates'), tag),
     h('div.dt-grid',
       h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), cell('Deadline', p.deadline)),
-      h('div.dt-col', h('div.label', 'Actual'), cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
+      h('div.dt-col', h('div.label', 'Actual'), cell('Start date', a.start_date), cell('End date (submitted)', a.end_date),
+        cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
         cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true))),
     d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
 }

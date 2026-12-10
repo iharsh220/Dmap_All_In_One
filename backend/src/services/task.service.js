@@ -137,8 +137,10 @@ function datesOf(task, history, submissions, assignments) {
   }
   if (from) held += diff(today, from);
   return {
-    planned: { start: day(task.start_date), end: day(task.end_date), deadline },
-    actual: { accepted_at: acc, started_at: at(['start', 'auto_start']), first_delivered_at: submissions.length ? submissions[0].submitted_at : null,
+    // item 68: once started, tasks.start_date is the real start; the planned one is kept in the start event
+    planned: { start: (() => { const s = history.find((h) => ['start', 'auto_start'].includes(h.transition_code)); return s ? (s.planned_start || null) : day(task.start_date); })(), deadline },
+    actual: { start_date: at(['start', 'auto_start']) || task.end_date ? day(task.start_date) : null, end_date: day(task.end_date),
+      accepted_at: acc, started_at: at(['start', 'auto_start']), first_delivered_at: submissions.length ? submissions[0].submitted_at : null,
       approved_at: task.status === 'COMPLETED' ? task.completed_at : null },
     held_days: held,
     days_late: deadline && done && done > deadline ? Math.max(0, diff(done, deadline) - held) : 0,
@@ -176,6 +178,33 @@ async function releaseActive(t, taskId, by, why, status = 'RELEASED') {
 }
 async function activeAssignment(t, taskId) {
   return one("SELECT * FROM task_assignments WHERE task_id = ? AND status IN ('PENDING','ACCEPTED') FOR UPDATE", [taskId], t);
+}
+
+// item 68 + 69 (user 2026-12-10): the REAL dates of a round. Task = round 1, every change = its own round.
+// start = the day work started (Start or the 00:01 auto start), even if the planned start was later;
+// end = the day that round was submitted (approved or not). The end is never before the start.
+const dayOf = (v) => (v ? String(v).slice(0, 10) : null);
+async function roundStarted(t, task) {
+  const today = require('../utils/leadTime').todayIndia();
+  const round1 = Number(task.current_revision_no) === 1;
+  const rev = await one('SELECT id, start_date, opened_at FROM task_revisions WHERE id = ?', [task.current_revision_id], t);
+  // started before in this round (e.g. the artist was changed later): the first start stays
+  const before = rev ? await one(`SELECT 1 AS x FROM status_history WHERE entity_type = 'task' AND entity_id = ?
+                                    AND transition_code IN ('start','auto_start') AND occurred_at >= ? LIMIT 1`, [task.id, rev.opened_at], t) : null;
+  if (before) return { patch: {}, metadata: {} };
+  const planned = dayOf(rev && rev.start_date) || (round1 ? dayOf(task.start_date) : null);
+  if (rev) await exec('UPDATE task_revisions SET start_date = ?, end_date = NULL WHERE id = ?', [today, rev.id], t);
+  return { patch: round1 ? { start_date: today, end_date: null } : {},
+    metadata: { started_on: today, ...(planned ? { planned_start: planned } : {}) } };
+}
+async function roundSubmitted(t, task) {
+  const today = require('../utils/leadTime').todayIndia();
+  const round1 = Number(task.current_revision_no) === 1;
+  const rev = await one('SELECT id, start_date FROM task_revisions WHERE id = ?', [task.current_revision_id], t);
+  const fix = (s) => (!dayOf(s) || dayOf(s) > today ? today : dayOf(s));
+  const start = fix(round1 ? (task.start_date || (rev && rev.start_date)) : rev && rev.start_date);
+  if (rev) await exec('UPDATE task_revisions SET start_date = ?, end_date = ? WHERE id = ?', [start, today, rev.id], t);
+  return { patch: round1 ? { start_date: start, end_date: today } : {}, after: { start_date: start, end_date: today } };
 }
 
 async function create(user, wrId, b) {
@@ -362,7 +391,7 @@ async function transition(user, id, code, body = {}) {
       },
       artist_accept: async () => {
         // item 29 (legacy TaskModalUserAccept): the artist says when they start: a working day from today up to the deadline
-        let patch = {};
+        let patch = {}; let plannedStart = null;
         if (body.startDate !== undefined && body.startDate !== null && body.startDate !== '') {
           const sd = String(body.startDate);
           const today = require('../utils/leadTime').todayIndia();
@@ -372,17 +401,20 @@ async function transition(user, id, code, body = {}) {
           if (sd < today) throw E.badRequest(`Start date cannot be in the past (today is ${today})`);
           if (dl && sd > dl) throw E.badRequest(`Start date cannot be after the deadline (${dl})`);
           if (wd === 0 || wd === 6) throw E.badRequest('Start date must be a working day (Monday to Friday)');
-          patch = { start_date: sd };
+          // item 68: planned start of THIS round; the task row keeps round 1 only
+          await exec('UPDATE task_revisions SET start_date = ? WHERE id = ?', [sd, task.current_revision_id], t);
+          patch = Number(task.current_revision_no) === 1 ? { start_date: sd } : {};
+          plannedStart = sd;
         }
         await exec("UPDATE task_assignments SET status = 'ACCEPTED', accepted_at = UTC_TIMESTAMP(3) WHERE id = ?", [assignment.id], t);
-        return { patch, after: patch.start_date ? { start_date: patch.start_date } : undefined };
+        return { patch, after: plannedStart ? { start_date: plannedStart } : undefined };
       },
       artist_decline: async () => {
         await exec("UPDATE task_assignments SET status = 'DECLINED', declined_at = UTC_TIMESTAMP(3), decline_reason = ? WHERE id = ?",
           [String(reason).slice(0, 500), assignment.id], t);
         return {};
       },
-      start: async () => ({ patch: { start_date: task.start_date || new Date().toISOString().slice(0, 10) } }),
+      start: async () => roundStarted(t, task),
       submit: async () => {
         const [{ n }] = await select('SELECT COALESCE(MAX(submission_no), 0) + 1 AS n FROM submissions WHERE revision_id = ?', [task.current_revision_id], t);
         const subId = await insert('submissions', { tenant_id: task.tenant_id, public_id: crypto.randomUUID(), task_id: task.id,
@@ -392,8 +424,9 @@ async function transition(user, id, code, body = {}) {
         // item 29: the division's numbers (legacy submit form): quantity -> tasks.quantity, the rest -> submission_metrics
         const metrics = await saveMetrics(t, task, subId, body);
         const qty = body.quantity !== undefined && body.quantity !== '' && body.quantity !== null ? Number(body.quantity) : null;
-        return { patch: { current_submission_id: subId, ...(qty !== null ? { quantity: qty } : {}) },
-          after: { submission: `R${task.current_revision_no}.S${n}`, ...(qty !== null ? { quantity: qty } : {}), ...(Object.keys(metrics).length ? { metrics } : {}) },
+        const dates = await roundSubmitted(t, task); // item 68: end date = submission day
+        return { patch: { current_submission_id: subId, ...dates.patch, ...(qty !== null ? { quantity: qty } : {}) },
+          after: { submission: `R${task.current_revision_no}.S${n}`, ...dates.after, ...(qty !== null ? { quantity: qty } : {}), ...(Object.keys(metrics).length ? { metrics } : {}) },
           result: { submissionId: subId, versionLabel: `R${task.current_revision_no}.S${n}` },
           // item 36: pages of THIS submission (tasks.quantity is overwritten by later versions) -> admin change pages
           ...(qty !== null ? { metadata: { quantity: qty } } : {}) };
@@ -551,7 +584,7 @@ async function get(user, id) {
     if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', resourceType: 'task', resourceId: task.id });
   }
   const [revisions, submissions, decisions, assignments, history, [names], pinned] = await Promise.all([
-    select('SELECT id, revision_no, origin, status, deadline, opened_at, closed_at FROM task_revisions WHERE task_id = ? ORDER BY revision_no', [task.id]),
+    select("SELECT id, revision_no, origin, status, deadline, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, opened_at, closed_at FROM task_revisions WHERE task_id = ? ORDER BY revision_no", [task.id]),
     select(`SELECT s.id, s.revision_id, s.submission_no, s.version_label, s.submitted_by, u.name AS submitted_by_name, s.comments, s.link, s.submitted_at
               FROM submissions s LEFT JOIN users u ON u.id = s.submitted_by WHERE s.task_id = ? ORDER BY s.id`, [task.id]),
     select(`SELECT d.id, d.submission_id, d.stage, d.decision, d.reason, d.reviewer_user_id, u.name AS reviewer_name, d.change_request_id, d.decided_at, d.share_link, d.share_note
@@ -561,7 +594,7 @@ async function get(user, id) {
     select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of,
                    JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.taken_from') AS taken_from, JSON_EXTRACT(sh.metadata, '$.first_by') AS first_by,
                    JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to, JSON_EXTRACT(sh.metadata, '$.from_division') AS from_division,
-                   JSON_EXTRACT(sh.metadata, '$.back_to') AS back_to
+                   JSON_EXTRACT(sh.metadata, '$.back_to') AS back_to, JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.planned_start')) AS planned_start
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id WHERE sh.entity_type = 'task' AND sh.entity_id = ? ORDER BY sh.id`, [task.id]),
     select(`SELECT tt.name AS task_type, hd.name AS handling_division, pd.name AS project_division, tm.name AS task_manager_name
               FROM tasks x LEFT JOIN task_types tt ON tt.id = x.task_type_id
@@ -574,7 +607,7 @@ async function get(user, id) {
   const may = async (rec) => { try { await rbac.authorize(user, 'task.assign', rec); return true; } catch (_) { return false; } };
   const [canDelegate, canAssign] = await Promise.all([may(wrs.scopeOf(wr)), may(wrs.taskScope(wr, task, false))]);
   // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
-  const changes = await select(`SELECT c.id, c.change_no, c.revision_id, r.revision_no, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
+  const changes = await select(`SELECT c.id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
           DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
           c.accepted_at, c.resolved_at, c.cancelled_at, c.cancel_reason,
           (SELECT GROUP_CONCAT(ct.name ORDER BY ct.name SEPARATOR '||') FROM change_request_types x JOIN change_types ct ON ct.id = x.change_type_id
@@ -742,4 +775,4 @@ async function forwardMany(user, wrId, body = {}) {
   return { workRequestId: wr.id, done, failed };
 }
 
-module.exports = { COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };
+module.exports = { roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };
