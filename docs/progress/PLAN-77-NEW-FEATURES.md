@@ -1,0 +1,60 @@
+# Items 77-89: new features (user 2026-12-11)
+
+The user asked for ideas ("aur best feature jo kaam aa sake and very useful?"), liked them and said: add all to the list.
+Item 89 is the user's own: the main task / change data report.
+**State: ⏳ TO DO, not started. Start: Monday 2026-12-14** together with items 73, 75, 76. Build in the order the user picks.
+Suggested first (data is already in the system, quick wins): **89 (the user's report)**, 77, 79, 88; then 78, 80.
+
+---
+
+## 89. Main data report: tasks and changes, counts, work pages, start + end dates (USER'S OWN, important)
+User: "mera main data ... mujhe task ka information chahiye hoga and changes ka: new kitne task huve jiske kitna task count aaya (no of work request bolte), and same changes ke liye kitna changes count; artist ke liye no of work pages; important: no of work pages, start date and end date".
+- One report (screen + Excel export) with one row per **task** and one row per **change**:
+  - project (WR no., title, brand, requester division), task no., task type, division, artist, kind (New task / Change),
+  - **count** (task count = "no. of work"; legacy `task_count` = `tasks.quantity`; a change has its own count = `change_requests.quantity`),
+  - **no. of work pages** (the pages / count the artist reported on submit),
+  - **start date + end date** (the real dates from items 68 + 69: start = Start pressed, end = submitted),
+  - status, deadline, planned dates.
+- Totals: new tasks (number + total count), changes (number + total count), per artist the total work pages, per division and per month.
+- Filters: date range, division, artist, task type, kind (task / change).
+- Check first: what the Dashboard Tasks / Changes grids and the work report already show (`legacyAdmin/work.service.js`, TAT report), so this extends them instead of duplicating.
+- To confirm with the user: exact columns of the Excel, and whether "work pages" = the submit quantity or the task count.
+
+## 77. Workload / capacity board (managers)
+- One screen: each person of the team with open tasks, due today / this week, overdue, on leave. Used before assigning.
+
+## 78. Task templates
+- Ready sets of tasks (e.g. Visual Aid + Cover Page + LBL) with type, complexity and default deadline; one click adds them all to a project.
+
+## 79. Cost per project from the rate card
+- The rate card (legacy master_card) has new work / changes / resize / last moment rates. Auto estimate per project; month-end report per division and brand.
+
+## 80. Daily digest email (09:00)
+- One mail per user with today's work: due today, waiting for review, overdue. Fits with item 75 (weekly overdue mail).
+
+## 81. Rework / first-time-right report
+- Per artist and team: approved first time vs rounds needed (from review decisions).
+
+## 82. Step SLA alerts
+- If a step waits too long (e.g. 2 days in manager review), alert the next level. By "how planned" (urgent / well-timed).
+
+## 83. Version compare (R1 vs R2)
+- Old and new output side by side when reviewing.
+
+## 84. Comments on the image (annotation)
+- Click on the image to pin a comment ("make the logo bigger").
+
+## 85. Project tracking timeline for the PMT
+- Simple steps Request -> Accepted -> In work -> Review -> Delivered, with the expected date.
+
+## 86. Repeat request
+- Copy an old project into a new request (same brand, same type).
+
+## 87. Brand asset library
+- Logos, fonts, guidelines per brand in one place (not affected by file expiry, item 60).
+
+## 88. Holiday calendar
+- Company holidays skipped in the "how planned" working days and deadline calculations (today only Sat + Sun are skipped).
+
+## Must have (house rules)
+- Logged, tests (API + Chrome 1366 + 390), docs, DB changes as phpMyAdmin patches (safe to run twice, check query).
