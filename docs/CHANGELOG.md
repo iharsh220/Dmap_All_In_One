@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.57.1 (2026-12-11): The terminal says when mail or the worker is off (item 95)
+- User: "if mail service worker service on nai to cmd par aana chahiye".
+- On start, the API and `npm run worker` print `Mail: ON`, or a WARNING: "MAIL IS OFF" (MAIL_DELIVERY_ENABLED not true), "SMTP_HOST is empty", "MAIL_ALLOWED_RECIPIENTS is set (only N addresses get mail)".
+- The API prints "Worker: running inside the API", or a WARNING "WORKER IS NOT RUNNING" (WORKERS_IN_API=false: start `npm run worker`).
+- SMTP login is checked in the background at start: "Mail: SMTP login OK" or "SMTP check FAILED (<error code>)".
+- While running: the API warns (at most every 30 min) when emails wait in the outbox for more than 10 min (no worker running); the worker warns (at most every 10 min) with the count of emails skipped because mail is OFF.
+- Only ON/OFF, counts and error codes are printed, never a value from .env (no host, user, password or address).
+- New `backend/src/utils/startupStatus.js`; `mail.service.verify()`. No DB patch. 1 new test (API 936/936, DB 52/52).
+
 ## 0.57.0 (2026-12-11): A manager gives a task to anyone of the team, or to themself
 - User: "manager task self assign bhi kar sakte hai and apni team ko sab ko de sakte hai, chahe vo manager ho ya lead ho".
 - Add task and Assign / Change person now list the whole team of the division: artists, Creative Leads, managers, and the manager themself ("You"); leads and managers are marked.

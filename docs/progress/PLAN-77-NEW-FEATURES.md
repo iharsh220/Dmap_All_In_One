@@ -1,9 +1,9 @@
-# Items 77-89: new features (user 2026-12-11)
+# Items 77-90: new features (user 2026-12-11)
 
 The user asked for ideas ("aur best feature jo kaam aa sake and very useful?"), liked them and said: add all to the list.
 Item 89 is the user's own: the main task / change data report.
 **State: ⏳ TO DO, not started. Start: Monday 2026-12-14** together with items 73, 75, 76. Build in the order the user picks.
-Suggested first (data is already in the system, quick wins): **89 (the user's report)**, 77, 79, 88; then 78, 80.
+Suggested first (data is already in the system, quick wins): **89 (the user's report)**, **90 (feedback visible + all projects' feedback)**, 77, 79, 88; then 78, 80.
 
 ---
 
@@ -19,6 +19,14 @@ User: "mera main data ... mujhe task ka information chahiye hoga and changes ka:
 - Filters: date range, division, artist, task type, kind (task / change).
 - Check first: what the Dashboard Tasks / Changes grids and the work report already show (`legacyAdmin/work.service.js`, TAT report), so this extends them instead of duplicating.
 - To confirm with the user: exact columns of the Excel, and whether "work pages" = the submit quantity or the task count.
+
+## 90. Client feedback: the PMT sees what they gave, and every project's feedback in one list (USER'S OWN, important)
+User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare project ka feedback important hai".
+- **On the project page:** after the PMT gives the feedback (item 63), the project shows it to them: the 3 ratings (quality, on time, communication), recommend 0-10, comments, who gave it and when. Today it is saved, but the PMT cannot see it again.
+- **A "My feedback" list for the PMT:** all their projects with the feedback given (ratings, comment, date), and which completed projects still need feedback.
+- **All projects' feedback (important):** one list of every project's feedback with filters (date, division, brand, PMT, rating) + Excel export, and averages per division / month. Managers see their division's; admin sees all. The Dashboard "Feedback" page has legacy feedback; check it and extend it rather than duplicate.
+- Also show the feedback (read-only) to the project's manager on the project page.
+- To confirm with the user: can the PMT edit the feedback after sending it? (Today: once per completion, no edit.)
 
 ## 77. Workload / capacity board (managers)
 - One screen: each person of the team with open tasks, due today / this week, overdue, on leave. Used before assigning.

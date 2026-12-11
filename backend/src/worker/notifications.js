@@ -47,7 +47,7 @@ async function deliver(job) {
   const pref = await one("SELECT is_enabled FROM notification_preferences WHERE user_id = ? AND event_code = ? AND channel = 'email'", [u.id, n.event_code]);
   if (pref && !pref.is_enabled) return skip('opted_out');
   if (await pmtInAppOnly(n, u.id)) return skip('pmt_in_app_only');
-  if (!env.mail.enabled) return skip('mail_disabled');
+  if (!env.mail.enabled) { require('../utils/startupStatus').mailSkipped(); return skip('mail_disabled'); }
   const to = String(u.email).toLowerCase();
   if (env.mail.allowList.length && !env.mail.allowList.includes(to)) return skip('not_in_allow_list');
   // optional CC (leave emails): the allow list applies to every address, the recipient is never repeated

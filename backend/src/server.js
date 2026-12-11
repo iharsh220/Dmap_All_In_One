@@ -13,6 +13,7 @@ async function start() {
   const worker = require('./worker');
   if (env.workers.inApi) worker.start();
   require('./services/mailQueue.service').start(); // link emails: BullMQ on Redis (else background send)
+  require('./utils/startupStatus').api(); // item 95: mail / worker ON or OFF shown in the terminal
 
   const stop = async (signal) => {
     console.log(`[dmap] ${signal} - stopping`);

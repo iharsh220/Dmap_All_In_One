@@ -46,6 +46,7 @@ if (require.main === module) {
       return;
     }
     console.log(`[dmap-worker] polling every ${env.workers.pollMs} ms`);
+    require('../utils/startupStatus').worker(); // item 95: mail ON or OFF shown in the terminal
     const loop = async () => { await pass(); setTimeout(loop, env.workers.pollMs); };
     loop();
     process.on('SIGTERM', () => sequelize.close().finally(() => process.exit(0)));

@@ -769,6 +769,24 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     envc.mail.enabled = false;
     x = await notifyOne(U.art2); await drainAll();
     ok('MAIL_DELIVERY_ENABLED=false -> SKIPPED mail_disabled', (await notif(x.n.id)).skip_reason === 'mail_disabled');
+    // item 95: mail OFF / allow list / no SMTP host are shown in the terminal, without any .env value
+    {
+      const st = require('../../backend/src/utils/startupStatus');
+      const outW = []; const outL = []; const w0 = console.warn; const l0 = console.log;
+      console.warn = (m) => outW.push(String(m)); console.log = (m) => outL.push(String(m));
+      let offP; let onP; let alP; let noHostP; const host0 = envc.mail.host;
+      try {
+        offP = st.mailLines('t');
+        envc.mail.enabled = true; envc.mail.host = 'smtp.example.test'; onP = st.mailLines('t');
+        envc.mail.allowList.push('x@y.test'); alP = st.mailLines('t'); envc.mail.allowList.length = 0;
+        envc.mail.host = ''; noHostP = st.mailLines('t');
+      } finally { console.warn = w0; console.log = l0; envc.mail.host = host0; }
+      const all = outW.concat(outL).join('\n');
+      ok('item 95: terminal says MAIL IS OFF / Mail: ON / allow list / SMTP_HOST empty, never a .env value',
+        offP.includes('mail_off') && /MAIL IS OFF/.test(outW.join('\n')) && onP.length === 0 && outL.some((m) => m.includes('Mail: ON'))
+        && alP.includes('allow_list') && noHostP.includes('smtp_missing') && !all.includes('smtp.example.test') && !all.includes('x@y.test'),
+        { offP, onP, alP, noHostP });
+    }
     envc.mail.enabled = true;
     await root.query("UPDATE notification_templates SET is_active = 0 WHERE code = 'task.assigned' AND channel = 'email'");
     x = await notifyOne(U.art2, 'TASK.ASSIGNED'); await drainAll();

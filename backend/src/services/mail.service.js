@@ -26,6 +26,8 @@ function getTransport() {
   return transport;
 }
 const setTransport = (t) => { transport = t; };
+// item 95: SMTP login check at start (utils/startupStatus.js)
+const verify = () => getTransport().verify();
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mask = (email) => {
@@ -76,4 +78,4 @@ async function send(to, msg, opts = {}) {
   return { messageId: info && info.messageId ? String(info.messageId).slice(0, 255) : null, durationMs: Date.now() - started };
 }
 
-module.exports = { render, send, setTransport, mask, esc, fromFor, topicFor };
+module.exports = { render, send, setTransport, verify, mask, esc, fromFor, topicFor };
