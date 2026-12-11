@@ -2271,6 +2271,18 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       {
         let y = await call('GET', `/work-requests/${dw.id}/task-types`, { token: T.pm });
         ok('item 61: Self: the manager gets the task types of the own team', y.status === 200 && Array.isArray(y.body.items) && y.body.items.length > 0, y.body);
+        // user 2026-12-11: only the own division's task types (its rate card, legacy master_card), not all of them
+        {
+          const [dv] = await q('SELECT handling_division_id AS d FROM work_requests WHERE id = ?', [dw.id]);
+          const card = (await q('SELECT DISTINCT tt.id FROM rate_cards rc JOIN task_types tt ON tt.id = rc.task_type_id AND tt.status = \'active\' WHERE rc.division_id = ?', [dv.d])).map((r) => r.id).sort((a, b) => a - b);
+          const [all] = await q("SELECT COUNT(*) AS n FROM task_types WHERE status = 'active'");
+          const got = y.body.items.map((r) => r.id).sort((a, b) => a - b);
+          ok('task types: the manager sees only the own division\'s types (rate card), fewer than all',
+            card.length > 0 && JSON.stringify(got) === JSON.stringify(card) && got.length < all.n && y.body.linked === true, { got: got.length, card: card.length, all: all.n });
+          const [foreign] = await q('SELECT tt.id FROM task_types tt WHERE tt.status = \'active\' AND tt.id NOT IN (SELECT task_type_id FROM rate_cards WHERE division_id = ?) LIMIT 1', [dv.d]);
+          const bad = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Wrong team type', taskTypeId: foreign.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
+          ok('task types: a type of another division -> 400 (not a task type of this team)', bad.status === 400 && JSON.stringify(bad.body).includes('not a task type of this team'), bad.body);
+        }
         y = await call('GET', `/work-requests/${dw.id}/task-types`, { token: T.pmt });
         ok('item 61: the PMT cannot list task types to pick (403)', y.status === 403, y.status);
         y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Landing page', delegateManagerId: PA, delegateDivisionId: webDiv.id } });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.56.1 (2026-12-11): Manager sees only the own team's task types
+- User: "apni team ke related task type chahiye, sare nai". Add task (Self) and Assign (a task given to another team) now list only the task types of that division.
+- Source = the division's rate card (legacy `master_card`): Graphic 44, Video 14, Shoot 12, Content 15, Web Application 16. Before, every division got all 101 types (the request type -> project type chain links everything).
+- The server also refuses a type of another division (400 "not a task type of this team").
+- A division with no rate card yet still gets every active type (so work never stops). New FY cards uploaded in Dashboard > Master card count too.
+- New seeder `007_rate_cards_legacy.sql`; **DB patch** `database/patches/2026-12-11_division_task_types.sql` (check: one row per division with the counts above). Tests: API 931/931, DB 52/52.
+
 ## 0.56.0 (2026-12-11): Legacy data in one command (item 59)
 - `npm run migrate:legacy` = **dry run**: checks the new DB is up to date, the legacy DB can be read, counts what will be loaded and what will be cleared, counts the legacy files. Changes nothing.
 - `npm run migrate:legacy -- --apply` = **full fresh load**: clears the work data (same list as the reset patch; users, roles, master data, settings kept), runs parts 01-08, copies the legacy files (`--files <old uploads folder>` or `LEGACY_UPLOAD_DIR`; copy, never move) and checks every file record, then runs 99 validate.

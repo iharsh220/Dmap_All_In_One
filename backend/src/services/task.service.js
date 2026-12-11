@@ -214,11 +214,11 @@ async function roundSubmitted(t, task) {
 
 // item 61 (user 2026-12-10): the task types of a division = request types of the division -> their project types ->
 // their task types (legacy links). A division without links gets every active task type (nothing is blocked).
+// a division's task types = the task types on its rate card (legacy master_card, any financial year; user 2026-12-11:
+// "apni team ke related task type chahiye, sare nai"). A division without a rate card yet: every active type (linked: false).
 async function divisionTaskTypes(tenantId, divisionId, t) {
   const rows = await select(`SELECT DISTINCT tt.id, tt.name FROM task_types tt
-       JOIN project_type_task_types ptt ON ptt.task_type_id = tt.id
-       JOIN request_type_project_types rtp ON rtp.project_type_id = ptt.project_type_id
-       JOIN request_type_divisions rtd ON rtd.request_type_id = rtp.request_type_id AND rtd.division_id = ?
+       JOIN rate_cards rc ON rc.task_type_id = tt.id AND rc.tenant_id = tt.tenant_id AND rc.division_id = ?
       WHERE tt.tenant_id = ? AND tt.status = 'active' ORDER BY tt.name`, [divisionId, tenantId], t);
   if (rows.length) return { items: rows, linked: true };
   return { items: await select("SELECT id, name FROM task_types WHERE tenant_id = ? AND status = 'active' ORDER BY name", [tenantId], t), linked: false };

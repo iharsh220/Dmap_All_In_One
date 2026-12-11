@@ -131,3 +131,8 @@ Order suggestion for building: bugs first (70, 64 + 71, 67, 62), then 72, 66, 65
 - 61: migration `018_task_type_later.sql` (task type may be empty); `divisionTaskTypes()`, `GET /work-requests/:id/task-types`; Add task -> Self / Others; assign dialog asks the type when it is empty.
 - 63: new `feedback.service.js`, `components/feedback.js` (locked modal: no close, no Escape), banner + My work card. **Defaults chosen (tell the user, change if wanted):** legacy questions (quality, on time, communication 1-5, recommend 0-10, comments); compulsory = the form cannot be closed, but other work is not blocked; one feedback per completion (a reopen + new completion asks again).
 - Tests: API 920/920, DB 52/52. Chrome (1366 + 390): gone70, reopen71, ui61, ui53 full regression, no errors.
+
+### Follow-up to 61 (user 2026-12-11): task types only of the own division ✅ v0.56.1
+- "jab manager task assign karta hai ya add task karta hai ... apni team ke related task type chahiye, sare nai".
+- Found: the old chain (request_type_divisions -> request_type_project_types -> project_type_task_types) gives all 101 types to every division.
+- Fix: a division's types = its rate card (rate_cards, from legacy master_card; 101 rows). `task.service.divisionTaskTypes()`. Seeder 007 + patch `2026-12-11_division_task_types.sql` (tested twice). 2 new tests.
