@@ -457,3 +457,7 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 .file.file-expired .icon-btn[disabled] { opacity: .45; cursor: not-allowed; }
 .info-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-1, #222); border: 1px solid var(--border, #e3e6ee); }
 .fx-due { align-items: center; }
+
+/* assign to anyone of the team (2026-12-11) */
+.ptag.t-me { background: var(--primary-bg-2); color: var(--primary-dark); }
+.ptag.t-role { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border, #e3e6ee); }

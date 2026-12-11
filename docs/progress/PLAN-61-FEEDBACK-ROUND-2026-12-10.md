@@ -136,3 +136,8 @@ Order suggestion for building: bugs first (70, 64 + 71, 67, 62), then 72, 66, 65
 - "jab manager task assign karta hai ya add task karta hai ... apni team ke related task type chahiye, sare nai".
 - Found: the old chain (request_type_divisions -> request_type_project_types -> project_type_task_types) gives all 101 types to every division.
 - Fix: a division's types = its rate card (rate_cards, from legacy master_card; 101 rows). `task.service.divisionTaskTypes()`. Seeder 007 + patch `2026-12-11_division_task_types.sql` (tested twice). 2 new tests.
+
+### Item 74 (user 2026-12-11): manager assigns to anyone of the team or to themself ✅ v0.57.0
+- "jo manager hai vo task self assign bhi kar sakte hai and apni team ko sab ko de sakte hai chahe vo manager ho ya lead ho".
+- Cause: only the ARTIST role had task.accept/start/submit/decline, and the picker lists people with task.accept.
+- Fix: those 4 rights also for MANAGER + CREATIVE_LEAD (seeder 002 + patch `2026-12-11_assign_to_team.sql`); the "only the assignee" check stays. `assignees()` returns `role_code` + `is_me`; picker tags You / Manager / Lead. 4 tests, Chrome `assignteam.js`.

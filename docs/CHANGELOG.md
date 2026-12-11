@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.57.0 (2026-12-11): A manager gives a task to anyone of the team, or to themself
+- User: "manager task self assign bhi kar sakte hai and apni team ko sab ko de sakte hai, chahe vo manager ho ya lead ho".
+- Add task and Assign / Change person now list the whole team of the division: artists, Creative Leads, managers, and the manager themself ("You"); leads and managers are marked.
+- Roles MANAGER and CREATIVE_LEAD got the 4 "do the work" rights (accept, decline, start, submit). Only the person a task is assigned to can do those steps on it, so nobody gets access to other people's tasks. A manager who did the work submits it; a manager (the same or another) reviews it as usual.
+- Someone outside the team (e.g. a PMT) still cannot be picked (400).
+- Buttons: "Assign artist" -> "Assign", "Change artist" -> "Change person"; the field is "Who will do it".
+- **DB patch** `database/patches/2026-12-11_assign_to_team.sql` (check: ARTIST 4, CREATIVE_LEAD 4, MANAGER 4). Seeder 002 updated for new builds.
+- Tests: 4 new (API 935/935, DB 52/52). Chrome 1366 + 390: Add task list, self-assigned task accept -> start -> submit, picker tags; no errors.
+
 ## 0.56.1 (2026-12-11): Manager sees only the own team's task types
 - User: "apni team ke related task type chahiye, sare nai". Add task (Self) and Assign (a task given to another team) now list only the task types of that division.
 - Source = the division's rate card (legacy `master_card`): Graphic 44, Video 14, Shoot 12, Content 15, Web Application 16. Before, every division got all 101 types (the request type -> project type chain links everything).

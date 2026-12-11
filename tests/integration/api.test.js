@@ -2304,6 +2304,33 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 61: their manager picks type + complexity + artist in one step', wt.status !== 500 && y.status === 200 && o2.task_type_id === wtt[0].id && o2.complexity === 'high' && o2.status === 'ASSIGNED', { b: y.body, o2 });
         await call('DELETE', `/tasks/${ot.id}`, { token: T.pm, body: { reason: 'Test data' } });
       }
+      // user 2026-12-11: the manager gives a task to anyone of the own team (artist, lead, manager) or to themself
+      {
+        const LD = await mk('pinlead', 'CREATIVE_LEAD', 'division', handling);
+        const me = (await call('GET', '/auth/me', { token: T.pm })).body;
+        const myId = me.id || (me.user && me.user.id);
+        let y = await call('GET', `/work-requests/${dw.id}/assignees`, { token: T.pm });
+        const its = y.body.items || [];
+        const self = its.find((p) => p.id === myId); const lead = its.find((p) => p.id === LD); const art = its.find((p) => p.id === PA);
+        ok('team assign: the list has the manager themself ("is_me", Manager), the lead and the artists; no PMT',
+          y.status === 200 && self && self.is_me === true && self.role_code === 'MANAGER' && lead && lead.role_code === 'CREATIVE_LEAD' && art && art.role_code === 'ARTIST'
+          && !its.some((p) => p.id === U.pmt), its.map((p) => [p.name, p.role_code, p.is_me]));
+        const tt2 = (await call('GET', `/work-requests/${dw.id}/task-types`, { token: T.pm })).body.items[0].id;
+        y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'I do it myself', taskTypeId: tt2, complexity: 'low', assigneeUserId: myId, deadline: FAR } });
+        const st = y.body; let sv = st.rowVersion || 1;
+        const sa = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${st.id}/transitions/${code}`, { token: tok, body: { rowVersion: sv, ...b } }); if (res.status === 200) sv = res.body.rowVersion; return res; };
+        sv = (await call('GET', `/tasks/${st.id}`, { token: T.pm })).body.row_version;
+        const notMine = await sa(T.pa, 'artist_accept');
+        const a1 = await sa(T.pm, 'artist_accept'); const a2 = await sa(T.pm, 'start'); const a3 = await sa(T.pm, 'submit', { comment: 'done by the manager', link: 'https://example.com/m' });
+        ok('team assign: the manager assigns the task to themself and does accept -> start -> submit; an artist cannot accept it (403)',
+          y.status === 201 && notMine.status === 403 && a1.body.to === 'ARTIST_ACCEPTED' && a2.body.to === 'IN_PROGRESS' && a3.body.to === 'MANAGER_REVIEW',
+          { c: y.status, n: notMine.status, a: [a1.body.to || a1.body, a2.body.to || a2.body, a3.body.to || a3.body] });
+        y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'For the lead', taskTypeId: tt2, complexity: 'low', assigneeUserId: LD, deadline: FAR } });
+        const [la] = await q("SELECT COUNT(*) AS n FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? AND status = 'PENDING'", [y.body.id, LD]);
+        ok('team assign: the manager can give a task to the Creative Lead', y.status === 201 && la.n === 1, { s: y.status, b: y.body, la });
+        y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'For the PMT', taskTypeId: tt2, complexity: 'low', assigneeUserId: U.pmt, deadline: FAR } });
+        ok('team assign: someone outside the team (the PMT) -> 400', y.status === 400, y.body);
+      }
       x = await call('GET', `/work-requests/${dw.id}`, { token: T.wm });
       ok('before: the other manager cannot open the project (403)', x.status === 403, x.status);
       x = await call('GET', `/work-requests/${dw.id}/activity`, { token: T.wm });

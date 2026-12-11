@@ -375,9 +375,9 @@ async function newTaskSelf(wr, done) {
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'Instructions for the artist (optional)' });
   const people = await get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }));
   const who = h('select.select', h('option', { value: '' }, 'Assign later'),
-    people.items.map((p) => h('option', { value: String(p.id) }, `${p.name} · ${p.open_tasks} open`)));
+    people.items.map((p) => h('option', { value: String(p.id) }, `${p.is_me ? `${p.name} (you)` : p.role_code === 'MANAGER' ? `${p.name} (Manager)` : p.role_code === 'CREATIVE_LEAD' ? `${p.name} (Lead)` : p.name} · ${p.open_tasks} open`)));
   modal({ title: 'Add task · Self', wide: true,
-    body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), field('Task type', typeSel, { required: true }), field('Artist', who),
+    body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), field('Task type', typeSel, { required: true }), field('Who will do it', who),
       h('div.span-2', field('Complexity', cx.el, { required: true })),
       field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),
     actions: [{ label: 'Cancel' }, { label: 'Create task', kind: 'primary', onClick: async () => {

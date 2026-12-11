@@ -16,11 +16,11 @@ const META = {
     hold: ['Put project on hold', 'secondary', 0], resume: ['Resume project', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], // item 45
   },
   task: {
-    assign: ['Assign artist', 'primary', 1], assign_change: ['Assign change', 'primary', 1], accept_change: ['Accept change', 'success', 1],
+    assign: ['Assign', 'primary', 1], assign_change: ['Assign change', 'primary', 1], accept_change: ['Accept change', 'success', 1],
     artist_accept: ['Accept task', 'success', 1], artist_decline: ['Decline', 'danger', 1], start: ['Start work', 'primary', 1],
     submit: ['Submit work', 'primary', 1], manager_approve: ['Approve', 'success', 1], manager_reject: ['Send back for rework', 'warn', 1],
     pmt_approve: ['Approve (final)', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
-    post_completion_change: ['Ask for changes (reopen)', 'warn', 1], reassign: ['Change artist', 'secondary', 0],
+    post_completion_change: ['Ask for changes (reopen)', 'warn', 1], reassign: ['Change person', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Resume', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
     withdraw_change: ['Take back this change', 'secondary', 0],
     delegate: ['Give to another team', 'secondary', 0], give_back: ['Give back to project team', 'secondary', 0],
@@ -344,13 +344,15 @@ export async function managerPicker(workRequestId, { label = 'Give the task to',
   return { el, value: () => chosen };
 }
 
-// artists who may take the task, least busy first
+// anyone of the team who may take the task (artists, leads, managers, yourself), least busy first
+export const roleTag = (p) => (p.is_me ? h('span.ptag.t-me', 'You') : p.role_code === 'MANAGER' ? h('span.ptag.t-role', 'Manager')
+  : p.role_code === 'CREATIVE_LEAD' ? h('span.ptag.t-role', 'Lead') : null);
 // artist picker (user 2026-12-08): who did this task before comes first ("Worked on this task"), who has it now and
 // who is on leave today are marked, each person shows their open work so the manager picks someone free
 async function peoplePicker(workRequestId, { taskId = null, code = 'assign' } = {}) {
-  const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Artist' }, h('div.center', h('div.spinner')));
+  const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Who will do it' }, h('div.center', h('div.spinner')));
   let chosen = null;
-  const title = code === 'assign_change' ? 'Give the changes to' : code === 'reassign' ? 'Move the task to' : 'Choose the artist';
+  const title = code === 'assign_change' ? 'Give the changes to' : code === 'reassign' ? 'Move the task to' : 'Who will do it';
   const hint = h('div.small.muted');
   const el = h('div.field', h('span.label', title), hint, box);
   try {
@@ -366,9 +368,9 @@ async function peoplePicker(workRequestId, { taskId = null, code = 'assign' } = 
       return h('label.person', { class: `${p.on_leave ? 'on-leave' : ''}${p.has_it_now ? ' has-it' : ''}` }, r,
         h('span.nm', p.name,
           p.has_it_now ? h('span.ptag.t-now', 'Has it now') : p.worked_on ? h('span.ptag.t-before', 'Worked on this task') : null,
-          p.on_leave ? h('span.ptag.t-leave', 'On leave today') : null),
+          p.on_leave ? h('span.ptag.t-leave', 'On leave today') : null, roleTag(p)),
         h('span.load', { class: lv }, `${p.open_tasks} open`));
-    }) : [h('p.muted', 'No artist has access to this team. Ask your admin.')]));
+    }) : [h('p.muted', 'Nobody in this team can take it. Ask your admin.')]));
   } catch (e) { box.replaceChildren(h('p.muted', e.message)); }
   return { el, value: () => chosen };
 }

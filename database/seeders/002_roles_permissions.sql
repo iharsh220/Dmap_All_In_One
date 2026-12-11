@@ -137,3 +137,10 @@ SELECT r.id, p.id FROM roles r JOIN permissions p
      'dashboard.view,field_activity.view,doctor.view,notification.view_own'
    ELSE '' END) > 0
  WHERE r.tenant_id IS NULL;
+
+-- user 2026-12-11: a manager can give a task to anyone of the own team (manager, lead, artist) or to themself,
+-- so MANAGER + CREATIVE_LEAD may also accept / start / submit / decline. Only the person the task is assigned to
+-- can do these steps (checked in the app), so this does not let them act on other people's tasks.
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r JOIN permissions p ON p.code IN ('task.accept','task.decline','task.start','task.submit')
+ WHERE r.tenant_id IS NULL AND r.code IN ('MANAGER','CREATIVE_LEAD');

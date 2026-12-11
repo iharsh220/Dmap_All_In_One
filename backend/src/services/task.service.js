@@ -169,7 +169,7 @@ async function checkAssignee(t, tenantId, userId, wr, task = null) {
   try {
     // division rule only: being assigned before must not make someone assignable (no task_id = no assignment rule)
     await rbac.authorize({ id: u.id, tenantId }, 'task.accept', task ? { ...wrs.taskScope(wr, task, false), task_id: undefined } : wrs.scopeOf(wr), { t });
-  } catch (_) { throw E.badRequest('Assignee has no artist access to the handling division'); }
+  } catch (_) { throw E.badRequest('Assignee is not in the team of the handling division'); }
   return u;
 }
 
@@ -731,7 +731,8 @@ async function get(user, id) {
 }
 
 // people a manager can assign tasks of this work request to (same rule as checkAssignee:
-// an active user with task.accept covering the handling division; admin roles left out),
+// an active user with task.accept covering the handling division (artists, leads, managers, also the manager themself:
+// user 2026-12-11 "apni team ke sab ko de sakte"); admin roles left out),
 // with their open task count so the manager can pick someone free.
 async function assignees(user, wrId, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
@@ -748,7 +749,12 @@ async function assignees(user, wrId, q = {}) {
             (SELECT COUNT(*) FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
               WHERE ta.assignee_user_id = u.id AND ta.status IN ('PENDING','ACCEPTED') AND tk.deleted_at IS NULL
                 AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks,
-            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave,
+            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave, (u.id = ?) AS is_me,
+            (SELECT r2.code FROM user_role_scopes g2 JOIN roles r2 ON r2.id = g2.role_id
+              WHERE g2.user_id = u.id AND g2.revoked_at IS NULL AND r2.code IN ('MANAGER','CREATIVE_LEAD','ARTIST')
+                AND (g2.scope_type = 'tenant' OR (g2.scope_type = 'division' AND g2.scope_id = ?)
+                     OR (g2.scope_type = 'department' AND g2.scope_id = (SELECT department_id FROM divisions WHERE id = ?)))
+              ORDER BY r2.priority LIMIT 1) AS role_code,
             ${taskId ? 'EXISTS (SELECT 1 FROM task_assignments wa WHERE wa.task_id = ? AND wa.assignee_user_id = u.id)' : '0'} AS worked_on,
             ${taskId ? "EXISTS (SELECT 1 FROM task_assignments ca WHERE ca.task_id = ? AND ca.assignee_user_id = u.id AND ca.status IN ('PENDING','ACCEPTED'))" : '0'} AS has_it_now
        FROM users u
@@ -762,10 +768,10 @@ async function assignees(user, wrId, q = {}) {
                        AND (g.scope_type = 'tenant'
                             OR (g.scope_type = 'division' AND g.scope_id = ?)
                             OR (g.scope_type = 'department' AND g.scope_id = (SELECT department_id FROM divisions WHERE id = ?))))
-      ORDER BY worked_on DESC, on_leave, open_tasks, u.name`, [...(taskId ? [taskId, taskId] : []), user.tenantId, div, div]);
+      ORDER BY worked_on DESC, on_leave, open_tasks, u.name`, [user.id, div, div, ...(taskId ? [taskId, taskId] : []), user.tenantId, div, div]);
   // picker: who did this task before comes first, who is on leave today is marked (user 2026-12-08)
   return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)),
-    worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)) })) };
+    worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)), is_me: Boolean(Number(x.is_me)) })) };
 }
 
 // item 26: managers of OTHER divisions of the project's department who may take a task (task manager),
