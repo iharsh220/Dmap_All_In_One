@@ -4,7 +4,7 @@
  * notifications row. The in-app row (bell) already exists; this only decides
  * about email. Outcomes on notifications.status:
  *   SENT     - mail accepted by SMTP           (NOTIFICATION.SENT)
- *   SKIPPED  - inactive user / opted out / mail disabled / not in allow list /
+ *   SKIPPED  - inactive user / opted out / PMT in-app only (item 62) / mail disabled / not in allow list /
  *              template switched off            (NOTIFICATION.SKIPPED + skip_reason)
  *   FAILED   - SMTP error: thrown so the outbox retries with back-off
  *              (NOTIFICATION.FAILED; NOTIFICATION.DEAD after the last try)
@@ -15,6 +15,19 @@ const env = require('../config/env');
 const { one, exec, insert } = require('../utils/db');
 const audit = require('../services/audit.service');
 const mail = require('../services/mail.service');
+const cover = require('../services/cover.service');
+
+// item 62 (user 2026-12-10): the requester side (PMT + their leave backup) gets an EMAIL only for these steps:
+// the manager accepted the request, the manager approved work and sent it to them, the request moved to another
+// manager (item 65). Every other step reaches the PMT in the app (bell) only. Managers and artists: unchanged.
+const PMT_EMAIL_EVENTS = new Set(['WORK_REQUEST.ACCEPTED', 'REVIEW.MANAGER_APPROVED', 'WORK_REQUEST.TRANSFERRED', 'WORK_REQUEST.FILES_EXPIRING']);
+async function pmtInAppOnly(n, userId) {
+  if (!n.work_request_id || PMT_EMAIL_EVENTS.has(n.event_code)) return false;
+  const w = await one('SELECT requester_user_id FROM work_requests WHERE id = ?', [n.work_request_id]);
+  if (!w) return false;
+  if (Number(w.requester_user_id) === Number(userId)) return true;
+  return (await cover.backupsOf(w.requester_user_id)).map(Number).includes(Number(userId));
+}
 
 async function deliver(job) {
   const p = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
@@ -33,6 +46,7 @@ async function deliver(job) {
   if (!u || u.status !== 'active' || u.deleted_at) return skip('inactive_user');
   const pref = await one("SELECT is_enabled FROM notification_preferences WHERE user_id = ? AND event_code = ? AND channel = 'email'", [u.id, n.event_code]);
   if (pref && !pref.is_enabled) return skip('opted_out');
+  if (await pmtInAppOnly(n, u.id)) return skip('pmt_in_app_only');
   if (!env.mail.enabled) return skip('mail_disabled');
   const to = String(u.email).toLowerCase();
   if (env.mail.allowList.length && !env.mail.allowList.includes(to)) return skip('not_in_allow_list');

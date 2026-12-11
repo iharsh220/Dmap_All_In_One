@@ -59,6 +59,7 @@ const env = {
     password: process.env.REDIS_PASSWORD || '',
   },
   // uploaded files live here (relative paths are from the project root); never inside a public web folder
+  legacy: { dbName: process.env.LEGACY_DB_NAME || 'alembicdigilabs_Digi_dmap', uploadDir: process.env.LEGACY_UPLOAD_DIR || '' }, // item 59
   uploadDir: path.resolve(path.join(__dirname, '..', '..', '..'), process.env.UPLOAD_DIR || './storage/uploads'),
 };
 env.isProd = env.nodeEnv === 'production';

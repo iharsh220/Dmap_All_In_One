@@ -2,7 +2,7 @@
 
 Asked by the user on 2026-12-10: "mujhe automigration ka code karna hai ... production par launch karunga usse phele automigration chahiye, tab jake real data ke sath khel sakunga". In short: before launching on production, the user needs an automatic migration of the legacy data, so they can work with real data.
 
-**State: ⏳ TO DO, not started. All questions answered (see Decisions); ready to build when the user says so.**
+**State: ✅ DONE v0.56.0 (2026-12-11).** `npm run migrate:legacy` (dry run) / `-- --apply`. How to run: docs/MIGRATION-RUN.md (top section).
 
 ## Goal
 One command, not hand-run SQL files, that moves the legacy data (`alembicdigilabs_Digi_dmap`, read-only) into the new DB (`alembicdigilabs_Digi_dmap_revamp`). Every run is a full fresh load (decision 2), so the user can test with real data before go-live and run it once more on the go-live day.
@@ -27,3 +27,10 @@ One command, not hand-run SQL files, that moves the legacy data (`alembicdigilab
 - Ends with the `99_validate` checks (legacy counts vs new counts).
 - No secrets printed; DB settings come from `.env`.
 - Tests + docs (`MIGRATION-RUN.md`) updated.
+
+## Log (2026-12-11, v0.56.0)
+- `scripts/migrate-legacy.js` (+ `scripts/lib/sql.js`, the shared splitter; tests use it too).
+- Dry run: new DB migrations up to date, legacy DB readable (SELECT), legacy row counts, what the new DB has now (cleared / kept), legacy files folder count. `NOT READY` + reason when something is missing.
+- Apply: "type YES" (or `--yes`), `GET_LOCK` (one run at a time), reset (the reset patch file, so one list), `migration_issues` emptied (fresh list), parts 01-08, files copy (no overwrite) + check of every file record (missing -> `migration_issues`), 99 validate, verdict, report `storage/migration-reports/migrate-legacy-<mode>-<time>.md/.json`, audit MIGRATION.* rows.
+- DB names: from `.env` (`DB_NAME`, `LEGACY_DB_NAME`); other names are swapped into the SQL automatically.
+- Local test on the 2 Dec dump: users 222, projects 2194, tasks 2812, changes 1836, submissions 4562, files 8053, history 33423, leaves 697, feedback 410, reminder emails 17114; all differences 0 except sales 1 (known duplicate, reported); 7/7 checks OK; ~22 s; a second run gives the same result.

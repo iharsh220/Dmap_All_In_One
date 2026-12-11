@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.56.0 (2026-12-11): Legacy data in one command (item 59)
+- `npm run migrate:legacy` = **dry run**: checks the new DB is up to date, the legacy DB can be read, counts what will be loaded and what will be cleared, counts the legacy files. Changes nothing.
+- `npm run migrate:legacy -- --apply` = **full fresh load**: clears the work data (same list as the reset patch; users, roles, master data, settings kept), runs parts 01-08, copies the legacy files (`--files <old uploads folder>` or `LEGACY_UPLOAD_DIR`; copy, never move) and checks every file record, then runs 99 validate.
+- Asks "type YES" (or `--yes`), one run at a time (DB lock), each step timed and logged (`MIGRATION.RUN_STARTED / STEP_FINISHED / RUN_FINISHED / RUN_FAILED`), report in `storage/migration-reports/` (.md + .json). The legacy DB is only read.
+- Connects as `DB_USER`: that user needs SELECT on the legacy DB. New `.env` key `LEGACY_UPLOAD_DIR` (optional).
+- Tested on the 2 Dec dump (throwaway MySQL 8.4): every count matches (sales 1 = the known duplicate, reported), all 7 checks OK, about 22 s per run; run twice = same result.
+- No DB change, no patch.
+
+## 0.55.0 (2026-12-11): Project files expire 60 days after the project ends (item 60)
+- A project that is COMPLETED, CANCELLED or REJECTED: its files (briefs, deliveries, comment files, raw files) are deleted from storage **60 days** after it ended. A file uploaded again later gets its own 60 days. A reopened project has no expiry until it ends again.
+- The file stays in the list (name, size, uploader) with **"File expired"**, the download button is disabled; download / preview answer `410 FILE_EXPIRED`.
+- **"Request file"** next to an expired file: the managers of the project / task get a notification + email; logged (`ATTACHMENT.FILE_REQUESTED`). The manager restores it by uploading it again.
+- **7 days before:** banner on the project page and one in-app + email warning to the PMT and the managers (`WORK_REQUEST.FILES_EXPIRING`, once per end).
+- Each file shows "expires <date>" once the project has ended.
+- Daily job `file_expiry` (02:20 IST), one `ATTACHMENT.EXPIRED` log row per file.
+- **Starts in dry run** (`files.expire_mode = dry_run`): the job only lists what it would delete. Check it with `npm run files:expiry` (add `-- --project <id>` for one project), then switch it on (query at the end of the patch).
+- Settings: `files.expire_days` (60), `files.expire_warn_days` (7), `files.expire_mode`.
+- **DB patch (run in phpMyAdmin):** `database/patches/2026-12-11_file_expiry.sql` (check: 1, 1, 1, 1, 3, 1, 3). Migration 019 (19 migrations).
+- Tests: API 929/929, DB 52/52. Chrome 1366 + 390: warning banner, expired rows, disabled download, Request file, manager view; full app regression no errors.
+
+## 0.54.0 (2026-12-11): Feedback round, items 61-67, 70-72
+- **70 (bug)** "Task not found" after sign-in: if the page you had open is gone, you land on My work with a short note. Any missing task / project shows a friendly "This item is no longer here" card (never raw JSON).
+- **64 + 71 (bug)** The PMT sees **"Ask for changes (reopen)"** on a COMPLETED project page again. The PMT ticks which tasks get changes.
+- **66** Ask for changes: required reason, change type, **deadline pre-filled with the project due date** (editable), **reference files** (saved as `change_reference` on the change).
+- **67 (bug)** Dashboard projects: end date = the last round's end; if none, the day the project was completed.
+- **62** Emails: PMT gets only "accepted", "manager approved" and "moved to another team" emails; every other PMT update is in-app only. Manager gets "new request" + "artist submitted"; artist gets "task assigned". Locally no mail is sent because `MAIL_DELIVERY_ENABLED` is not `true` in `.env`.
+- **72** Project Changes list shows who accepted each change and when, the manager approval date and the PMT approval date.
+- **65** "Send back for details" -> "Wrong kind of work selected": pick a manager of another division of the same department; the request moves to that team (`POST /work-requests/:id/transfer`, event `WORK_REQUEST.TRANSFERRED`, PMT + new manager are told). The old manager goes back to the list.
+- **61** Add task asks **Self** or **Others**. Self: own team, only your division's task types (`GET /work-requests/:id/task-types`). Others: only a manager of another division is picked; that manager later picks the task type (and complexity) when assigning the artist. `tasks.task_type_id` can now be empty until then (migration 018).
+- **63** Client feedback is compulsory: when a project is completed the PMT gets a locked form (quality, on time, communication 1-5, recommend 0-10, comments). Banner on the project + "Client feedback needed" card on My work until given. One feedback per completion. `POST /work-requests/:id/feedback`, `GET /me/feedback-due`, event `FEEDBACK.SUBMITTED`. Other work is not blocked.
+- **DB patch (run in phpMyAdmin):** `database/patches/2026-12-11_task_others_transfer.sql` (check row: `task_type_nullable = YES`, `transfer_event = 1`).
+- Tests: API 920/920, DB 52/52. Chrome checks at 1366 + 390 for 70, 71, 61, 63, 65 and the full app regression: no errors.
+
 ## 0.53.1 (2026-12-10): Every manager approval date on the task
 - Rule check (user update 2026-12-10): **end date = the day the artist submits or re-submits** (already so in 0.53.0: every submit, including a re-submit after rework, sets the end date of that round).
 - **Every manager approval is kept** (one `review_decisions` row per approved version, with `decided_at`; rows can never be deleted).

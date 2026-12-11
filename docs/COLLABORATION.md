@@ -70,6 +70,14 @@ Each refusal answers `422` / `413` with `UPLOAD_BLOCKED`, writes `SECURITY.UPLOA
 - A delete is soft: the bytes stay on disk until the retention job (workers, phase 2d).
 - Not done yet: virus scanning (`scan_status` stays `not_scanned`) and S3 / Azure drivers (the column exists). Both can be added later without API changes.
 
+### File expiry (item 60, v0.55.0)
+- 60 days (`files.expire_days`) after a project ends (COMPLETED / CANCELLED / REJECTED), the daily job `file_expiry` deletes the bytes of all its files. The row stays: name, size, uploader, `expired_at`.
+- A file uploaded after the end counts from its own upload. A reopened project has no expiry until it ends again.
+- Lists: each file has `expired` and `expires_at` (null while the project is open). `GET /work-requests/:id` has `files_expiry` { ended_at, expires_at, days_left, files_live, files_expired, active }.
+- Download / preview of an expired file: `410 FILE_EXPIRED`.
+- `POST /attachments/:publicId/request-file` {note?}: anyone who can see the file asks the managers (in-app + email, `ATTACHMENT.FILE_REQUESTED`); 422 `FILE_NOT_EXPIRED` for a live file. The manager restores it by uploading it again.
+- Starts as a dry run (`files.expire_mode`), see WORKERS.md.
+
 ## Tests
 - `npm run test:api`: 187 checks in total, 49 of them for comments and files.
 - What is checked:

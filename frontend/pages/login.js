@@ -49,6 +49,8 @@ export default async function login({ el }) {
     token.set(res.token);
     session.me = null;
     const next = query().get('next');
+    // item 70: the page we go back to may be gone (e.g. the DB was emptied): main.js then falls back to My work
+    try { if (next && next !== '/') sessionStorage.setItem('dmap.afterLogin', next); } catch (_) { /* private mode */ }
     go(res.mustChangePassword ? '/change-password' : next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
   }
 

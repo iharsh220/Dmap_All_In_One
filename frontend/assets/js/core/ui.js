@@ -13,7 +13,8 @@ export const toastError = (e) => toast(e && e.message ? e.message : 'Something w
 
 // ---------------------------------------------------------------- modal
 // modal({ title, body: Node, actions: [{ label, kind, onClick(close) -> may return false to stay open }], wide })
-export function modal({ title, body, actions = [], wide = false, onClose }) {
+// locked: a form that must be filled (item 63): no close button, Escape and the backdrop do nothing
+export function modal({ title, body, actions = [], wide = false, onClose, locked = false }) {
   const prev = document.activeElement;
   const back = h('div.modal-backdrop');
   const box = h('div.modal', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title, class: wide ? 'wide' : '' });
@@ -23,7 +24,7 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     if (onClose) onClose();
   };
   const onKey = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape' && !locked) close();
     if (e.key === 'Tab') { // keep focus inside
       const f = [...box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled);
       if (!f.length) return;
@@ -40,10 +41,10 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     });
     return b;
   })) : null;
-  box.append(h('div.modal-head', h('h2', title), h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('x'))),
+  box.append(h('div.modal-head', h('h2', title), locked ? null : h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('x'))),
     h('div.modal-body', body), foot);
   back.append(box);
-  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+  back.addEventListener('mousedown', (e) => { if (e.target === back && !locked) close(); });
   document.addEventListener('keydown', onKey);
   document.body.append(back);
   const first = box.querySelector('.modal-body input, .modal-body textarea, .modal-body select') || box.querySelector('.modal-foot .btn:last-child');

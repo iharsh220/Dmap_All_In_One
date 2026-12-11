@@ -5,6 +5,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { post, get, idemKey } from '../assets/js/core/api.js';
 import { transitionsFrom, refreshSummary, session } from '../assets/js/core/session.js';
 import { modal, toast, field } from '../assets/js/core/ui.js';
+import { go } from '../assets/js/core/router.js';
 import { fileDrop, uploadFiles } from './files.js';
 
 // label, style, main = "this is real work for me" (hold / cancel / reassign are side actions)
@@ -32,6 +33,55 @@ const WAITING = { pmt: 'the requester (PMT)', manager: 'the manager', artist: 't
  * actionBar({ entity, row, isAssignee, workRequestId, onDone })
  * row = the record (id, status, row_version); for tasks pass isAssignee (current artist = me)
  */
+// items 66 + 71 (user 2026-12-10): ask changes on one or more tasks.
+// - a task waiting for the PMT -> pmt_request_changes; a completed task -> post_completion_change (reopens the project)
+// - the new deadline starts as the project's deadline (only if not past); the PMT may change it
+// - reference files go with the change (purpose change_reference, linked to the change request)
+// - several tasks (project page): the PMT ticks which ones need changes
+const todayIso = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+export async function askChanges({ tasks, dueDate, onDone }) {
+  const due = dueDate ? String(dueDate).slice(0, 10) : '';
+  const r = h('textarea.textarea', { rows: '3', placeholder: 'What should change? Be specific: text, colours, sizes…' });
+  const dl = h('input.input', { type: 'date', min: todayIso(), value: due && due >= todayIso() ? due : '' });
+  let types = [];
+  try { types = (await get('/reference/change-types')).items; } catch (_) { /* optional */ }
+  const chips = h('div.segmented', { style: { display: 'flex' } }, types.map((c) => h('label', h('input', { type: 'checkbox', value: String(c.id) }), h('span', c.name))));
+  const picks = tasks.length > 1 ? tasks.map((t) => ({ t, cb: h('input', { type: 'checkbox', value: String(t.id) }) })) : [];
+  const pickBox = picks.length ? h('div.field', h('span.label.req', 'Which work needs changes?'),
+    h('div.ask-picks', picks.map((p) => h('label.ask-pick', p.cb, h('span', h('b', p.t.title), h('span.small.light', ` ${p.t.task_no || ''}`)))))) : null;
+  const files = []; const fl = h('div.files');
+  const paint = () => fl.replaceChildren(...files.map((f, i) => h('div.file', h('div.ico', icon('file')), h('div.nm', f.name),
+    h('button.icon-btn', { type: 'button', 'aria-label': 'Remove', onclick: () => { files.splice(i, 1); paint(); } }, icon('x')))));
+  return modal({ title: tasks.length > 1 ? 'Ask for changes (reopen)' : (tasks[0].status === 'COMPLETED' ? 'Ask for changes (reopen)' : 'Ask for changes'), wide: true,
+    body: h('div.stack', pickBox, field('What should change?', r, { required: true }),
+      types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null,
+      field('New deadline', dl, { hint: due ? 'Filled with the project deadline. You can change it.' : undefined }),
+      h('div.field', h('span.label', 'Reference files (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
+    actions: [{ label: 'Cancel' }, { label: 'Send changes', kind: 'warn', onClick: async () => {
+      const chosen = picks.length ? picks.filter((p) => p.cb.checked).map((p) => p.t) : tasks;
+      if (!chosen.length) { toast('Tick the work that needs changes', 'err'); return false; }
+      if (!r.value.trim()) { r.setAttribute('aria-invalid', 'true'); r.focus(); return false; }
+      const ids = [...chips.querySelectorAll('input:checked')].map((i) => Number(i.value));
+      let ok = 0;
+      for (const t of chosen) {
+        const code = t.status === 'COMPLETED' ? 'post_completion_change' : 'pmt_request_changes';
+        try {
+          const res = await post(`/tasks/${t.id}/transitions/${code}`, { rowVersion: t.row_version, reason: r.value.trim(),
+            deadline: dl.value || undefined, changeTypeIds: ids.length ? ids : undefined });
+          if (files.length && res.changeRequestId) {
+            await uploadFiles(`/tasks/${t.id}/attachments`, files, { purpose: 'change_reference', changeRequestId: res.changeRequestId });
+          }
+          ok++;
+        } catch (e) { toast(`${t.title}: ${e.message}`, 'err'); }
+      }
+      if (!ok) return false;
+      toast(ok > 1 ? `Changes sent for ${ok} tasks` : 'Changes sent');
+      refreshSummary();
+      if (onDone) await onDone();
+      return true;
+    } }] });
+}
+
 export function actionBar({ entity, row, isAssignee = false, workRequestId, onDone }) {
   let list = transitionsFrom(entity, row.status);
   // dedupe codes (resume has one row per target state)
@@ -89,10 +139,21 @@ async function run(entity, row, t, { workRequestId, onDone }) {
   if (['assign', 'reassign', 'assign_change'].includes(code)) {
     const picker = await peoplePicker(workRequestId, { taskId: entity === 'task' ? row.id : null, code });
     const r = code === 'reassign' ? reasonBox('Why change the artist?') : null;
-    return dlg(h('div.stack', picker.el, r ? r.el : null), () => {
+    // item 61: a task given to this team without a type: the manager picks it here (and the complexity if missing)
+    let typeSel = null; let cxSel = null;
+    if (entity === 'task' && !row.task_type_id) {
+      let types = [];
+      try { types = (await get(`/work-requests/${workRequestId}/task-types`, { taskId: row.id })).items; } catch (_) { /* shown empty */ }
+      typeSel = h('select.select', h('option', { value: '' }, 'Choose…'), types.map((x) => h('option', { value: String(x.id) }, x.name)));
+      if (!row.complexity) cxSel = h('select.select', h('option', { value: '' }, 'Choose…'), ['low', 'medium', 'high', 'ultra'].map((x) => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
+    }
+    return dlg(h('div.stack', typeSel ? field('Task type', typeSel, { required: true, hint: 'This task came from another team: pick its type.' }) : null,
+      cxSel ? field('Complexity', cxSel) : null, picker.el, r ? r.el : null), () => {
+      if (typeSel && !typeSel.value) { toast('Choose the task type', 'err'); return false; }
       if (!picker.value()) { toast('Choose an artist', 'err'); return false; }
       if (r && !needReason(r)) return false;
-      return { assigneeUserId: picker.value(), reason: r ? r.get() : undefined };
+      return { assigneeUserId: picker.value(), reason: r ? r.get() : undefined,
+        taskTypeId: typeSel ? Number(typeSel.value) : undefined, complexity: cxSel && cxSel.value ? cxSel.value : undefined };
     });
   }
   if (code === 'submit') {
@@ -150,19 +211,30 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const why = h('select.select', h('option', { value: 'insufficient_details' }, 'Details are missing'),
       h('option', { value: 'incorrect_request_type' }, 'Wrong kind of work selected'), h('option', { value: 'other' }, 'Other'));
     const r = reasonBox('What should the requester add or fix?');
-    return dlg(h('div.stack', field('Why', why), r.el), () => (needReason(r) ? { deferReason: why.value, reason: r.get() } : false), 'Send back');
+    // item 65 (user 2026-12-10): wrong kind of work -> pick the right team's manager; the request moves there
+    const pickWrap = h('div.hidden');
+    let pk = null;
+    why.addEventListener('change', async () => {
+      const wrong = why.value === 'incorrect_request_type';
+      pickWrap.classList.toggle('hidden', !wrong);
+      r.el.classList.toggle('hidden', wrong);
+      if (wrong && !pk) { pk = await managerPicker(row.id, { label: 'Move the request to', hint: 'A manager of the right team. The request moves to them; they and the requester get an email.' }); pickWrap.replaceChildren(pk.el); }
+    });
+    return modal({ title: label, body: h('div.stack', field('Why', why), r.el, pickWrap),
+      actions: [{ label: 'Cancel' }, { label: 'Send', kind: 'warn', onClick: async () => {
+        if (why.value === 'incorrect_request_type') {
+          const m = pk && pk.value();
+          if (!m) { toast('Choose a manager', 'err'); return false; }
+          await post(`/work-requests/${row.id}/transfer`, { rowVersion: row.row_version, managerUserId: m.id, divisionId: m.division_id });
+          toast(`Moved to ${m.name} (${m.division})`); refreshSummary(); go('/work-requests'); return true; // it is no longer with my team
+        }
+        if (!needReason(r)) return false;
+        await send({ deferReason: why.value, reason: r.get() }); return true;
+      } }] });
   }
   if (code === 'pmt_request_changes' || code === 'post_completion_change') {
-    const r = reasonBox('What should change? Be specific: text, colours, sizes…', true);
-    const dl = h('input.input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
-    let types = [];
-    try { types = (await get('/reference/change-types')).items; } catch (_) { /* optional */ }
-    const chips = h('div.segmented', { style: { display: 'flex' } }, types.map((c) => h('label', h('input', { type: 'checkbox', value: String(c.id) }), h('span', c.name))));
-    return dlg(h('div.stack', r.el, types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null, field('New deadline (optional)', dl)), () => {
-      if (!needReason(r)) return false;
-      const ids = [...chips.querySelectorAll('input:checked')].map((i) => Number(i.value));
-      return { reason: r.get(), deadline: dl.value || undefined, changeTypeIds: ids.length ? ids : undefined };
-    }, 'Send changes');
+    // items 66 + 71: one dialog for "ask changes" (files + deadline filled with the project's deadline)
+    return askChanges({ tasks: [row], dueDate: row.request_due_date, onDone });
   }
   if (t.requires_reason) {
     const r = reasonBox('Write the reason…');
@@ -254,11 +326,10 @@ async function forwardDialog(row, label, send) {
 }
 
 // item 26: managers of the other divisions (grouped by division), least busy first, leave marked
-async function managerPicker(workRequestId) {
+export async function managerPicker(workRequestId, { label = 'Give the task to', hint = 'A manager of another team. They become the task manager and give it to one of their artists. You can still see it and approve it.' } = {}) {
   const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Manager' }, h('div.center', h('div.spinner')));
   let chosen = null;
-  const el = h('div.field', h('span.label', 'Give the task to'),
-    h('div.small.muted', 'A manager of another team. They become the task manager and give it to one of their artists. You can still see it and approve it.'), box);
+  const el = h('div.field', h('span.label', label), h('div.small.muted', hint), box);
   try {
     const { items } = await get(`/work-requests/${workRequestId}/task-managers`);
     const groups = [...new Set(items.map((m) => m.division))];

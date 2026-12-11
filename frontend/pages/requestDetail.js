@@ -6,9 +6,10 @@ import { href, go } from '../assets/js/core/router.js';
 import { can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
-import { actionBar, outputPicker } from '../components/actions.js';
+import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
+import { feedbackDialog } from '../components/feedback.js';
 import { timeline, activityFeed, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
@@ -43,6 +44,14 @@ export default async function requestDetail({ el, params, title }) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', `View only · ${wr.requester_name || 'a colleague'}'s project`),
       h('div.small', 'You can see everything and write a comment (the manager and the team see it). To do anything else, they have to hand it over to you (Profile → Leave backup).'))));
   } else el.append(actionBar({ entity: 'work_request', row: wr, workRequestId: wr.id, onDone: reload }));
+  // items 64 + 71 (user 2026-12-10): the PMT reopens a completed project from here: pick the work, say what to change
+  const doneWork = wr.tasks.filter((t) => t.status === 'COMPLETED');
+  if (kind() === 'pmt' && !wr.view_only && can('change_request.create') && doneWork.length) {
+    const b = h('button.btn.btn-warn', { type: 'button' }, icon('undo'), 'Ask for changes (reopen)');
+    b.addEventListener('click', () => askChanges({ tasks: doneWork, dueDate: wr.due_date, onDone: reload }));
+    el.append(h('div.action-bar.calm.reopen-bar', h('div.msg', icon('info'),
+      wr.status === 'COMPLETED' ? 'Project completed. Need something changed?' : `${doneWork.length} approved task${doneWork.length > 1 ? 's' : ''}. Need something changed?`), b));
+  }
 
   // left column
   const details = h('div.card',
@@ -77,6 +86,23 @@ export default async function requestDetail({ el, params, title }) {
     h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))));
 
   el.append(h('div.grid-2', left, right));
+  // item 63: completed + my feedback missing -> the feedback form opens and must be sent
+  if (wr.feedback_needed && !wr.view_only) {
+    el.prepend(h('div.warn-box.fb-due', { style: { marginBottom: '12px' } }, icon('alert'),
+      h('div', { style: { flex: '1' } }, h('b', 'Client feedback needed.'), ' The project is complete: rate the work to close it.'),
+      h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => feedbackDialog(wr, reload) }, 'Give feedback')));
+    setTimeout(() => feedbackDialog(wr, reload), 300);
+  }
+  // item 60: files expire N days after the project ended
+  const fx = wr.files_expiry;
+  if (fx && fx.files_live && fx.days_left <= fx.warn_days) {
+    el.prepend(h('div.warn-box.fx-due', { style: { marginBottom: '12px' } }, icon('alert'),
+      h('div', h('b', fx.days_left ? `Files of this project expire in ${fx.days_left} day${fx.days_left === 1 ? '' : 's'}` : 'Files of this project expire today'),
+        ` (${fmtDate(fx.expires_at)}). Download what you need before then.`)));
+  } else if (fx && fx.files_expired && !fx.files_live) {
+    el.prepend(h('div.info-box.fx-gone', { style: { marginBottom: '12px' } }, icon('file'),
+      h('div', h('b', 'Files expired.'), ` They were deleted ${fx.days} days after the project ended. Use "Request file" next to a file to ask the manager for it.`)));
+  }
   const delBtn = deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
   if (delBtn) el.append(h('div.danger-zone', delBtn));
 }
@@ -243,6 +269,11 @@ function changeRow(c, t, act, pmt, reload) {
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
       c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
       h('span.light', waitingOn(c.status, pmt))),
+    // item 72 (user 2026-12-10): the approvals of this change, on the project page
+    c.accepted_at || c.manager_approved_at || c.pmt_approved_at ? h('div.ch-steps',
+      c.accepted_at ? h('span.mchip.c-blue', icon('check'), ` Accepted by ${c.accepted_by_name || 'manager'} · ${fmtDate(c.accepted_at)}`) : null,
+      c.manager_approved_at ? h('span.mchip.c-blue', icon('check'), ` Manager approved · ${fmtDate(c.manager_approved_at)}`) : null,
+      c.pmt_approved_at ? h('span.mchip.c-green', icon('checkCircle'), ` ${pmt ? 'Approved by you' : 'Approved by requester'} · ${fmtDate(c.pmt_approved_at)}`) : null) : null,
     act && waits && t ? reviewButtons(t, reload, 'Approve change') : null]);
 }
 
@@ -300,8 +331,42 @@ const chips = (label, list) => (list && list.length
   : null);
 const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', v instanceof Node ? v : String(v)))] : null);
 
+// item 61 (user 2026-12-10): "Add task" first asks Self or Others.
+// Self = my own team: my division's task types + my artists. Others = only a manager of another Digilabs division;
+// the task goes to them and they pick the task type and their artist.
 async function newTask(wr, done) {
-  const types = (await get('/reference/task-types')).items;
+  const pick = (mode) => (mode === 'self' ? newTaskSelf(wr, done) : newTaskOthers(wr, done));
+  const card = (mode, ic, title, text) => h('button.choice-card', { type: 'button', onclick: () => { m.close(); pick(mode); } },
+    h('span.ico', icon(ic)), h('b', title), h('span.small.muted', text));
+  const m = modal({ title: 'Add task', body: h('div.choice-grid',
+    card('self', 'user', 'Self', 'My team does it: I pick the task type and the artist.'),
+    card('others', 'users', 'Others', 'Another Digilabs team does it: I pick their manager; they pick the type and the artist.')),
+  actions: [{ label: 'Cancel' }] });
+}
+
+async function newTaskOthers(wr, done) {
+  const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Landing page' });
+  const dl = h('input.input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
+  const qty = h('input.input', { type: 'number', min: '1', value: '1' });
+  const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should the other team do? (optional)' });
+  const pk = await managerPicker(wr.id, { label: 'Give it to', hint: 'A manager of another Digilabs team. They pick the task type and one of their artists. You still see it and approve it.' });
+  modal({ title: 'Add task · Others', wide: true,
+    body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), h('div.span-2', pk.el),
+      field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),
+    actions: [{ label: 'Cancel' }, { label: 'Give the task', kind: 'primary', onClick: async () => {
+      if (!titleIn.value.trim()) { toast('Write a title', 'err'); return false; }
+      const mg = pk.value();
+      if (!mg) { toast('Choose a manager', 'err'); return false; }
+      const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), delegateManagerId: mg.id, delegateDivisionId: mg.division_id,
+        deadline: dl.value || undefined, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined });
+      toast(`Task ${res.taskNo || ''} given to ${mg.name}`);
+      await done();
+      return true;
+    } }] });
+}
+
+async function newTaskSelf(wr, done) {
+  const types = (await get(`/work-requests/${wr.id}/task-types`)).items; // item 61: my team's task types
   const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Banner 1080×1080' });
   const typeSel = h('select.select', h('option', { value: '' }, 'Choose…'), types.map((t) => h('option', { value: String(t.id) }, t.name)));
   const dl = h('input.input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
@@ -311,7 +376,7 @@ async function newTask(wr, done) {
   const people = await get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }));
   const who = h('select.select', h('option', { value: '' }, 'Assign later'),
     people.items.map((p) => h('option', { value: String(p.id) }, `${p.name} · ${p.open_tasks} open`)));
-  modal({ title: 'Add task', wide: true,
+  modal({ title: 'Add task · Self', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), field('Task type', typeSel, { required: true }), field('Artist', who),
       h('div.span-2', field('Complexity', cx.el, { required: true })),
       field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),

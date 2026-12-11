@@ -423,3 +423,37 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 .pin-title > .svg-icon:first-child { color: var(--info); fill: currentColor; }
 /* user 2026-12-10: every manager approval on the task Dates box */
 .dt-approvals { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border, #e5e7eb); display: grid; gap: 4px; }
+/* items 66 + 71: ask changes dialog (pick tasks) + reopen bar on the project page */
+.ask-picks { display: grid; gap: 6px; }
+.ask-pick { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; cursor: pointer; }
+.reopen-bar { margin-top: -6px; }
+/* item 72: approvals of a change on the project page */
+.ch-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ch-steps .mchip { display: inline-flex; align-items: center; gap: 4px; white-space: normal; }
+.ch-steps .mchip svg { width: 12px; height: 12px; }
+.mchip.c-blue { background: var(--info-bg, #e0f2fe); color: var(--info, #0369a1); }
+.mchip.c-green { background: var(--success-bg); color: var(--success); }
+/* item 61: Add task -> Self or Others */
+.choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 600px) { .choice-grid { grid-template-columns: 1fr; } }
+.choice-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px; border: 1px solid var(--border, #e5e7eb); border-radius: 12px; background: var(--surface, #fff); cursor: pointer; font: inherit; color: inherit; }
+.choice-card:hover, .choice-card:focus-visible { border-color: var(--primary, #6d28d9); box-shadow: 0 0 0 3px var(--primary-bg-2, #ede9fe); outline: none; }
+.choice-card .ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-bg-2, #ede9fe); color: var(--primary-dark, #5b21b6); }
+.choice-card .ico svg { width: 18px; height: 18px; }
+.choice-card b { font-size: 15px; }
+/* item 63: client feedback form */
+.fb-stars { display: flex; gap: 6px; }
+.fb-star { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); font-size: 22px; line-height: 1; color: #cbd5e1; cursor: pointer; }
+.fb-star.on { color: #f59e0b; border-color: #fcd34d; background: #fffbeb; }
+.fb-scale { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
+.fb-n { height: 36px; border-radius: 8px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
+.fb-n.on { background: var(--primary, #6d28d9); border-color: var(--primary, #6d28d9); color: #fff; }
+.fb-ends { display: flex; justify-content: space-between; margin-top: 4px; }
+.fb-due { align-items: center; }
+
+/* item 60: expired files */
+.mchip.c-grey { background: var(--surface-2); color: var(--text-2, #555); border: 1px solid var(--border, #e3e6ee); }
+.file.file-expired .nm { color: var(--text-2, #555); }
+.file.file-expired .icon-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.info-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-1, #222); border: 1px solid var(--border, #e3e6ee); }
+.fx-due { align-items: center; }

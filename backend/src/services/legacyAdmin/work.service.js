@@ -57,10 +57,12 @@ function wrInfo(m, w) {
   const ends = []; const starts = [];
   tasks.forEach((t) => { (m.revByTask.get(t.id) || []).forEach((r) => { if (r.end_date) ends.push(day(r.end_date)); if (r.start_date) starts.push(day(r.start_date)); }); if (t.end_date) ends.push(day(t.end_date)); if (t.start_date) starts.push(day(t.start_date)); });
   const anyOpen = tasks.some((t) => !t.end_date && t.lstatus !== 'cancelled');
-  const end = ends.length ? ends.sort().pop() : null;
   const requested = Mdl.ms(w.requested_at || w.created_at);
   const accepted = acc ? acc.t : Mdl.ms(w.accepted_at);
   const completed = done ? done.t : Mdl.ms(w.completed_at);
+  // item 67 (user 2026-12-10): end = the last submission day of its tasks / changes (item 69 rule);
+  // a completed project with no submit date (old rows) falls back to the day it was completed
+  const end = ends.length ? ends.sort().pop() : (w.lstatus === 'completed' || w.status === 'COMPLETED') && completed ? ist(completed).slice(0, 10) : null;
   const mgrs = m.managersOf(w.id);
   const requester = m.U.get(w.requester_user_id);
   return {

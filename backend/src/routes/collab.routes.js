@@ -55,6 +55,7 @@ router.post('/work-requests/:id/attachments', receive(wrT),
 router.get('/tasks/:id/attachments', h((req) => files.list(req.user, taskT(req), req.query)));
 router.post('/tasks/:id/attachments', receive(taskT), created((req) => files.upload(req.user, taskT(req), req.file, body(req))));
 router.get('/attachments/:publicId/download', h((req, res) => files.download(req.user, req.params.publicId, res, { inline: req.query.inline === '1' })));
+router.post('/attachments/:publicId/request-file', h((req) => require('../services/fileExpiry.service').requestFile(req.user, req.params.publicId, body(req)))); // item 60
 router.post('/attachments/:publicId/share', h((req) => files.share(req.user, req.params.publicId, true)));
 router.post('/attachments/:publicId/unshare', h((req) => files.share(req.user, req.params.publicId, false)));
 router.delete('/attachments/:publicId', h((req) => files.remove(req.user, req.params.publicId, body(req))));

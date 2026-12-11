@@ -1,8 +1,9 @@
 // Files: drop zone, upload (one file per request, field "file"), list with download.
 import { canPreview, openPreview } from './preview.js';
+import { kind } from '../assets/js/core/session.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
-import { api, get, download } from '../assets/js/core/api.js';
-import { toast, toastError, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
+import { api, get, post, download } from '../assets/js/core/api.js';
+import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
 
 export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', multiple = true } = {}) {
   const input = h('input', { type: 'file', multiple, class: 'sr-only', tabindex: '-1' });
@@ -34,13 +35,28 @@ export async function uploadFiles(path, files, fields = {}) {
 const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File', raw_file: 'Raw file' };
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
+// item 60: expired file = name + "File expired" + disabled download + "Request file" (asks the manager)
+export async function requestFile(f, btn) {
+  if (btn) btn.disabled = true;
+  try { await post(`/attachments/${f.public_id}/request-file`, {}); toast('The manager was asked to upload this file again'); if (btn) btn.textContent = 'Asked'; } catch (e) { toastError(e); if (btn) btn.disabled = false; }
+}
+function expiredRow(f) {
+  // a manager restores it by uploading it again; everyone else asks the manager
+  const ask = kind() === 'manager' ? null : h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: () => requestFile(f, ask) }, 'Request file');
+  return h('div.file.file-expired', h('div.ico', icon('file')),
+    h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),
+      h('div.small.light', h('span.mchip.c-grey', 'File expired'), ` ${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDate(f.expired_at)}`)),
+    h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: file expired, download not possible`, title: 'File expired' }, icon('download')), ask);
+}
+
 // one file line: name (opens the preview when possible), details, preview + download buttons
 export function fileRow(f) {
+  if (f.expired) return expiredRow(f);
   const pv = canPreview(f.original_name);
   return h('div.file', h('div.ico', icon('file')),
     h('div', { style: { flex: '1', minWidth: '0' } },
       pv ? h('button.nm.linkish', { type: 'button', title: 'Open preview', onclick: () => openPreview(f) }, f.original_name) : h('div.nm', f.original_name),
-      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
+      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}${f.expires_at ? ` · expires ${fmtDate(f.expires_at)}` : ''}`)),
     pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
     h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
       try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }

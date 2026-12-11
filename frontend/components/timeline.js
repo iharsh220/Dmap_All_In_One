@@ -5,7 +5,7 @@ import { fmtDateTime, modal } from '../assets/js/core/ui.js';
 
 const VERB = {
   create: 'Raised', save_draft: 'Saved as draft', submit_draft: 'Sent', accept: 'Accepted', defer: 'Sent back for details', resubmit: 'Sent again',
-  reject: 'Rejected', start: 'Started', complete: 'Completed', reopen: 'Reopened', cancel: 'Cancelled',
+  reject: 'Rejected', transfer: 'Moved to another team', start: 'Started', complete: 'Completed', reopen: 'Reopened', cancel: 'Cancelled',
   create_unassigned: 'Created', create_assign: 'Created and assigned', assign: 'Assigned', reassign: 'Artist changed', artist_accept: 'Accepted',
   artist_decline: 'Declined', auto_start: 'Started automatically', submit: 'Submitted', manager_approve: 'Approved', manager_reject: 'Sent back for rework',
   pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked', post_completion_change: 'Change requested', accept_change: 'Change accepted',

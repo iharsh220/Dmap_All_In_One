@@ -3,6 +3,29 @@
 > Final, 2026-12-07. Saari files local copy par test ho chuki hai (2 Dec ka dump).
 > Technical details: `docs/MIGRATION.md` aur `docs/progress/MIGRATION-PROGRESS.md`.
 
+## NAYA TAREEKA (item 59, 2026-12-11): ek command, `npm run migrate:legacy`
+Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me terminal kholo:
+
+1. **Ek baar setup**
+   - `.env` me `LEGACY_DB_NAME` (default `alembicdigilabs_Digi_dmap`) sahi ho.
+   - App ka DB user (`DB_USER`) ko purane DB par sirf **SELECT** right do: cPanel → MySQL Databases → "Add User To Database" → user + purana DB → sirf SELECT tick.
+   - Purani files bhi chahiye to: `.env` me `LEGACY_UPLOAD_DIR=<purane API ka uploads folder>` ya command me `--files <folder>`.
+2. **Pehle dry run** (kuch nahi badalta): `npm run migrate:legacy`
+   - Dikhata hai: naya DB up to date hai ya nahi, purana DB padh sakta hai ya nahi, purane DB me kitni rows hai, naye DB me abhi kya hai (jo saaf hoga), files folder me kitni files.
+   - Last line `DRY RUN OK` honi chahiye. `PROBLEM:` aaye to pehle wo theek karo.
+3. **Backup lo** (naya DB: phpMyAdmin → Export).
+4. **App band karo**, phir: `npm run migrate:legacy -- --apply`
+   - Puchega: `Type YES` → `YES` likho.
+   - Har run **pura naya load** hai: pehle naye DB ka kaam ka data saaf (projects, tasks, files ki rows, comments, leaves, reports, logs, sessions), **users, roles, master data, settings rehte hai**. Phir 01 → 08, files copy + check, last me 99 validate.
+   - Purana DB sirf padha jata hai, kabhi badalta nahi. Files **copy** hoti hai (move nahi) → `<UPLOAD_DIR>/legacy/`.
+   - Har step ka time aur counts screen par, aur report `storage/migration-reports/migrate-legacy-apply-<date>.md` (+ `.json`) me.
+   - Result `SUCCEEDED` = sab counts match + sab checks OK. `SUCCEEDED WITH CHECKS` = report me "CHECK" wali line dekho. `FAILED` = error dikhega; theek karke dobara chalao (har run saaf state se shuru hota hai).
+5. App start karo, login karo, 2-3 purane projects kholo. Jinka password nahi tha: Admin → Users → Send password link.
+
+Go-live ke din bhi yahi: purana app band → `npm run migrate:legacy -- --apply` → app start. Test ke liye jitni baar chaho chala sakte ho (har baar naye app ka test data hat jayega).
+
+Neeche purana manual tareeka (phpMyAdmin) abhi bhi kaam karta hai, zaroorat ho to.
+
 ## Pehle ye samjho
 - **Purana DB (`alembicdigilabs_Digi_dmap`) badalta nahi hai.** Saari SQL files usse sirf padhti hai.
 - Saara data **naye DB (`alembicdigilabs_Digi_dmap_revamp`)** me jata hai.

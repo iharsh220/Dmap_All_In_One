@@ -17,7 +17,9 @@
     "worker": "node backend/src/worker/index.js",
     "worker:once": "node backend/src/worker/index.js --once",
     "postman:build": "node scripts/generate-postman.js",
-    "migrate:check-files": "node scripts/check-legacy-files.js"
+    "migrate:check-files": "node scripts/check-legacy-files.js",
+    "files:expiry": "node scripts/file-expiry.js",
+    "migrate:legacy": "node scripts/migrate-legacy.js"
   },
   "devDependencies": {
     "mysql-memory-server": "^1.18.0"

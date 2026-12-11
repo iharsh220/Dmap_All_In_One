@@ -212,11 +212,57 @@ async function roundSubmitted(t, task) {
   return { patch: round1 ? { start_date: start, end_date: today } : {}, after: { start_date: start, end_date: today } };
 }
 
+// item 61 (user 2026-12-10): the task types of a division = request types of the division -> their project types ->
+// their task types (legacy links). A division without links gets every active task type (nothing is blocked).
+async function divisionTaskTypes(tenantId, divisionId, t) {
+  const rows = await select(`SELECT DISTINCT tt.id, tt.name FROM task_types tt
+       JOIN project_type_task_types ptt ON ptt.task_type_id = tt.id
+       JOIN request_type_project_types rtp ON rtp.project_type_id = ptt.project_type_id
+       JOIN request_type_divisions rtd ON rtd.request_type_id = rtp.request_type_id AND rtd.division_id = ?
+      WHERE tt.tenant_id = ? AND tt.status = 'active' ORDER BY tt.name`, [divisionId, tenantId], t);
+  if (rows.length) return { items: rows, linked: true };
+  return { items: await select("SELECT id, name FROM task_types WHERE tenant_id = ? AND status = 'active' ORDER BY name", [tenantId], t), linked: false };
+}
+async function checkTaskType(t, tenantId, divisionId, typeId) {
+  const { items } = await divisionTaskTypes(tenantId, divisionId, t);
+  if (!items.some((x) => Number(x.id) === Number(typeId))) throw E.badRequest('Invalid task', ['taskTypeId: not a task type of this team']);
+}
+// GET /work-requests/:id/task-types[?taskId=] : the types the manager may pick (own team; a task given to another team: that team's)
+async function taskTypes(user, wrId, q = {}) {
+  const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
+  if (!wr) throw E.notFound('Work request');
+  let div = wr.handling_division_id; let rec = wrs.scopeOf(wr);
+  if (q.taskId) {
+    const tk = await one('SELECT id, handling_division_id FROM tasks WHERE id = ? AND work_request_id = ? AND deleted_at IS NULL', [Number(q.taskId), wr.id]);
+    if (tk) { div = tk.handling_division_id; rec = wrs.taskScope(wr, tk, false); }
+  }
+  await rbac.authorize(user, 'task.assign', rec, { resourceType: 'work_request', resourceId: wr.id });
+  return divisionTaskTypes(user.tenantId, div);
+}
+
 async function create(user, wrId, b) {
+  // item 61: "Others" = give it to a manager of another Digilabs division; that manager picks the type + artist later
+  const others = Boolean(b.delegateManagerId);
+  if (others) {
+    if (!Number(b.delegateDivisionId)) throw E.badRequest('Invalid task', ['delegateDivisionId is required with delegateManagerId']);
+    if (b.assigneeUserId) throw E.badRequest('Invalid task', ['With "Others" the other team\'s manager picks the artist']);
+    const { items } = await taskManagers(user, wrId);
+    if (!items.some((m) => Number(m.id) === Number(b.delegateManagerId) && Number(m.division_id) === Number(b.delegateDivisionId))) {
+      throw E.badRequest('Invalid task', ['Pick a manager of another Digilabs division']);
+    }
+    const made = await createOne(user, wrId, { ...b, taskTypeId: b.taskTypeId || null, complexity: b.complexity || null }, true);
+    const d = await transition(user, made.id, 'delegate', { rowVersion: made.rowVersion, managerUserId: Number(b.delegateManagerId),
+      divisionId: Number(b.delegateDivisionId), reason: b.delegateNote || undefined });
+    return { ...made, status: d.to || d.status || made.status, rowVersion: d.rowVersion || made.rowVersion, delegated: true };
+  }
+  return createOne(user, wrId, b, false);
+}
+
+async function createOne(user, wrId, b, others) {
   const errors = [];
   if (!String(b.title || '').trim()) errors.push('title is required');
-  if (!Number(b.taskTypeId)) errors.push('taskTypeId is required');
-  if (!COMPLEXITY.includes(String(b.complexity || '').toLowerCase())) errors.push('complexity is required: low, medium, high or ultra'); // item 46
+  if (!others && !Number(b.taskTypeId)) errors.push('taskTypeId is required');
+  if (!(others && !b.complexity) && !COMPLEXITY.includes(String(b.complexity || '').toLowerCase())) errors.push('complexity is required: low, medium, high or ultra'); // item 46
   for (const k of ['deadline', 'startDate', 'endDate']) if (b[k] && !DATE.test(b[k])) errors.push(`${k} must be YYYY-MM-DD`);
   if (!errors.length) dateRules(b, errors);
   if (errors.length) throw E.badRequest('Invalid task', errors);
@@ -226,8 +272,11 @@ async function create(user, wrId, b) {
     if (!['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status)) {
       throw E.unprocessable(`Tasks can be added only after the request is accepted (now ${wr.status})`);
     }
-    const tt = await one("SELECT id FROM task_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.taskTypeId, user.tenantId], t);
-    if (!tt) throw E.badRequest('Unknown or inactive task type');
+    if (b.taskTypeId) {
+      const tt = await one("SELECT id FROM task_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.taskTypeId, user.tenantId], t);
+      if (!tt) throw E.badRequest('Unknown or inactive task type');
+      if (!others) await checkTaskType(t, user.tenantId, wr.handling_division_id, b.taskTypeId); // item 61: own team's types
+    }
     const code = b.assigneeUserId ? 'create_assign' : 'create_unassigned';
     const { tr, grant } = await wf.resolve(t, { user, entityType: 'task', code, from: null, scopeRecord: wrs.scopeOf(wr) });
     if (b.assigneeUserId) await checkAssignee(t, user.tenantId, Number(b.assigneeUserId), wr);
@@ -235,9 +284,9 @@ async function create(user, wrId, b) {
     const taskNo = await seq.next(t, user.tenantId, 'task', 'TK');
     const row = {
       tenant_id: user.tenantId, public_id: crypto.randomUUID(), task_no: taskNo, work_request_id: wr.id,
-      handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId),
+      handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId) || null,
       title: String(b.title).trim().slice(0, 255), description: b.description || null, status: tr.to_state,
-      current_revision_no: 1, responsible_manager_id: user.id, quantity: Number(b.quantity) || 0, complexity: String(b.complexity).toLowerCase(), link: b.link || null,
+      current_revision_no: 1, responsible_manager_id: user.id, quantity: Number(b.quantity) || 0, complexity: b.complexity ? String(b.complexity).toLowerCase() : null, link: b.link || null,
       notify_team: b.notifyTeam ? 1 : 0, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
@@ -326,6 +375,17 @@ async function transition(user, id, code, body = {}) {
 
     const assign = async () => {
       if (!body.assigneeUserId) throw E.badRequest('assigneeUserId is required');
+      // item 61: a task given to another team without a type: its manager picks the type with the artist
+      const typePatch = {};
+      if (!task.task_type_id) {
+        if (!Number(body.taskTypeId)) throw E.badRequest('Choose the task type first', ['taskTypeId is required for this task']);
+        await checkTaskType(t, task.tenant_id, task.handling_division_id, body.taskTypeId);
+        typePatch.task_type_id = Number(body.taskTypeId);
+      }
+      if (!task.complexity && body.complexity) {
+        if (!COMPLEXITY.includes(String(body.complexity).toLowerCase())) throw E.badRequest('complexity must be low, medium, high or ultra');
+        typePatch.complexity = String(body.complexity).toLowerCase();
+      }
       const to = await checkAssignee(t, task.tenant_id, Number(body.assigneeUserId), wr, task);
       // who had it last (user 2026-12-08: changes may go to another artist; logs say who did it first)
       const prev = await one(`SELECT a.assignee_user_id AS id, u.name FROM task_assignments a JOIN users u ON u.id = a.assignee_user_id
@@ -341,7 +401,7 @@ async function transition(user, id, code, body = {}) {
           title: `${code === 'assign_change' ? 'Changes' : 'Task'} ${task.task_no} given to ${to.name}.${reason ? ` Reason: ${String(reason).slice(0, 150)}.` : ''} You can still see everything.`,
           linkPath: `/tasks/${task.public_id}` });
       }
-      return { after: { assignee_user_id: Number(body.assigneeUserId) },
+      return { patch: typePatch, after: { assignee_user_id: Number(body.assigneeUserId), ...typePatch },
         metadata: { given_to: { id: to.id, name: to.name }, ...(moved ? { taken_from: { id: Number(prev.id), name: prev.name } } : {}),
           ...(first ? { first_by: { id: Number(first.id), name: first.name } } : {}) } };
     };
@@ -663,7 +723,7 @@ async function get(user, id) {
     && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
   const hideNames = await rbac.hidesArtists(user);
   const rawFile = await require('./rawFile.service').forTask(task, { creative: !hideNames, hideNames }); // item 49
-  return { ...task, ...names, raw_file: rawFile, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, pinned: Boolean(pinned), view_only: viewOnly,
+  return { ...task, ...names, raw_file: rawFile, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, pinned: Boolean(pinned), view_only: viewOnly,
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
@@ -780,4 +840,4 @@ async function forwardMany(user, wrId, body = {}) {
   return { workRequestId: wr.id, done, failed };
 }
 
-module.exports = { roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };
+module.exports = { taskTypes, divisionTaskTypes, roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, taskManagers, forwardMany, submitForm };

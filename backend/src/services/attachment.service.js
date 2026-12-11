@@ -187,11 +187,12 @@ async function list(user, target, q = {}) {
   if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
                                     a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
-                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version
+                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at
                                FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
                               WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
   const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
-  return { items: rows.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+  const items = await require('./fileExpiry.service').decorate(a.wr, rows); // item 60: expired / expires_at
+  return { items: items.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
 
@@ -208,6 +209,9 @@ async function load(user, publicId, permission, t) {
 // streams the file; returns nothing (the handler must not send JSON)
 async function download(user, publicId, res, { inline = false } = {}) {
   const { att, a } = await load(user, publicId, 'attachment.download');
+  if (att.expired_at) { // item 60
+    throw new AppError(410, 'FILE_EXPIRED', 'This file has expired (it was deleted some time after the project ended). Use "Request file" to ask the manager for it.');
+  }
   const root = path.resolve(env.uploadDir);
   const file = path.resolve(root, att.storage_key);
   if (!file.startsWith(root + path.sep)) {
@@ -277,4 +281,4 @@ async function remove(user, publicId, b = {}) {
   });
 }
 
-module.exports = { PREVIEW, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };
+module.exports = { PREVIEW, load, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };

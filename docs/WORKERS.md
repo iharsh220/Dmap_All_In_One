@@ -73,6 +73,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 | `deadline_alerts` | 09:30 IST Mon–Sat (item 34) | Task due today / tomorrow / overdue (every day until done) → artist (while the artist holds it) + managers; project due / overdue → PMT + managers. Saturday also covers Monday | yes |
 | `hold_check` | 09:15 IST Mon–Sat (item 45) | Task / project on hold 30+ days → managers: resume, cancel or keep on hold (max 3, then resume or cancel). A task stopped by its project's hold is covered by the project alert | yes |
 | `pending_reminders` | 10:00 IST Mon–Sat (item 35) | Waiting longer than 24 h: task not accepted (artist + managers), submission not reviewed / PMT changes not accepted (managers), new request not accepted (team managers). After 3 days the team's Creative Lead too | yes |
+| `file_expiry` | 02:20 IST daily (item 60) | Files of a project ended 60+ days ago (or re-uploaded 60+ days ago): bytes deleted, `attachments.expired_at` set, `ATTACHMENT.EXPIRED` per file. 7 days before: PMT + managers warned once (`WORK_REQUEST.FILES_EXPIRING`). `files.expire_mode = dry_run` (default) only lists them in the run summary; `on` deletes. By hand: `npm run files:expiry [-- --apply] [-- --project <id>]` | yes |
 | `outbox_dispatch_sweep` | every minute | Release rows of crashed workers + drain the outbox | no |
 | `role_grant_expiry` | every 15 min | Grants past `valid_to` → closed (`revoked_at = valid_to`) + `ACCESS.GRANT_EXPIRED` | no |
 | `session_cleanup` | 03:00 UTC | Expired sessions → `revoke_reason = expired` | no |

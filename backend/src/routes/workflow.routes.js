@@ -16,8 +16,12 @@ router.put('/work-requests/:id', h((req) => wrs.update(req.user, req.params.id, 
 router.delete('/work-requests/:id', h((req) => wrs.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));
 router.get('/work-requests/:id/assignees', h((req) => tasks.assignees(req.user, req.params.id, req.query)));
+router.get('/work-requests/:id/task-types', h((req) => tasks.taskTypes(req.user, req.params.id, req.query))); // item 61
 router.get('/work-requests/:id/activity', h((req) => wrs.activity(req.user, req.params.id, req.query)));
 router.get('/work-requests/:id/task-managers', h((req) => tasks.taskManagers(req.user, req.params.id)));
+router.post('/work-requests/:id/feedback', h((req) => require('../services/feedback.service').give(req.user, req.params.id, req.body || {}))); // item 63
+router.get('/me/feedback-due', h((req) => require('../services/feedback.service').due(req.user)));
+router.post('/work-requests/:id/transfer', h((req) => wrs.transfer(req.user, req.params.id, req.body || {}))); // item 65
 router.post('/work-requests/:id/forward', h((req) => tasks.forwardMany(req.user, req.params.id, req.body || {})));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
 

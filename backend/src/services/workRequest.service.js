@@ -239,6 +239,40 @@ async function transition(user, id, code, body = {}) {
   });
 }
 
+// item 65 (user 2026-12-10): "Wrong kind of work selected" -> the manager moves a NEW request to a manager of another
+// Digilabs division (same list as "give a task to another team"). The request stays REQUESTED, now with that division;
+// that manager accepts it as usual. The PMT and the new manager are told (bell + email). Logged as WORK_REQUEST.TRANSFERRED.
+async function transfer(user, id, body = {}) {
+  const toId = Number(body.managerUserId); const toDiv = Number(body.divisionId);
+  if (!toId || !toDiv) throw E.badRequest('Invalid transfer', ['managerUserId and divisionId are required']);
+  const reason = body.reason ? String(body.reason).trim().slice(0, 1000) : null;
+  return tx(async (t) => {
+    const wr = await lock(t, user, id);
+    const grant = await rbac.authorize(user, 'work_request.accept', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+    if (body.rowVersion !== undefined && Number(body.rowVersion) !== Number(wr.row_version)) {
+      throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
+    }
+    if (wr.status !== 'REQUESTED') throw E.unprocessable(`Only a new request can be moved to another team (now ${wr.status})`, 'NOT_TRANSFERABLE');
+    const { items } = await require('./task.service').taskManagers(user, wr.id);
+    const to = items.find((m) => Number(m.id) === toId && Number(m.division_id) === toDiv);
+    if (!to) throw E.badRequest('Invalid transfer', ['Pick a manager of another Digilabs division']);
+    const from = await one('SELECT name FROM divisions WHERE id = ?', [wr.handling_division_id], t);
+    const version = Number(wr.row_version) + 1;
+    await exec('UPDATE work_requests SET handling_division_id = ?, row_version = ?, updated_by = ? WHERE id = ?', [toDiv, version, user.id, wr.id], t);
+    const moved = { ...wr, handling_division_id: toDiv, row_version: version };
+    const meta = { transferred_to: { id: to.id, name: to.name, division: to.division }, from_division: from ? from.name : null,
+      to_division: to.division, why: 'incorrect_request_type' };
+    await wf.record(t, { user, grant, tr: { to_state: wr.status, transition_code: 'transfer', audit_event_code: 'WORK_REQUEST.TRANSFERRED', notify_target: 'none' },
+      entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id, entityLabel: label(wr), from: wr.status, version, reason,
+      workRequest: moved, divisionId: toDiv, before: { handling_division_id: wr.handling_division_id }, after: { handling_division_id: toDiv }, metadata: meta });
+    await require('./notify.service').toUsers(t, { tenantId: wr.tenant_id, actorId: user.id, userIds: [wr.requester_user_id, to.id],
+      eventCode: 'WORK_REQUEST.TRANSFERRED', entityType: 'work_request', entityId: wr.id, version, workRequest: moved,
+      title: `${wr.request_no} moved to ${to.name} (${to.division}): wrong kind of work selected.${reason ? ` Note: ${reason.slice(0, 150)}` : ''}`,
+      linkPath: `/work-requests/${wr.public_id}` });
+    return { id: wr.id, rowVersion: version, status: wr.status, handlingDivisionId: toDiv, transferredTo: meta.transferred_to };
+  });
+}
+
 // system moves: start (first task), complete (all tasks done), reopen (change on completed task)
 async function systemSync(t, user, wrId) {
   const wr = await one('SELECT * FROM work_requests WHERE id = ? FOR UPDATE', [wrId], t);
@@ -413,9 +447,12 @@ async function get(user, id) {
   const changes = await select(`SELECT c.id, c.change_no, c.task_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
           c.status AS change_status, c.reason, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
           c.created_at AS requested_at, c.resolved_at, (r.revision_no = t.current_revision_no) AS current,
+          c.accepted_at, ua.name AS accepted_by_name, -- item 72: the manager took the change on
+          (SELECT MAX(d.decided_at) FROM review_decisions d WHERE d.revision_id = c.revision_id AND d.stage = 'manager' AND d.decision = 'approved') AS manager_approved_at,
+          (SELECT MAX(d.decided_at) FROM review_decisions d WHERE d.revision_id = c.revision_id AND d.stage = 'pmt' AND d.decision = 'approved') AS pmt_approved_at,
           IF(r.revision_no = t.current_revision_no, t.status, IF(c.status = 'CANCELLED', 'CANCELLED', 'COMPLETED')) AS status
      FROM change_requests c JOIN tasks t ON t.id = c.task_id AND t.deleted_at IS NULL
-     JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by
+     JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by LEFT JOIN users ua ON ua.id = c.accepted_by
     WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
   for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
@@ -423,7 +460,10 @@ async function get(user, id) {
   const mine = await mayEdit(user, wr);
   // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
   const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
-  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral,
+  // item 63: completed project, my feedback still missing -> the page asks for it (compulsory)
+  const feedbackNeeded = wr.status === 'COMPLETED' ? await require('./feedback.service').needed(user, wr) : false;
+  const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
+  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry,
     can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history };
 }
 
@@ -477,4 +517,4 @@ async function activity(user, id, q = {}) {
   return { items, total: items.length };
 }
 
-module.exports = { remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { transfer, remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

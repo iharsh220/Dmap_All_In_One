@@ -90,7 +90,8 @@ async function summary(user) {
   ]);
   // item 58: unread comments on my work (badge on Profile / Comments)
   const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
-  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments };
+  const feedbackDue = (await require('./feedback.service').dueFor(user).catch(() => [])).length; // item 63
+  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue };
 }
 
 // live updates for the app (D-035): badge numbers + my in-app notifications newer than afterId.

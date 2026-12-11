@@ -4,7 +4,7 @@ import { h, clear } from './core/dom.js';
 import { token, setAuthHandlers } from './core/api.js';
 import { route, onRender, start, go, appPath } from './core/router.js';
 import { session, loadSession, refreshSummary } from './core/session.js';
-import { errorBox, setTitle, pageLoader } from './core/ui.js';
+import { errorBox, setTitle, pageLoader, toast } from './core/ui.js';
 import { shell, resetShell, goLive } from '../../components/shell.js';
 
 const page = (name) => () => import(`../../pages/${name}.js`);
@@ -95,11 +95,31 @@ async function runPage(r, params, el, my, f) {
     const mod = await r.load();
     if (my !== renderSeq) return;
     await mod.default({ el, params, title: (t) => { setTitle(t); if (f) f.setTitle(t); } });
+    afterLogin(); // the page opened fine
     if (f) f.content.focus({ preventScroll: true });
   } catch (e) {
     if (my !== renderSeq || e.status === 401) return;
+    // item 70: a project / task that no longer exists -> a clear message, never a raw error;
+    // straight after sign-in we simply go to My work
+    if (e.status === 404) {
+      if (afterLogin()) { toast('The page you had open is no longer there. Showing My work.'); go('/', { replace: true }); return; }
+      if (f) { clear(el); goneCard(el, f); return; }
+    }
+    afterLogin();
     clear(el).append(errorBox(e, () => location.reload()));
   } finally { stopLoading(); }
+}
+
+// item 70: true (once) when this page was opened by the sign-in redirect
+function afterLogin() {
+  try { const v = sessionStorage.getItem('dmap.afterLogin'); sessionStorage.removeItem('dmap.afterLogin'); return Boolean(v); } catch (_) { return false; }
+}
+
+function goneCard(el, f) {
+  setTitle('Not found'); f.setTitle('Not found');
+  el.append(h('div.empty', h('h3', 'This item is no longer here'),
+    h('p', 'It may have been removed, or the link is old. Your other work is safe.'),
+    h('a.btn.btn-primary', { href: document.baseURI }, 'Go to My work')));
 }
 
 function notFound(el, f) {

@@ -23,6 +23,16 @@ export default async function home({ el, title }) {
       h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you.` : 'Nothing is waiting for you right now. 🎉')),
     can('work_request.create') ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null));
 
+  // item 63: completed projects that still need my client feedback (compulsory)
+  if (s.feedbackDue) {
+    const due = await get('/me/feedback-due').then((x) => x.items).catch(() => []);
+    if (due.length) {
+      el.append(h('div.warn-box.fb-due', { style: { marginBottom: '16px' } }, icon('alert'),
+        h('div', { style: { flex: '1' } }, h('b', `Client feedback needed (${due.length})`), h('div.small', due.slice(0, 3).map((d) => `${d.request_no} ${d.title}`).join(' · '))),
+        h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${due[0].id}`) }, 'Give feedback')));
+    }
+  }
+
   // item 47: QC questions about the client waiting for me (managers / artists; never the PMT)
   if (k !== 'pmt') { const qcBox = await qcPendingBox(); if (qcBox) el.append(qcBox); }
 

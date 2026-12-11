@@ -2,7 +2,7 @@
 
 The user asked for this on 2026-12-10 (in Hinglish): "project khatam ho gaye to projects ke related jo bhi files hogi delete ho jayegi and ui par dikhega ke files expire ho gaya hai download nai kar sakte means download button disabled ho jayega if chahiye to mail karna padega aapko respective manager ko".
 
-**State: ⏳ TO DO, not started. All questions answered (see Decisions); ready to build when the user says so.**
+**State: ✅ DONE v0.55.0 (2026-12-11).** Patch `database/patches/2026-12-11_file_expiry.sql` to run on live. Starts in dry run; switch on after checking the list.
 
 ## Goal
 - **60 days** after a project is finished, its files (project and task files) are **deleted from storage**.
@@ -33,3 +33,15 @@ The user asked for this on 2026-12-10 (in Hinglish): "project khatam ho gaye to 
 - A DB change needs a patch file (a new column + event code) for phpMyAdmin: fully qualified names, safe to run more than once, with a check query at the end.
 - A dry-run first: list what would be deleted, without deleting it.
 - Tests + docs (COLLABORATION.md, WORKERS.md).
+
+## Log (2026-12-11, v0.55.0)
+- Migration `019_file_expiry.sql`: `attachments.expired_at` (+ index), `work_requests.files_warned_at`.
+- `backend/src/services/fileExpiry.service.js`: project end = last status change to COMPLETED / CANCELLED / REJECTED (old rows: completed_at / cancelled_at); file expiry = later of (end, upload) + 60 days; `run()` (job), `forProject()` (GET /work-requests/:id -> `files_expiry`), `decorate()` (file lists: `expired`, `expires_at`), `requestFile()`.
+- Job `file_expiry` 02:20 IST (`worker/jobs/index.js`); `files.expire_mode` = `dry_run` (default, lists only) or `on`.
+- `attachment.service.js`: download / preview of an expired file -> 410 `FILE_EXPIRED`.
+- Route `POST /attachments/:publicId/request-file` {note?} -> managers told (in-app + email), `ATTACHMENT.FILE_REQUESTED`; 422 if the file is not expired.
+- Email: `WORK_REQUEST.FILES_EXPIRING` added to the PMT email list (item 62 rule).
+- Frontend: `files.js` expired row ("File expired", download disabled, "Request file"; managers do not see the button, they upload again); "expires <date>" on each file; `requestDetail.js` banners (7 days before / expired); `rawFile.js` expired raw files.
+- Script `npm run files:expiry` (dry run list) / `-- --apply` / `-- --project <id>`.
+- Patch tested twice on MySQL 8.4 (real ALTER path), same result. Tests: 10 new API tests (929/929), DB 52/52. Chrome: `files60.js` + `ui53.js` at 1366 + 390, no errors.
+- Not done (no need found): search and comment lists still show the file name; opening it goes through the same download (410 + message).
