@@ -144,3 +144,12 @@ SELECT r.id, p.id FROM roles r JOIN permissions p
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r JOIN permissions p ON p.code IN ('task.accept','task.decline','task.start','task.submit')
  WHERE r.tenant_id IS NULL AND r.code IN ('MANAGER','CREATIVE_LEAD');
+
+-- user 2026-12-14: "jo rights manager ko hai same creative lead ko hai": the Creative Lead gets every right of the
+-- manager (patch 2026-12-14_lead_same_as_manager.sql). Kept last so it also copies the rights given above.
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT l.id, rp.permission_id
+  FROM roles l
+  JOIN roles m ON m.tenant_id IS NULL AND m.code = 'MANAGER'
+  JOIN role_permissions rp ON rp.role_id = m.id
+ WHERE l.tenant_id IS NULL AND l.code = 'CREATIVE_LEAD';

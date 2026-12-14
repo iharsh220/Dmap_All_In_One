@@ -106,6 +106,16 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
   throw deny('SECURITY.SCOPE_VIOLATION');
 }
 
+// same check as authorize, without the 403 and without a log row: for "show this button?" flags on a page
+async function allows(user, permissionCode, rec, t) {
+  const list = await grants(user, permissionCode, t);
+  if (!list.length) return false;
+  if (!rec) return true;
+  const depts = list.some((g) => g.scope_type === 'department')
+    ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
+  return list.some((x) => covers(x, rec, depts));
+}
+
 // requesters whose DRAFT / DEFERRED requests are also "mine" today (PMT backup)
 async function coveredRequesters(user) {
   if (!user._cover) await coverGrants(user, '__none__');
@@ -189,4 +199,4 @@ async function hidesArtists(user, t) {
   return user._hidesArtists;
 }
 
-module.exports = { authorize, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+module.exports = { authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

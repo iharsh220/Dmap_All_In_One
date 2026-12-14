@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.67.0 (2026-12-14): Creative Lead = manager rights; templates only from my team's tasks
+- User: "creative lead ko option hi nai dikh raha ... jo rights manager ko hai same creative lead ko hai".
+- Role CREATIVE_LEAD gets every right of MANAGER (D-041): reject / cancel / delete projects and tasks, cancel changes, give a project to another manager, moderate comments, export reports, weekly reports, logs. **Patch `2026-12-14_lead_same_as_manager.sql`** (check: missing_for_lead = 0).
+- Templates: "Save as template" lists only the tasks of the user's own team, and the template is kept for that team. A manager of another team who got tasks of the project ("Others") can save their own team's tasks too. `GET /work-requests/:id` has `template_divisions`; `POST /work-requests/:id/task-templates` takes `divisionId` (403 if it is not the user's team).
+- Leave cover (D-038): the lead no longer needs the managers to be on leave to reject; mails and "waiting for me" while they are away stay.
+- API 1012/1012, DB 52/52; patch tested twice on MySQL 8.4.
+
+## 0.66.1 (2026-12-14): fixes (user feedback)
+- "Save as template" gave 403 `task.create`: the button showed to anyone with task.create anywhere (e.g. another team's manager). `GET /work-requests/:id` now has `can_add_task` (this user, this project's team; `rbac.allows`, no log row); "Add task" and "Save as template" show only when true.
+- "Add task" no longer shows on a completed project (the server refuses it there); "Save as template" still does.
+- Tracker on phones: one unbroken line from dot to dot.
+- Side panel closed / tablet: section names hidden, icons in one even column (like the Dashboard).
+- No DB patch. API 1010/1010.
+
 ## 0.66.0 (2026-12-14): "Where is my project" tracker (item 85)
 - Project page, top of the left column: 5 steps Request -> Accepted -> In work -> Review -> Delivered.
 - Done steps show the real date (from the logs); the step now is marked; Accepted and Delivered show the expected date when not done yet.

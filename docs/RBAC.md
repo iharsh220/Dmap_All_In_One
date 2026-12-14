@@ -31,6 +31,8 @@ Tenants can add custom roles (`roles.tenant_id` set) and give them any permissio
 
 ## 3. Permission matrix (seeded, editable by admin)
 
+**2026-12-14 (D-041): `CREATIVE_LEAD` has every permission of `MANAGER`.** Where the table below shows a gap in the CREATIVE_LEAD column next to a ✓ for MANAGER, the lead now has it too.
+
 ✓ = granted. `TENANT_ADMIN` has every permission except `tenant.manage`; `PLATFORM_ADMIN` has all.
 
 | Permission | PMT | MANAGER | CREATIVE_LEAD | ARTIST | AUDITOR | VIEWER | FIELD_USER |

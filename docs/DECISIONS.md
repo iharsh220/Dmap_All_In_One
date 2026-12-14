@@ -211,6 +211,11 @@ On 2026-12-07 the user first said "redesign the admin panel too", then changed i
 - Cancel (reason required, everyone told): project = PMT or manager; task and change = manager; PMT may cancel a change they asked for.
 - Admin sees everything.
 
+## D-041 Creative Lead = same rights as the manager (2026-12-14)
+- User: "jo rights manager ko hai same creative lead ko hai". The role CREATIVE_LEAD now has every permission of MANAGER (seeder 002 copies them last; live patch `2026-12-14_lead_same_as_manager.sql`). The scope stays the lead's own division.
+- This replaces the part of D-038 where the lead got the extra manager rights (reject, cancel, ...) only while all managers of the division were on leave. The leave-cover part that still matters: new-request mails and "waiting for me" for the lead while the managers are away.
+- Task templates (item 78): a manager / lead saves a template only from the tasks of their own team (`template_divisions` on the project page); the template is kept for that team.
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |

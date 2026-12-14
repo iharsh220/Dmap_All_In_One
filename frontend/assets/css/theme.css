@@ -81,7 +81,9 @@ a { color: var(--brand); }
 .sidebar .btn-primary { background: var(--brand); border-color: var(--brand); box-shadow: 0 4px 14px rgba(91, 43, 224, .45); }
 .sidebar .btn-primary:hover:not([disabled]) { background: #6d3df0; }
 .nav-label { padding: 16px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sidebar-muted); white-space: nowrap; }
-.app.collapsed .nav-label { visibility: hidden; }
+/* user 2026-12-14: closed panel = section names gone, icons in one even column (like the Dashboard) */
+.app.collapsed .nav-label { display: none; }
+.app.collapsed .nav-scroll { padding-top: 8px; }
 .nav { gap: 2px; }
 .nav a { height: 40px; padding: 0 12px; border-radius: 9px; color: var(--sidebar-text); font-weight: 500; gap: 12px; transition: background .12s, color .12s; }
 .nav a:hover { background: rgba(255, 255, 255, .06); color: #fff; text-decoration: none; }
@@ -509,4 +511,12 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
     color: #fff; font-weight: 700; font-size: 13px; text-decoration: none; white-space: nowrap; }
   .top-dash:hover { color: #fff; text-decoration: none; filter: brightness(1.08); }
   .top-dash svg { width: 16px; height: 16px; }
+}
+
+/* tablet (panel always narrow): same as the closed panel */
+@media (max-width: 1024px) and (min-width: 769px) {
+  .app .nav-label, .app .side-foot-text, .app .side-user span, .app .nav a span.soon-tag { display: none; }
+  .app .nav-scroll { padding-top: 8px; }
+  .app .brand, .app .side-user { justify-content: center; padding-left: 0; padding-right: 0; }
+  .app .side-foot { flex-direction: column; padding: 10px 0 0; }
 }

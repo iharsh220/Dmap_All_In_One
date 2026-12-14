@@ -472,8 +472,15 @@ async function get(user, id) {
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
   const feedback = await require('./feedback.service').forProject(wr, g.role_code); // item 90: read-only, not for artists
   const tracker = await trackerOf(wr, tasks, history); // item 85
+  // user 2026-12-14: Add task / templates only when this user may add tasks on THIS project (its team), not just anywhere
+  const canAddTask = await rbac.allows(user, 'task.create', scopeOf(wr));
+  // user 2026-12-14: "Save as template" = only my team's tasks: the teams of this project's tasks where I may add tasks
+  const templateDivisions = [];
+  for (const d of [...new Set(tasks.filter((x) => x.status !== 'CANCELLED' && x.task_type_id).map((x) => Number(x.handling_division_id)))]) {
+    if (await rbac.allows(user, 'task.create', { ...scopeOf(wr), handling_division_id: d })) templateDivisions.push(d);
+  }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
-    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history, tracker };
+    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 
 /*

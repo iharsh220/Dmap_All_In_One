@@ -112,7 +112,7 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
 
 ## Project tracker (item 85, v0.66.0)
-`GET /work-requests/:id` also returns `tracker`: `{ steps: [{ key, label, done_at, expected?, note, state }], now, stopped, needed_by, expected_delivery, delivered_on, late, tasks: { total, approved, waiting_review } }`.
+`GET /work-requests/:id` also returns `can_add_task` (v0.66.1: may this user add tasks / save templates on this project) and `tracker`: `{ steps: [{ key, label, done_at, expected?, note, state }], now, stopped, needed_by, expected_delivery, delivered_on, late, tasks: { total, approved, waiting_review } }`.
 - Steps: `request`, `accepted`, `in_work` (first task started), `review` (first work approved by the manager, sent to the PMT), `delivered` (project completed).
 - `state`: done / now / todo / stopped (sent back, on hold, cancelled, rejected, draft). Review stays "now" while work waits for the PMT.
 - `expected_delivery` = latest task deadline (else the needed-by date). `late`: `past_due` or `planned_after_due`.

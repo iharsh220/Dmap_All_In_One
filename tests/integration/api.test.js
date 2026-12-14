@@ -1884,6 +1884,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const tp = x.body;
       ok('item 78: manager saves a template (3 tasks), logged TASK_TEMPLATE.SAVED', x.status === 201 && tp.tasks === 3 && tp.publicId
         && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.SAVED' AND entity_id = ?", [tp.id]))[0].n === 1, x.body);
+      // user 2026-12-14 (403 on Save as template): the page says if THIS user may add tasks on THIS project
+      const flag = async (tok) => { const r = await call('GET', `/work-requests/${pa.id}`, { token: tok }); return r.status === 200 ? r.body.can_add_task : `status ${r.status}`; };
+      const fo = await flag(T.other);
+      ok('item 78: can_add_task on the project page: its team manager yes, the PMT no, another team\'s manager no (or no access)',
+        (await flag(T.pm)) === true && (await flag(T.pmt)) === false && fo !== true, { pm: await flag(T.pm), pmt: await flag(T.pmt), other: fo });
+      // user 2026-12-14: the Creative Lead has the same rights as the manager (also templates)
+      {
+        const LDT = await mk('tpllead', 'CREATIVE_LEAD', 'division', handling);
+        const lt = (await login('tpllead')).body.token;
+        const lp = (await call('GET', `/work-requests/${pa.id}`, { token: lt })).body;
+        x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: lt, body: { name: 'Lead kit', items: [items[0]] } });
+        ok('item 78: the Creative Lead may add tasks here and saves a template', lp.can_add_task === true && x.status === 201, { c: lp.can_add_task, s: x.status, b: x.body });
+        if (x.body.publicId) await root.query('UPDATE task_templates SET deleted_at = UTC_TIMESTAMP(3) WHERE public_id = ?', [x.body.publicId]);
+        const [miss] = await q(`SELECT COUNT(*) AS n FROM role_permissions rp JOIN roles m ON m.id = rp.role_id AND m.tenant_id IS NULL AND m.code = 'MANAGER'
+          WHERE NOT EXISTS (SELECT 1 FROM role_permissions x JOIN roles l ON l.id = x.role_id AND l.tenant_id IS NULL AND l.code = 'CREATIVE_LEAD' WHERE x.permission_id = rp.permission_id)`);
+        ok('roles: the Creative Lead has every right of the manager', miss.n === 0 && LDT > 0, miss);
+      }
       x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Launch kit', items } });
       ok('item 78: same name twice for a team -> 409', x.status === 409, x.body);
       x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Bad', items: [{ title: '', taskTypeId: 0 }] } });
@@ -2557,6 +2574,22 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && x.body.managers.some((m) => m.manager_user_id === WM && m.role === 'task' && m.division === webDiv.name)
         && x.body.managers.some((m) => m.role === 'project'), x.body.managers);
       ok('project page marks the task as given to the other team', (x.body.tasks.find((i) => i.id === dt.id) || {}).delegated === true, x.body.tasks);
+      // user 2026-12-14: a manager saves templates only from the tasks of their own team (here: the task given to them)
+      {
+        const pg = x.body;
+        const [dtt] = await q('SELECT task_type_id FROM tasks WHERE id = ?', [dt.id]);
+        ok('templates: the other team\'s manager: no Add task on this project; may save only for the own team (if the task has a type)',
+          pg.can_add_task === false && JSON.stringify(pg.template_divisions) === JSON.stringify(dtt.task_type_id ? [webDiv.id] : []), { c: pg.can_add_task, d: pg.template_divisions, dtt });
+        const wtt = ((await call('GET', `/work-requests/${dw.id}/task-types?taskId=${dt.id}`, { token: T.wm })).body.items || [])[0];
+        let y = await call('POST', `/work-requests/${dw.id}/task-templates`, { token: T.wm, body: { name: 'Web kit', items: [{ title: 'Landing page', taskTypeId: wtt.id, complexity: 'medium' }] } });
+        ok('templates: the other team\'s manager cannot save for the project\'s team (403)', y.status === 403, y.body);
+        y = await call('POST', `/work-requests/${dw.id}/task-templates`, { token: T.wm, body: { name: 'Web kit', divisionId: webDiv.id, items: [{ title: 'Landing page', taskTypeId: wtt.id, complexity: 'medium' }] } });
+        const [wk] = await q('SELECT division_id FROM task_templates WHERE public_id = ?', [y.body.publicId || '']);
+        ok('templates: ... but saves for the own team (template kept for the web team)', y.status === 201 && wk && wk.division_id === webDiv.id, y.body);
+        y = await call('POST', `/work-requests/${dw.id}/task-templates`, { token: T.pm, body: { name: 'Not mine', divisionId: webDiv.id, items: [{ title: 'Landing page', taskTypeId: wtt.id, complexity: 'medium' }] } });
+        ok('templates: the project manager cannot save for the web team (403)', y.status === 403, y.body);
+        await root.query('UPDATE task_templates SET deleted_at = UTC_TIMESTAMP(3) WHERE public_id = ?', [wk ? (await q('SELECT public_id FROM task_templates WHERE division_id = ? AND name = ?', [webDiv.id, 'Web kit']))[0].public_id : '']);
+      }
       x = await call('GET', `/work-requests/${dw.id}/activity`, { token: T.wm });
       ok('item 32: the task manager reads the project updates, incl. the hand-over', x.status === 200 && x.body.items.some((i) => i.transition_code === 'delegate'), x.body);
       x = await da(T.pm, 'assign', { assigneeUserId: PA });
@@ -3176,18 +3209,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     T.ld = (await login('leadcover')).body.token;
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'While managers are away' } });
     const wlv = r.body;
+    // user 2026-12-14: the Creative Lead has the same rights as the manager (before: reject only while all managers were on leave)
     r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    ok('managers at work: the lead may accept (own right) but not reject a request (403)', r.status === 403, r.body);
+    const [ld0] = await q("SELECT actor_role_code FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'reject'", [wlv.id]);
+    ok('managers at work: the lead rejects a request with the own rights (logged as CREATIVE_LEAD)', r.status === 200 && ld0 && ld0.actor_role_code === 'CREATIVE_LEAD', { b: r.body, ld0 });
     const mgrsAway = await q(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles ro ON ro.id = g.role_id AND ro.code = 'MANAGER'
                            WHERE g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL`, [handling]);
     for (const m of mgrsAway.slice(1)) {
       await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [m.user_id]);
     }
-    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    ok('one manager still in: the lead still cannot (403)', r.status === 403, r.body);
     await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'WFH')`, [mgrsAway[0].user_id]);
-    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    ok('WFH is not leave: still 403', r.status === 403, r.body);
     await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [mgrsAway[0].user_id]);
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Arrives while all managers are away' } });
     const wlv2 = r.body;
@@ -3195,18 +3226,13 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('all managers on leave: the lead gets the "new request" notification', ldn.n === 1, ldn);
     r = await call('GET', '/work-requests?turn=mine', { token: T.ld });
     ok('...and the waiting requests are "waiting for me" for the lead', r.status === 200 && r.body.items.some((x) => x.id === wlv2.id && x.my_turn), r.body.total);
-    r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    const [lda] = await q("SELECT actor_role_code, actor_scope_type, metadata FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'reject'", [wlv.id]);
-    ok('the lead rejects with the MANAGER rights of that division (logged as MANAGER@division)', r.status === 200 && lda && lda.actor_role_code === 'MANAGER', { body: r.body, lda });
-    const ldm = lda && (typeof lda.metadata === 'string' ? JSON.parse(lda.metadata) : lda.metadata) || {};
-    ok('...and the history says it was done for the managers on leave', ldm.on_behalf_of && ldm.on_behalf_of.type === 'manager_leave', lda);
     r = await call('GET', '/team', { token: T.ld });
     const ldg = r.body.groups && r.body.groups.find((g) => g.division.id === handling);
     ok('team view of the lead marks the managers on leave', r.status === 200 && ldg && ldg.totals.onLeave >= mgrsAway.length
       && ldg.members.filter((m) => m.roles.includes('MANAGER')).every((m) => m.on_leave), ldg && ldg.totals);
     await root.query('UPDATE leaves SET deleted_at = UTC_TIMESTAMP(3) WHERE user_id IN (?) AND deleted_at IS NULL', [mgrsAway.map((m) => m.user_id)]);
     r = await call('POST', `/work-requests/${wlv2.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    ok('managers back: the lead loses the manager rights at once (403)', r.status === 403, r.body);
+    ok('managers back: the lead still rejects (same rights as the manager)', r.status === 200, r.body);
 
     console.log('\n-- profile + my team (D-039)');
     r = await call('GET', '/team', { token: T.pm });

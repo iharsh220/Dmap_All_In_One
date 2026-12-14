@@ -21,11 +21,28 @@ const MAX_ITEMS = 30;
 const CX = ['low', 'medium', 'high', 'ultra'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-async function projectOf(user, wrId) {
+async function projectRow(user, wrId) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(wrId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [wrId, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
+  return wr;
+}
+async function projectOf(user, wrId) {
+  const wr = await projectRow(user, wrId);
   await rbac.authorize(user, 'task.create', wrs.scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
   return wr;
+}
+/*
+ * user 2026-12-14: a manager / Creative Lead saves a template only from the tasks of THEIR team. On a project that
+ * team is the project's own team, or another team that got tasks of it ("Others" / delegated). The template is kept
+ * for that team. Returns the team (division) the user may save for, or throws 403.
+ */
+async function saveTeamOf(user, wr, divisionId) {
+  const div = Number(divisionId) || Number(wr.handling_division_id);
+  await rbac.authorize(user, 'task.create', { ...wrs.scopeOf(wr), handling_division_id: div }, { resourceType: 'work_request', resourceId: wr.id });
+  if (div === Number(wr.handling_division_id)) return div; // the project's own team
+  const [has] = await select(`SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ? AND handling_division_id = ? AND deleted_at IS NULL AND status <> 'CANCELLED'`, [wr.id, div]);
+  if (!Number(has.n)) throw E.badRequest('Invalid task template', ['This project has no tasks of your team']);
+  return div;
 }
 // a template of the user's tenant; the user must be able to add tasks for its team
 async function templateOf(user, id, t) {
@@ -71,21 +88,22 @@ function cleanItems(raw, errors) {
 
 // POST /work-requests/:id/task-templates : save a template for the project's team (new, or templateId = replace that one)
 async function save(user, wrId, b = {}) {
-  const wr = await projectOf(user, wrId);
+  const wr = await projectRow(user, wrId);
+  const div = await saveTeamOf(user, wr, b.divisionId);
   const errors = [];
   const name = String(b.name || '').trim().slice(0, 120);
   if (!name) errors.push('name is required');
   const items = cleanItems(b.items, errors);
   if (errors.length) throw E.badRequest('Invalid task template', errors);
   return tx(async (t) => {
-    const { items: allowed } = await tasks.divisionTaskTypes(user.tenantId, wr.handling_division_id, t);
+    const { items: allowed } = await tasks.divisionTaskTypes(user.tenantId, div, t);
     const ok = new Set(allowed.map((x) => Number(x.id)));
     const bad = items.filter((x) => !ok.has(Number(x.task_type_id)));
     if (bad.length) throw E.badRequest('Invalid task template', bad.map((x) => `${x.title}: not a task type of this team`));
     let tpl = b.templateId ? await templateOf(user, b.templateId, t) : null;
-    if (tpl && Number(tpl.division_id) !== Number(wr.handling_division_id)) throw E.badRequest('This template belongs to another team');
+    if (tpl && Number(tpl.division_id) !== Number(div)) throw E.badRequest('This template belongs to another team');
     const same = await one(`SELECT id FROM task_templates WHERE tenant_id = ? AND division_id = ? AND name = ? AND deleted_at IS NULL${tpl ? ' AND id <> ?' : ''}`,
-      [user.tenantId, wr.handling_division_id, name, ...(tpl ? [tpl.id] : [])], t);
+      [user.tenantId, div, name, ...(tpl ? [tpl.id] : [])], t);
     if (same) throw E.conflict('A template with this name already exists for this team', 'TEMPLATE_NAME_TAKEN');
     let id;
     if (tpl) {
@@ -94,12 +112,12 @@ async function save(user, wrId, b = {}) {
       await exec('DELETE FROM task_template_items WHERE template_id = ?', [id], t);
     } else {
       tpl = { public_id: crypto.randomUUID() };
-      id = await insert('task_templates', { tenant_id: user.tenantId, public_id: tpl.public_id, division_id: wr.handling_division_id, name,
+      id = await insert('task_templates', { tenant_id: user.tenantId, public_id: tpl.public_id, division_id: div, name,
         description: b.description ? String(b.description).slice(0, 500) : null, created_by: user.id, updated_by: user.id }, t);
     }
     for (const x of items) await insert('task_template_items', { template_id: id, ...x }, t);
     await audit.logEvent('TASK_TEMPLATE.SAVED', { entityType: 'task_template', entityId: id, entityPublicId: tpl.public_id, entityLabel: name,
-      divisionId: wr.handling_division_id, workRequestId: wr.id, after: { name, tasks: items.map((x) => x.title), updated: Boolean(b.templateId) } }, t);
+      divisionId: div, workRequestId: wr.id, after: { name, tasks: items.map((x) => x.title), updated: Boolean(b.templateId) } }, t);
     return { id, publicId: tpl.public_id, name, tasks: items.length };
   });
 }

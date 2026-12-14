@@ -76,12 +76,16 @@ export default async function requestDetail({ el, params, title }) {
       wr.remarks ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Remarks'), h('div.prose', wr.remarks)) : null,
       wr.cancel_reason ? h('div.warn-box', icon('info'), h('div', h('b', 'Reason: '), wr.cancel_reason)) : null));
 
-  const canMakeTask = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status);
+  // user 2026-12-14: only a manager of THIS project's team (the server says so); Add task only while open, templates also when completed
+  const mayTasks = can('task.create') && wr.can_add_task !== false;
+  const canMakeTask = mayTasks && ['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status);
+  // user 2026-12-14: templates only from my team's tasks (project team, or my team when tasks were given to us)
+  const canTemplate = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status) && (wr.template_divisions || []).length > 0;
   const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
   const act = pmt && !wr.view_only; // approve here only on my own (or handed over) project
   const comments = commentsPanel(`/work-requests/${wr.id}`);
   const left = h('div.stack', wr.tracker ? trackerCard(wr.tracker, pmt) : null, details, live.length ? progressCard(live, wr.changes || [], pmt) : null,
-    workArea(wr, { pmt, act, reload, canMakeTask }),
+    workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }),
     h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el)));
 
   // right column
@@ -175,7 +179,7 @@ function waitingOn(status, pmt) {
  * changes came). Changes = every change round (what was asked, by whom, deadline, who acts now). Output = the
  * work per task and per round; the PMT approves or asks for changes there.
  */
-function workArea(wr, { pmt, act, reload, canMakeTask }) {
+function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   const changes = wr.changes || [];
   const byId = new Map(wr.tasks.map((t) => [t.id, t]));
   const tabs = [
@@ -205,7 +209,7 @@ function workArea(wr, { pmt, act, reload, canMakeTask }) {
       active !== 'out' && waiting.length ? h('button.btn.btn-sm.btn-success', { type: 'button', onclick: () => forwardMany(wr, waiting, reload) },
         icon('check'), `Approve & send (${waiting.length})`) : null,
       // item 78: keep this project's tasks as a template for next time
-      active === 'task' && canMakeTask && wr.tasks.some((t) => !t.delegated && t.task_type_id) ? h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: () => saveAsTemplate(wr) }, icon('copy'), 'Save as template') : null,
+      active === 'task' && canTemplate ? h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: () => saveAsTemplate(wr) }, icon('copy'), 'Save as template') : null,
       active === 'task' && canMakeTask ? h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task') : null,
     ].filter(Boolean));
     if (active === 'task') {
@@ -520,7 +524,10 @@ async function newTasksFromTemplate(wr, done) {
 
 // "Save as template": this project's own tasks (round 1 details) become a template of the team
 async function saveAsTemplate(wr) {
-  const mine = wr.tasks.filter((t) => !t.delegated && t.task_type_id && t.status !== 'CANCELLED');
+  // only my team's tasks (user 2026-12-14); a template is kept for one team
+  const teams = (wr.template_divisions || []).map(Number);
+  const division = teams.includes(Number(wr.handling_division_id)) ? Number(wr.handling_division_id) : teams[0];
+  const mine = wr.tasks.filter((t) => Number(t.handling_division_id) === division && t.task_type_id && t.status !== 'CANCELLED');
   const name = h('input.input', { maxlength: '120', placeholder: 'e.g. Product launch kit', value: wr.title ? String(wr.title).slice(0, 120) : '' });
   const desc = h('input.input', { maxlength: '500', placeholder: 'When to use it (optional)' });
   const checks = mine.map((t) => ({ t, cb: h('input', { type: 'checkbox', checked: true }) }));
@@ -536,7 +543,7 @@ async function saveAsTemplate(wr) {
         deadlineDays: t.deadline && t.created_at ? workingDaysBetween(t.created_at, t.deadline) : undefined }));
       if (!name.value.trim()) { toast('Give the template a name', 'err'); return false; }
       if (!items.length) { toast('Tick at least one task', 'err'); return false; }
-      try { const r = await post(`/work-requests/${wr.id}/task-templates`, { name: name.value.trim(), description: desc.value.trim() || undefined, items });
+      try { const r = await post(`/work-requests/${wr.id}/task-templates`, { name: name.value.trim(), description: desc.value.trim() || undefined, items, divisionId: division });
         toast(`Template “${r.name}” saved with ${r.tasks} task${r.tasks === 1 ? '' : 's'}`);
       } catch (e) { toastError(e); return false; }
       return true;
