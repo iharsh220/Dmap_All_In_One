@@ -20,6 +20,16 @@ One command, not hand-run SQL files, that moves the legacy data (`alembicdigilab
 3. **Old files come along in the same run** ("files ke folders pata hai to files bhi kar dena"). Legacy folder: the old API's `uploads/` folder (`/digilabs/dmap/api/uploads/...`), laid out as `<project>/<task>/<user>/<V1|V2...>/<file>` (`Dmap_Backend/middleware/uploadMiddleware.js`, `userController.js`). The run copies (never moves) them to `storage/uploads/legacy/...` and checks every file record (today's `npm run migrate:check-files`). Missing files go into a report, not an error.
 4. **Test data made in the new app is removed at go-live.** Only the real legacy data stays; users and settings are kept.
 
+## REMEMBER before the next migration run (user, 2026-12-14)
+"jab migration work karenge tab ek baar database ka table schema dekh lena kyoke code me changes huve hai schema me changes huve hai".
+Since the migration was written (v0.56.0, 2026-12-11) the new DB got more tables / columns (migrations 019-021 and patches:
+file expiry, holidays, task templates, linked work, daily digest, SLA jobs, QC, task complexity, delegation, lead = manager rights ...).
+Before the dry run:
+1. Compare the CURRENT new schema (`database/build/`) with what `npm run migrate:legacy` fills: every NOT NULL column, new
+   tables that need defaults / seed rows, triggers (status_history immutable), new enum values.
+2. Look again at the legacy source tables (read-only) for columns the code now uses (dates, complexity, task types per division).
+3. Update the mapping + the validate step, then dry run, then the user applies.
+
 ## Must have (house rules)
 - The legacy DB is only read, never changed.
 - Every run and step is logged (run id, counts per table, time taken, issues).
