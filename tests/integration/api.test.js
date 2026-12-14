@@ -744,7 +744,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('draining again does nothing', (await drainAll()) === 0);
     // item 62 (user 2026-12-10): the PMT gets email only when the manager accepts or sends approved work; the rest stays in the bell
     {
-      const ALLOWED = ['WORK_REQUEST.ACCEPTED', 'REVIEW.MANAGER_APPROVED', 'WORK_REQUEST.TRANSFERRED'];
+      const ALLOWED = require('../../backend/src/worker/notifications').PMT_EMAIL_EVENTS; // item 94 widened the list
       const pm = await q(`SELECT n.event_code, n.status, n.skip_reason FROM notifications n JOIN work_requests w ON w.id = n.work_request_id
                            WHERE n.recipient_user_id = w.requester_user_id`);
       const sentPm = pm.filter((r) => r.status === 'SENT');
@@ -754,6 +754,18 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const [mg] = await q(`SELECT SUM(n.event_code = 'WORK_REQUEST.CREATED' AND n.status = 'SENT') AS created, SUM(n.event_code = 'TASK.SUBMITTED' AND n.status = 'SENT') AS submitted,
                                    SUM(n.event_code = 'TASK.ASSIGNED' AND n.status = 'SENT') AS assigned FROM notifications n`);
       ok('item 62: manager gets mail on new request + submit, artist on assign', Number(mg.created) > 0 && Number(mg.submitted) > 0 && Number(mg.assigned) > 0, mg);
+      // item 94 (user 2026-12-14): every step of the flow mails the person who must act next
+      const st = await q(`SELECT n.event_code, n.status, n.skip_reason, (n.recipient_user_id = w.requester_user_id) AS to_pmt
+                            FROM notifications n JOIN work_requests w ON w.id = n.work_request_id`);
+      const sentTo = (code, pmt) => st.some((r) => r.event_code === code && r.status === 'SENT' && Number(r.to_pmt) === (pmt ? 1 : 0));
+      const flow = { new_request_to_manager: sentTo('WORK_REQUEST.CREATED', false), task_to_artist: sentTo('TASK.ASSIGNED', false),
+        submit_to_manager: sentTo('TASK.SUBMITTED', false), approved_to_pmt: sentTo('REVIEW.MANAGER_APPROVED', true),
+        accepted_request_to_pmt: sentTo('WORK_REQUEST.ACCEPTED', true) };
+      ok('item 94: mail at each step: new request -> manager, task -> artist, submit -> manager, approved -> PMT, accepted -> PMT',
+        Object.values(flow).every(Boolean), flow);
+      const acc = st.filter((r) => r.event_code === 'TASK.ACCEPTED');
+      ok('item 94: small step "artist accepted" stays in the bell (SKIPPED bell_only), no email', acc.length > 0 && acc.every((r) => r.status === 'SKIPPED'),
+        [...new Set(acc.map((r) => r.skip_reason))]);
     }
 
     console.log('\n-- workers: skip rules');
@@ -3181,6 +3193,22 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('rate card: delete + IMPORTED / UPDATED / DELETED logged', d.status === 200 && /IMPORTED/.test(rl.c) && /UPDATED/.test(rl.c) && /DELETED/.test(rl.c), rl);
       xr = await fetch(base + D + 'master-card/upload/progress/not-a-job');
       ok('upload progress: unknown job id 404', xr.status === 404, xr.status);
+    }
+
+    console.log('\n-- item 94: mails along the whole flow (changes included)');
+    {
+      const ob = require('../../backend/src/worker/outbox'); let k; do { k = await ob.drain(50); } while (k);
+      const st = await q(`SELECT n.event_code, n.status, n.skip_reason, (n.recipient_user_id = w.requester_user_id) AS to_pmt
+                            FROM notifications n JOIN work_requests w ON w.id = n.work_request_id`);
+      const sentTo = (code, pmt) => st.some((r) => r.event_code === code && r.status === 'SENT' && Number(r.to_pmt) === (pmt ? 1 : 0));
+      const flow = { rework_to_artist: sentTo('REVIEW.MANAGER_REJECTED', false), pmt_changes_to_manager: sentTo('REVIEW.PMT_CHANGES_REQUESTED', false),
+        completed_to_managers: sentTo('WORK_REQUEST.COMPLETED', false), // the PMT did the last approval, so the PMT is not mailed about their own step task_and_change_assign_to_artist: st.filter((r) => r.event_code === 'TASK.ASSIGNED' && r.status === 'SENT').length >= 2,
+        submit_to_manager: st.filter((r) => r.event_code === 'TASK.SUBMITTED' && r.status === 'SENT').length >= 2 };
+      ok('item 94: manager asks rework -> artist, PMT asks changes -> manager, change assigned/submitted mailed, project completed -> managers',
+        Object.values(flow).every(Boolean), flow);
+      const pmtSkipped = st.filter((r) => Number(r.to_pmt) === 1 && r.skip_reason === 'pmt_in_app_only').map((r) => r.event_code);
+      const { PMT_EMAIL_EVENTS } = require('../../backend/src/worker/notifications');
+      ok('item 94: PMT mails = the important list only (others stay in the bell)', pmtSkipped.every((c) => !PMT_EMAIL_EVENTS.includes(c)), [...new Set(pmtSkipped)]);
     }
 
     console.log('\n-- logs');

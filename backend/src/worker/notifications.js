@@ -4,7 +4,7 @@
  * notifications row. The in-app row (bell) already exists; this only decides
  * about email. Outcomes on notifications.status:
  *   SENT     - mail accepted by SMTP           (NOTIFICATION.SENT)
- *   SKIPPED  - inactive user / opted out / PMT in-app only (item 62) / mail disabled / not in allow list /
+ *   SKIPPED  - inactive user / opted out / PMT in-app only (item 62/94) / bell only (item 94) / mail disabled / not in allow list /
  *              template switched off            (NOTIFICATION.SKIPPED + skip_reason)
  *   FAILED   - SMTP error: thrown so the outbox retries with back-off
  *              (NOTIFICATION.FAILED; NOTIFICATION.DEAD after the last try)
@@ -17,17 +17,31 @@ const audit = require('../services/audit.service');
 const mail = require('../services/mail.service');
 const cover = require('../services/cover.service');
 
-// item 62 (user 2026-12-10): the requester side (PMT + their leave backup) gets an EMAIL only for these steps:
-// the manager accepted the request, the manager approved work and sent it to them, the request moved to another
-// manager (item 65). Every other step reaches the PMT in the app (bell) only. Managers and artists: unchanged.
-const PMT_EMAIL_EVENTS = new Set(['WORK_REQUEST.ACCEPTED', 'REVIEW.MANAGER_APPROVED', 'WORK_REQUEST.TRANSFERRED', 'WORK_REQUEST.FILES_EXPIRING']);
+// item 62 (user 2026-12-10) + item 94 (user 2026-12-14): the requester side (PMT + their leave backup) gets an EMAIL
+// only for the important steps; every other step reaches the PMT in the app (bell) only. Managers and artists get every
+// step by email, except the small ones in BELL_ONLY_EVENTS. Both lists can be changed without code in tenant_settings
+// ('mail.pmt_email_events', 'mail.bell_only_events': JSON arrays of event codes).
+const PMT_EMAIL_EVENTS = [
+  'WORK_REQUEST.ACCEPTED', 'WORK_REQUEST.REJECTED', 'WORK_REQUEST.DEFERRED', 'WORK_REQUEST.TRANSFERRED', // request taken / returned / moved
+  'REVIEW.MANAGER_APPROVED',                       // work (task or change) is ready for the PMT's review
+  'CHANGE_REQUEST.REJECTED',                       // the manager did not take the asked change
+  'ATTACHMENT.SHARED_WITH_PMT',                    // the manager shared files with the PMT
+  'WORK_REQUEST.COMPLETED', 'WORK_REQUEST.CANCELLED', 'WORK_REQUEST.FILES_EXPIRING'];
+const BELL_ONLY_EVENTS = ['TASK.ACCEPTED']; // artist accepted the task: the manager sees it in the bell, no email (item 94)
+const settings = require('../services/settings.service');
+const listSetting = async (tenantId, key, fallback) => {
+  const v = await settings.get(tenantId, key, null);
+  return Array.isArray(v) ? v.map((x) => String(x).toUpperCase()) : fallback;
+};
 async function pmtInAppOnly(n, userId) {
-  if (!n.work_request_id || PMT_EMAIL_EVENTS.has(n.event_code)) return false;
+  if (!n.work_request_id) return false;
+  if ((await listSetting(n.tenant_id, 'mail.pmt_email_events', PMT_EMAIL_EVENTS)).includes(n.event_code)) return false;
   const w = await one('SELECT requester_user_id FROM work_requests WHERE id = ?', [n.work_request_id]);
   if (!w) return false;
   if (Number(w.requester_user_id) === Number(userId)) return true;
   return (await cover.backupsOf(w.requester_user_id)).map(Number).includes(Number(userId));
 }
+const bellOnly = async (n) => (await listSetting(n.tenant_id, 'mail.bell_only_events', BELL_ONLY_EVENTS)).includes(n.event_code);
 
 async function deliver(job) {
   const p = typeof job.payload === 'string' ? JSON.parse(job.payload) : job.payload;
@@ -47,6 +61,7 @@ async function deliver(job) {
   const pref = await one("SELECT is_enabled FROM notification_preferences WHERE user_id = ? AND event_code = ? AND channel = 'email'", [u.id, n.event_code]);
   if (pref && !pref.is_enabled) return skip('opted_out');
   if (await pmtInAppOnly(n, u.id)) return skip('pmt_in_app_only');
+  if (await bellOnly(n)) return skip('bell_only');
   if (!env.mail.enabled) { require('../utils/startupStatus').mailSkipped(); return skip('mail_disabled'); }
   const to = String(u.email).toLowerCase();
   if (env.mail.allowList.length && !env.mail.allowList.includes(to)) return skip('not_in_allow_list');
@@ -89,4 +104,4 @@ async function onDead(job) {
     entityId: p.notification_id, outcome: 'failure', metadata: { outbox_job_id: job.id, attempts: job.attempts } });
 }
 
-module.exports = { deliver, onDead };
+module.exports = { deliver, onDead, PMT_EMAIL_EVENTS, BELL_ONLY_EVENTS };

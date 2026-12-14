@@ -82,6 +82,10 @@ const CATALOG = [
   [/^RAW_FILE\.SHARED$/, { topic: 'Raw File', heading: 'Your raw file is ready', tone: 'success', next: 'Open the task to download it.', btn: 'Download' }],
   [/^TASK\.(HELD|HOLD_EXTENDED)$/, { topic: 'Task Update', heading: 'Task on hold', tone: 'warn', btn: 'Open task' }],
   [/^TASK\.CANCELLED$/, { topic: 'Task Update', heading: 'Task cancelled', tone: 'danger', btn: 'Open task' }],
+  // item 94: change steps say clearly what to do
+  [/^CHANGE_REQUEST\.CREATED$/, { topic: 'Task Update', heading: 'Changes asked', tone: 'warn', next: 'Read the changes and give them to an artist.', btn: 'Open task' }],
+  [/^CHANGE_REQUEST\.REJECTED$/, { topic: 'Task Update', heading: 'Change not taken', tone: 'warn', next: 'Read the manager\'s reason on the task.', btn: 'Open task' }],
+  [/^ATTACHMENT\.SHARED_WITH_PMT$/, { topic: 'Task Update', heading: 'Files shared with you', tone: 'info', next: 'Open the project to see or download the files.', btn: 'Open files' }],
   [/^(TASK|REVIEW|CHANGE_REQUEST)\./, { topic: 'Task Update', heading: 'Task update', tone: 'info', btn: 'Open task' }],
   [/^LEAVE\./, { topic: 'Leave', heading: 'Leave update', tone: 'info', btn: 'Open D-Map' }],
   [/^COMMENT\./, { topic: 'Comment', heading: 'New comment', tone: 'info', btn: 'Reply' }],

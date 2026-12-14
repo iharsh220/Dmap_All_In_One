@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.58.0 (2026-12-14): Mails at every step (item 94)
+- User: "mujhe mail important hai ... pmt ko, manager ko and artist ko sab ko samjna padega".
+- Checked on live (2026-12-11 query): the steps already make the mails; most were SKIPPED because mail was OFF at that time (MAIL_DELIVERY_ENABLED), and some PMT mails by the item 62 rule.
+- **Who gets an email now:**
+  - Manager: new request, task submitted (also change submitted), PMT asked changes, change asked on a completed task.
+  - Artist: task assigned (also change assigned), rework asked by the manager.
+  - PMT: request accepted / returned for details / rejected / moved, work ready for review (task or change), change not taken, files shared, project cancelled, files expiring. (Project completed: the PMT does the last approval, so the mail goes to the managers; nobody is mailed about their own step.) Other PMT steps stay in the bell (as decided on 2026-12-14: only the important ones).
+  - Small step "artist accepted the task": bell only, no email (new skip reason `bell_only`).
+- Both lists can be changed without code: `tenant_settings` keys `mail.pmt_email_events` and `mail.bell_only_events` (JSON arrays of event codes). Without these rows the defaults above apply. **No DB patch.**
+- Clear email headings for "Changes asked", "Change not taken", "Files shared with you".
+- Tests: 4 new (API 940/940, DB 52/52).
+
 ## 0.57.1 (2026-12-11): The terminal says when mail or the worker is off (item 95)
 - User: "if mail service worker service on nai to cmd par aana chahiye".
 - On start, the API and `npm run worker` print `Mail: ON`, or a WARNING: "MAIL IS OFF" (MAIL_DELIVERY_ENABLED not true), "SMTP_HOST is empty", "MAIL_ALLOWED_RECIPIENTS is set (only N addresses get mail)".

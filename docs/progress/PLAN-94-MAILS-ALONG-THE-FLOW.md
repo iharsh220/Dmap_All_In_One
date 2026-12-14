@@ -1,6 +1,6 @@
 # PLAN-94: Mails at every step of the flow (many mails are not going)
 
-Status: LISTED 2026-12-11, **start Monday 2026-12-14** (high priority: the user says mail is important). Not started.
+Status: **DONE v0.58.0 (2026-12-14)**.
 
 ## What the user asked
 Many mails are not going out. Mail is important: without it the PMT, the manager and the artist do not know that something came to them.
@@ -56,3 +56,4 @@ ORDER BY n.event_code, n.status;
 - 2026-12-11: listed from the user's request; code checked: the steps create notifications, the mail can be skipped by the 5 reasons above.
 - 2026-12-11: the user ran the query. SENT: TASK.SUBMITTED, REVIEW.MANAGER_APPROVED, REVIEW.PMT_CHANGES_REQUESTED, TASK.ACCEPTED, WORK_REQUEST.CREATED/COMPLETED, QC.ASKED. Most misses = SKIPPED mail_disabled (mail was OFF when they were made, e.g. TASK.ASSIGNED 4/4); CHANGE_REQUEST.ACCEPTED 3 + WORK_REQUEST.CANCELLED 1 = pmt_in_app_only (item 62 rule). No PENDING rows, so the worker was running (it runs inside the API by default). Asked for the time query (first/last per status) to confirm no new mail_disabled after the restart.
 - 2026-12-11: item 95 done (v0.57.1): the terminal now warns when mail or the worker is off.
+- 2026-12-14: the user said "Yes lets go" to the proposal: PMT gets only the important mails, small steps bell only. Built v0.58.0: PMT_EMAIL_EVENTS widened (REJECTED, DEFERRED, CHANGE_REQUEST.REJECTED, ATTACHMENT.SHARED_WITH_PMT, COMPLETED, CANCELLED added), BELL_ONLY_EVENTS = TASK.ACCEPTED (skip reason bell_only), both overridable by tenant_settings mail.pmt_email_events / mail.bell_only_events; headings for change mails; 4 tests.
