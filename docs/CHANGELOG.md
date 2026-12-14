@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.62.0 (2026-12-14): Every change has its own page (item 96)
+- User: "jo change par click kiya vo change open hona chahiye, uska details, uske aaghe kitne changes aaye ... kitna tree hai"; URL "task/uuid/{change ka version}/changes/uuid"; "comment me har ek ka individual rahega".
+- New change page at `/tasks/<task uuid>/v<round>/changes/<change uuid>`:
+  - what was asked (reason, change types, reference files, deadline), by whom and when;
+  - the artist (PMT sees "Creative team"), start / end date, work pages, accepted / done / cancelled;
+  - only this round's deliveries and review decisions, and its own steps;
+  - the chain Task → Change 1 → Change 2 … with this change marked and "Now" on the latest; each step opens its page;
+  - the action buttons on the latest change only; older changes are read-only with a link to the latest one.
+- Comments: every change has its OWN thread (`/changes/<id>/comments`). The task page thread = the task itself (round 1). Old comments written during a change round show on that change.
+- Task page: new card "Changes on this task (N)"; the orange box has "Open this change".
+- Links to the change page from: the project page Changes tab, the Tasks / My work lists (Changes), the bell and emails (steps of a task in a change round, change comments). `/changes/<uuid>` or a number swaps the address bar to the full URL.
+- API: `GET /changes/:id`, `GET|POST /changes/:id/comments`; the tasks list returns `change_public_id`.
+- No DB patch (comments already have change_request_id). Tests: API 981/981 (10 new), DB 52/52.
+
 ## 0.61.2 (2026-12-14): The browser always shows the public id (UUID)
 - User: "browser par ham jo ids dikhate hai usko as public_id rakho always".
 - Every link in D-Map (lists, My work, pins, project tasks + changes, search, comments, team, reports, QC) now uses the project's / task's / person's public id (UUID).

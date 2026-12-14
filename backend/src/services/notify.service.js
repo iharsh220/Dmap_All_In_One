@@ -84,9 +84,30 @@ async function ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, user
 
 // /tasks/12#qc -> /tasks/<uuid>#qc, /work-requests/7 -> /work-requests/<uuid> (other links unchanged)
 async function publicLink(t, linkPath) {
-  const m = String(linkPath || '').match(/^\/(tasks|work-requests)\/(\d+)(.*)$/);
+  const path = String(linkPath || '');
+  // item 96: a change -> /tasks/<task uuid>/v<round>/changes/<change uuid>
+  const c = path.match(/^\/changes\/([0-9a-f-]{36}|\d+)(.*)$/i);
+  if (c) {
+    const row = await select(`SELECT c.public_id, t.public_id AS task_public_id, r.revision_no FROM change_requests c JOIN tasks t ON t.id = c.task_id
+                                JOIN task_revisions r ON r.id = c.revision_id WHERE c.${/^\d+$/.test(c[1]) ? 'id' : 'public_id'} = ?`, [c[1]], t);
+    return row[0] ? `/tasks/${row[0].task_public_id}/v${row[0].revision_no}/changes/${row[0].public_id}${c[2]}` : linkPath;
+  }
+  const m = path.match(/^\/(tasks|work-requests)\/([0-9a-f-]{36}|\d+)(.*)$/i);
   if (!m) return linkPath;
-  const row = await select(`SELECT public_id FROM ${m[1] === 'tasks' ? 'tasks' : 'work_requests'} WHERE id = ?`, [Number(m[2])], t);
+  const byNo = /^\d+$/.test(m[2]);
+  if (m[1] === 'tasks') {
+    // a task that is in a change round: its steps belong to that change, so the link opens the change page (item 96).
+    // Links with a #part (a comment of the task thread, #qc ...) stay on the task page.
+    const row = await select(`SELECT t.public_id, t.current_revision_no, c.public_id AS change_public_id FROM tasks t
+                                LEFT JOIN change_requests c ON c.revision_id = t.current_revision_id AND c.deleted_at IS NULL
+                               WHERE t.${byNo ? 'id' : 'public_id'} = ? LIMIT 1`, [m[2]], t);
+    const r = row[0];
+    if (!r || !r.public_id) return linkPath;
+    if (!m[3] && r.change_public_id && Number(r.current_revision_no) > 1) return `/tasks/${r.public_id}/v${r.current_revision_no}/changes/${r.change_public_id}`;
+    return `/tasks/${r.public_id}${m[3]}`;
+  }
+  if (!byNo) return linkPath;
+  const row = await select('SELECT public_id FROM work_requests WHERE id = ?', [Number(m[2])], t);
   return row[0] && row[0].public_id ? `/${m[1]}/${row[0].public_id}${m[3]}` : linkPath;
 }
 

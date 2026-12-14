@@ -7,6 +7,8 @@ import { requestColumns, requestCard } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
+// item 96: a task in a change round opens that change's own page
+const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 
 const hello = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
 
@@ -51,7 +53,7 @@ export default async function home({ el, title }) {
     ? itemList({ pageSize: 10, pinType: 'work-requests', load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
       link: (r) => `/work-requests/${r.public_id || r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
     : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
-      rowClass: kindClass, link: (t) => `/tasks/${t.public_id || t.id}`,
+      rowClass: kindClass, link: taskLink,
       empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change needs your action.' : 'No task needs your action.' } }));
   const seeAll = { requests: '/work-requests?view=turn', task: '/tasks?kind=task&view=turn', change: '/tasks?kind=change&view=turn' };
   if (tabs.length) {

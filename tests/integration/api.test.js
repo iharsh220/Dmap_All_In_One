@@ -2319,6 +2319,44 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const pj = await call('GET', `/work-requests/${fw.id}`, { token: T.pmt });
         const pc = (pj.body.changes || [])[0] || {};
         ok('item 72: project changes carry accepted-by + manager approved date', pc.accepted_at && pc.accepted_by_name && pc.manager_approved_at && pc.pmt_approved_at === null, pc);
+        // item 96 (user 2026-12-14): one page per change, its own comment thread, links to /tasks/<uuid>/v<n>/changes/<uuid>
+        {
+          const [crow] = await q('SELECT c.id, c.public_id, t.public_id AS tp FROM change_requests c JOIN tasks t ON t.id = c.task_id WHERE c.task_id = ? ORDER BY c.id DESC LIMIT 1', [ft.id]);
+          const full = `/tasks/${crow.tp}/v2/changes/${crow.public_id}`;
+          let g = await call('GET', `/changes/${crow.public_id}`, { token: T.pm });
+          const gb = g.body || {};
+          ok('item 96: GET /changes/<uuid> -> Change 1, version v2, full path, chain Task -> Change 1 (this one marked), current',
+            g.status === 200 && gb.change.number === 1 && gb.change.version === 'v2' && gb.change.path === full && gb.is_current === true
+            && gb.chain.length === 2 && gb.chain[0].kind === 'task' && gb.chain[1].selected === true && gb.chain[1].path === full, { s: g.status, c: gb.change, chain: gb.chain });
+          ok('item 96: only this round: 2 deliveries of R2 (S1, S2), its decisions and steps', gb.submissions.length === 2 && gb.submissions.every((x) => x.version_label.startsWith('R2'))
+            && gb.decisions.length >= 2 && gb.history.length > 0 && gb.history.some((h1) => h1.transition_code === 'manager_approve'), gb.submissions && gb.submissions.map((x) => x.version_label));
+          g = await call('GET', `/changes/${crow.id}`, { token: T.pm });
+          ok('item 96: a numeric id works too (same full path)', g.status === 200 && g.body.change.path === full, g.status);
+          g = await call('GET', '/changes/999999', { token: T.pm });
+          ok('item 96: unknown change -> 404', g.status === 404, g.status);
+          g = await call('GET', `/changes/${crow.public_id}`, { token: T.pmt });
+          ok('item 96: PMT sees the change without artist names', g.status === 200 && !JSON.stringify(g.body.submissions).includes('pinartist')
+            && !JSON.stringify(g.body.assignments).includes('pinartist') && g.body.artist !== 'pinartist', g.body.artist);
+          // comments: the change's own thread vs the task's thread
+          x = await call('POST', `/changes/${crow.public_id}/comments`, { token: T.pm, body: { body: 'On the change only' } });
+          const y = await call('POST', `/tasks/${ft.id}/comments`, { token: T.pm, body: { body: 'On the task only' } });
+          const lc = await call('GET', `/changes/${crow.public_id}/comments`, { token: T.pm });
+          const lt = await call('GET', `/tasks/${ft.id}/comments`, { token: T.pm });
+          const bodies = (r) => (r.body.items || []).map((c) => c.body);
+          ok('item 96: a comment on the change stays in the change thread; a comment on the task stays in the task thread',
+            x.status === 201 && y.status === 201 && bodies(lc).includes('On the change only') && !bodies(lc).includes('On the task only')
+            && bodies(lt).includes('On the task only') && !bodies(lt).includes('On the change only'), { lc: bodies(lc), lt: bodies(lt) });
+          const [cm] = await q('SELECT change_request_id, revision_id FROM comments WHERE id = ?', [x.body.id]);
+          const [r2] = await q('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = 2', [ft.id]);
+          ok('item 96: the change comment is saved with its change + round', Number(cm.change_request_id) === Number(crow.id) && Number(cm.revision_id) === Number(r2.id), cm);
+          const [nl] = await q("SELECT link_path FROM notifications WHERE event_code = 'COMMENT.CREATED' AND change_request_id = ? ORDER BY id DESC LIMIT 1", [crow.id]);
+          ok('item 96: the bell / email link of a change comment opens the change page', nl && nl.link_path === `${full}#comment-${x.body.id}`, nl);
+          const [na] = await q("SELECT link_path FROM notifications WHERE task_id = ? AND link_path LIKE '/tasks/%' AND link_path NOT LIKE '%#%' ORDER BY id DESC LIMIT 1", [ft.id]);
+          ok('item 96: step links of a task in a change round open the change page', na && na.link_path === full, na);
+          const lst = await call('GET', `/tasks?kind=change&q=${encodeURIComponent(ft.task_no || '')}`, { token: T.pm });
+          const lr = (lst.body.items || []).find((t1) => Number(t1.id) === Number(ft.id));
+          ok('item 96: the tasks list gives the current change id (list rows open the change page)', lr && lr.change_public_id === crow.public_id, lr);
+        }
         // the patch for old rows (2026-12-10_fill_task_dates.sql) gives the same dates back from the log
         await root.query('UPDATE tasks SET start_date = NULL, end_date = NULL WHERE id = ?', [ft.id]);
         await root.query('UPDATE task_revisions SET start_date = NULL, end_date = NULL WHERE task_id = ?', [ft.id]);

@@ -8,6 +8,8 @@ import { dueInfo, ago, debounce } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
 import { nextStep } from '../components/nextStep.js';
 import { complexityBadge } from '../components/complexity.js';
+// item 96: a task in a change round opens that change's own page
+const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 
@@ -94,7 +96,7 @@ export default async function tasks({ el, title }) {
   const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), status: q.get('status') || '' };
   const ks = kindSwitch(state.kind, (k) => { state.kind = k; reload(); });
   const list = itemList({
-    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: (t) => `/tasks/${t.public_id || t.id}`, rowClass: kindClass,
+    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: taskLink, rowClass: kindClass,
     onLoad: (res) => ks.set(res.kinds),
     load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),

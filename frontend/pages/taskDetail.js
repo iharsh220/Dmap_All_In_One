@@ -18,7 +18,7 @@ import { canPreview, openPreview } from '../components/preview.js';
 import { linksCard } from '../components/links.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
-const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework' };
+const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework', change_request: 'Change round' };
 
 export default async function taskDetail({ el, params, title }) {
   const t = await get(`/tasks/${encodeURIComponent(params.id)}`);
@@ -43,7 +43,7 @@ export default async function taskDetail({ el, params, title }) {
 
   // a change (work sent back): the orange box on top says who asked, when, what to change and the files (user 2026-12-08)
   const cur = (t.changes || []).find((c) => c.current);
-  if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length));
+  if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length, { link: cur.public_id ? changePath(t.public_id, cur) : null }));
 
   if (t.delegated) { // item 26: handled by another division's manager for this project
     el.append(h('div.dlg-box', icon('users'), h('div', h('b', `With the ${t.handling_division || 'other'} team${t.task_manager_name ? ` · task manager ${t.task_manager_name}` : ''}`),
@@ -78,14 +78,30 @@ export default async function taskDetail({ el, params, title }) {
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));
 
-  // deliveries grouped per version (newest first)
-  const byRev = [...t.revisions].reverse().map((r) => {
-    const subs = t.submissions.filter((s) => s.revision_id === r.id).reverse();
+  const deliveries = deliveriesCard(t.revisions, t.submissions, t.decisions);
+
+  const comments = commentsPanel(`/tasks/${t.id}`);
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
+  el.append(h('div.grid-2',
+    h('div.stack', details, changesCard(t), deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body',
+      (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el))),
+    h('div.stack',
+      linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }), // item 73
+      h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
+      h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))))));
+  const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });
+  if (delBtn) el.append(h('div.danger-zone', delBtn));
+}
+
+// deliveries grouped per version (newest first); also used by the change page (item 96)
+export function deliveriesCard(revisions, submissions, decisions, title = 'Deliveries') {
+  const byRev = [...revisions].reverse().map((r) => {
+    const subs = submissions.filter((s) => s.revision_id === r.id).reverse();
     return h('div.version',
       h('div.vh', h('span.vl', `R${r.revision_no}`), h('span.muted', ORIGIN[r.origin] || r.origin), h('div', { style: { flex: '1' } }),
         h('span.badge', { class: r.status === 'open' ? 'b-blue' : r.status === 'completed' ? 'b-green' : 'b-gray' }, r.status)),
       subs.length ? subs.map((s) => {
-        const ds = t.decisions.filter((d) => d.submission_id === s.id);
+        const ds = decisions.filter((d) => d.submission_id === s.id);
         return h('div', { style: { marginTop: '10px', paddingTop: '10px', borderTop: '1px dashed var(--border)' } },
           h('div.row', h('b', s.version_label), h('span.small.muted', `${s.submitted_by_name || ''} · ${fmtDateTime(s.submitted_at)}`)),
           s.comments ? h('div.prose', { style: { marginTop: '4px' } }, s.comments) : null,
@@ -96,30 +112,37 @@ export default async function taskDetail({ el, params, title }) {
             h('span.muted', `${d.reviewer_name || ''} · ${fmtDateTime(d.decided_at)}`), d.reason ? h('span', `“${d.reason}”`) : null)));
       }) : h('p.small.light', { style: { marginTop: '8px' } }, 'Nothing delivered yet.'));
   });
-  const deliveries = h('div.card', h('div.card-head', h('h2', 'Deliveries')), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
+  return h('div.card', h('div.card-head', h('h2', title)), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
+}
 
-  const comments = commentsPanel(`/tasks/${t.id}`);
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
-  el.append(h('div.grid-2',
-    h('div.stack', details, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el))),
-    h('div.stack',
-      linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }), // item 73
-      h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
-      h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))))));
-  const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });
-  if (delBtn) el.append(h('div.danger-zone', delBtn));
+// item 96: path of a change page
+export const changePath = (taskPublicId, c) => `/tasks/${taskPublicId}/v${c.revision_no}/changes/${c.public_id}`;
+const CR_LABEL = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
+
+// item 96: the task page lists its changes; each row opens the change's own page
+function changesCard(t) {
+  const list = [...(t.changes || [])].sort((a, b) => a.revision_no - b.revision_no);
+  if (!list.length) return null;
+  return h('div.card.chg-list', h('div.card-head', h('h2', `Changes on this task (${list.length})`)), h('div.card-body',
+    h('ol.chg-rows', list.map((c) => h('li', h('a.chg-row', { href: href(changePath(t.public_id, c)) },
+      h('span.chg-no', `Change ${c.revision_no - 1}`), h('span.chg-v', `v${c.revision_no}`),
+      h('span.chg-what', c.reason || c.change_no),
+      h('span.chg-meta.small.muted', `${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
+      h('span.cb-status', { class: c.current ? 'now' : '' }, c.current ? `Now · ${CR_LABEL[c.status] || c.status}` : (CR_LABEL[c.status] || c.status)),
+      icon('chevronRight')))))));
 }
 
 const CR_FROM = { pmt_review: 'PMT asked for changes', post_completion: 'PMT asked for changes after completion', manager_initiated: 'Manager asked for changes' };
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
-function changeBox(c, total) {
+export function changeBox(c, total, { link } = {}) {
   const fileBtn = (f) => h('button.cb-file', { type: 'button', title: canPreview(f.original_name) ? `Open ${f.original_name}` : `Download ${f.original_name}`,
     onclick: async () => { try { await openPreview(f); } catch (e) { toastError(e); } } }, icon(canPreview(f.original_name) ? 'eye' : 'download'), h('span', f.original_name));
   return h('section.change-box', { 'aria-label': 'Changes asked' },
     h('div.cb-head',
       h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'), total > 1 ? h('span.cb-round', `round ${total}`) : null),
       h('span.cb-status', CR_STATUS[c.status] || c.status)),
+    link ? h('a.cb-open', { href: href(link) }, 'Open this change', icon('chevronRight')) : null,
     h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,
       c.deadline ? h('span', ' · new deadline ', h('b', fmtDate(c.deadline))) : null,
       c.start_date ? h('span', ' · started ', h('b', fmtDate(c.start_date))) : null,
@@ -131,16 +154,16 @@ function changeBox(c, total) {
     c.files.length ? h('div.cb-files', h('div.cb-label', `Reference files (${c.files.length})`), h('div.cb-flist', c.files.map(fileBtn))) : null);
 }
 
-const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
+export const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
 
 // only http(s) links become clickable
-function safeLink(url) {
+export function safeLink(url) {
   const ok = /^https?:\/\//i.test(String(url));
   return ok ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, icon('external'), ' ', url) : h('span', String(url));
 }
 
 // item 30 (user 2026-12-08): planned dates next to what really happened (system times, never typed)
-function datesCard(d, status) {
+export function datesCard(d, status) {
   const p = d.planned || {}; const a = d.actual || {};
   const tag = d.days_late ? h('span.badge.b-orange', `${d.days_late} day${d.days_late > 1 ? 's' : ''} late`)
     : d.overdue_days ? h('span.badge.b-red', `Overdue ${d.overdue_days} day${d.overdue_days > 1 ? 's' : ''}`)

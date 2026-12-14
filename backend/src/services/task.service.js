@@ -636,7 +636,8 @@ async function list(user, q = {}) {
   const rows = await select(
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity,
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
-            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change
+            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change,
+            (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id -- item 96
        FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
        LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
        LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
@@ -687,7 +688,7 @@ async function get(user, id) {
   const may = async (rec) => { try { await rbac.authorize(user, 'task.assign', rec); return true; } catch (_) { return false; } };
   const [canDelegate, canAssign] = await Promise.all([may(wrs.scopeOf(wr)), may(wrs.taskScope(wr, task, false))]);
   // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
-  const changes = await select(`SELECT c.id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
+  const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
           DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
           c.accepted_at, c.resolved_at, c.cancelled_at, c.cancel_reason,
           (SELECT GROUP_CONCAT(ct.name ORDER BY ct.name SEPARATOR '||') FROM change_request_types x JOIN change_types ct ON ct.id = x.change_type_id

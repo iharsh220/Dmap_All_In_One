@@ -231,15 +231,17 @@ async function forwardMany(wr, waiting, reload) {
   recount();
 }
 
-const openTask = (id) => () => go(`/tasks/${id}`);
+const openTask = (id) => () => go(String(id).startsWith('/') ? id : `/tasks/${id}`); // a full path (a change page, item 96) or a task id
 function rowShell(cls, id, kids) {
   const open = openTask(id);
   return h(`div.item-card.${cls}`, { role: 'link', tabindex: '0', onclick: open,
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } }, ...kids);
 }
-const reviewButtons = (t, reload, label = 'Approve') => h('div.row.wl-act', { style: { gap: '8px' }, onclick: (e) => e.stopPropagation() },
+const reviewButtons = (t, reload, label = 'Approve', path = null) => h('div.row.wl-act', { style: { gap: '8px' }, onclick: (e) => e.stopPropagation() },
   h('button.btn.btn-sm.btn-success', { type: 'button', onclick: (e) => approve(e.currentTarget, t, reload) }, icon('check'), label),
-  h('a.btn.btn-sm.btn-secondary', { href: href(`/tasks/${t.public_id || t.id}`) }, 'See work / ask for changes'));
+  h('a.btn.btn-sm.btn-secondary', { href: href(path || `/tasks/${t.public_id || t.id}`) }, 'See work / ask for changes'));
+// item 96: a change opens its own page /tasks/<task uuid>/v<round>/changes/<change uuid>
+const changePath = (c) => (c.public_id && c.task_public_id ? `/tasks/${c.task_public_id}/v${c.revision_no}/changes/${c.public_id}` : `/tasks/${c.task_public_id || c.task_id}`);
 
 // a task: always listed; once changes came, it says so (the changes live in the Changes tab)
 function taskRow(t, changes, act, pmt, reload) {
@@ -267,8 +269,8 @@ function taskRow(t, changes, act, pmt, reload) {
 // a change round: what was asked, by whom, deadline, where it is now
 function changeRow(c, t, act, pmt, reload) {
   const waits = c.current && c.status === 'PMT_REVIEW';
-  return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, c.task_public_id || c.task_id, [
-    h('div.top', h('div.t', h('a', { href: href(`/tasks/${c.task_public_id || c.task_id}`), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
+  return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, changePath(c), [
+    h('div.top', h('div.t', h('a', { href: href(changePath(c)), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
@@ -281,7 +283,7 @@ function changeRow(c, t, act, pmt, reload) {
       c.accepted_at ? h('span.mchip.c-blue', icon('check'), ` Accepted by ${c.accepted_by_name || 'manager'} · ${fmtDate(c.accepted_at)}`) : null,
       c.manager_approved_at ? h('span.mchip.c-blue', icon('check'), ` Manager approved · ${fmtDate(c.manager_approved_at)}`) : null,
       c.pmt_approved_at ? h('span.mchip.c-green', icon('checkCircle'), ` ${pmt ? 'Approved by you' : 'Approved by requester'} · ${fmtDate(c.pmt_approved_at)}`) : null) : null,
-    act && waits && t ? reviewButtons(t, reload, 'Approve change') : null]);
+    act && waits && t ? reviewButtons(t, reload, 'Approve change', changePath(c)) : null]);
 }
 
 async function approve(btn, t, reload) {

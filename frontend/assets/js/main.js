@@ -26,6 +26,8 @@ route('/work-requests/:id/edit', page('requestNew'));
 route('/work-requests/:id', page('requestDetail'));
 route('/tasks', page('tasks'));
 route('/tasks/:id', page('taskDetail'));
+route('/tasks/:id/:version/changes/:changeId', page('changeDetail')); // item 96: one change
+route('/changes/:changeId', page('changeDetail')); // short / old link -> swaps to the full URL
 route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));

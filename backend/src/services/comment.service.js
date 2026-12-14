@@ -23,10 +23,18 @@ async function canModerate(user, wr) {
   try { await rbac.authorize(user, 'comment.moderate', wrs.scopeOf(wr)); return true; } catch (_) { return false; }
 }
 
+// item 96: a change's thread. Returns the change (or null) and points the target at its task.
+async function changeOf(user, target, t) {
+  if (!target || !target.changeRequestId) return null;
+  const cr = await require('./change.service').find(user, target.changeRequestId, t);
+  target.taskId = cr.task_id;
+  return cr;
+}
+
 function shape(c, { moderator }) {
   const hidden = Boolean(c.hidden_at);
   return {
-    id: c.id, publicId: c.public_id, workRequestId: c.work_request_id, taskId: c.task_id, parentCommentId: c.parent_comment_id,
+    id: c.id, publicId: c.public_id, workRequestId: c.work_request_id, taskId: c.task_id, changeRequestId: c.change_request_id || null, parentCommentId: c.parent_comment_id,
     author: { id: c.author_user_id, name: c.author_name, role: c.author_role_code }, visibility: c.visibility,
     body: hidden && !moderator ? null : c.body, hidden, hiddenReason: hidden ? c.hidden_reason : null,
     editCount: c.edit_count, editedAt: c.edited_at, createdAt: c.created_at,
@@ -34,9 +42,17 @@ function shape(c, { moderator }) {
 }
 
 async function list(user, target, q = {}) {
+  target = { ...target };
+  const cr = await changeOf(user, target);
   const a = await accessOf.resolve(user, 'comment.view', target);
   const where = ['c.work_request_id = ?']; const p = [a.wr.id];
   if (a.task) { where.push('c.task_id = ?'); p.push(a.task.id); }
+  // item 96: one thread per change; the task's own thread = round 1 (comments written in a change round go to that change)
+  if (cr) { where.push('(c.change_request_id = ? OR (c.change_request_id IS NULL AND c.revision_id = ?))'); p.push(cr.id, cr.revision_id); }
+  else if (a.task) {
+    where.push('c.change_request_id IS NULL AND (c.revision_id IS NULL OR c.revision_id NOT IN (SELECT x.revision_id FROM change_requests x WHERE x.task_id = ? AND x.deleted_at IS NULL))');
+    p.push(a.task.id);
+  }
   else if (q.taskId) { where.push('c.task_id = ?'); p.push(Number(q.taskId)); }
   else if (q.scope === 'request') where.push('c.task_id IS NULL');
   if (!a.creative) where.push("c.visibility = 'all_parties'");
@@ -57,6 +73,8 @@ async function create(user, target, b = {}) {
   if (b.parentCommentId !== undefined) v.int(b.parentCommentId, 'parentCommentId');
   v.done();
   return tx(async (t) => {
+    target = { ...target };
+    const cr = await changeOf(user, target, t); // item 96: written on a change page
     const a = await accessOf.resolve(user, 'comment.create', target, { t });
     // flow rule (user 2026-12-08): PMT -> manager -> artist -> manager -> PMT. An artist never talks to the PMT
     // directly: an artist's comment is always internal (manager + creative team); the manager passes it on.
@@ -77,8 +95,9 @@ async function create(user, target, b = {}) {
       parent_comment_id: parent ? parent.id : null, author_user_id: user.id,
       author_role_code: a.grant.role_code, visibility: parent && parent.visibility === 'internal' ? 'internal' : visibility, body: String(b.body).trim(),
     };
-    if (a.task) {
-      const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = ?', [a.task.id, a.task.current_revision_no], t);
+    if (cr) { row.change_request_id = cr.id; row.revision_id = cr.revision_id; } // the change's own thread
+    else if (a.task) { // the task's own thread = round 1 (item 96)
+      const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? ORDER BY revision_no LIMIT 1', [a.task.id], t);
       row.revision_id = rev ? rev.id : null;
     }
     const id = await insert('comments', row, t);
@@ -95,7 +114,8 @@ async function create(user, target, b = {}) {
     const where = a.task ? `${a.task.task_no}` : `${a.wr.request_no}`;
     await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: ids, eventCode: 'COMMENT.CREATED', entityType: 'comment',
       entityId: id, version: 1, workRequest: a.wr, task: a.task, title: `${user.name || 'Someone'} commented on ${where}`,
-      linkPath: a.task ? `/tasks/${a.task.id}#comment-${id}` : `/work-requests/${a.wr.id}#comment-${id}` });
+      changeRequestId: cr ? cr.id : null,
+      linkPath: cr ? `/changes/${cr.id}#comment-${id}` : a.task ? `/tasks/${a.task.id}#comment-${id}` : `/work-requests/${a.wr.id}#comment-${id}` });
     return { id, publicId: row.public_id, visibility: row.visibility };
   });
 }

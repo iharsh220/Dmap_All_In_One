@@ -91,6 +91,12 @@ Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = i
 
 The answer to every transition is `{ from, to, transition, rowVersion, ... }`. Send the new `rowVersion` with the next action.
 
+## One change (item 96, v0.62.0)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /changes/:id | `:id` = change public_id or number. Same access as the task. Returns `change` (+ `number`, `version` "v2", `path` = `/tasks/<task uuid>/v<n>/changes/<uuid>`), `revision`, this round's `submissions`, `decisions`, `assignments`, `history`, `chain` (Task, Change 1, Change 2 … with `selected` / `current`), `is_current`, `artist`, `task`. PMT: no artist names. |
+| GET / POST | /changes/:id/comments | The change's own comment thread (the task thread = round 1). |
+
 ## List order, pins, "waiting for me" (D-031, D-032)
 Both lists answer `{ items, total, limit, offset }`. Each row has `pinned`, `my_turn`, `status_label`, `waiting_on`.
 Default order: **my pins → waiting for me → open → latest activity** (`updated_at`). `sort=newest` = plain newest first.

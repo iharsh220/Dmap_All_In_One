@@ -44,6 +44,10 @@ router.get('/work-requests/:id/comments', h((req) => comments.list(req.user, wrT
 router.post('/work-requests/:id/comments', created((req) => comments.create(req.user, { workRequestId: req.params.id, taskId: body(req).taskId }, body(req))));
 router.get('/tasks/:id/comments', h((req) => comments.list(req.user, taskT(req), req.query)));
 router.post('/tasks/:id/comments', created((req) => comments.create(req.user, taskT(req), body(req))));
+// item 96: every change has its own thread (user 2026-12-14 "comment me har ek ka individual rahega")
+const changeT = (req) => ({ changeRequestId: req.params.changeId });
+router.get('/changes/:changeId/comments', h((req) => comments.list(req.user, changeT(req), req.query)));
+router.post('/changes/:changeId/comments', created((req) => comments.create(req.user, changeT(req), body(req))));
 router.patch('/comments/:publicId', h((req) => comments.edit(req.user, req.params.publicId, body(req))));
 router.post('/comments/:publicId/hide', h((req) => comments.hide(req.user, req.params.publicId, body(req))));
 router.get('/comments/:publicId/history', h((req) => comments.history(req.user, req.params.publicId)));

@@ -33,6 +33,7 @@ router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201);
 // --- tasks ---------------------------------------------------------------
 router.get('/tasks', h((req) => tasks.list(req.user, req.query)));
 router.get('/tasks/:id', h((req) => tasks.get(req.user, req.params.id)));
+router.get('/changes/:changeId', h((req) => require('../services/change.service').get(req.user, req.params.changeId))); // item 96: one change
 router.get('/tasks/:id/submit-form', h((req) => tasks.submitForm(req.user, req.params.id)));
 router.put('/tasks/:id/links', h((req) => require('../services/links.service').update(req.user, req.params.id, req.body || {}))); // item 73
 router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
