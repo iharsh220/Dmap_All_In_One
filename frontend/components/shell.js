@@ -51,8 +51,12 @@ export function shell() {
     navLinks.push({ a, it, c });
     return h('li', a);
   };
-  const sideNav = h('div.nav-scroll', SECTIONS.map((sec) => {
-    const list = items.filter((it) => (it.section || 'Workspace') === sec);
+  // user 2026-12-14: the way to the Dashboard is highlighted at the top, so everyone sees where to go
+  const dash = items.find((it) => it.area === 'admin');
+  const dashLink = dash ? h('a.nav-switch', { href: href(dash.path), title: 'Open the Dashboard (reports and admin)', 'data-area': 'admin' },
+    h('i.nav-ico', icon(dash.icon)), h('span.ns-text', h('b', 'Dashboard'), h('small', dash.soon ? 'Coming soon' : 'Reports & admin')), h('i.ns-go', icon('external'))) : null;
+  const sideNav = h('div.nav-scroll', dashLink, SECTIONS.map((sec) => {
+    const list = items.filter((it) => (it.section || 'Workspace') === sec && it.area !== 'admin');
     return list.length ? [h('div.nav-label', sec), h('ul.nav', list.map(navItem))] : null;
   }));
   const roleLabel = ROLE_LABEL[kind()] || 'Member';
@@ -87,7 +91,9 @@ export function shell() {
   const crumbs = h('div.crumbs', h('a.crumb-home', { href: href('/') }, 'D-Map'), h('span.crumb-sep', icon('chevronRight')), title);
   // item 55: universal search (only for users with search.global)
   const gs = can('search.global') ? globalSearch() : null;
-  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, bellWrap, menuWrap);
+  // phone: the sidebar is hidden, so the Dashboard gets its own highlighted button in the top bar (user 2026-12-14)
+  const dashTop = dash ? h('a.top-dash', { href: href(dash.path), title: 'Open the Dashboard (reports and admin)' }, icon('grid'), h('span', 'Dashboard')) : null;
+  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, dashTop, bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
@@ -150,7 +156,7 @@ function openMenu(wrap) {
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.includes(myFeedback) ? h('a', { href: href('/feedback'), role: 'menuitem' }, icon('star'), 'My feedback') : null,
-    items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
+    items.some((it) => it.area === 'admin') ? h('a.menu-switch', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
     items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
     h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments',
       session.summary && session.summary.unreadComments ? h('span.menu-count', session.summary.unreadComments > 99 ? '99+' : String(session.summary.unreadComments)) : null),

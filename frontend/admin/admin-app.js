@@ -288,7 +288,7 @@
       <div class="dm-brand-text"><div class="dm-brand-name">D-Map</div><div class="dm-brand-sub">Dashboard</div></div>
     </a>
     <nav class="dm-nav">
-      <a class="dm-nav-item" href="${esc(APP)}" title="Go to D-Map"><i class="bi bi-house-door"></i><span class="dm-nav-label">D-Map</span></a><!-- [DMAP-NEW 6] -->
+      <a class="dm-nav-switch" href="${esc(APP)}" title="Back to D-Map (projects and tasks)"><i class="bi bi-arrow-left-circle-fill"></i><span class="dm-ns-text"><b>Back to D-Map</b><small>Projects &amp; tasks</small></span></a><!-- [DMAP-NEW 6] user 2026-12-14: highlighted -->
       ${nav.map(group => `
         <div class="dm-nav-section">${esc(group.section)}</div>
         ${group.items.map(item => `

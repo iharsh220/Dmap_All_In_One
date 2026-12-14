@@ -762,3 +762,19 @@ body.dm-collapsed .dm-nav-badge { position: absolute; top: 6px; right: 8px; widt
 .dm-cancel-notify { font-size: 12.5px; color: var(--text-2); margin: 0 0 12px; overflow-wrap: anywhere; }
 .dm-cancel-blockers { margin: 6px 0 0; padding-left: 18px; }
 @media (max-width: 560px) { .dm-cancel-table td:last-child, .dm-cancel-table th:last-child { display: none; } }
+
+/* user 2026-12-14: the way back to D-Map stands out: solid white card at the top of the menu */
+.dm-nav-switch { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; padding: 10px 12px; border-radius: 10px;
+  background: #fff; color: #3b1a9e; text-decoration: none; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+.dm-nav-switch:hover { background: #f1ecff; color: #3b1a9e; text-decoration: none; }
+.dm-nav-switch:focus-visible { outline: 2px solid #a78bff; outline-offset: 2px; }
+.dm-nav-switch i { font-size: 20px; color: #5b2be0; width: 20px; text-align: center; flex-shrink: 0; }
+.dm-ns-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.dm-ns-text b { font-size: 14px; font-weight: 700; }
+.dm-ns-text small { font-size: 11.5px; color: #6b5ca8; font-weight: 500; }
+body.dm-collapsed .dm-nav-switch { justify-content: center; padding: 10px 0; }
+body.dm-collapsed .dm-ns-text { display: none; }
+@media (max-width: 960px) {
+    body.dm-collapsed .dm-nav-switch { justify-content: flex-start; padding: 10px 12px; }
+    body.dm-collapsed .dm-ns-text { display: flex; }
+}

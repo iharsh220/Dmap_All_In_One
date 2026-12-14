@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.1 (2026-12-14): The way between D-Map and the Dashboard is highlighted
+- User: "dashboard and dmap highlighted chahiye taki user ko samje dashboard idhr se jana hai and dmap idhr se jana hai".
+- D-Map: a white "Dashboard · Reports & admin" card at the top of the side menu (icon only when the menu is collapsed); on phones a purple "Dashboard" button in the top bar, and "Dashboard" is highlighted in the account menu.
+- Dashboard: a white "Back to D-Map · Projects & tasks" card at the top of the side menu.
+- No DB patch. Chrome 1366 + 390: both links visible, open the other side, no errors.
+
 ## 0.61.0 (2026-12-14): Project cost, morning digest, holiday calendar (items 79, 80, 88)
 - **Item 79, Project cost** (Dashboard > Manage, Super Admin only): one row per project with tasks, work pages, new work cost, changes cost, concept / AI / resize charges and total, from the rate card (the same task costs as the Tasks grid). Cards: total, new work, changes, extras, "No rate found" (projects whose task type / division / year has no rate yet). Below the table: totals by division, by brand (top 20) and by month, following the filters.
 - **Item 80, morning digest:** job `daily_digest` Mon-Sat 09:00 IST: ONE email per manager / Creative Lead with their team's day (new requests, to review, changes to accept / assign, tasks without an artist, due today, overdue). Nothing to show = no email. Not for artists (deadline alerts + weekly overdue list) or PMTs (approval reminder). Off: tenant_settings `notify.daily_digest_enabled` = false.
