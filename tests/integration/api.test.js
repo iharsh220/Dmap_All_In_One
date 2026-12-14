@@ -3056,6 +3056,19 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('...with totals (available / balanced / overloaded, open tasks)', tmg.totals.members === tmg.members.length && tmg.totals.openTasks >= 1, tmg.totals);
     ok('admins are not team members', !tmg.members.some((m) => m.id === U.admin));
     {
+      // item 77 (workload board): due today / within 7 days per person and for the team
+      const [[{ d }]] = await root.query("SELECT DATE_FORMAT(DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), '%Y-%m-%d') AS d");
+      const [[open]] = await root.query(`SELECT t.id FROM tasks t JOIN task_assignments a ON a.task_id = t.id AND a.assignee_user_id = ? AND a.status IN ('PENDING','ACCEPTED')
+                                         WHERE t.status NOT IN ('COMPLETED','CANCELLED') AND t.deleted_at IS NULL LIMIT 1`, [PA]);
+      const [[old]] = await root.query('SELECT deadline FROM tasks WHERE id = ?', [open.id]);
+      await root.query('UPDATE tasks SET deadline = ? WHERE id = ?', [d, open.id]);
+      const r2 = await call('GET', '/team', { token: T.pm });
+      const g2 = r2.body.groups.find((g) => g.division.id === handling); const p2 = g2.members.find((m) => m.id === PA);
+      await root.query('UPDATE tasks SET deadline = ? WHERE id = ?', [old.deadline, open.id]);
+      ok('item 77: workload board: due today + due in 7 days per person, team totals', p2.due_today >= 1 && typeof p2.due_week === 'number'
+        && g2.totals.dueToday >= 1 && typeof g2.totals.dueWeek === 'number' && typeof g2.totals.overdue === 'number', { p: [p2.due_today, p2.due_week], t: g2.totals });
+    }
+    {
       // admin sees every team and every project (user 2026-12-08)
       const at = await call('GET', '/team', { token: T.admin });
       ok('admin: My Team shows the teams of every division (creative + PMT side)', at.status === 200

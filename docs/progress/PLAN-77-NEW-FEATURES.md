@@ -35,6 +35,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - To confirm with the user: can the PMT edit the feedback after sending it? (Today: once per completion, no edit.)
 
 ## 77. Workload / capacity board (managers)
+**State: ✅ DONE v0.60.1 (2026-12-14)** as part of My Team (no new page): due today / this week per person + team totals (overdue, on leave).
 - One screen: each person of the team with open tasks, due today / this week, overdue, on leave. Used before assigning.
 
 ## 78. Task templates

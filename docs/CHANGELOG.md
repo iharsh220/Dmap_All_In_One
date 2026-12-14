@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.60.1 (2026-12-14): My Team = workload board (item 77)
+- My Team (managers / leads): each person also shows "due today" and "due this week"; the team header shows Due today, Due in 7 days, Overdue and On leave today next to Tasks / Changes running and Available / Balanced / Overloaded. Use it before assigning.
+- No DB patch. Tests: API 963/963, DB 52/52. Chrome 1366 + 390: no errors.
+
 ## 0.60.0 (2026-12-14): Feedback shown + forced on completion, division CC mail, change picker, Updates scroll, linked work, weekly overdue mail, ticked boxes (items 90, 91, 92, 93, 73, 75, 76)
 - **Feedback on completion (user 2026-12-14):** "pmt jaise hi project complete karega usko feedback aana chahiye direct prompt and vo karna hi padega". The locked feedback form now opens on ANY page right after the PMT's approval that completed the project (task page, Reviews, My work), not only on the project page. Several due = one after the other. It cannot be closed.
 - **Item 90, feedback visible:** the project page shows "Client feedback" (stars, recommend 0-10, comment, who, when) to the PMT side and the managers (not to artists). New PMT page **My feedback** (side menu, badge = feedback due): averages + every feedback given + what is still due. Dashboard > Work > **Client feedback** (was admin-only under Manage): now also for managers / leads (their projects + team), with Project no., Project, Brand, Division, Month columns + filters. Feedback stays final once sent (one per completion).

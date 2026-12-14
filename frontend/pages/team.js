@@ -69,7 +69,8 @@ export function group(g) {
   const stats = pmt
     ? [stat(t.members, 'PMTs'), stat(t.openProjects, 'Open projects'), stat(t.onLeave, 'On leave today')]
     : [stat(t.tasksRunning, 'Tasks running', 'task'), stat(t.changesRunning, 'Changes running', 'change'),
-      stat(t.available, 'Available', 'green'), stat(t.balanced, 'Balanced', 'blue'), stat(t.overloaded, 'Overloaded', 'red')];
+      stat(t.dueToday || 0, 'Due today', 'orange'), stat(t.dueWeek || 0, 'Due in 7 days', 'blue'), stat(t.overdue || 0, 'Overdue', 'red'), // item 77
+      stat(t.available, 'Available', 'green'), stat(t.balanced, 'Balanced', 'blue'), stat(t.overloaded, 'Overloaded', 'red'), stat(t.onLeave, 'On leave today')];
   return h('section.card',
     h('div.card-head', h('h2', g.division.name), h('span.small.muted', `${t.members} ${t.members === 1 ? 'member' : 'members'}`)),
     h('div.card-body.stack',
@@ -85,7 +86,8 @@ function row(m, pmt) {
   const nums = pmt
     ? [chip(m.open_projects, 'open projects'), m.waiting_projects ? chip(m.waiting_projects, 'waiting', 'orange') : null]
     : [chip(m.tasks_running, m.tasks_running === 1 ? 'task' : 'tasks', 'task'), chip(m.changes_running, m.changes_running === 1 ? 'change' : 'changes', 'change'),
-      m.in_review ? chip(m.in_review, 'in review', 'violet') : null, m.overdue ? chip(m.overdue, 'overdue', 'red') : null];
+      m.in_review ? chip(m.in_review, 'in review', 'violet') : null, m.overdue ? chip(m.overdue, 'overdue', 'red') : null,
+      m.due_today ? chip(m.due_today, 'due today', 'orange') : null, m.due_week ? chip(m.due_week, 'due this week', 'blue') : null]; // item 77
   return h('a.member', { href: href(`/team/${m.id}`) },
     h('div.avatar.sm', { 'aria-hidden': 'true' }, initials(m.name)),
     h('div.m-main',
