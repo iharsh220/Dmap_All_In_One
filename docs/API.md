@@ -111,6 +111,12 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | POST | /work-requests/:id/tasks/from-template | `{ templateId, tasks: [{ title, taskTypeId, complexity, quantity?, deadline?, assigneeUserId?, description? }] }`: all checked first, then each made like "Add task". |
 | DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
 
+## Project tracker (item 85, v0.66.0)
+`GET /work-requests/:id` also returns `tracker`: `{ steps: [{ key, label, done_at, expected?, note, state }], now, stopped, needed_by, expected_delivery, delivered_on, late, tasks: { total, approved, waiting_review } }`.
+- Steps: `request`, `accepted`, `in_work` (first task started), `review` (first work approved by the manager, sent to the PMT), `delivered` (project completed).
+- `state`: done / now / todo / stopped (sent back, on hold, cancelled, rejected, draft). Review stays "now" while work waits for the PMT.
+- `expected_delivery` = latest task deadline (else the needed-by date). `late`: `past_due` or `planned_after_due`.
+
 ## List order, pins, "waiting for me" (D-031, D-032)
 Both lists answer `{ items, total, limit, offset }`. Each row has `pinned`, `my_turn`, `status_label`, `waiting_on`.
 Default order: **my pins → waiting for me → open → latest activity** (`updated_at`). `sort=newest` = plain newest first.

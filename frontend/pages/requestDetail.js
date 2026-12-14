@@ -80,7 +80,7 @@ export default async function requestDetail({ el, params, title }) {
   const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
   const act = pmt && !wr.view_only; // approve here only on my own (or handed over) project
   const comments = commentsPanel(`/work-requests/${wr.id}`);
-  const left = h('div.stack', details, live.length ? progressCard(live, wr.changes || [], pmt) : null,
+  const left = h('div.stack', wr.tracker ? trackerCard(wr.tracker, pmt) : null, details, live.length ? progressCard(live, wr.changes || [], pmt) : null,
     workArea(wr, { pmt, act, reload, canMakeTask }),
     h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el)));
 
@@ -128,6 +128,34 @@ function progressCard(live, changes, pmt) {
       waiting ? h('span.mchip.c-green', pmt ? `${waiting} waiting for your approval` : `${waiting} with the PMT`) : null,
       running ? h('span.mchip.c-change', `${running} change${running > 1 ? 's' : ''} running`) : null,
       live.length - done - waiting > 0 ? h('span.mchip.c-task', `${live.length - done - waiting} in work`) : null)));
+}
+
+/*
+ * Item 85: where the project is, in 5 steps (Request > Accepted > In work > Review > Delivered).
+ * Done steps show the date it happened; the step now is marked; Delivered shows the expected date.
+ * Wide screen = one row; phone = a list going down.
+ */
+function trackerCard(tr, pmt) {
+  const LATE = { past_due: 'Past the needed-by date', planned_after_due: 'Planned after the needed-by date' };
+  const step = (x, i) => {
+    let note = x.note;
+    if (x.key === 'review' && tr.tasks.waiting_review) note = pmt ? `${tr.tasks.waiting_review} waiting for your review` : `${tr.tasks.waiting_review} with the PMT`;
+    const when = x.done_at ? fmtDate(x.done_at) : x.expected ? `Expected ${fmtDate(x.expected)}` : x.state === 'now' ? 'Now' : '—';
+    return h('li.trk-step', { class: `is-${x.state}`, 'aria-current': x.state === 'now' || x.state === 'stopped' ? 'step' : null },
+      h('span.trk-dot', x.state === 'done' ? icon('check') : String(i + 1)),
+      h('div.trk-txt', h('b', x.label), h('span.trk-when', when), note ? h('span.small.muted', note) : null));
+  };
+  const foot = [];
+  if (tr.stopped) foot.push(h('span.mchip.c-warn', tr.stopped));
+  if (tr.delivered_on) foot.push(h('span.mchip.c-green', `Delivered on ${fmtDate(tr.delivered_on)}`));
+  else if (tr.expected_delivery) foot.push(h('span.mchip.c-task', `Expected delivery ${fmtDate(tr.expected_delivery)}`));
+  if (tr.needed_by && !tr.delivered_on) foot.push(h('span.mchip', `Needed by ${fmtDate(tr.needed_by)}`));
+  if (tr.late) foot.push(h('span.mchip.c-late', LATE[tr.late]));
+  return h('div.card.trk-card', { id: 'tracker' },
+    h('div.card-head', h('h2', 'Where is my project')),
+    h('div.card-body',
+      h('ol.trk', { 'aria-label': 'Project steps' }, tr.steps.map(step)),
+      foot.length ? h('div.row.trk-foot', foot) : null));
 }
 
 // who has to act now, in plain words (PMT never sees artist names)

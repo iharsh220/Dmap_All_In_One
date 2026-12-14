@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.66.0 (2026-12-14): "Where is my project" tracker (item 85)
+- Project page, top of the left column: 5 steps Request -> Accepted -> In work -> Review -> Delivered.
+- Done steps show the real date (from the logs); the step now is marked; Accepted and Delivered show the expected date when not done yet.
+- Below: expected delivery (latest task deadline), needed-by date, "Delivered on", and a warning when it is past due or planned after the needed-by date. Sent back / on hold / cancelled are said plainly.
+- PMT sees "N waiting for your review"; others see "N with the PMT".
+- Wide screen = one row; phone = a list going down.
+- API: `tracker` in `GET /work-requests/:id`. No DB patch. API 1009/1009.
+
 ## 0.65.1 (2026-12-14): Repeat in the projects list (item 86 follow-up)
 - User: "repeat button table me bhi dedo pin ke baju me".
 - Projects list and My work (projects): a Repeat icon next to the pin on every row (table and phone cards). It opens the new-request form filled from that project.

@@ -2679,6 +2679,19 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await jobs.pending_reminders({ job, now: new Date(Date.now() + 80 * 3600000) });
       const er = await notes('TASK.REVIEW_REMINDER', 'task_id', tD.id);
       ok('item 35: after 3 days the Creative Lead is reminded too (not before)', !rr.some((n) => n.u === lead) && er.some((n) => n.u === lead), er);
+      // item 85: "Where is my project" (5 steps) on the project page
+      {
+        const tp = (await call('GET', `/work-requests/${aw.id}`, { token: T.pmt })).body.tracker;
+        const st = Object.fromEntries(tp.steps.map((x) => [x.key, x]));
+        ok('item 85: running project -> 5 steps, Request/Accepted/In work done with dates, Review now (work waits for the PMT)',
+          tp.steps.map((x) => x.key).join() === 'request,accepted,in_work,review,delivered' && st.request.state === 'done' && st.accepted.done_at
+          && st.in_work.state === 'done' && tp.now === 'review' && st.review.state === 'now' && tp.tasks.waiting_review >= 1 && st.delivered.state === 'todo', tp);
+        ok('item 85: expected delivery = the latest task deadline; needed-by = the project date; not stopped',
+          tp.expected_delivery && tp.expected_delivery >= tp.steps[0].done_at.slice(0, 10) && tp.stopped === null && tp.tasks.total >= 3 && 'late' in tp, tp);
+        const tn = (await call('GET', `/work-requests/${aw2.id}`, { token: T.pmt })).body.tracker;
+        ok('item 85: new request -> Accepted is the step now, with an expected date; no tasks yet',
+          tn.now === 'accepted' && tn.steps[1].state === 'now' && /^\d{4}-\d{2}-\d{2}$/.test(tn.steps[1].expected) && tn.tasks.total === 0 && tn.steps[2].note === 'Tasks not made yet', tn);
+      }
       // item 82: step SLA by "How planned" (these projects are Rushed = high: limit 1 working day; twice the limit = the admin too)
       {
         const sla = () => q("SELECT recipient_user_id AS u, title, task_id, work_request_id, dedupe_key, payload FROM notifications WHERE event_code = 'SLA.BREACHED' ORDER BY id");

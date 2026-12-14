@@ -1080,3 +1080,29 @@ a.chain-step:hover { border-color: var(--change); }
 .pin-btn.repeat-row:hover { color: var(--primary, #5b2be0); background: #f1edff; }
 .item-card .pin-acts .pin-btn { margin: -6px 0 0 0; }
 .pin-btn.repeat-row svg, .pin-btn.repeat-row[aria-pressed] svg { transform: none !important; } /* the pin icon is tilted; Repeat stays straight */
+
+/* item 85: project tracker (5 steps) */
+.trk-card .card-body { display: flex; flex-direction: column; gap: 12px; }
+.trk { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
+.trk-step { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 0 4px; }
+.trk-step::before { content: ''; position: absolute; top: 14px; left: -50%; width: 100%; height: 2px; background: var(--border); z-index: 0; }
+.trk-step:first-child::before { display: none; }
+.trk-step.is-done::before, .trk-step.is-now::before, .trk-step.is-stopped::before { background: var(--brand); }
+.trk-dot { position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 600; background: var(--surface-2); color: var(--text-3); border: 2px solid var(--border); }
+.trk-dot svg { width: 16px; height: 16px; }
+.trk-step.is-done .trk-dot { background: var(--brand); border-color: var(--brand); color: #fff; }
+.trk-step.is-now .trk-dot { background: var(--surface); border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 4px var(--brand-ring); }
+.trk-step.is-stopped .trk-dot { background: var(--surface); border-color: var(--warning); color: var(--warning); }
+.trk-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trk-txt b { font-size: 13px; }
+.trk-when { font-size: 12px; color: var(--text-3); }
+.trk-step.is-now .trk-when { color: var(--brand); font-weight: 600; }
+.trk-foot { gap: 6px; flex-wrap: wrap; }
+.mchip.c-warn { background: var(--warning-bg); color: var(--warning); }
+.mchip.c-late { background: var(--danger-bg); color: var(--danger); }
+@media (max-width: 640px) {
+  .trk { grid-template-columns: 1fr; gap: 14px; }
+  .trk-step { flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding: 0; }
+  .trk-step::before { top: -14px; left: 14px; width: 2px; height: 14px; }
+}

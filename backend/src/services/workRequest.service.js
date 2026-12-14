@@ -471,8 +471,51 @@ async function get(user, id) {
   const feedbackNeeded = wr.status === 'COMPLETED' ? await require('./feedback.service').needed(user, wr) : false;
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
   const feedback = await require('./feedback.service').forProject(wr, g.role_code); // item 90: read-only, not for artists
+  const tracker = await trackerOf(wr, tasks, history); // item 85
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
-    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history };
+    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history, tracker };
+}
+
+/*
+ * Item 85 (idea list 2026-12-11, built 2026-12-14): where the project is, in 5 simple steps for the PMT
+ * (shown to everyone on the project page): Request -> Accepted -> In work -> Review -> Delivered.
+ * Each step: done_at (system time, from the logs) or expected (planned date). Delivered expected = the latest task
+ * deadline (or the "needed by" date). Stopped states (sent back, on hold, cancelled, rejected) are said plainly.
+ */
+async function trackerOf(wr, tasks, history) {
+  const live = tasks.filter((t) => t.status !== 'CANCELLED');
+  const first = (code) => { const x = history.find((h) => h.transition_code === code); return x ? x.occurred_at : null; };
+  const [tx] = live.length ? await select(`SELECT MIN(CASE WHEN sh.transition_code = 'start' THEN sh.occurred_at END) AS started,
+                                                  MIN(CASE WHEN sh.transition_code = 'manager_approve' THEN sh.occurred_at END) AS first_review
+                                             FROM status_history sh JOIN tasks t ON t.id = sh.entity_id AND sh.entity_type = 'task'
+                                            WHERE t.work_request_id = ? AND t.deleted_at IS NULL AND t.status <> 'CANCELLED'`, [wr.id]) : [{}];
+  const hol = await require('./holiday.service').set(wr.tenant_id);
+  const lt = require('../utils/leadTime');
+  const requested = wr.requested_at || wr.created_at;
+  const accepted = ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'].includes(wr.status) ? first('accept') || requested : null;
+  const deadlines = live.map((t) => ymd(t.deadline)).filter(Boolean).sort();
+  const due = ymd(wr.due_date);
+  const expectedEnd = deadlines.length ? deadlines[deadlines.length - 1] : due;
+  const completed = wr.status === 'COMPLETED' ? wr.completed_at || first('complete') : null;
+  const waitingYou = live.filter((t) => t.status === 'PMT_REVIEW').length;
+  const done = live.filter((t) => t.status === 'COMPLETED').length;
+  const steps = [
+    { key: 'request', label: 'Request', done_at: requested, note: 'Raised' },
+    { key: 'accepted', label: 'Accepted', done_at: accepted, expected: accepted ? null : lt.addWorkingDays(ymd(requested) || lt.todayIndia(), 1, hol), note: 'The creative manager takes it on' },
+    { key: 'in_work', label: 'In work', done_at: tx && tx.started, note: live.length ? `${live.length} task${live.length === 1 ? '' : 's'}` : 'Tasks not made yet' },
+    { key: 'review', label: 'Review', done_at: tx && tx.first_review, note: waitingYou ? `${waitingYou} waiting for the requester's review` : 'First work sent for review' },
+    { key: 'delivered', label: 'Delivered', done_at: completed, expected: completed ? null : expectedEnd, note: live.length ? `${done} of ${live.length} approved` : null },
+  ];
+  // the step where it is now = the first one not done (Review stays "now" while work waits for the requester)
+  let now = steps.findIndex((x) => !x.done_at);
+  if (waitingYou && !completed) now = 3;
+  if (now === -1) now = steps.length - 1;
+  const stopped = { DEFERRED: 'Sent back to the requester for more details', ON_HOLD: 'On hold', CANCELLED: 'Cancelled', REJECTED: 'Not taken (rejected)', DRAFT: 'Draft, not sent yet' }[wr.status] || null;
+  const today = lt.todayIndia();
+  const late = !completed && expectedEnd && due && expectedEnd > due ? 'planned_after_due' : !completed && due && today > due ? 'past_due' : null;
+  return { steps: steps.map((x, i) => ({ ...x, state: x.done_at && i !== now ? 'done' : i === now ? (stopped ? 'stopped' : 'now') : x.done_at ? 'done' : 'todo' })),
+    now: steps[now].key, stopped, needed_by: due, expected_delivery: completed ? null : expectedEnd, delivered_on: completed, late,
+    tasks: { total: live.length, approved: done, waiting_review: waitingYou } };
 }
 
 /*

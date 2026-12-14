@@ -65,6 +65,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Click on the image to pin a comment ("make the logo bigger").
 
 ## 85. Project tracking timeline for the PMT
+**State: ✅ DONE v0.66.0 (2026-12-14):** "Where is my project" card on the project page (5 steps, dates, expected delivery, late warning); `tracker` in the project API; no patch.
 - Simple steps Request -> Accepted -> In work -> Review -> Delivered, with the expected date.
 
 ## 86. Repeat request
