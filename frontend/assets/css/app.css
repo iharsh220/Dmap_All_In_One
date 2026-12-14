@@ -1034,3 +1034,19 @@ a.chain-step:hover { border-color: var(--change); }
 .repeat-box { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #c7d2fe; border-left: 4px solid var(--primary, #5b2be0);
   border-radius: 10px; background: #f5f3ff; }
 .repeat-box .small { color: var(--muted); margin-top: 2px; }
+
+/* item 96 follow-up (user 2026-12-14): long chains (v20) + phone layout */
+.chain-more { display: inline-block; text-decoration: none; letter-spacing: 1px; border: 1px dashed var(--border); background: var(--surface); color: var(--muted); border-radius: 8px; padding: 6px 10px;
+  font-size: 13px; font-weight: 600; cursor: pointer; }
+.chain-more:hover { border-color: var(--change); color: #b34d00; }
+.chg-all { margin-top: 8px; }
+@media (max-width: 640px) {
+  .chain { gap: 6px; }
+  .chain li + li::before { display: none; } /* wrapped lines must not start with a dash */
+  .chain-step { padding: 5px 9px; font-size: 12px; }
+  .chain-now { font-size: 10px; padding: 1px 6px; }
+  .chg-row { padding: 8px; gap: 8px; }
+  .chg-row .cb-status { font-size: 11px; padding: 2px 8px; }
+  .change-box .cb-who { font-size: 12px; }
+  .chg-chain .card-body { padding: 12px; }
+}

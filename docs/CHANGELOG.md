@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.63.1 (2026-12-14): The chain on the task page too, long chains, phone layout (item 96 follow-up)
+- User: "v20 ya 10 ho to sirf task v1 and change 1 hoga and last ke 2, bich me ...; kahi aur jana to task se ja sakta udhr list hai".
+- The chain "Task v1 → Change 1 v2 → Change 2 v3 …" is now at the top of the task page too (the task marked), and on every change page (that change marked).
+- Up to 5 changes: all shown. More: Task, Change 1, "…", the last two changes (and the open change if it is in the middle). "…" opens the task page's full list of changes.
+- Task page: "Changes on this task" shows the newest 5, "Show all N changes" opens the rest (`/tasks/<uuid>#changes` opens it at once).
+- Removed: the previous / next bar and the "round N" / "x of y" label in the orange box (it showed the total on every change).
+- Clearer label for a change asked after the PMT had approved: "PMT reopened it after approving: new changes".
+- Phone (390 px): smaller steps, no dashes at the start of wrapped lines, compact change rows, no sideways scrolling.
+- Frontend only, no DB patch.
+
 ## 0.63.0 (2026-12-14): First time right report + Repeat a project (items 81, 86)
 - **Item 81, First time right** (Dashboard > Work, Super Admin + managers / Creative Leads; a manager sees their team only):
   - one row per round of work (new task = V1, each change = V2, V3 …) that the manager approved;

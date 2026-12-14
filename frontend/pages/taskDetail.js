@@ -16,6 +16,7 @@ import { qcCard } from '../components/qc.js';
 import { complexityBadge, complexityPicker } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
 import { linksCard } from '../components/links.js';
+import { changeChain } from '../components/changeChain.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework', change_request: 'Change round' };
@@ -41,6 +42,14 @@ export default async function taskDetail({ el, params, title }) {
         due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     pinButton('tasks', t, null)));
 
+  // item 96 (user 2026-12-14): the same chain as on the change pages, the task itself marked
+  const changesList = changesCard(t);
+  if ((t.changes || []).length) {
+    const chain = [{ label: 'Task', version: 'v1', path: `/tasks/${t.public_id}`, selected: true },
+      ...[...t.changes].sort((a, b) => a.revision_no - b.revision_no).map((c) => ({ label: `Change ${c.revision_no - 1}`, version: `v${c.revision_no}`,
+        path: changePath(t.public_id, c), current: Boolean(c.current), reason: c.reason }))];
+    el.append(changeChain(chain, { onMore: () => { changesList.showAll(); changesList.el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
+  }
   // a change (work sent back): the orange box on top says who asked, when, what to change and the files (user 2026-12-08)
   const cur = (t.changes || []).find((c) => c.current);
   if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length, { link: cur.public_id ? changePath(t.public_id, cur) : null }));
@@ -64,6 +73,7 @@ export default async function taskDetail({ el, params, title }) {
       h('div.small', `${open.map((l) => `${l.task_no} ${l.title}${l.division ? ` (${l.division})` : ''}`).join(', ')}. You can start when ${open.length > 1 ? 'they are' : 'it is'} approved; the team is told by email.`))));
   }
   if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
+  if (location.hash === '#changes' && changesList) setTimeout(() => { changesList.showAll(); changesList.el.scrollIntoView({ block: 'start' }); }, 50); // "…" on a change page
   const raw = rawFileCard(t, { onDone: () => refreshPage() }); // item 49
   if (raw) el.append(raw);
   if (kind() !== 'pmt' && t.status === 'COMPLETED') { // item 47: QC questions (internal)
@@ -83,7 +93,7 @@ export default async function taskDetail({ el, params, title }) {
   const comments = commentsPanel(`/tasks/${t.id}`);
   const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
   el.append(h('div.grid-2',
-    h('div.stack', details, changesCard(t), deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body',
+    h('div.stack', details, changesList ? changesList.el : null, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body',
       (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el))),
     h('div.stack',
       linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }), // item 73
@@ -120,19 +130,25 @@ export const changePath = (taskPublicId, c) => `/tasks/${taskPublicId}/v${c.revi
 const CR_LABEL = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 // item 96: the task page lists its changes; each row opens the change's own page
+// many changes (user 2026-12-14: "v20 tak"): newest first, the latest 5 shown, "Show all" opens the rest
+const CHG_FIRST = 5;
 function changesCard(t) {
-  const list = [...(t.changes || [])].sort((a, b) => a.revision_no - b.revision_no);
+  const list = [...(t.changes || [])].sort((a, b) => b.revision_no - a.revision_no);
   if (!list.length) return null;
-  return h('div.card.chg-list', h('div.card-head', h('h2', `Changes on this task (${list.length})`)), h('div.card-body',
-    h('ol.chg-rows', list.map((c) => h('li', h('a.chg-row', { href: href(changePath(t.public_id, c)) },
-      h('span.chg-no', `Change ${c.revision_no - 1}`), h('span.chg-v', `v${c.revision_no}`),
-      h('span.chg-what', c.reason || c.change_no),
-      h('span.chg-meta.small.muted', `${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
-      h('span.cb-status', { class: c.current ? 'now' : '' }, c.current ? `Now · ${CR_LABEL[c.status] || c.status}` : (CR_LABEL[c.status] || c.status)),
-      icon('chevronRight')))))));
+  const row = (c) => h('li', h('a.chg-row', { href: href(changePath(t.public_id, c)) },
+    h('span.chg-no', `Change ${c.revision_no - 1}`), h('span.chg-v', `v${c.revision_no}`),
+    h('span.chg-what', c.reason || c.change_no),
+    h('span.chg-meta.small.muted', `${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
+    h('span.cb-status', { class: c.current ? 'now' : '' }, c.current ? `Now · ${CR_LABEL[c.status] || c.status}` : (CR_LABEL[c.status] || c.status)),
+    icon('chevronRight')));
+  const ol = h('ol.chg-rows', list.slice(0, CHG_FIRST).map(row));
+  const more = list.length > CHG_FIRST ? h('button.btn.btn-ghost.btn-sm.chg-all', { type: 'button', onclick: () => showAll() }, `Show all ${list.length} changes`) : null;
+  function showAll() { ol.replaceChildren(...list.map(row)); if (more) more.remove(); }
+  const el = h('div.card.chg-list', { id: 'changes' }, h('div.card-head', h('h2', `Changes on this task (${list.length})`)), h('div.card-body', ol, more));
+  return { el, showAll };
 }
 
-const CR_FROM = { pmt_review: 'PMT asked for changes', post_completion: 'PMT asked for changes after completion', manager_initiated: 'Manager asked for changes' };
+const CR_FROM = { pmt_review: 'PMT asked for changes', post_completion: 'PMT reopened it after approving: new changes', manager_initiated: 'Manager asked for changes' };
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 export function changeBox(c, total, { link } = {}) {
@@ -140,7 +156,7 @@ export function changeBox(c, total, { link } = {}) {
     onclick: async () => { try { await openPreview(f); } catch (e) { toastError(e); } } }, icon(canPreview(f.original_name) ? 'eye' : 'download'), h('span', f.original_name));
   return h('section.change-box', { 'aria-label': 'Changes asked' },
     h('div.cb-head',
-      h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'), total > 1 ? h('span.cb-round', `round ${total}`) : null),
+      h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'),), // user 2026-12-14: no round / "x of y" label here (the chain shows it)
       h('span.cb-status', CR_STATUS[c.status] || c.status)),
     link ? h('a.cb-open', { href: href(link) }, 'Open this change', icon('chevronRight')) : null,
     h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,

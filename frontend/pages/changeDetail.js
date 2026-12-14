@@ -13,6 +13,7 @@ import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { timeline } from '../components/timeline.js';
 import { changeBox, deliveriesCard, kv } from './taskDetail.js';
+import { changeChain } from '../components/changeChain.js';
 
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
@@ -38,7 +39,7 @@ export default async function changeDetail({ el, params, title }) {
         d.is_current ? statusBadge('task', t.status) : null,
         h('span.small.muted', c.change_no)))));
 
-  el.append(chainCard(d.chain));
+  el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list
 
   if (!d.is_current) {
     const cur = d.chain.find((x) => x.current);
@@ -78,14 +79,4 @@ export default async function changeDetail({ el, params, title }) {
     h('div.stack',
       h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files of the task')), h('div.card-body', files.el)),
       h('div.card', h('div.card-head', h('h2', 'Steps of this change')), h('div.card-body', d.history.length ? timeline('task', d.history) : h('p.small.muted', 'No steps yet.'))))));
-}
-
-// Task -> Change 1 -> Change 2 ... ; this one marked, every step opens its page
-function chainCard(chain) {
-  return h('nav.card.chg-chain', { 'aria-label': 'Task and its changes' }, h('div.card-body',
-    h('div.label', `Task and its changes (${chain.length - 1})`),
-    h('ol.chain', chain.map((x) => h('li', { class: x.selected ? 'here' : '' },
-      x.selected ? h('span.chain-step', { 'aria-current': 'page' }, h('b', x.label), h('span.small', x.version))
-        : h('a.chain-step', { href: href(x.path), title: x.reason || x.label }, h('b', x.label), h('span.small', x.version)),
-      x.current ? h('span.chain-now', 'Now') : null)))));
 }
