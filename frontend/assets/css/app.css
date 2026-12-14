@@ -1104,5 +1104,10 @@ a.chain-step:hover { border-color: var(--change); }
 @media (max-width: 640px) {
   .trk { grid-template-columns: 1fr; gap: 14px; }
   .trk-step { flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding: 0; }
-  .trk-step::before { top: -14px; left: 14px; width: 2px; height: 14px; }
+  /* phone: one line from each dot down to the next dot (through the text and the gap) */
+  .trk-step::before { display: none; }
+  .trk-step:not(:last-child)::after { content: ''; position: absolute; left: 14px; top: 30px; bottom: -14px; width: 2px; background: var(--border); z-index: 0; }
+  .trk-step.is-done:not(:last-child)::after { background: var(--brand); }
+  .trk-dot { flex: 0 0 30px; }
+  .trk-txt { padding-top: 4px; }
 }
