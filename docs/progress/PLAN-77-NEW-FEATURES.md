@@ -8,6 +8,11 @@ Suggested first (data is already in the system, quick wins): **89 (the user's re
 ---
 
 ## 89. Main data report: tasks and changes, counts, work pages, start + end dates (USER'S OWN, important)
+**State: ✅ DONE v0.59.0 (2026-12-14)** except the Excel layout (⏳ PENDING, below).
+- User answers 2026-12-14: "No. of work pages" = the count the artist types on submit (task: 3 HTML files = 3; change: 5 changes = 5). Task = new work, change = modification.
+- Who sees it: Super Admin everything; a manager the projects that came to them + the tasks of their team (the Dashboard scope). Artists: 403.
+- Built: Dashboard > Work > "Main report" (`frontend/admin/main-report.html`, `GET /datatable/admin/main-report/data`, `legacyAdmin/mainReport.service.js`). One row per round (New task = V1, Change = V2+), work pages, start + end date, deadline, status, month, FY; totals: new tasks + pages, changes + pages, work pages, projects, artists; filters on every column.
+- ⏳ **PENDING: the Excel layout.** The user first checks with the managers which columns / sheets they need. Today the grid's generic export (the visible columns) works.
 User: "mera main data ... mujhe task ka information chahiye hoga and changes ka: new kitne task huve jiske kitna task count aaya (no of work request bolte), and same changes ke liye kitna changes count; artist ke liye no of work pages; important: no of work pages, start date and end date".
 - One report (screen + Excel export) with one row per **task** and one row per **change**:
   - project (WR no., title, brand, requester division), task no., task type, division, artist, kind (New task / Change),

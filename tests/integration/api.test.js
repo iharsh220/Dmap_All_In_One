@@ -3096,6 +3096,27 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           { proj: pr.length, done: doneRows.map((r) => [r.project_request_status, r.project_end_date]).slice(0, 5), cw, tk: tk.filter((r) => r.task_end_date).length, ch: ch.filter((r) => r.issue_end_date).length });
       }
 
+      // item 89 (user 2026-12-14): main report, one row per round: New task / Change, work pages, start + end dates
+      {
+        const mr = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: T.admin });
+        const rows = (mr.body && mr.body.data) || [];
+        const sm = (mr.body && mr.body.summary) || {};
+        const tk = (await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin })).body.data || [];
+        const nt = rows.filter((r) => r.kind === 'New task'); const chg = rows.filter((r) => r.kind === 'Change');
+        ok('item 89: admin main report: a New task row per task + Change rows, work pages, start/end dates, totals',
+          mr.status === 200 && nt.length === tk.length && chg.length > 0 && rows.every((r) => Number.isFinite(r.work_pages))
+          && rows.some((r) => r.start_date && r.end_date) && sm.new_tasks === nt.length && sm.changes === chg.length
+          && sm.work_pages === sm.new_task_pages + sm.change_pages && chg.every((r) => /^V[2-9]/.test(r.version)),
+          { status: mr.status, nt: nt.length, tk: tk.length, chg: chg.length, sm });
+        const mine = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: (await login('mgr2')).body.token });
+        ok('item 89: manager sees only their team\'s rows (a part of the admin list)', mine.status === 200 && mine.body.data.length > 0
+          && mine.body.data.length <= rows.length, { status: mine.status, n: mine.body && mine.body.data && mine.body.data.length, all: rows.length });
+        const no = await call('GET', D + 'main-report/data?page=1&limit=5', { token: T.art });
+        ok('item 89: artist cannot open the main report (403)', no.status === 403, no.status);
+        const f = await call('GET', D + 'main-report/data?page=1&limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ kind: ['Change'] })), { token: T.admin });
+        ok('item 89: filter Type = Change', f.status === 200 && f.body.data.length === chg.length && f.body.data.every((r) => r.kind === 'Change'), f.body && f.body.recordsFiltered);
+      }
+
       // leaves: own leave through the legacy page (leave.service rules + LEAVE.* events)
       d = await call('POST', D + 'leaves', { token: T.art, body: { from_date: '2027-03-03', to_date: '2027-03-03', leave_day_type: 'Half day', leave_type: 'Planned', status: 'Inform', leave_reason: 'Personal', remark: 'dash' } });
       const leaveId = d.body && d.body.data && d.body.data.id;

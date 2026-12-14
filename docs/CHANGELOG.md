@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.59.0 (2026-12-14): Main report: tasks + changes, work pages, start + end dates (item 89)
+- User: "mera main data ... task ka information and changes ka ... no of work pages, start date and end date".
+- Dashboard > Work > **Main report**: one row per round of work: **New task** (new work, V1) or **Change** (modification, V2, V3 ...).
+- Columns: Type, Task no., Task, Change no., Version, Project no., Project, Brand, Client, Client division, Task type, Division, Artist, **No. of work pages**, **Start date**, **End date**, Deadline, Status, Month, Financial year.
+- Work pages = the count the artist types on submit for that round (3 HTML files = 3, 5 changes = 5); older / migrated rows use the legacy task count.
+- Totals on top: work pages, new tasks (+ their pages), changes (+ their pages), projects, artists. Filters on every column; the cards filter New task / Change.
+- Who sees it: Super Admin everything; a manager / lead their projects and their team's tasks; others 403.
+- The special Excel layout is pending (the user asks the managers first); the grid export of the visible columns works.
+- No DB patch. Tests: 4 new (API 944/944, DB 52/52). Chrome 1366 + 390: admin + manager see the page and totals, the artist is sent back to Overview, no errors.
+
 ## 0.58.0 (2026-12-14): Mails at every step (item 94)
 - User: "mujhe mail important hai ... pmt ko, manager ko and artist ko sab ko samjna padega".
 - Checked on live (2026-12-11 query): the steps already make the mails; most were SKIPPED because mail was OFF at that time (MAIL_DELIVERY_ENABLED), and some PMT mails by the item 62 rule.

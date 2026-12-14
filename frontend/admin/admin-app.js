@@ -221,6 +221,8 @@
             { page: 'projectsdetails', label: 'Projects', icon: 'folder2-open' },
             { page: 'taskdetails', label: 'Tasks', icon: 'check2-square' },
             { page: 'issuedetails', label: 'Changes', icon: 'arrow-repeat' },
+            // item 89: tasks + changes with work pages, start / end dates (Super Admin all, managers their team)
+            { page: 'main-report', label: 'Main report', icon: 'clipboard-data', editorsOnly: true },
             { page: 'workrequesttasks', label: 'Raw data', icon: 'table', adminOnly: true }
         ] },
         // Weekly report (one page, its tabs as nav items): Super Admin and the Digilabs department's
