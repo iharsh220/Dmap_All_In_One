@@ -13,4 +13,5 @@ module.exports = {
   manage: require('./manage.service'),
   mainReport: require('./mainReport.service'), // item 89
   costReport: require('./costReport.service'), // item 79
+  firstTimeRight: require('./firstTimeRight.service'), // item 81
 };

@@ -223,6 +223,7 @@
             { page: 'issuedetails', label: 'Changes', icon: 'arrow-repeat' },
             // item 89: tasks + changes with work pages, start / end dates (Super Admin all, managers their team)
             { page: 'main-report', label: 'Main report', icon: 'clipboard-data', editorsOnly: true },
+            { page: 'first-time-right', label: 'First time right', icon: 'bullseye', editorsOnly: true }, // item 81
             // item 90: every project's client feedback (Super Admin all, managers / leads their projects + team)
             { page: 'feedback', label: 'Client feedback', icon: 'chat-square-heart', editorsOnly: true },
             { page: 'workrequesttasks', label: 'Raw data', icon: 'table', adminOnly: true }

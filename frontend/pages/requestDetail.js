@@ -32,6 +32,9 @@ export default async function requestDetail({ el, params, title }) {
       h('div.row', statusBadge('work_request', wr.status), prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     h('div.row', { style: { gap: '8px' } },
       wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.public_id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Edit & send again' : 'Edit') : null,
+      // item 86: copy this project into a new request (same brand, type, brief)
+      can('work_request.create') && !['DRAFT'].includes(wr.status)
+        ? h('a.btn.btn-sm.btn-secondary.repeat-btn', { href: href(`/work-requests/new?repeat=${wr.public_id}`), title: 'New request with the same details' }, icon('copy'), 'Repeat') : null,
       pinButton('work-requests', wr, null))));
 
   if (wr.deferral) {

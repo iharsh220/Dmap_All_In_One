@@ -50,6 +50,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - One mail per user with today's work: due today, waiting for review, overdue. Fits with item 75 (weekly overdue mail).
 
 ## 81. Rework / first-time-right report
+**State: ✅ DONE v0.63.0 (2026-12-14):** Dashboard > Work > First time right (one row per manager-approved round; by artist + by team; post-completion changes not counted).
 - Per artist and team: approved first time vs rounds needed (from review decisions).
 
 ## 82. Step SLA alerts
@@ -65,6 +66,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Simple steps Request -> Accepted -> In work -> Review -> Delivered, with the expected date.
 
 ## 86. Repeat request
+**State: ✅ DONE v0.63.0 (2026-12-14):** "Repeat" on the project page -> new-request form filled from the old project (files not copied; logged repeat_of).
 - Copy an old project into a new request (same brand, same type).
 
 ## 87. Brand asset library

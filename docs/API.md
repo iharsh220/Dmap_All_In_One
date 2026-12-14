@@ -97,6 +97,12 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | GET | /changes/:id | `:id` = change public_id or number. Same access as the task. Returns `change` (+ `number`, `version` "v2", `path` = `/tasks/<task uuid>/v<n>/changes/<uuid>`), `revision`, this round's `submissions`, `decisions`, `assignments`, `history`, `chain` (Task, Change 1, Change 2 … with `selected` / `current`), `is_current`, `artist`, `task`. PMT: no artist names. |
 | GET / POST | /changes/:id/comments | The change's own comment thread (the task thread = round 1). |
 
+## First time right + Repeat (items 81, 86, v0.63.0)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /datatable/admin/first-time-right/data | Grid protocol. One row per manager-approved round; summary: rounds, ftr, ftr_pct, rework_rounds, pmt_rounds, by_artist, by_division. Admin / manager / lead (scoped); others 403. |
+| POST | /work-requests | Optional `repeatOf` (old project public_id or id): logged as `repeat_of` in the create audit row; 404 if the user cannot see it. |
+
 ## List order, pins, "waiting for me" (D-031, D-032)
 Both lists answer `{ items, total, limit, offset }`. Each row has `pinned`, `my_turn`, `status_label`, `waiting_on`.
 Default order: **my pins → waiting for me → open → latest activity** (`updated_at`). `sort=newest` = plain newest first.

@@ -1029,3 +1029,8 @@ a.chain-step:hover { border-color: var(--change); }
   .chg-row .chg-v, .chg-row .chg-meta { display: none; }
   .chg-row svg { display: none; }
 }
+
+/* item 86: the new-request form when an old project is repeated */
+.repeat-box { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #c7d2fe; border-left: 4px solid var(--primary, #5b2be0);
+  border-radius: 10px; background: #f5f3ff; }
+.repeat-box .small { color: var(--muted); margin-top: 2px; }

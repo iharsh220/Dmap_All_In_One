@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.63.0 (2026-12-14): First time right report + Repeat a project (items 81, 86)
+- **Item 81, First time right** (Dashboard > Work, Super Admin + managers / Creative Leads; a manager sees their team only):
+  - one row per round of work (new task = V1, each change = V2, V3 …) that the manager approved;
+  - columns: versions sent, manager rework (times sent back), PMT changes (asked at review), PMT result, first time right Yes / No, result;
+  - first time right = no manager rework and no PMT changes at review. Changes asked after the PMT approved are new needs and are not counted;
+  - cards: first time right %, rounds with manager rework, rounds with PMT changes, not first time;
+  - below the table: "By artist" and "By team" with rounds, first time, %, rework, PMT changes, average versions. All filters, search and export work.
+- **Item 86, Repeat:** a "Repeat" button on the project page (for PMT users). It opens the new-request form filled with the old project's name, description, brand, type of work, project type, team, where published and audience. The PMT picks how planned it is and the date and changes anything new. Files are not copied. The new request is logged with "repeat of WR-…".
+- API: `GET /datatable/admin/first-time-right/data`; `POST /work-requests` takes `repeatOf` (the old project's id; it must be visible to the user, else 404).
+- No DB patch. Tests: API 988/988 (7 new), DB 52/52.
+
 ## 0.62.0 (2026-12-14): Every change has its own page (item 96)
 - User: "jo change par click kiya vo change open hona chahiye, uska details, uske aaghe kitne changes aaye ... kitna tree hai"; URL "task/uuid/{change ka version}/changes/uuid"; "comment me har ek ka individual rahega".
 - New change page at `/tasks/<task uuid>/v<round>/changes/<change uuid>`:

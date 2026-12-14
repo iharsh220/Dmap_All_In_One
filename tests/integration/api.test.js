@@ -3257,7 +3257,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && rows.some((r) => r.start_date && r.end_date) && sm.new_tasks === nt.length && sm.changes === chg.length
           && sm.work_pages === sm.new_task_pages + sm.change_pages && chg.every((r) => /^V[2-9]/.test(r.version)),
           { status: mr.status, nt: nt.length, tk: tk.length, chg: chg.length, sm });
-        const mine = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: (await login('mgr2')).body.token });
+        const M2 = (await login('mgr2')).body.token;
+        const mine = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: M2 });
         ok('item 89: manager sees only their team\'s rows (a part of the admin list)', mine.status === 200 && mine.body.data.length > 0
           && mine.body.data.length <= rows.length, { status: mine.status, n: mine.body && mine.body.data && mine.body.data.length, all: rows.length });
         const no = await call('GET', D + 'main-report/data?page=1&limit=5', { token: T.art });
@@ -3271,9 +3272,46 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 79: project cost: one row per project, total = sum of the task costs, split by division / brand / month',
           cr.status === 200 && cr.body.data.length === new Set(tkc.map((t) => t.work_request_id)).size && Math.abs(cs.total_cost - sumT) < 0.05
           && Array.isArray(cs.by_division) && Array.isArray(cs.by_brand) && Array.isArray(cs.by_month), { status: cr.status, n: cr.body && cr.body.data && cr.body.data.length, total: cs.total_cost, sumT });
-        const crm = await call('GET', D + 'cost-report/data?page=1&limit=5', { token: (await login('mgr2')).body.token });
+        const crm = await call('GET', D + 'cost-report/data?page=1&limit=5', { token: M2 });
         ok('item 79: project cost is for the Super Admin only (manager 403)', crm.status === 403, crm.status);
         ok('item 89: filter Type = Change', f.status === 200 && f.body.data.length === chg.length && f.body.data.every((r) => r.kind === 'Change'), f.body && f.body.recordsFiltered);
+        // item 81: first time right: one row per round the manager approved; no manager rework + no PMT changes = first time right
+        const fr = await call('GET', D + 'first-time-right/data?page=1&limit=-1', { token: T.admin });
+        const frows = (fr.body && fr.body.data) || []; const fs = (fr.body && fr.body.summary) || {};
+        const [rv] = await q("SELECT COUNT(DISTINCT d.revision_id) AS n FROM review_decisions d JOIN tasks t ON t.id = d.task_id AND t.deleted_at IS NULL WHERE d.stage = 'manager' AND d.decision = 'approved'");
+        const [rw] = await q(`SELECT COUNT(*) AS n FROM (SELECT d.revision_id FROM review_decisions d JOIN tasks t ON t.id = d.task_id AND t.deleted_at IS NULL GROUP BY d.revision_id
+                               HAVING SUM(d.stage = 'manager' AND d.decision = 'approved') > 0 AND SUM(d.stage = 'manager' AND d.decision = 'rejected') > 0) x`);
+        ok('item 81: admin: one row per manager-approved round; rework rounds match the DB; first time right = no rework and no PMT changes',
+          fr.status === 200 && frows.length === Number(rv.n) && fs.rework_rounds === Number(rw.n) && fs.rework_rounds > 0
+          && frows.every((r) => (r.first_time_right === 'Yes') === (r.manager_reworks === 0 && r.pmt_changes === 0))
+          && fs.ftr === frows.filter((r) => r.first_time_right === 'Yes').length && fs.ftr_pct === Math.round((fs.ftr / frows.length) * 1000) / 10,
+          { status: fr.status, rows: frows.length, rv, rw, fs: { ...fs, by_artist: undefined, by_division: undefined } });
+        ok('item 81: by artist + by team add up to all rounds', fs.by_artist.reduce((a, x) => a + x.rounds, 0) === frows.length
+          && fs.by_division.reduce((a, x) => a + x.rounds, 0) === frows.length && fs.by_artist.every((x) => x.ftr_pct >= 0 && x.ftr_pct <= 100), fs.by_artist);
+        const frm = await call('GET', D + 'first-time-right/data?page=1&limit=-1', { token: M2 });
+        ok('item 81: a manager sees only their team (a part of the admin rows)', frm.status === 200 && frm.body.data.length <= frows.length, { s: frm.status, n: frm.body && frm.body.data && frm.body.data.length });
+        const fra = await call('GET', D + 'first-time-right/data?page=1&limit=5', { token: T.art });
+        ok('item 81: an artist cannot open it (403)', fra.status === 403, fra.status);
+        const fry = await call('GET', D + 'first-time-right/data?page=1&limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ first_time_right: ['No'] })), { token: T.admin });
+        ok('item 81: filter "First time right = No"', fry.status === 200 && fry.body.data.length === frows.length - fs.ftr && fry.body.data.every((r) => r.first_time_right === 'No'), fry.body && fry.body.recordsFiltered);
+      }
+
+      // item 86: "Repeat" copies an old project into a new request (same brand / type / brief), logged with the old number
+      {
+        const [old] = await q("SELECT id, public_id, request_no FROM work_requests WHERE requester_user_id = ? AND deleted_at IS NULL ORDER BY id LIMIT 1", [U.pmt]);
+        const src = (await call('GET', `/work-requests/${old.public_id}`, { token: T.pmt })).body;
+        const due = (await call('GET', '/reference/lead-times', { token: T.pmt })).body.items.find((x) => x.priority === 'low').earliest;
+        const rb = { title: src.title, description: src.description, brand: src.brand, requestTypeId: src.request_type_id, projectTypeId: src.project_type_id || undefined,
+          requesterDivisionId: src.requester_division_id, handlingDivisionId: src.handling_division_id, priority: 'low', dueDate: due, brief: src.brief || undefined, repeatOf: old.public_id };
+        let rr = await call('POST', '/work-requests', { token: T.pmt, body: rb });
+        const nw = rr.body || {};
+        const [al] = rr.status === 201 ? await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.repeat_of')) AS ro FROM audit_logs WHERE entity_type = 'work_request' AND entity_id = ? ORDER BY id LIMIT 1", [nw.id]) : [{}];
+        const nd = rr.status === 201 ? (await call('GET', `/work-requests/${nw.publicId}`, { token: T.pmt })).body : {};
+        ok('item 86: repeat -> a new request (new number) with the same brand, type, brief; logged "repeat of" the old number',
+          rr.status === 201 && nw.requestNo !== old.request_no && nw.repeatOf === old.request_no && al && al.ro === old.request_no
+          && nd.brand === src.brand && nd.request_type_id === src.request_type_id && nd.status === 'REQUESTED', { s: rr.status, b: rr.body, al });
+        rr = await call('POST', '/work-requests', { token: T.pmt, body: { ...rb, repeatOf: '00000000-0000-0000-0000-000000000000' } });
+        ok('item 86: repeat of a project that does not exist -> 404, nothing made', rr.status === 404, rr.status);
       }
 
       // leaves: own leave through the legacy page (leave.service rules + LEAVE.* events)

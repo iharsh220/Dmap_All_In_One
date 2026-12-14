@@ -84,6 +84,8 @@ function validateCreate(b, hol = null) {
 
 async function create(user, b) {
   validateCreate(b, await require('./holiday.service').set(user.tenantId)); // item 88: holidays skipped
+  // item 86: "Repeat" copies an old project into a new request; the old one must be visible to this user (get checks it)
+  const repeatOf = b.repeatOf ? await get(user, String(b.repeatOf)) : null;
   return tx(async (t) => {
     const rt = await one("SELECT id FROM request_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.requestTypeId, user.tenantId], t);
     if (!rt) throw E.badRequest('Unknown or inactive request type');
@@ -114,10 +116,11 @@ async function create(user, b) {
     const wr = { ...row, id };
     await wf.record(t, { user, tr, grant, entityType: 'work_request', entityId: id, entityPublicId: row.public_id,
       entityLabel: label(wr), from: null, version: 1, workRequest: wr, divisionId: handling,
-      after: { request_no: requestNo, title: row.title, request_type_id: row.request_type_id, handling_division_id: handling } });
+      after: { request_no: requestNo, title: row.title, request_type_id: row.request_type_id, handling_division_id: handling,
+        ...(repeatOf ? { repeat_of: repeatOf.request_no, repeat_of_id: repeatOf.id } : {}) } });
     // legacy "Project Request Submitted!" screen: which team got it, its manager(s), how busy it is
     const team = await teamInfo(t, user.tenantId, handling);
-    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, team };
+    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, team, repeatOf: repeatOf ? repeatOf.request_no : null };
   });
 }
 

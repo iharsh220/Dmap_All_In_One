@@ -7,7 +7,7 @@
 // (checkboxes) -> files (max 10) -> how planned (4 options) -> needed by (auto from how planned) -> Submit (confirm) / Cancel (confirm).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, put, del } from '../assets/js/core/api.js';
-import { go, href, showPublicId } from '../assets/js/core/router.js';
+import { go, href, showPublicId, query } from '../assets/js/core/router.js';
 import { session, can } from '../assets/js/core/session.js';
 import { busy, toast, toastError, field, errorBox, empty, confirmBox, modal, fmtDate } from '../assets/js/core/ui.js';
 import { fileDrop, uploadFiles } from '../components/files.js';
@@ -28,6 +28,8 @@ export default async function requestNew({ el, params = {}, title }) {
   if (!can('work_request.create')) { el.append(empty({ icon: 'lock', title: 'Not allowed', text: 'Only marketing / PMT users can raise requests.' })); return; }
 
   let types; let divisions; let projectTypes; let options; let leads; let wr = null; let oldFiles = [];
+  let src = null; // item 86: "Repeat" an old project (/work-requests/new?repeat=<uuid>)
+  const repeatId = !editing ? query().get('repeat') : null;
   try {
     [types, divisions, projectTypes, options, leads] = await Promise.all([get('/reference/request-types'), get('/reference/divisions'),
       get('/reference/project-types'), get('/reference/brief-options'), get('/reference/lead-times')]);
@@ -37,6 +39,7 @@ export default async function requestNew({ el, params = {}, title }) {
       if (!wr.can_edit) { el.append(empty({ icon: 'lock', title: 'Cannot edit', text: 'Only the person who raised it can edit, and only before a manager accepts it.' })); return; }
       oldFiles = (await get(`/work-requests/${wr.id}/attachments`)).items || [];
     }
+    if (repeatId) src = await get(`/work-requests/${encodeURIComponent(repeatId)}`);
   } catch (e) { el.append(errorBox(e, () => location.reload())); return; }
 
   const divName = Object.fromEntries(divisions.items.map((d) => [d.id, d.name]));
@@ -47,13 +50,14 @@ export default async function requestNew({ el, params = {}, title }) {
   const tenantWide = mine.some((r) => r.scope_type === 'tenant' || r.scope_type === 'platform');
   const myDivs = tenantWide ? divisions.items.map((d) => d.id) : [...new Set(mine.filter((r) => r.scope_type === 'division').map((r) => Number(r.scope_id)))];
 
-  const brief = (wr && wr.brief) || {};
+  const pre = wr || src; // what fills the form: the request being edited, or the old project being repeated
+  const brief = (pre && pre.brief) || {};
   const st = { files: [], keep: new Set(oldFiles.map((f) => f.public_id)) };
 
   // ---- fields (legacy labels) ------------------------------------------------
-  const name = h('input.input', { id: 'title', maxlength: '255', placeholder: 'E.g., Q4 Campaign Creatives, Product Launch…', value: wr ? wr.title : '' });
+  const name = h('input.input', { id: 'title', maxlength: '255', placeholder: 'E.g., Q4 Campaign Creatives, Product Launch…', value: pre ? pre.title : '' });
   const desc = h('textarea.textarea', { id: 'desc', rows: '4', placeholder: 'Describe the project requirements, objectives and details that can help the team understand your needs better.' });
-  desc.value = wr ? wr.description || '' : '';
+  desc.value = pre ? pre.description || '' : '';
   const wc = h('div.wordcount');
   const paintWords = () => {
     const n = words(desc.value);
@@ -64,7 +68,7 @@ export default async function requestNew({ el, params = {}, title }) {
   };
   desc.addEventListener('input', () => { paintWords(); check(); });
   paintWords();
-  const brand = h('input.input', { id: 'brand', maxlength: String(MAX_BRAND), placeholder: 'Enter your brand name', value: wr ? wr.brand || '' : '' });
+  const brand = h('input.input', { id: 'brand', maxlength: String(MAX_BRAND), placeholder: 'Enter your brand name', value: pre ? pre.brand || '' : '' });
 
   const workSel = h('select.select', { id: 'worktype' }, h('option', { value: '' }, 'Select request type'),
     usable.map((t) => h('option', { value: String(t.id) }, t.name)));
@@ -88,7 +92,10 @@ export default async function requestNew({ el, params = {}, title }) {
   }
   workSel.addEventListener('change', () => { fillProjects(); check(); });
   projSel.addEventListener('change', () => { const p = pt[projSel.value]; projHint.textContent = p && p.description ? p.description : ''; check(); });
-  if (wr) { workSel.value = String(wr.request_type_id); fillProjects(wr.project_type_id); } else fillProjects();
+  if (pre && usable.some((x) => Number(x.id) === Number(pre.request_type_id))) {
+    workSel.value = String(pre.request_type_id); fillProjects(pre.project_type_id);
+    if (src && src.handling_division_id && [...teamSel.options].some((o) => Number(o.value) === Number(src.handling_division_id))) teamSel.value = String(src.handling_division_id);
+  } else fillProjects();
 
   const checks = (group, chosen = []) => {
     const box = h('div.check-grid', { role: 'group' });
@@ -156,6 +163,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   const rdSel = h('select.select', { id: 'rd' }, myDivs.map((id) => h('option', { value: String(id) }, divName[id] || `#${id}`)));
   const rdField = field('Your division', rdSel); if (myDivs.length < 2 || editing) rdField.classList.add('hidden');
+  if (src && myDivs.includes(Number(src.requester_division_id))) rdSel.value = String(src.requester_division_id);
 
   const msg = h('div.error-box.hidden', { role: 'alert' });
   const submit = h('button.btn.btn-primary.btn-lg', { type: 'submit', disabled: true }, icon('send'), editing && wr.status === 'DEFERRED' ? 'Save & send again' : editing ? 'Save changes' : 'Submit');
@@ -225,7 +233,7 @@ export default async function requestNew({ el, params = {}, title }) {
     try {
       if (!editing) {
         const res = await post('/work-requests', { ...body, projectTypeId: body.projectTypeId || undefined, requesterDivisionId: Number(rdSel.value),
-          handlingDivisionId: Number(teamSel.value) || undefined });
+          handlingDivisionId: Number(teamSel.value) || undefined, repeatOf: src ? src.public_id : undefined });
         if (st.files.length) await uploadFiles(`/work-requests/${res.id}/attachments`, st.files, { purpose: 'request_brief' });
         clear(el).append(submitted(res));
         title('Request submitted');
@@ -246,8 +254,10 @@ export default async function requestNew({ el, params = {}, title }) {
   });
 
   check();
-  el.append(h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : 'New Work Request'),
+  el.append(h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : src ? 'Repeat a project' : 'New Work Request'),
     h('p', editing ? 'Change what is needed. The creative manager sees the new details.' : 'Fill in the details. The creative team gets it right away.'))),
+  src ? h('div.repeat-box', { style: { maxWidth: '860px' } }, icon('copy'), h('div', h('b', `Copied from ${src.request_no} · ${src.title}`),
+    h('div.small', 'Name, description, brand, type of work, where published and audience are filled in. Choose how planned it is and the date; change anything that is new. Files are not copied: add them again if needed.'))) : null,
   h('div', { style: { maxWidth: '860px' } }, form));
   setTimeout(() => name.focus(), 50);
 }
