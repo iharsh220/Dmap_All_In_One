@@ -461,3 +461,30 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 /* assign to anyone of the team (2026-12-11) */
 .ptag.t-me { background: var(--primary-bg-2); color: var(--primary-dark); }
 .ptag.t-role { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border, #e3e6ee); }
+
+/* item 90: feedback given (read-only) */
+.fbv { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border, #e5e7eb); }
+.fbv:last-child { border-bottom: 0; padding-bottom: 0; }
+.fbv-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fbv-label { min-width: 140px; color: var(--muted, #64748b); font-size: 13px; }
+.fbv-stars span { color: #cbd5e1; font-size: 16px; }
+.fbv-stars span.on { color: #f59e0b; }
+.fbv-note { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--border, #e5e7eb); background: var(--surface-2, #f8fafc); border-radius: 0 8px 8px 0; white-space: pre-wrap; }
+.fbv-proj { text-decoration: none; }
+.fb-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.fb-sum > div { border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--surface, #fff); }
+.fb-sum b { display: block; font-size: 20px; }
+
+/* item 93: long step lists scroll inside their box (newest on top) */
+.tl-count { margin: 0 0 6px; }
+.tl-scroll { max-height: 480px; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px;
+  border-bottom: 1px solid var(--border, #e5e7eb); scrollbar-width: thin; }
+.tl-scroll:focus-visible { outline: 2px solid var(--brand, #5b2be0); outline-offset: 2px; }
+@media (max-width: 600px) { .tl-scroll { max-height: 60vh; } }
+
+/* item 73: linked work */
+.wf-list { display: flex; flex-direction: column; gap: 6px; }
+.wf-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; cursor: pointer; flex-wrap: wrap; }
+.wf-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wf-item a { text-decoration: none; }
+.wf-wait { margin-bottom: 12px; }

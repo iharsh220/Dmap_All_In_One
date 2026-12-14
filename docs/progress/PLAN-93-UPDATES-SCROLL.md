@@ -1,6 +1,6 @@
 # PLAN-93: Updates list scrolls after a limit
 
-Status: LISTED 2026-12-11, **start Monday 2026-12-14**. Not started.
+Status: ✅ DONE v0.60.0 (2026-12-14). 10 rows, then the box scrolls (480px desktop, 60vh phone); also the task / project Timelines.
 
 ## What the user asked
 On the project page, tab "Updates" (every step, newest first) shows every row, e.g.:

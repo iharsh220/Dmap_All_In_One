@@ -2,7 +2,7 @@
 
 Asked by the user on 2026-12-11 (in Hinglish): "linked project bhi ho sakta hai ... video frammer aaya to phele graphic team se frame milegi and video team se video milega, fir web team ke pass aayega vo 2no ko use karke video frammer banayega ... jab tak ye 2no ka kaam nai hota aaghe ka nai kar sakte ... jaise hi task aprove hoga dusre ko mail jayega and dmap par aayega ke linked project aproved ho gaya hai ab you can start working on it".
 
-**State: ⏳ TO DO, not started. Plan: Monday 2026-12-14** (user: "monday karenge ye sab bhi"). Build only when the user says so.
+**State: ✅ DONE v0.60.0 (2026-12-14).** Defaults used (user: "baki jo list diye complete karo"): links set by the manager (Add task / task page), done = manager approval (or cancelled), assign + accept allowed but not Start, the team (manager + artist) is told when the last link is approved, no automatic file sharing (later if wanted).
 
 ## Example (the user's)
 A "Video framer" project:

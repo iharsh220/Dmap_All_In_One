@@ -1,6 +1,6 @@
 # Items 75 + 76 (user 2026-12-11)
 
-**State: ⏳ TO DO, not started. Plan: Monday 2026-12-14** (user: "monday karenge"). Build only when the user says so.
+**State: ✅ BOTH DONE v0.60.0 (2026-12-14).** 75: weekly mail Monday 10:00 IST INSTEAD of the daily overdue alert for the artist (managers keep daily; setting notify.artist_overdue_daily brings back the daily one), only work the artist still has to do, one mail per artist. 76: ticked boxes with a number only (plain number fields unchanged).
 
 ---
 

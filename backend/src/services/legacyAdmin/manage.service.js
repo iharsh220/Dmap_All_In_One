@@ -20,13 +20,24 @@ async function adminOnly(user) {
 }
 
 // ---------------- Feedback ----------------
+// item 90 (user 2026-12-11: "sare project ka feedback important hai"): every project's feedback in one list.
+// Super Admin: all; Creative Manager / Lead: the feedback on their projects and their team's tasks (Dashboard scope).
 async function feedback(user, q) {
-  await adminOnly(user);
+  const jr = await jobRoleId(user);
+  if (![1, 2, 3].includes(jr)) throw E.forbidden('Only managers and the admin can open the feedback list', { code: 'SECURITY.SCOPE_VIOLATION', area: 'legacy_admin.feedback' });
+  let scope = '';
+  if (jr !== 1) {
+    const ov = require('./overview.service');
+    const sc = ov.scopeSql(await ov.resolveScope(user, {}));
+    if (sc) scope = ` AND ${sc.feedback}`;
+  }
   const rows = await select(`SELECT f.*, t.title AS task_name, tt.name AS task_type, u.name AS user_name,
+      w.request_no AS project_no, w.title AS project_name, w.brand, hd.name AS division,
       (SELECT GROUP_CONCAT(d.name ORDER BY d.name SEPARATOR ', ') FROM division_members dm JOIN divisions d ON d.id = dm.division_id
         WHERE dm.user_id = f.user_id AND dm.valid_to IS NULL) AS user_division
     FROM task_feedback f JOIN tasks t ON t.id = f.task_id LEFT JOIN task_types tt ON tt.id = t.task_type_id JOIN users u ON u.id = f.user_id
-    WHERE f.tenant_id = ? AND f.deleted_at IS NULL`, [user.tenantId]);
+    LEFT JOIN work_requests w ON w.id = f.work_request_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
+    WHERE f.tenant_id = ? AND f.deleted_at IS NULL${scope}`, [user.tenantId]);
   const data = rows.map((f) => ({
     id: f.id, question: f.question, task_id: f.task_id, work_request_id: f.work_request_id, user_id: f.user_id,
     task: { id: f.task_id, task_name: f.task_name, TaskType: { task_type: f.task_type } },
@@ -36,12 +47,15 @@ async function feedback(user, q) {
     rating_timeliness: f.rating_timeliness, rating_timeliness_comment: f.rating_timeliness_comment, timeliness_comment: f.rating_timeliness_comment,
     rating_communication: f.rating_communication, rating_communication_comment: f.rating_communication_comment, communication_comment: f.rating_communication_comment,
     recommendation_score: f.recommendation_score, comments: f.comments, created_at: Mdl.ist(Mdl.ms(f.created_at)),
+    project_no: f.project_no || null, project_name: f.project_name || null, brand: f.brand || null, division: f.division || null,
+    month: (() => { const d = Mdl.ist(Mdl.ms(f.created_at)); return d ? `${Mdl.monthOf(d.slice(0, 10))} ${d.slice(0, 4)}` : null; })(),
   }));
   const avg = (r, k) => (r.length ? Math.round((G.sum(r, (x) => x[k]) / r.length) * 10) / 10 : null);
   const out = G.run(data, q, {
     keys: ['id', 'question', 'task_id', 'task_name', 'task_type', 'user_name', 'user_division', 'rating_functionality', 'functionality_comment',
-      'rating_timeliness', 'timeliness_comment', 'rating_communication', 'communication_comment', 'recommendation_score', 'comments', 'created_at'],
-    defaultSort: ['created_at', 'DESC'], searchKeys: ['question', 'task_name', 'user_name', 'user_division', 'comments', 'functionality_comment', 'timeliness_comment', 'communication_comment'],
+      'rating_timeliness', 'timeliness_comment', 'rating_communication', 'communication_comment', 'recommendation_score', 'comments', 'created_at',
+      'project_no', 'project_name', 'brand', 'division', 'month'],
+    defaultSort: ['created_at', 'DESC'], searchKeys: ['question', 'task_name', 'user_name', 'user_division', 'comments', 'functionality_comment', 'timeliness_comment', 'communication_comment', 'project_no', 'project_name', 'brand', 'division'],
     summary: (r) => {
       const promoters = r.filter((x) => x.recommendation_score >= 9).length; const detractors = r.filter((x) => x.recommendation_score <= 6).length;
       return { total: r.length, promoters, detractors, passives: r.length - promoters - detractors, nps: r.length ? Math.round(((promoters - detractors) / r.length) * 100) : 0,

@@ -416,7 +416,10 @@ async function get(user, id) {
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity, au.name AS assignee_name,
                    IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
-                   (t.handling_division_id <> ?) AS delegated
+                   (t.handling_division_id <> ?) AS delegated,
+                   (SELECT COUNT(*) FROM task_dependencies dd WHERE dd.task_id = t.id) AS links_total, -- item 73: linked work
+                   (SELECT COUNT(*) FROM task_dependencies dd JOIN tasks lx ON lx.id = dd.depends_on_task_id
+                     WHERE dd.task_id = t.id AND NOT ${require('./links.service').DONE_SQL('lx')}) AS links_open
               FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
               LEFT JOIN users au ON au.id = ta.assignee_user_id
               LEFT JOIN divisions td ON td.id = t.handling_division_id LEFT JOIN users tm ON tm.id = t.responsible_manager_id
@@ -456,14 +459,15 @@ async function get(user, id) {
     WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
   for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
-  for (const x of tasks) x.delegated = Boolean(Number(x.delegated));
+  for (const x of tasks) { x.delegated = Boolean(Number(x.delegated)); x.links_total = Number(x.links_total); x.links_open = Number(x.links_open); }
   const mine = await mayEdit(user, wr);
   // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
   const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
   // item 63: completed project, my feedback still missing -> the page asks for it (compulsory)
   const feedbackNeeded = wr.status === 'COMPLETED' ? await require('./feedback.service').needed(user, wr) : false;
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
-  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry,
+  const feedback = await require('./feedback.service').forProject(wr, g.role_code); // item 90: read-only, not for artists
+  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
     can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, tasks, changes, managers, history };
 }
 

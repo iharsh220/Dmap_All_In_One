@@ -85,6 +85,11 @@ async function saveMetrics(t, task, subId, body) {
   const allowed = require('../utils/submitForm').codesOf(form);
   const bad = Object.keys(m).filter((k) => !allowed.has(k));
   if (bad.length) throw E.badRequest(`Not asked for this team: ${bad.join(', ')}`);
+  // item 76 (user 2026-12-11): a ticked box with a count needs its number, more than 0 ("0 nai aayega")
+  const yes = (v) => v === true || v === 1 || v === '1' || v === 'true';
+  const missing = form.checks.filter((c) => c.code && c.count && yes(m[c.code]) && !(Number(m[c.count.code]) > 0))
+    .map((c) => `${c.count.label} is needed (more than 0) when "${c.label}" is ticked`);
+  if (missing.length) throw E.badRequest('Fill the number for every ticked box', missing);
   const defs = await select(`SELECT id, code, value_type FROM metric_definitions WHERE tenant_id = ? AND status = 'active'
                                AND code IN (${Object.keys(m).map(() => '?').join(',')})`, [task.tenant_id, ...Object.keys(m)], t);
   for (const d of defs) {
@@ -297,6 +302,8 @@ async function createOne(user, wrId, b, others) {
     await exec('UPDATE tasks SET current_revision_id = ? WHERE id = ?', [revId, id], t);
     task.current_revision_id = revId;
     if (b.assigneeUserId) await newAssignment(t, task, revId, Number(b.assigneeUserId), user.id);
+    // item 73: "waits for" other tasks of the project (linked work)
+    if (Array.isArray(b.waitsFor) && b.waitsFor.length) await require('./links.service').save(t, { user, task, ids: b.waitsFor });
     // the creating manager is a manager of the request
     await exec(`INSERT IGNORE INTO work_request_managers (tenant_id, work_request_id, manager_user_id, division_id, assigned_by)
                 VALUES (?, ?, ?, ?, ?)`, [wr.tenant_id, wr.id, user.id, wr.handling_division_id, user.id], t);
@@ -479,7 +486,7 @@ async function transition(user, id, code, body = {}) {
           [String(reason).slice(0, 500), assignment.id], t);
         return {};
       },
-      start: async () => roundStarted(t, task),
+      start: async () => { await require('./links.service').assertFree(t, task); return roundStarted(t, task); }, // item 73
       submit: async () => {
         const [{ n }] = await select('SELECT COALESCE(MAX(submission_no), 0) + 1 AS n FROM submissions WHERE revision_id = ?', [task.current_revision_id], t);
         const subId = await insert('submissions', { tenant_id: task.tenant_id, public_id: crypto.randomUUID(), task_id: task.id,
@@ -582,12 +589,19 @@ async function transition(user, id, code, body = {}) {
     };
     if (!handlers[code]) throw E.unprocessable(`Unknown action "${code}"`, 'INVALID_TRANSITION');
 
+    // item 73: was this task already "done" for the tasks that wait for it? (approval / cancel may free them)
+    const links = require('./links.service');
+    const freesOthers = ['manager_approve', 'cancel'].includes(code) && !(await links.isDone(task.id, t));
     const result = await wf.apply(t, { user, entityType: 'task', row: task, code, rowVersion: body.rowVersion, reason,
       to: code === 'resume' ? (row) => row.status_before_hold : undefined,
       scopeRecord: code === 'delegate' ? wrs.scopeOf(wr) : wrs.taskScope(wr, task, !TASK_SIDE_ONLY.has(code)),
       workRequest: wr, entityLabel: label(task), divisionId: task.handling_division_id,
       handler: handlers[code] });
     if (syncRequest) await wrs.systemSync(t, user, wr.id);
+    if (freesOthers && await links.isDone(task.id, t)) {
+      const freed = await links.afterDone(t, { user, task });
+      if (freed.length && result && typeof result === 'object') result.unblocked = freed;
+    }
     return result;
   });
 }
@@ -723,7 +737,9 @@ async function get(user, id) {
     && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
   const hideNames = await rbac.hidesArtists(user);
   const rawFile = await require('./rawFile.service').forTask(task, { creative: !hideNames, hideNames }); // item 49
-  return { ...task, ...names, raw_file: rawFile, kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, pinned: Boolean(pinned), view_only: viewOnly,
+  const lk = require('./links.service'); // item 73: linked work
+  const waitsFor = await lk.waitsFor(task.id); const unlocksTasks = await lk.unlocks(task.id);
+  return { ...task, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, pinned: Boolean(pinned), view_only: viewOnly,
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
@@ -756,7 +772,8 @@ async function assignees(user, wrId, q = {}) {
                      OR (g2.scope_type = 'department' AND g2.scope_id = (SELECT department_id FROM divisions WHERE id = ?)))
               ORDER BY r2.priority LIMIT 1) AS role_code,
             ${taskId ? 'EXISTS (SELECT 1 FROM task_assignments wa WHERE wa.task_id = ? AND wa.assignee_user_id = u.id)' : '0'} AS worked_on,
-            ${taskId ? "EXISTS (SELECT 1 FROM task_assignments ca WHERE ca.task_id = ? AND ca.assignee_user_id = u.id AND ca.status IN ('PENDING','ACCEPTED'))" : '0'} AS has_it_now
+            ${taskId ? "EXISTS (SELECT 1 FROM task_assignments ca WHERE ca.task_id = ? AND ca.assignee_user_id = u.id AND ca.status IN ('PENDING','ACCEPTED'))" : '0'} AS has_it_now,
+            ${taskId ? "(u.id <=> (SELECT la.assignee_user_id FROM task_assignments la WHERE la.task_id = ? AND la.assignment_role = 'artist' ORDER BY la.id DESC LIMIT 1))" : '0'} AS is_last
        FROM users u
       WHERE u.tenant_id = ? AND u.status = 'active' AND u.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM user_role_scopes g
@@ -768,10 +785,11 @@ async function assignees(user, wrId, q = {}) {
                        AND (g.scope_type = 'tenant'
                             OR (g.scope_type = 'division' AND g.scope_id = ?)
                             OR (g.scope_type = 'department' AND g.scope_id = (SELECT department_id FROM divisions WHERE id = ?))))
-      ORDER BY worked_on DESC, on_leave, open_tasks, u.name`, [user.id, div, div, ...(taskId ? [taskId, taskId] : []), user.tenantId, div, div]);
+      ORDER BY is_last DESC, worked_on DESC, on_leave, open_tasks, u.name`, [user.id, div, div, ...(taskId ? [taskId, taskId, taskId] : []), user.tenantId, div, div]);
   // picker: who did this task before comes first, who is on leave today is marked (user 2026-12-08)
   return { items: items.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)),
-    worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)), is_me: Boolean(Number(x.is_me)) })) };
+    worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)), is_me: Boolean(Number(x.is_me)),
+    is_last: Boolean(Number(x.is_last)) })) }; // item 92: who did the last round (task or change) of this task
 }
 
 // item 26: managers of OTHER divisions of the project's department who may take a task (task manager),

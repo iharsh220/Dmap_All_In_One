@@ -58,6 +58,7 @@ const nextStep = (text) => (text ? notice('info', 'Next step', text) : '');
 // ---- what each notification looks like (first match wins) -----------------------------------------------
 const CATALOG = [
   [/^PMT\.REVIEW_PENDING_REMINDER$/, { topic: 'Approval Reminder', heading: 'Waiting for your approval', tone: 'warn', next: 'Open each item and approve it, or ask for changes.', btn: 'Review now' }],
+  [/^TASK\.OVERDUE_WEEKLY$/, { topic: 'Deadline Alert', heading: 'Your overdue work this week', tone: 'danger', next: 'Please finish them or agree a new date with your manager.', btn: 'Open my tasks' }], // item 75
   [/OVERDUE$/, { topic: 'Deadline Alert', heading: 'Overdue', tone: 'danger', next: 'Please finish it or update the plan with your manager.', btn: 'Open' }],
   [/DEADLINE_NEAR$/, { topic: 'Deadline Alert', heading: 'Deadline is close', tone: 'warn', btn: 'Open' }],
   [/HOLD_CHECK$/, { topic: 'Hold Alert', heading: 'On hold for a long time', tone: 'warn', next: 'Resume it, cancel it, or keep it on hold with a reason.', btn: 'Decide now' }],
@@ -70,6 +71,7 @@ const CATALOG = [
   [/^WORK_REQUEST\.COMPLETED$/, { topic: 'Project Request', heading: 'Project completed', tone: 'success', btn: 'Open project' }],
   [/^WORK_REQUEST\.(HELD|HOLD_EXTENDED)$/, { topic: 'Project Request', heading: 'Project on hold', tone: 'warn', btn: 'Open project' }],
   [/^WORK_REQUEST\./, { topic: 'Project Request', heading: 'Project update', tone: 'info', btn: 'Open project' }],
+  [/^TASK\.UNBLOCKED$/, { topic: 'Task Update', heading: 'Linked work is ready', tone: 'success', next: 'The work your task waited for is approved. You can start working on it now.', btn: 'Open task' }], // item 73
   [/^TASK\.(ASSIGNED|REASSIGNED|DELEGATED)$/, { topic: 'Task Update', heading: 'New task for you', tone: 'success', next: 'Open the task, check the brief and accept it.', btn: 'View task' }],
   [/^TASK\.SUBMITTED$/, { topic: 'Task Update', heading: 'Work ready for review', tone: 'info', next: 'Review the work: approve and send it on, or send it back.', btn: 'Review work' }],
   [/^REVIEW\.MANAGER_APPROVED$/, { topic: 'Task Update', heading: 'Ready for your approval', tone: 'info', next: 'Check the work: approve it or ask for changes.', btn: 'Review work' }],
@@ -106,7 +108,8 @@ function page({ topic, heading, subheading, preheader, content, frontendUrl }) {
 function notification({ eventCode, title, body, link, name, info = {}, items, frontendUrl }) {
   const m = metaFor(eventCode);
   const lines = String(body || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  const listItems = items || (eventCode === 'PMT.REVIEW_PENDING_REMINDER' ? lines.filter((l) => !/^Approve them/.test(l)) : null);
+  const listItems = items || (eventCode === 'PMT.REVIEW_PENDING_REMINDER' ? lines.filter((l) => !/^Approve them/.test(l))
+    : eventCode === 'TASK.OVERDUE_WEEKLY' ? lines.filter((l) => !/^Please finish/.test(l)) : null); // item 75: the weekly list
   const rows = [['Project', info.project && info.request_no ? `${info.request_no} · ${info.project}` : info.request_no || info.project],
     ['Brand', info.brand], ['Task', info.task_no ? `${info.task_no}${info.task ? ` · ${info.task}` : ''}` : null], ['Change', info.change_no],
     ['Priority', info.priority ? String(info.priority).replace(/^./, (c) => c.toUpperCase()) : null], ['Deadline', info.deadline], ['Status', info.status]];

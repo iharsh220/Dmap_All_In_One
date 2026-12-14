@@ -68,9 +68,33 @@ async function give(user, wrId, b = {}) {
   });
 }
 
+// item 90 (user 2026-12-11): the feedback given on a project, shown on the project page (read-only).
+// The PMT side and the managers / leads / admin see it; artists do not (it is the client's view of the team).
+const FB_COLS = `f.id, f.work_request_id, f.task_id, f.rating_functionality AS quality, f.rating_timeliness AS on_time,
+  f.rating_communication AS communication, f.recommendation_score AS recommendation, f.comments, f.created_at, u.name AS given_by`;
+async function forProject(wr, roleCode) {
+  if (!roleCode || roleCode === 'ARTIST') return [];
+  return select(`SELECT ${FB_COLS} FROM task_feedback f JOIN users u ON u.id = f.user_id
+                  WHERE f.work_request_id = ? AND f.deleted_at IS NULL ORDER BY f.created_at DESC`, [wr.id]);
+}
+
+// item 90: "My feedback" for the PMT: what they (or their leave backup, for their projects) gave + what is still due
+async function mine(user) {
+  const owners = [user.id, ...(await rbac.coveredRequesters(user).catch(() => []))].map(Number);
+  const given = await select(`SELECT ${FB_COLS}, w.public_id, w.request_no, w.title, w.brand, d.name AS division
+      FROM task_feedback f JOIN users u ON u.id = f.user_id JOIN work_requests w ON w.id = f.work_request_id
+      LEFT JOIN divisions d ON d.id = w.handling_division_id
+     WHERE f.tenant_id = ? AND f.deleted_at IS NULL AND w.deleted_at IS NULL
+       AND w.requester_user_id IN (${owners.map(() => '?').join(',')})
+     ORDER BY f.created_at DESC LIMIT 500`, [user.tenantId, ...owners]);
+  const avg = (k) => (given.length ? Math.round((given.reduce((s, x) => s + Number(x[k]), 0) / given.length) * 10) / 10 : null);
+  return { given, due: (await due(user)).items,
+    summary: { total: given.length, quality: avg('quality'), on_time: avg('on_time'), communication: avg('communication'), recommendation: avg('recommendation') } };
+}
+
 async function due(user) {
   const items = await dueFor(user);
   return { items: items.map((x) => ({ id: x.id, public_id: x.public_id, request_no: x.request_no, title: x.title, completed_at: x.completed_at })) };
 }
 
-module.exports = { give, due, needed, dueFor };
+module.exports = { give, due, needed, dueFor, forProject, mine };

@@ -21,6 +21,7 @@ router.get('/work-requests/:id/activity', h((req) => wrs.activity(req.user, req.
 router.get('/work-requests/:id/task-managers', h((req) => tasks.taskManagers(req.user, req.params.id)));
 router.post('/work-requests/:id/feedback', h((req) => require('../services/feedback.service').give(req.user, req.params.id, req.body || {}))); // item 63
 router.get('/me/feedback-due', h((req) => require('../services/feedback.service').due(req.user)));
+router.get('/me/feedback', h((req) => require('../services/feedback.service').mine(req.user))); // item 90
 router.post('/work-requests/:id/transfer', h((req) => wrs.transfer(req.user, req.params.id, req.body || {}))); // item 65
 router.post('/work-requests/:id/forward', h((req) => tasks.forwardMany(req.user, req.params.id, req.body || {})));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
@@ -29,6 +30,7 @@ router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201);
 router.get('/tasks', h((req) => tasks.list(req.user, req.query)));
 router.get('/tasks/:id', h((req) => tasks.get(req.user, req.params.id)));
 router.get('/tasks/:id/submit-form', h((req) => tasks.submitForm(req.user, req.params.id)));
+router.put('/tasks/:id/links', h((req) => require('../services/links.service').update(req.user, req.params.id, req.body || {}))); // item 73
 router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
   { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));

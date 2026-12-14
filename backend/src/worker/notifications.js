@@ -62,6 +62,10 @@ async function deliver(job) {
   if (pref && !pref.is_enabled) return skip('opted_out');
   if (await pmtInAppOnly(n, u.id)) return skip('pmt_in_app_only');
   if (await bellOnly(n)) return skip('bell_only');
+  { // item 91: this person is in the CC of the one email to the division team (no second email)
+    const np0 = n.payload ? (typeof n.payload === 'string' ? JSON.parse(n.payload) : n.payload) : {};
+    if (np0 && np0.email === 'in_cc') return skip('in_cc');
+  }
   if (!env.mail.enabled) { require('../utils/startupStatus').mailSkipped(); return skip('mail_disabled'); }
   const to = String(u.email).toLowerCase();
   if (env.mail.allowList.length && !env.mail.allowList.includes(to)) return skip('not_in_allow_list');

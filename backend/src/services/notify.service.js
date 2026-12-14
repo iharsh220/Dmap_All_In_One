@@ -57,11 +57,42 @@ async function forTransition(t, { tenantId, actorId, target, eventCode, entityTy
 // Same as forTransition but for an explicit list of users (admin events such as a handover).
 // includeActor: also notify the actor (a leave the employee records for themselves).
 // templateCode / body / payload: optional (payload.cc = extra email addresses for the mail worker).
+// item 91 (user 2026-12-11): work handed to a division -> ONE email: To = the person picked (main responsible),
+// CC = every other active manager + Creative Lead of that division. Other managers who are recipients too still get
+// the bell, but no second email (they are in the CC). The steps where work reaches a division:
+const DIVISION_CC_EVENTS = new Set(['WORK_REQUEST.CREATED', 'WORK_REQUEST.SUBMITTED', 'WORK_REQUEST.RESUBMITTED', 'WORK_REQUEST.TRANSFERRED',
+  'WORK_REQUEST.REOPENED', 'TASK.DELEGATED', 'REVIEW.PMT_CHANGES_REQUESTED', 'CHANGE_REQUEST.CREATED']);
+async function divisionTeam(t, tenantId, divisionId) {
+  if (!divisionId) return [];
+  return select(`SELECT DISTINCT u.id, u.email FROM user_role_scopes g JOIN roles r ON r.id = g.role_id JOIN users u ON u.id = g.user_id
+                  WHERE r.code IN ('MANAGER','CREATIVE_LEAD') AND g.scope_type = 'division' AND g.scope_id = ? AND g.tenant_id = ?
+                    AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
+                    AND u.status = 'active' AND u.deleted_at IS NULL ORDER BY u.id`, [divisionId, tenantId], t);
+}
+async function ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, users }) {
+  if (!DIVISION_CC_EVENTS.has(eventCode)) return null;
+  let div = task && task.handling_division_id;
+  if (!div && workRequest) { const w = await select('SELECT handling_division_id FROM work_requests WHERE id = ?', [workRequest.id], t); div = w[0] && w[0].handling_division_id; }
+  const team = await divisionTeam(t, tenantId, div);
+  const teamIds = new Set(team.map((x) => Number(x.id)));
+  const inTeam = users.filter((u) => teamIds.has(u));
+  if (!inTeam.length) return null;
+  const primary = inTeam[0]; // the picked person comes first (task manager / accepting manager / delegated manager)
+  const cc = team.filter((x) => Number(x.id) !== primary && Number(x.id) !== Number(actorId) && x.email).map((x) => String(x.email).toLowerCase());
+  return { primary, cc, quiet: new Set(inTeam.filter((u) => u !== primary)) };
+}
+
 async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, entityId, version,
   workRequest, task, changeRequestId, title, linkPath, includeActor = false, templateCode = null, body = null, payload = null }) {
   const users = [...new Set(userIds.map(Number))].filter((u) => u && (includeActor || u !== Number(actorId)));
   const c = ctx.get();
+  const plan = await ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, users });
+  const basePayload = payload;
   for (const uid of users) {
+    // item 91: the primary gets the email with the division team in CC; the other team members get only the bell
+    if (plan && uid === plan.primary && plan.cc.length) payload = { ...(basePayload || {}), cc: [...new Set([...((basePayload && basePayload.cc) || []), ...plan.cc])] };
+    else if (plan && plan.quiet.has(uid)) payload = { ...(basePayload || {}), email: 'in_cc' };
+    else payload = basePayload;
     const dedupe = `${eventCode}:${entityType}:${entityId}:v${version}:u${uid}`;
     const res = await exec(
       `INSERT IGNORE INTO notifications (tenant_id, recipient_user_id, event_code, channel, template_code, title, body, link_path,
@@ -80,4 +111,4 @@ async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, e
   return users;
 }
 
-module.exports = { forTransition, toUsers, recipients };
+module.exports = { forTransition, toUsers, recipients, DIVISION_CC_EVENTS };

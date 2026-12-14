@@ -9,7 +9,8 @@ import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
-import { feedbackDialog } from '../components/feedback.js';
+import { feedbackDialog, feedbackView } from '../components/feedback.js';
+import { waitsForPicker } from '../components/links.js';
 import { timeline, activityFeed, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
@@ -82,6 +83,8 @@ export default async function requestDetail({ el, params, title }) {
   // right column
   const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined });
   const right = h('div.stack',
+    // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
+    (wr.feedback || []).length ? h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback')), h('div.card-body', feedbackView(wr.feedback))) : null,
     h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
     h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))));
 
@@ -249,6 +252,9 @@ function taskRow(t, changes, act, pmt, reload) {
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
       t.delegated ? h('span.dlg-tag', { title: 'Given to another team' }, icon('users'), ` ${t.handling_division || 'Other team'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
+      // item 73: linked work
+      t.links_total ? (t.links_open ? h('span.mchip.c-change', { title: 'Waits for other tasks of this project' }, `Waiting for linked work (${t.links_total - t.links_open}/${t.links_total} done)`)
+        : h('span.mchip.c-green', 'Linked work done')) : null,
       complexityBadge(t.complexity),
       t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Not assigned'),
       t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline)) : null,
@@ -350,15 +356,17 @@ async function newTaskOthers(wr, done) {
   const qty = h('input.input', { type: 'number', min: '1', value: '1' });
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should the other team do? (optional)' });
   const pk = await managerPicker(wr.id, { label: 'Give it to', hint: 'A manager of another Digilabs team. They pick the task type and one of their artists. You still see it and approve it.' });
+  const wf = waitsForPicker(wr.tasks); // item 73
   modal({ title: 'Add task · Others', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), h('div.span-2', pk.el),
-      field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),
+      field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc)), wf.el ? h('div.span-2', wf.el) : null),
     actions: [{ label: 'Cancel' }, { label: 'Give the task', kind: 'primary', onClick: async () => {
       if (!titleIn.value.trim()) { toast('Write a title', 'err'); return false; }
       const mg = pk.value();
       if (!mg) { toast('Choose a manager', 'err'); return false; }
       const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), delegateManagerId: mg.id, delegateDivisionId: mg.division_id,
-        deadline: dl.value || undefined, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined });
+        deadline: dl.value || undefined, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined,
+        waitsFor: wf.value().length ? wf.value() : undefined });
       toast(`Task ${res.taskNo || ''} given to ${mg.name}`);
       await done();
       return true;
@@ -374,18 +382,19 @@ async function newTaskSelf(wr, done) {
   const cx = complexityPicker(); // item 46: required
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'Instructions for the artist (optional)' });
   const people = await get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }));
+  const wf = waitsForPicker(wr.tasks); // item 73
   const who = h('select.select', h('option', { value: '' }, 'Assign later'),
     people.items.map((p) => h('option', { value: String(p.id) }, `${p.is_me ? `${p.name} (you)` : p.role_code === 'MANAGER' ? `${p.name} (Manager)` : p.role_code === 'CREATIVE_LEAD' ? `${p.name} (Lead)` : p.name} · ${p.open_tasks} open`)));
   modal({ title: 'Add task · Self', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Title', titleIn, { required: true })), field('Task type', typeSel, { required: true }), field('Who will do it', who),
       h('div.span-2', field('Complexity', cx.el, { required: true })),
-      field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc))),
+      field('Deadline', dl), field('Quantity', qty), h('div.span-2', field('Instructions', desc)), wf.el ? h('div.span-2', wf.el) : null),
     actions: [{ label: 'Cancel' }, { label: 'Create task', kind: 'primary', onClick: async () => {
       if (!titleIn.value.trim() || !typeSel.value) { toast('Title and task type are needed', 'err'); return false; }
       if (!cx.value()) { toast('Choose the complexity: Low, Medium, High or Ultra', 'err'); return false; }
       const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), taskTypeId: Number(typeSel.value), complexity: cx.value(),
         assigneeUserId: Number(who.value) || undefined, deadline: dl.value || undefined, quantity: Number(qty.value) || undefined,
-        description: desc.value.trim() || undefined });
+        description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined });
       toast(`Task ${res.taskNo || ''} created${who.value ? ' and assigned' : ''}`);
       await done();
       return true;

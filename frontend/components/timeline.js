@@ -14,10 +14,18 @@ const VERB = {
 };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
 
+// item 93 (user 2026-12-11): a long step list scrolls inside its own box after SCROLL_AFTER rows (newest stays on top)
+const SCROLL_AFTER = 10;
+function scrollBox(list, n) {
+  if (n <= SCROLL_AFTER) return list;
+  return h('div.tl-wrap', h('div.small.muted.tl-count', `${n} updates · newest first · scroll for more`),
+    h('div.tl-scroll', { tabindex: '0', role: 'region', 'aria-label': `${n} updates` }, list));
+}
+
 export function timeline(entity, history = []) {
   if (!history.length) return h('p.muted.small', 'No history yet.');
   const rows = [...history].reverse();
-  return h('ul.timeline', rows.map((x) => {
+  return scrollBox(h('ul.timeline', rows.map((x) => {
     const to = stateOf(entity, x.to_status);
     const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
     return h('li',
@@ -26,7 +34,7 @@ export function timeline(entity, history = []) {
       h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''}${forWhom(x.on_behalf_of)} · ${fmtDateTime(x.occurred_at)}`),
       handOver(x),
       x.reason ? h('div.tl-r', x.reason) : null);
-  }));
+  })), rows.length);
 }
 
 // leave cover (D-038): "Approved by Ravi for Priya (leave backup)"
@@ -57,7 +65,7 @@ function handOver(x) {
 // item 32 (user 2026-12-08): every update of a project in one list (newest first), each line says what it is about
 export function activityFeed(items = []) {
   if (!items.length) return h('p.muted.small', 'No updates yet.');
-  return h('ul.timeline.feed', items.map((x) => {
+  return scrollBox(h('ul.timeline.feed', items.map((x) => {
     const to = stateOf(x.entity_type, x.to_status);
     const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
     const about = x.entity_type === 'task'
@@ -69,7 +77,7 @@ export function activityFeed(items = []) {
       h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''} · ${fmtDateTime(x.occurred_at)}`),
       handOver(x),
       x.reason ? h('div.tl-r', x.reason) : null);
-  }));
+  })), items.length);
 }
 
 // time between two moments: "45 min", "3 h 20 min", "2 d 4 h"

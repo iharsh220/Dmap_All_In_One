@@ -6,6 +6,11 @@ import { route, onRender, start, go, appPath } from './core/router.js';
 import { session, loadSession, refreshSummary } from './core/session.js';
 import { errorBox, setTitle, pageLoader, toast } from './core/ui.js';
 import { shell, resetShell, goLive } from '../../components/shell.js';
+import { promptFeedbackDue } from '../../components/feedback.js';
+
+// item 63 + user 2026-12-14: a completed project without client feedback opens the (locked) form on any page,
+// right after the approval that completed it (every action refreshes the summary)
+document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.feedbackDue) > 0) promptFeedbackDue(); });
 
 const page = (name) => () => import(`../../pages/${name}.js`);
 
@@ -25,6 +30,7 @@ route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));
 route('/reports', page('reports'));
+route('/feedback', page('myFeedback')); // item 90: PMT's own feedback
 route('/admin', page('adminPanel'));
 route('/field', page('field')); // item 54: field force for HO staff
 

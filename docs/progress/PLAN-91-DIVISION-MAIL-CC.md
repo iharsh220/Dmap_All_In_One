@@ -1,6 +1,6 @@
 # PLAN-91: Mail to another division goes to all its managers + leads (CC)
 
-Status: LISTED 2026-12-11, **start Monday 2026-12-14**. Not started.
+Status: ✅ DONE v0.60.0 (2026-12-14). Defaults: CC people get no bell (mail CC only); only the hand-over mails carry the CC; PMT mails unchanged.
 
 ## What the user asked
 When a project, task or change is given to a division, today the mail goes only to the one manager who was picked.

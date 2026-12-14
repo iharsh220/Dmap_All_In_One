@@ -223,6 +223,8 @@
             { page: 'issuedetails', label: 'Changes', icon: 'arrow-repeat' },
             // item 89: tasks + changes with work pages, start / end dates (Super Admin all, managers their team)
             { page: 'main-report', label: 'Main report', icon: 'clipboard-data', editorsOnly: true },
+            // item 90: every project's client feedback (Super Admin all, managers / leads their projects + team)
+            { page: 'feedback', label: 'Client feedback', icon: 'chat-square-heart', editorsOnly: true },
             { page: 'workrequesttasks', label: 'Raw data', icon: 'table', adminOnly: true }
         ] },
         // Weekly report (one page, its tabs as nav items): Super Admin and the Digilabs department's
@@ -243,7 +245,6 @@
         ] },
         // Manage pages (and Raw data above) are for the super admin only (their APIs are role-checked too)
         { section: 'Manage', adminOnly: true, items: [
-            { page: 'feedback', label: 'Feedback', icon: 'chat-square-heart' },
             { page: 'master-card', label: 'Rate card', icon: 'credit-card-2-front' }
         ] }
     ];

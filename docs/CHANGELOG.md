@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.60.0 (2026-12-14): Feedback shown + forced on completion, division CC mail, change picker, Updates scroll, linked work, weekly overdue mail, ticked boxes (items 90, 91, 92, 93, 73, 75, 76)
+- **Feedback on completion (user 2026-12-14):** "pmt jaise hi project complete karega usko feedback aana chahiye direct prompt and vo karna hi padega". The locked feedback form now opens on ANY page right after the PMT's approval that completed the project (task page, Reviews, My work), not only on the project page. Several due = one after the other. It cannot be closed.
+- **Item 90, feedback visible:** the project page shows "Client feedback" (stars, recommend 0-10, comment, who, when) to the PMT side and the managers (not to artists). New PMT page **My feedback** (side menu, badge = feedback due): averages + every feedback given + what is still due. Dashboard > Work > **Client feedback** (was admin-only under Manage): now also for managers / leads (their projects + team), with Project no., Project, Brand, Division, Month columns + filters. Feedback stays final once sent (one per completion).
+- **Item 91, one mail with CC:** when work reaches a division (new request, transfer, reopen, task given to another team, PMT asks changes, change on a completed task) ONE email goes To the picked person, CC = every other active manager + Creative Lead of that division. Other managers who were recipients keep the bell but get no second email (skip reason `in_cc`).
+- **Item 92:** "Assign change" preselects the person who did the last round (task or change), tagged "Last worked", listed first. The manager can still pick someone else.
+- **Item 93:** project Updates and the Timelines scroll inside their box after 10 rows (newest on top, "N updates · scroll for more").
+- **Item 73, linked work:** a task can WAIT FOR other tasks of the project (Add task > "Waits for", or the task page "Linked work" > Change). It can be assigned and accepted, but Start (and the daily auto start) is refused until every linked task is approved by its manager (a cancelled one never blocks). When the last one is approved, the waiting task's manager(s) + artist get bell + email "Linked work approved, you can start now". Loops are refused. Project list chip "Waiting for linked work (1/2 done)". Logged TASK.LINKED, TASK.UNBLOCKED.
+- **Item 75, weekly overdue mail:** job `artist_overdue_weekly` (Monday 10:00 IST): ONE email per artist listing their overdue tasks + changes (a change uses its own deadline; only work the artist still has to do). The daily overdue alert now goes to the managers only (tenant_settings `notify.artist_overdue_daily` = true brings back the daily one for artists).
+- **Item 76:** in Submit work, a ticked box with a number (concepts, resizes, AI tasks, responsive screens, products shot) needs that number, more than 0; the dialog marks the field, the server refuses it (400).
+- **DB patch** `database/patches/2026-12-14_linked_work_weekly_overdue.sql` (3 event codes + 1 job; check: 4 rows). Tested twice on MySQL 8.4.
+- Tests: API 962/962, DB 52/52.
+
 ## 0.59.0 (2026-12-14): Main report: tasks + changes, work pages, start + end dates (item 89)
 - User: "mera main data ... task ka information and changes ka ... no of work pages, start date and end date".
 - Dashboard > Work > **Main report**: one row per round of work: **New task** (new work, V1) or **Change** (modification, V2, V3 ...).

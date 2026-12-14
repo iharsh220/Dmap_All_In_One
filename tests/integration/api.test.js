@@ -331,6 +331,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const first = (pk.body.items || [])[0] || {};
       ok('picker: the artist who did the task comes first ("worked_on"), every row has on_leave / has_it_now',
         pk.status === 200 && first.id === U.art && first.worked_on === true && pk.body.items.every((x) => typeof x.on_leave === 'boolean' && typeof x.has_it_now === 'boolean'), pk.body.items);
+      ok('item 92: the artist of the last round is marked is_last (the change picker selects them), only one',
+        first.is_last === true && pk.body.items.filter((x) => x.is_last).length === 1, pk.body.items.map((x) => [x.name, x.is_last]));
     }
     r = await act('mgr', 'assign_change', { assigneeUserId: U.art2 }); ok('change assigned to another artist -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
     {
@@ -354,6 +356,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('PMT history has no artist names in the hand-over', !(pd.body.history || []).some((x) => x.given_to || x.taken_from || x.first_by), (pd.body.history || []).filter((x) => x.given_to));
       const pk2 = await call('GET', `/work-requests/${wr.id}/assignees?taskId=${task.id}`, { token: T.mgr });
       ok('picker now: art2 "has it now", art "worked on" it', pk2.body.items.some((x) => x.id === U.art2 && x.has_it_now) && pk2.body.items.some((x) => x.id === U.art && x.worked_on && !x.has_it_now), pk2.body.items);
+      ok('item 92: after the change went to art2, art2 is now the last one (next change selects art2)', pk2.body.items[0].id === U.art2 && pk2.body.items[0].is_last
+        && !pk2.body.items.some((x) => x.id === U.art && x.is_last), pk2.body.items.map((x) => [x.name, x.is_last]));
     }
     T.art = T.art2;
     r = await act('art', 'artist_accept'); ok('new artist accepts', r.body.to === 'ARTIST_ACCEPTED', r.body);
@@ -1869,6 +1873,44 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [ul4] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code >= 400");
     ok('successful /me/updates calls are not written to api_request_logs (failures are)', ul.n === 0 && ul4.n >= 1, { ul, ul4 });
 
+    console.log('\n-- item 73: linked work (a task waits for other tasks)');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Video framer' } });
+      const lw = x.body;
+      await call('POST', `/work-requests/${lw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const mk = async (title, extra = {}) => (await call('POST', `/work-requests/${lw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR, ...extra } })).body;
+      const fr = await mk('Frames'); const vd = await mk('Video');
+      x = await call('POST', `/work-requests/${lw.id}/tasks`, { token: T.pm, body: { title: 'Framer', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR, waitsFor: [fr.id, vd.id] } });
+      const wb = x.body;
+      let d = await call('GET', `/tasks/${wb.id}`, { token: T.pm });
+      ok('item 73: Add task with "waits for" -> the task shows 2 links, waiting, logged TASK.LINKED', x.status === 201 && d.body.waits_for.length === 2 && d.body.waiting === true
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK.LINKED' AND task_id = ?", [wb.id]))[0].n === 1, d.body.waits_for);
+      const tv = {}; const ta = async (tk, tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv[tk.id] || 1, ...b } }); if (res.status === 200) tv[tk.id] = res.body.rowVersion; return res; };
+      x = await ta(wb, T.pa, 'artist_accept');
+      const st = await ta(wb, T.pa, 'start');
+      ok('item 73: the waiting task can be accepted but not started (422 TASK_WAITING, names the linked work)', x.status === 200 && st.status === 422
+        && st.body.error.code === 'TASK_WAITING' && /Frames/.test(st.body.error.message), st.body);
+      x = await call('PUT', `/tasks/${fr.id}/links`, { token: T.pm, body: { waitsFor: [wb.id] } });
+      ok('item 73: a loop (Frames waits for Framer, which waits for Frames) -> 422 LINK_LOOP', x.status === 422 && x.body.error.code === 'LINK_LOOP', x.body);
+      x = await call('PUT', `/tasks/${fr.id}/links`, { token: T.pa, body: { waitsFor: [] } });
+      ok('item 73: an artist cannot change links (403)', x.status === 403, x.status);
+      const pg = await call('GET', `/work-requests/${lw.id}`, { token: T.pm });
+      const row = pg.body.tasks.find((t) => t.id === wb.id);
+      ok('item 73: project list shows "2 open of 2 links"', row.links_total === 2 && row.links_open === 2, row);
+      for (const tk of [fr, vd]) { await ta(tk, T.pa, 'artist_accept'); await ta(tk, T.pa, 'start'); await ta(tk, T.pa, 'submit', { comment: 'done' }); }
+      await ta(fr, T.pm, 'manager_approve');
+      const [n1] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'TASK.UNBLOCKED' AND task_id = ?", [wb.id]);
+      d = await call('GET', `/tasks/${wb.id}`, { token: T.pm });
+      ok('item 73: one of two approved -> still waiting, nobody told yet', n1.n === 0 && d.body.waiting === true && d.body.waits_for.filter((l) => l.done).length === 1, { n1, wf: d.body.waits_for });
+      x = await ta(vd, T.pm, 'manager_approve');
+      const un = await q("SELECT recipient_user_id, title FROM notifications WHERE event_code = 'TASK.UNBLOCKED' AND task_id = ?", [wb.id]);
+      ok('item 73: the last one approved -> the team (artist; managers other than the approver) told "you can start now" (bell + mail), logged TASK.UNBLOCKED',
+        x.status === 200 && (x.body.unblocked || []).length === 1 && un.some((r) => r.recipient_user_id === PA) && /start/.test(un[0].title) /* the approving manager is not told about their own step */
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK.UNBLOCKED' AND task_id = ?", [wb.id]))[0].n === 1, { un, b: x.body.unblocked });
+      x = await ta(wb, T.pa, 'start');
+      ok('item 73: now the task starts', x.status === 200 && x.body.to === 'IN_PROGRESS', x.body);
+    }
+
     console.log('\n-- cancel + take back a change (user 2026-12-08)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Cancel me' } });
@@ -1915,6 +1957,20 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 63: after it is given the project no longer asks; a second one -> 409', y.body.feedback_needed === false && again.status === 409, { f: y.body.feedback_needed, s: again.status });
         const dash = await call('GET', '/datatable/admin/feedback/data?page=1&limit=-1', { token: T.admin });
         ok('item 63: the feedback shows on the Dashboard Feedback page', dash.status === 200 && JSON.stringify(dash.body).includes('Good work'), dash.status);
+        // item 90: the feedback given is shown again (read-only): project page for the PMT side + managers, not artists; "My feedback"
+        const pp = await call('GET', `/work-requests/${tw.id}`, { token: T.pmt });
+        const pm = await call('GET', `/work-requests/${tw.id}`, { token: T.pm });
+        const pa = await call('GET', `/work-requests/${tw.id}`, { token: T.art });
+        ok('item 90: project page shows the feedback to the PMT and the manager, not to the artist',
+          (pp.body.feedback || []).some((f) => f.comments === 'Good work' && f.quality === 4 && f.recommendation === 9 && f.given_by)
+          && (pm.body.feedback || []).length === 1 && (pa.status !== 200 || (pa.body.feedback || []).length === 0),
+          { pmt: (pp.body.feedback || []).length, mgr: (pm.body.feedback || []).length, art: pa.status === 200 ? (pa.body.feedback || []).length : pa.status });
+        const mf = await call('GET', '/me/feedback', { token: T.pmt });
+        ok('item 90: "My feedback" lists what the PMT gave (with the project) + averages + what is still due',
+          mf.status === 200 && mf.body.given.some((f) => f.request_no && f.comments === 'Good work') && mf.body.summary.total >= 1
+          && mf.body.summary.quality >= 1 && Array.isArray(mf.body.due), mf.body && mf.body.summary);
+        const dproj = (dash.body.data || []).find((r) => r.comments === 'Good work');
+        ok('item 90: Dashboard feedback rows carry the project no., project, division and month', dproj && dproj.project_no && dproj.project_name && dproj.division && dproj.month, dproj);
       }
       // item 60: files expire N (60) days after the project ended; warning 7 days before; "Request file" asks the manager
       {
@@ -2158,6 +2214,13 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('submit with a number not asked for this team -> 400', x.status === 400, x.body);
       const ck = form.checks.find((c) => c.count && c.code) || form.checks[0];
       const metrics = {}; for (const f of form.fields) metrics[f.code] = 2;
+      if (ck.code && ck.count) {
+        // item 76: a ticked box needs its number, more than 0
+        const z = await fa('submit', { comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true, [ck.count.code]: 0 } });
+        const e = await fa('submit', { comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true } });
+        ok('item 76: ticked box with 0 or without its number -> 400 (names the field)', z.status === 400 && e.status === 400
+          && JSON.stringify(z.body).includes(ck.count.label), { z: z.body, e: e.status });
+      }
       if (ck.code) metrics[ck.code] = true; if (ck.count) metrics[ck.count.code] = 4;
       x = await fa('submit', { comment: 'done', quantity: 3, metrics });
       const [fq] = await q('SELECT quantity FROM tasks WHERE id = ?', [ft.id]);
@@ -2453,7 +2516,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const d1 = await jobs.deadline_alerts({ job, now: at(9, 30) });
       const d2 = await jobs.deadline_alerts({ job, now: at(9, 30) });
       const ov = await notes('TASK.OVERDUE', 'task_id', tC.id);
-      ok('item 34: overdue task -> artist + manager, "overdue by 2 days"', ov.some((n) => n.u === PA) && ov.some((n) => n.u === pm.id) && /overdue by 2 days/.test(ov[0].title), ov);
+      ok('item 34 + 75: overdue task -> manager daily, "overdue by 2 days"; the artist gets it weekly instead', !ov.some((n) => n.u === PA) && ov.some((n) => n.u === pm.id) && /overdue by 2 days/.test(ov[0].title), ov);
+      // item 75 (user 2026-12-11): one weekly mail per artist with the overdue tasks + changes
+      const w1 = await jobs.artist_overdue_weekly({ job, now: at(10) });
+      await jobs.artist_overdue_weekly({ job, now: at(10, 5) });
+      const wk = await q("SELECT recipient_user_id AS u, title, body FROM notifications WHERE event_code = 'TASK.OVERDUE_WEEKLY' AND recipient_user_id = ?", [PA]);
+      ok('item 75: weekly job -> ONE mail to the artist listing the overdue task (not the ones waiting for review), no repeat the same day',
+        wk.length === 1 && /Overdue this week: .*task/.test(wk[0].title) && wk[0].body.includes('Alert: overdue') && !wk[0].body.includes('Alert: waits for')
+        && w1.summary.artist_overdue >= 1, { wk, s: w1.summary });
       const pd = await notes('WORK_REQUEST.DEADLINE_NEAR', 'work_request_id', aw.id);
       ok('item 34: project due today -> PMT + manager', pd.some((n) => n.u === U.pmt) && pd.some((n) => n.u === pm.id) && /is due today/.test(pd[0].title), pd);
       const far = await q("SELECT COUNT(*) n FROM notifications WHERE event_code IN ('TASK.OVERDUE','TASK.DEADLINE_NEAR') AND task_id IN (?, ?, ?)", [tA.id, tB.id, tD.id]);
@@ -3193,8 +3263,12 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('weekly report: download outside the report list 404', xr.status === 404, xr.status);
 
       // feedback + rate card
-      d = await call('GET', D + 'feedback/data', { token: T.dm });
-      ok('feedback: Super Admin only', d.status === 403, d.status);
+      // item 90: managers / leads see their projects' feedback too (scoped); others 403
+      d = await call('GET', D + 'feedback/data?page=1&limit=-1', { token: T.dm });
+      const allFb = await call('GET', D + 'feedback/data?page=1&limit=-1', { token: T.admin });
+      ok('item 90: feedback list: manager 200 with only their part', d.status === 200 && d.body.data.length <= allFb.body.data.length, { s: d.status, n: d.body && d.body.data && d.body.data.length, all: allFb.body.data.length });
+      d = await call('GET', D + 'feedback/data', { token: T.art });
+      ok('item 90: feedback list: artist 403', d.status === 403, d.status);
       d = await call('GET', D + 'feedback/data', { token: T.admin });
       ok('feedback: admin grid + NPS summary', d.status === 200 && 'nps' in d.body.summary, d.body && d.body.error);
       const [[div1]] = await root.query('SELECT id, name FROM divisions ORDER BY id LIMIT 1');
@@ -3230,6 +3304,22 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const pmtSkipped = st.filter((r) => Number(r.to_pmt) === 1 && r.skip_reason === 'pmt_in_app_only').map((r) => r.event_code);
       const { PMT_EMAIL_EVENTS } = require('../../backend/src/worker/notifications');
       ok('item 94: PMT mails = the important list only (others stay in the bell)', pmtSkipped.every((c) => !PMT_EMAIL_EVENTS.includes(c)), [...new Set(pmtSkipped)]);
+      // item 91: work handed to a division = ONE email: To = the picked person, CC = the other managers + leads of the division
+      const { DIVISION_CC_EVENTS } = require('../../backend/src/services/notify.service');
+      const hand = await q(`SELECT n.id, n.event_code, n.status, n.skip_reason, n.payload, n.dedupe_key, u.email FROM notifications n JOIN users u ON u.id = n.recipient_user_id
+                              LEFT JOIN work_requests w ON w.id = n.work_request_id
+                              WHERE (w.id IS NULL OR n.recipient_user_id <> w.requester_user_id) -- the PMT gets their own mail (not the division team)
+                                AND n.event_code IN (${[...DIVISION_CC_EVENTS].map(() => '?').join(',')})`, [...DIVISION_CC_EVENTS]);
+      const pl = (r) => (r.payload ? (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload) : {});
+      const withCc = hand.filter((r) => (pl(r).cc || []).length);
+      const groups = new Map(); for (const r of hand) { const k = r.dedupe_key.replace(/:u\d+$/, ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+      const twoMails = [...groups.values()].filter((g) => g.filter((r) => r.status === 'SENT').length > 1).length;
+      ok('item 91: hand-over mail carries the division team in CC (never the recipient), the others get no second mail',
+        withCc.length > 0 && withCc.every((r) => !pl(r).cc.includes(String(r.email).toLowerCase())) && twoMails === 0
+        && hand.filter((r) => r.skip_reason === 'in_cc').every((r) => pl(r).email === 'in_cc'),
+        { withCc: withCc.length, twoMails, inCc: hand.filter((r) => r.skip_reason === 'in_cc').length, sample: [...groups.entries()].filter(([, g]) => g.filter((r) => r.status === 'SENT').length > 1).slice(0, 2).map(([k, g]) => [k, g.map((r) => [r.email, r.status, r.skip_reason, pl(r)])]) });
+      const [ccl] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'NOTIFICATION.SENT' AND JSON_LENGTH(JSON_EXTRACT(metadata, '$.cc')) > 0");
+      ok('item 91: the sent mail itself had the CC addresses (masked in the log)', Number(ccl.n) > 0, ccl);
     }
 
     console.log('\n-- logs');

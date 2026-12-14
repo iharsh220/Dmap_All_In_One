@@ -26,6 +26,7 @@ User: "mera main data ... mujhe task ka information chahiye hoga and changes ka:
 - To confirm with the user: exact columns of the Excel, and whether "work pages" = the submit quantity or the task count.
 
 ## 90. Client feedback: the PMT sees what they gave, and every project's feedback in one list (USER'S OWN, important)
+**State: ✅ DONE v0.60.0 (2026-12-14).** User 2026-12-14: feedback form must open right after completion on any page and be compulsory (done). Feedback stays final once sent.
 User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare project ka feedback important hai".
 - **On the project page:** after the PMT gives the feedback (item 63), the project shows it to them: the 3 ratings (quality, on time, communication), recommend 0-10, comments, who gave it and when. Today it is saved, but the PMT cannot see it again.
 - **A "My feedback" list for the PMT:** all their projects with the feedback given (ratings, comment, date), and which completed projects still need feedback.

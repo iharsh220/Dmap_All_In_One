@@ -107,9 +107,12 @@ async function deadlineAlerts({ job, now }) {
                                    AND tk.deadline IS NOT NULL AND tk.deadline <= ?
                                    AND tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW')
                                  ORDER BY tk.deadline, tk.id LIMIT 2000`, [tn.id, ahead]);
+    // item 75 (user 2026-12-11): overdue work reaches the artist ONCE A WEEK (job artist_overdue_weekly);
+    // the daily overdue alert stays for the managers. tenant_settings notify.artist_overdue_daily = true brings back the daily one.
+    const artistDaily = on(await settings.get(tn.id, 'notify.artist_overdue_daily', false));
     for (const r of tasks) {
       const w = when(r.deadline); const task = taskOf(r); const wr = wrOf(r);
-      const to = [...(ARTIST_SIDE.has(r.status) ? await notify.recipients('artist', { task }) : []),
+      const to = [...(ARTIST_SIDE.has(r.status) && (!w.late || artistDaily) ? await notify.recipients('artist', { task }) : []),
         ...(await notify.recipients('manager', { workRequest: wr, task }))];
       await st.send(w.late ? 'task_overdue' : 'task_due', { tenantId: tn.id, userIds: to, eventCode: w.late ? 'TASK.OVERDUE' : 'TASK.DEADLINE_NEAR',
         entityType: 'task', entityId: r.id, version: today, workRequest: wr, task, linkPath: `/tasks/${r.id}`,
@@ -234,4 +237,39 @@ async function holdCheck({ job, now }) {
   return st.result({ today });
 }
 
-module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck };
+// ---- item 75: weekly overdue list for the artist (one mail per artist, tasks + changes) --------------
+// User 2026-12-11: "artist ko mail jana chahiye ki jo project overdue hua ... task or changes ka ... weekly one time".
+// Only the work the artist still has to do (ARTIST_SIDE). A change uses its own deadline (task_revisions).
+async function artistOverdueWeekly({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.artist_overdue_weekly_enabled', true))) continue;
+    const rows = await select(`SELECT a.assignee_user_id AS uid, tk.id, tk.public_id, tk.task_no, tk.title, tk.status, tk.current_revision_no AS rev,
+                                      wr.request_no, wr.title AS project,
+                                      DATE_FORMAT(IF(tk.current_revision_no > 1, COALESCE(r.deadline, tk.deadline), tk.deadline), '%Y-%m-%d') AS deadline
+                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                 JOIN task_assignments a ON a.task_id = tk.id AND a.status IN ('PENDING','ACCEPTED') AND a.assignment_role = 'artist'
+                                 LEFT JOIN task_revisions r ON r.id = tk.current_revision_id
+                                WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                  AND tk.status IN (${[...ARTIST_SIDE].map(() => '?').join(',')})
+                                  AND IF(tk.current_revision_no > 1, COALESCE(r.deadline, tk.deadline), tk.deadline) < ?
+                                ORDER BY a.assignee_user_id, deadline, tk.id`, [tn.id, ...ARTIST_SIDE, today]);
+    const by = new Map();
+    rows.forEach((r) => { if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push(r); });
+    for (const [uid, items] of by) {
+      const kind = (i) => (i.rev > 1 ? `change R${i.rev}` : 'task');
+      const late = (i) => plural(daysBetween(i.deadline, today), 'day');
+      const tasksN = items.filter((i) => i.rev <= 1).length; const chN = items.length - tasksN;
+      const body = [...items.slice(0, 40).map((i) => `${i.task_no} ${i.title} (${kind(i)}) · overdue by ${late(i)} (deadline ${shortDate(i.deadline)}) · ${i.request_no} ${i.project}`),
+        ...(items.length > 40 ? [`... and ${items.length - 40} more`] : []), 'Please finish them or agree a new date with your manager.'].join('\n');
+      await st.send('artist_overdue', { tenantId: tn.id, userIds: [uid], eventCode: 'TASK.OVERDUE_WEEKLY',
+        entityType: 'reminder', entityId: uid, version: `week-${today}`, linkPath: '/tasks', body,
+        title: `Overdue this week: ${[tasksN ? plural(tasksN, 'task') : null, chN ? plural(chN, 'change') : null].filter(Boolean).join(' and ')}`,
+        payload: { task_ids: items.map((i) => i.id) } });
+    }
+  }
+  return st.result({ today });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly };

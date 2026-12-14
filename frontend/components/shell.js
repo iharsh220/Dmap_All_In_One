@@ -16,13 +16,14 @@ const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
 const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account', badge: (s) => s.unreadComments || 0 }; // item 58: unread comments
 const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true, section: 'Insights' }; // TAT report (phone: avatar menu)
 // item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
+const myFeedback = { path: '/feedback', area: 'feedback', icon: 'star', label: 'My feedback', sideOnly: true, section: 'Insights', badge: (s) => s.feedbackDue || 0 }; // item 90
 const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true, section: 'Insights' };
 // item 54: field force (HO staff with field_activity.manage), added to any role that has the right
 const fieldForce = { path: '/field', area: 'field', icon: 'flag', label: 'Field force', sideOnly: true, section: 'Insights', perm: 'field_activity.manage' };
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
-  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, { ...adminDash, soon: true }],
+  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, myFeedback, { ...adminDash, soon: true }],
   artist: [home, tasks, requests(), team, profile, adminDash],
   manager: [home, requests(), tasks, team, reports, profile, adminDash],
   admin: [home, requests(), tasks, team, reports, profile, adminDash],
@@ -148,6 +149,7 @@ function openMenu(wrap) {
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
+    items.includes(myFeedback) ? h('a', { href: href('/feedback'), role: 'menuitem' }, icon('star'), 'My feedback') : null,
     items.some((it) => it.area === 'admin') ? h('a', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,
     items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
     h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments',

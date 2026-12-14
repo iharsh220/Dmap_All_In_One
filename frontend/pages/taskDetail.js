@@ -15,6 +15,7 @@ import { rawFileCard } from '../components/rawFile.js';
 import { qcCard } from '../components/qc.js';
 import { complexityBadge, complexityPicker } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
+import { linksCard } from '../components/links.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework' };
@@ -55,6 +56,12 @@ export default async function taskDetail({ el, params, title }) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
+  // item 73: waits for linked work -> it can be accepted, not started
+  if (t.waiting && !['COMPLETED', 'CANCELLED'].includes(t.status)) {
+    const open = (t.waits_for || []).filter((l) => !l.done);
+    el.append(h('div.warn-box.wf-wait', icon('alert'), h('div', h('b', 'Waiting for linked work'),
+      h('div.small', `${open.map((l) => `${l.task_no} ${l.title}${l.division ? ` (${l.division})` : ''}`).join(', ')}. You can start when ${open.length > 1 ? 'they are' : 'it is'} approved; the team is told by email.`))));
+  }
   if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
   const raw = rawFileCard(t, { onDone: () => refreshPage() }); // item 49
   if (raw) el.append(raw);
@@ -95,6 +102,7 @@ export default async function taskDetail({ el, params, title }) {
   el.append(h('div.grid-2',
     h('div.stack', details, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el))),
     h('div.stack',
+      linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }), // item 73
       h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
       h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))))));
   const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });

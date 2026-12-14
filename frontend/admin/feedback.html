@@ -21,14 +21,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
     const outOf5 = v => (v === null || v === undefined ? '—' : `${v} / 5`);
 
-    const body = D.shell({ page: 'feedback', title: 'Feedback', icon: 'chat-square-heart', subtitle: 'What clients say about delivered tasks: ratings, comments and Net Promoter Score' });
+    const body = D.shell({ page: 'feedback', title: 'Feedback', icon: 'chat-square-heart', subtitle: 'Client feedback on every completed project: ratings, comments and Net Promoter Score' });
 
     D.grid(body, {
-        id: 'feedback', version: 4, title: 'Feedback', icon: 'chat-square-heart',
+        id: 'feedback', version: 5, title: 'Feedback', icon: 'chat-square-heart',
         endpoint: 'feedback/data', exportName: 'feedback', pinned: 2,
         defaultSort: { key: 'created_at', dir: 'desc' },
         searchPlaceholder: 'Search comments, task, client or division…',
-        quick: ['user_division', 'rating_timeliness', 'recommendation_score', 'created_at'],
+        quick: ['division', 'brand', 'user_name', 'month', 'recommendation_score', 'created_at'],
         kpis: [
             { label: 'Responses', icon: 'chat-square-text', tone: 'brand', value: s => s.total },
             { label: 'Net Promoter Score', icon: 'speedometer2', tone: 'success', value: s => s.nps, format: v => (v > 0 ? '+' : '') + v,
@@ -42,11 +42,14 @@ document.addEventListener('DOMContentLoaded', function () {
         rowsFrom: res => res.data || [],
         columns: [
             C('id', 'ID', 'id'),
-            C('question', 'Question', 'longtext'),
+            C('project_no', 'Project No.', 'text', { filter: 'text' }),
+            C('project_name', 'Project', 'name'),
+            C('brand', 'Brand', 'text', { filter: 'text' }),
+            C('division', 'Division', 'text', { filter: 'select', options: 'divisions' }),
             C('task_id', 'Task ID', 'id', { filter: 'text' }),
             C('task_name', 'Task Name', 'name', { get: r => r.task && r.task.task_name }),
             C('task_type', 'Task Type', 'text', { get: r => r.task && r.task.TaskType && r.task.TaskType.task_type, filter: 'select', options: 'task_types' }),
-            C('user_name', 'User Name', 'text', { get: r => r.user && r.user.name, filter: 'select', options: 'clients' }),
+            C('user_name', 'Given by (PMT)', 'text', { get: r => r.user && r.user.name, filter: 'select', options: 'clients' }),
             C('user_division', 'User Division', 'text', { get: r => (r.user && r.user.Divisions || []).map(d => d.title).join(', '), filter: 'select', options: 'divisions', match: 'contains' }),
             C('rating_functionality', 'Functionality (1-5)', 'rating'),
             C('functionality_comment', 'Functionality Comment', 'longtext', { get: r => r.rating_functionality_comment }),
@@ -56,7 +59,9 @@ document.addEventListener('DOMContentLoaded', function () {
             C('communication_comment', 'Communication Comment', 'longtext', { get: r => r.rating_communication_comment }),
             C('recommendation_score', 'Recommendation (0-10)', 'score'),
             C('comments', 'Recommendation Comment', 'longtext'),
-            C('created_at', 'Submitted At', 'datetime')
+            C('created_at', 'Submitted At', 'datetime'),
+            C('month', 'Month', 'text'),
+            C('question', 'Question', 'longtext')
         ],
         detailTitle: row => (row.task && row.task.task_name) || `Feedback #${row.id}`,
         detailSubtitle: row => `${(row.user && row.user.name) || ''} · Task #${row.task_id}`

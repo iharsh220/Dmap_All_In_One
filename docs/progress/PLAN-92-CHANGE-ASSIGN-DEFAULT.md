@@ -1,6 +1,6 @@
 # PLAN-92: Assign changes, the last person is selected by default
 
-Status: LISTED 2026-12-11, **start Monday 2026-12-14**. Not started.
+Status: ✅ DONE v0.60.0 (2026-12-14). Default: the last person is selected even if on leave today (the On leave tag shows); only for Assign change.
 
 ## What the user asked
 When the manager opens "Assign change" (picker "Give the changes to"):

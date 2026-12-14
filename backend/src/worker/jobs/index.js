@@ -32,7 +32,7 @@ const alerts = require('./alerts');
 // legacy 00:01 job: ARTIST_ACCEPTED -> IN_PROGRESS when start_date <= today (IST)
 async function taskAutoStart({ job, now }) {
   const today = localDate(now, job.timezone || 'Asia/Kolkata');
-  let processed = 0; let failed = 0; const errors = [];
+  let processed = 0; let failed = 0; let skippedLinked = 0; const errors = [];
   for (const tn of await tenants(job)) {
     // item 68: a change round has its own planned start (task_revisions); round 1 uses the task's
     const due = await select(`SELECT t.id FROM tasks t LEFT JOIN task_revisions r ON r.id = t.current_revision_id
@@ -44,6 +44,7 @@ async function taskAutoStart({ job, now }) {
         await tx(async (t) => {
           const task = await one("SELECT * FROM tasks WHERE id = ? AND status = 'ARTIST_ACCEPTED' FOR UPDATE", [id], t);
           if (!task) return;
+          if ((await require('../../services/links.service').blocked(task.id, t)).length) { skippedLinked++; return; } // item 73: waits for linked work
           const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
           await wf.apply(t, { user: null, system: true, entityType: 'task', row: task, code: 'auto_start', workRequest: wr,
             entityLabel: `${task.task_no} ${task.title}`.slice(0, 255), divisionId: task.handling_division_id,
@@ -54,7 +55,7 @@ async function taskAutoStart({ job, now }) {
       } catch (e) { failed++; errors.push({ task_id: id, error: e.message.slice(0, 200) }); await audit.logError(e, { level: 'warn', source: 'scheduler' }); }
     }
   }
-  return { processed, failed, summary: { today, errors: errors.slice(0, 20) } };
+  return { processed, failed, summary: { today, waiting_for_linked_work: skippedLinked, errors: errors.slice(0, 20) } };
 }
 
 // grants past valid_to: close them (revoked_at = valid_to) and log ACCESS.GRANT_EXPIRED once
@@ -114,6 +115,7 @@ module.exports = {
   deadline_alerts: alerts.deadlineAlerts,
   pending_reminders: alerts.pendingReminders,
   hold_check: alerts.holdCheck, // item 45
+  artist_overdue_weekly: alerts.artistOverdueWeekly, // item 75
   file_expiry: (a) => require('../../services/fileExpiry.service').run(a), // item 60
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,

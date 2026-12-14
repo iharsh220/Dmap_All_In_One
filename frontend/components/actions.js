@@ -164,7 +164,8 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const qty = form ? num() : null;
     const fieldInputs = form ? form.fields.map((f) => ({ f, el: num() })) : [];
     const checkInputs = form ? form.checks.map((c) => {
-      const cb = h('input', { type: 'checkbox' }); const cnt = c.count ? num() : null;
+      const cb = h('input', { type: 'checkbox' }); const cnt = c.count ? num('More than 0') : null;
+      if (cnt) { cnt.min = '1'; cnt.addEventListener('input', () => cnt.removeAttribute('aria-invalid')); }
       const wrap = h('div.sf-count.hidden', cnt ? field(c.count.label, cnt) : null);
       cb.addEventListener('change', () => wrap.classList.toggle('hidden', !cb.checked || !cnt));
       return { c, cb, cnt, el: h('div.sf-check', h('label.sf-tick', cb, h('span', c.label)), wrap) };
@@ -183,6 +184,8 @@ async function run(entity, row, t, { workRequestId, onDone }) {
       for (const x of fieldInputs) if (x.el.value !== '') metrics[x.f.code] = Number(x.el.value);
       for (const x of checkInputs) {
         if (!x.cb.checked) continue;
+        // item 76: a ticked box needs its number, more than 0
+        if (x.cnt && !(Number(x.cnt.value) > 0)) { x.cnt.setAttribute('aria-invalid', 'true'); x.cnt.focus(); toast(`${x.c.label} is ticked: enter ${x.c.count.label} (more than 0)`, 'err'); return false; }
         if (x.c.code) metrics[x.c.code] = true;
         if (x.cnt && x.cnt.value !== '') metrics[x.c.count.code] = Number(x.cnt.value);
       }
@@ -362,12 +365,15 @@ async function peoplePicker(workRequestId, { taskId = null, code = 'assign' } = 
       hint.textContent = `First done by ${before.join(', ')}. If they are not free, give it to someone else: both will see the full task.`;
     }
     box.replaceChildren(...(items.length ? items.map((p) => {
-      const r = h('input', { type: 'radio', name: 'artist', value: String(p.id), disabled: p.has_it_now && code === 'reassign' });
+      // item 92 (user 2026-12-11): for changes, who did the last round (task or change) is selected already
+      const pre = code === 'assign_change' && p.is_last;
+      const r = h('input', { type: 'radio', name: 'artist', value: String(p.id), disabled: p.has_it_now && code === 'reassign', checked: pre });
+      if (pre) chosen = p.id;
       r.addEventListener('change', () => { chosen = p.id; });
       const lv = p.open_tasks >= 6 ? 'high' : p.open_tasks >= 3 ? 'mid' : '';
       return h('label.person', { class: `${p.on_leave ? 'on-leave' : ''}${p.has_it_now ? ' has-it' : ''}` }, r,
         h('span.nm', p.name,
-          p.has_it_now ? h('span.ptag.t-now', 'Has it now') : p.worked_on ? h('span.ptag.t-before', 'Worked on this task') : null,
+          p.has_it_now ? h('span.ptag.t-now', 'Has it now') : code === 'assign_change' && p.is_last ? h('span.ptag.t-before', 'Last worked') : p.worked_on ? h('span.ptag.t-before', 'Worked on this task') : null,
           p.on_leave ? h('span.ptag.t-leave', 'On leave today') : null, roleTag(p)),
         h('span.load', { class: lv }, `${p.open_tasks} open`));
     }) : [h('p.muted', 'Nobody in this team can take it. Ask your admin.')]));
