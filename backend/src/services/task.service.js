@@ -473,6 +473,7 @@ async function transition(user, id, code, body = {}) {
           if (sd < today) throw E.badRequest(`Start date cannot be in the past (today is ${today})`);
           if (dl && sd > dl) throw E.badRequest(`Start date cannot be after the deadline (${dl})`);
           if (wd === 0 || wd === 6) throw E.badRequest('Start date must be a working day (Monday to Friday)');
+          if (await require('./holiday.service').isHoliday(task.tenant_id, sd)) throw E.badRequest(`Start date ${sd} is a company holiday: pick another working day`); // item 88
           // item 68: planned start of THIS round; the task row keeps round 1 only
           await exec('UPDATE task_revisions SET start_date = ? WHERE id = ?', [sd, task.current_revision_id], t);
           patch = Number(task.current_revision_no) === 1 ? { start_date: sd } : {};

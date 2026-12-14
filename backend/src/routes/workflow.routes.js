@@ -22,6 +22,10 @@ router.get('/work-requests/:id/task-managers', h((req) => tasks.taskManagers(req
 router.post('/work-requests/:id/feedback', h((req) => require('../services/feedback.service').give(req.user, req.params.id, req.body || {}))); // item 63
 router.get('/me/feedback-due', h((req) => require('../services/feedback.service').due(req.user)));
 router.get('/me/feedback', h((req) => require('../services/feedback.service').mine(req.user))); // item 90
+// item 88: company holidays (everyone may read; the Super Admin adds / removes)
+router.get('/holidays', h((req) => require('../services/holiday.service').list(req.user, req.query)));
+router.post('/holidays', h(async (req, res) => { res.status(201); return require('../services/holiday.service').add(req.user, req.body || {}); }));
+router.delete('/holidays/:id', h((req) => require('../services/holiday.service').remove(req.user, req.params.id)));
 router.post('/work-requests/:id/transfer', h((req) => wrs.transfer(req.user, req.params.id, req.body || {}))); // item 65
 router.post('/work-requests/:id/forward', h((req) => tasks.forwardMany(req.user, req.params.id, req.body || {})));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));

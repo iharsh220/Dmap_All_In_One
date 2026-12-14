@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Holidays · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// item 88: company holidays. Not working days: lead times skip them, a task cannot start on them, reminders do not run.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const body = D.shell({ page: 'holidays', title: 'Holidays', icon: 'calendar-event', subtitle: 'Company holidays: not counted as working days (lead times, start dates, reminders)' });
+    const APP_API = D.apiBase; // the app API (not datatable/admin)
+    const year = new Date().getFullYear();
+    const wrap = document.createElement('div');
+    wrap.className = 'dm-hol';
+    wrap.innerHTML = '<div class="dm-card dm-hol-add"><form class="dm-hol-form" autocomplete="off">'
+        + '<label>Date<input class="dm-input" type="date" name="date" required></label>'
+        + '<label>Name<input class="dm-input" type="text" name="name" maxlength="120" placeholder="e.g. Diwali" required></label>'
+        + '<button class="dm-btn dm-btn-primary" type="submit"><i class="bi bi-plus-lg"></i> Add holiday</button></form></div>'
+        + '<div class="dm-card"><div class="dm-hol-head"><b>Holidays</b><select class="dm-input dm-hol-year" aria-label="Year">'
+        + [year - 1, year, year + 1].map(y => '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></div><div class="dm-hol-list"></div></div>';
+    body.appendChild(wrap);
+    const list = wrap.querySelector('.dm-hol-list'); const yearSel = wrap.querySelector('.dm-hol-year');
+    const dayName = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    async function load() {
+        list.innerHTML = '<p class="dm-muted">Loading…</p>';
+        try {
+            const r = await D.api(APP_API + 'holidays?year=' + yearSel.value);
+            list.innerHTML = r.items.length ? '<table class="dm-mini"><tbody>' + r.items.map(x => '<tr><td>' + D.esc(dayName(x.date)) + '</td><td>' + D.esc(x.name)
+                + '</td><td class="num"><button class="dm-btn dm-btn-ghost dm-btn-sm" data-id="' + x.id + '" data-label="' + D.esc(x.date + ' ' + x.name) + '" aria-label="Remove ' + D.esc(x.name) + '"><i class="bi bi-trash"></i></button></td></tr>').join('') + '</tbody></table>'
+                : '<p class="dm-muted">No holidays in ' + yearSel.value + ' yet.</p>';
+        } catch (e) { list.innerHTML = '<p class="dm-muted">' + D.esc(e.message) + '</p>'; }
+    }
+    wrap.querySelector('form').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const f = ev.target;
+        try {
+            await D.api(APP_API + 'holidays', { method: 'POST', body: { date: f.date.value, name: f.name.value } });
+            // show the year of the added date (add it to the list of years if needed)
+            const y = f.date.value.slice(0, 4);
+            if (![...yearSel.options].some(o => o.value === y)) { const o = document.createElement('option'); o.textContent = y; yearSel.appendChild(o); }
+            yearSel.value = y;
+            D.toast('Holiday added'); f.reset(); load();
+        } catch (e) { D.toast(e.message, 'danger'); }
+    });
+    list.addEventListener('click', async ev => {
+        const b = ev.target.closest('button[data-id]'); if (!b) return;
+        if (!(await D.confirm({ title: 'Remove holiday?', message: b.dataset.label, tone: 'danger' }))) return;
+        try { await D.api(APP_API + 'holidays/' + b.dataset.id, { method: 'DELETE' }); D.toast('Holiday removed'); load(); } catch (e) { D.toast(e.message, 'danger'); }
+    });
+    yearSel.addEventListener('change', load);
+    load();
+});
+</script>
+<style>
+.dm-hol { display: grid; gap: 16px; max-width: 760px; }
+.dm-hol-add, .dm-hol .dm-card { padding: 16px; }
+.dm-hol-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.dm-hol-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; flex: 1 1 180px; }
+.dm-hol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.dm-hol-year { width: auto; }
+.dm-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dm-mini td { padding: 8px 0; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
+.dm-mini td.num { text-align: right; }
+</style>
+</body>
+</html>

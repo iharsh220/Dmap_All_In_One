@@ -2202,6 +2202,26 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('accept with a Saturday start -> 400 (working days only)', x.status === 400, x.body);
       x = await fa('artist_accept', { startDate: '2099-01-05' });
       ok('accept with a start after the deadline -> 400', x.status === 400 && /deadline/.test(x.body.error.message), x.body);
+      {
+        // item 88: company holidays: not a working day for lead times and start dates; Super Admin manages them
+        const hd = nextDay(2);
+        const ltBefore = (await call('GET', '/reference/lead-times', { token: T.pmt })).body.items.find((i) => i.priority === 'low').earliest;
+        let hx = await call('POST', '/holidays', { token: T.pm, body: { date: hd, name: 'Test holiday' } });
+        ok('item 88: only the Super Admin adds holidays (manager 403)', hx.status === 403, hx.status);
+        hx = await call('POST', '/holidays', { token: T.admin, body: { date: hd, name: 'Test holiday' } });
+        const hid = hx.body.id;
+        const dup = await call('POST', '/holidays', { token: T.admin, body: { date: hd, name: 'Again' } });
+        const ls = await call('GET', `/holidays?year=${hd.slice(0, 4)}`, { token: T.pa });
+        ok('item 88: holiday added (logged), same date again -> 409, everyone can read the list', hx.status === 201 && dup.status === 409
+          && ls.status === 200 && ls.body.items.some((i) => i.date === hd)
+          && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'HOLIDAY.ADDED'"))[0].n >= 1, { s: hx.status, d: dup.status });
+        const ltAfter = (await call('GET', '/reference/lead-times', { token: T.pmt })).body.items.find((i) => i.priority === 'low').earliest;
+        ok('item 88: lead time skips the holiday (earliest date one working day later)', ltAfter > ltBefore, { ltBefore, ltAfter });
+        hx = await fa('artist_accept', { startDate: hd });
+        ok('item 88: start date on a holiday -> 400', hx.status === 400 && /holiday/.test(hx.body.error.message), hx.body);
+        hx = await call('DELETE', `/holidays/${hid}`, { token: T.admin });
+        ok('item 88: holiday removed (logged)', hx.status === 200 && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'HOLIDAY.REMOVED'"))[0].n >= 1, hx.status);
+      }
       const sd = nextDay(1);
       x = await fa('artist_accept', { startDate: sd });
       const [fs] = await q("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date FROM tasks WHERE id = ?", [ft.id]);
@@ -2530,6 +2550,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 34: tasks far from the deadline get nothing', far[0].n === 0, far);
       const ov2 = await notes('TASK.OVERDUE', 'task_id', tC.id);
       ok('item 34: second run on the same day adds nothing (once per item per day), run counts per kind', !d1.failed && ov2.length === ov.length && d2.summary.task_overdue >= 1 && d1.summary.project_due >= 1, { d1: d1.summary, d2: d2.summary });
+
+      // item 80: morning digest for managers + leads (one mail, the team's day), not for artists
+      const dg1 = await jobs.daily_digest({ job, now: at(9) });
+      await jobs.daily_digest({ job, now: at(9, 10) });
+      const dg = await q("SELECT recipient_user_id AS u, title, body FROM notifications WHERE event_code = 'DIGEST.DAILY'");
+      const mine = dg.filter((n) => n.u === pm.id);
+      ok('item 80: daily digest -> one mail per manager with the team\'s day (review, overdue ...), none for the artist, no repeat',
+        mine.length === 1 && /to review|overdue|new request|due today/.test(mine[0].body) && !dg.some((n) => n.u === PA) && dg1.summary.digest >= 1, { mine, s: dg1.summary });
 
       // item 33: PMT twice a day
       await jobs.pmt_review_reminder({ job, now: at(9) });
@@ -3197,6 +3225,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const no = await call('GET', D + 'main-report/data?page=1&limit=5', { token: T.art });
         ok('item 89: artist cannot open the main report (403)', no.status === 403, no.status);
         const f = await call('GET', D + 'main-report/data?page=1&limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ kind: ['Change'] })), { token: T.admin });
+        // item 79: cost per project = the sum of its tasks' costs (Tasks grid), totals per division / brand / month; admin only
+        const cr = await call('GET', D + 'cost-report/data?page=1&limit=-1', { token: T.admin });
+        const tkc = (await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin })).body.data || [];
+        const sumT = Math.round(tkc.reduce((a, t) => a + (Number(t.total_cost) || 0), 0) * 100) / 100;
+        const cs = (cr.body && cr.body.summary) || {};
+        ok('item 79: project cost: one row per project, total = sum of the task costs, split by division / brand / month',
+          cr.status === 200 && cr.body.data.length === new Set(tkc.map((t) => t.work_request_id)).size && Math.abs(cs.total_cost - sumT) < 0.05
+          && Array.isArray(cs.by_division) && Array.isArray(cs.by_brand) && Array.isArray(cs.by_month), { status: cr.status, n: cr.body && cr.body.data && cr.body.data.length, total: cs.total_cost, sumT });
+        const crm = await call('GET', D + 'cost-report/data?page=1&limit=5', { token: (await login('mgr2')).body.token });
+        ok('item 79: project cost is for the Super Admin only (manager 403)', crm.status === 403, crm.status);
         ok('item 89: filter Type = Change', f.status === 200 && f.body.data.length === chg.length && f.body.data.every((r) => r.kind === 'Change'), f.body && f.body.recordsFiltered);
       }
 

@@ -190,7 +190,7 @@ async function setRequestTypeDivisions(actor, id, b = {}) {
 // active rows for dropdowns; no admin permission needed
 async function reference(actor, type) {
   // "How planned" earliest needed-by dates (user 2026-12-08)
-  if (type === 'lead-times') return require('../../utils/leadTime').table();
+  if (type === 'lead-times') return require('../../utils/leadTime').table(undefined, await require('../holiday.service').set(actor.tenantId)); // item 88
   // legacy "about project" checkboxes on the request form
   if (type === 'brief-options') {
     const rows = await select(`SELECT option_group, label FROM brief_options WHERE tenant_id = ? AND status = 'active'

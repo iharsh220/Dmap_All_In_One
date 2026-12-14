@@ -241,10 +241,12 @@
         ] },
         // Master data: Super Admin (everything) and managers (their own department); the API checks it too
         { section: 'Setup', items: [
-            { page: 'master-data', label: 'Master data', icon: 'diagram-3', editorsOnly: true }
+            { page: 'master-data', label: 'Master data', icon: 'diagram-3', editorsOnly: true },
+            { page: 'holidays', label: 'Holidays', icon: 'calendar-event', adminOnly: true } // item 88
         ] },
         // Manage pages (and Raw data above) are for the super admin only (their APIs are role-checked too)
         { section: 'Manage', adminOnly: true, items: [
+            { page: 'cost-report', label: 'Project cost', icon: 'currency-rupee' }, // item 79
             { page: 'master-card', label: 'Rate card', icon: 'credit-card-2-front' }
         ] }
     ];

@@ -57,18 +57,18 @@ function cleanBrief(v, errors) {
 // "How planned" -> earliest needed-by date (user 2026-12-08, utils/leadTime.js). Later dates are fine, earlier never.
 const lead = require('../utils/leadTime');
 const ymd = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
-function dueCheck(priority, due, errors) {
+function dueCheck(priority, due, errors, hol = null) {
   const p = priority || 'medium';
-  const earliest = lead.earliestDue(p);
+  const earliest = lead.earliestDue(p, undefined, hol); // item 88: company holidays skipped
   if (!due) return earliest; // not given: set it to the earliest allowed date
   if (due < earliest) {
     errors.push(`dueDate: a ${({ low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' })[p]} request needs at least `
-      + `${lead.LEAD_DAYS[p]} working days (Mon-Fri). Earliest date: ${earliest}`);
+      + `${lead.LEAD_DAYS[p]} working days (Mon-Fri, holidays skipped). Earliest date: ${earliest}`);
   }
   return due;
 }
 
-function validateCreate(b) {
+function validateCreate(b, hol = null) {
   const errors = [];
   if (!String(b.title || '').trim()) errors.push('title is required');
   if (!String(b.description || '').trim()) errors.push('description is required');
@@ -78,12 +78,12 @@ function validateCreate(b) {
   if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD');
   if (b.brand && String(b.brand).length > 100) errors.push('brand is too long (max 100)');
   b.brief = cleanBrief(b.brief, errors);
-  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors);
+  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol);
   if (errors.length) throw E.badRequest('Invalid work request', errors);
 }
 
 async function create(user, b) {
-  validateCreate(b);
+  validateCreate(b, await require('./holiday.service').set(user.tenantId)); // item 88: holidays skipped
   return tx(async (t) => {
     const rt = await one("SELECT id FROM request_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.requestTypeId, user.tenantId], t);
     if (!rt) throw E.badRequest('Unknown or inactive request type');
@@ -381,7 +381,7 @@ async function update(user, id, b = {}) {
       patch.project_type_id = ptId;
     }
     if (!errors.length && ('priority' in patch || 'due_date' in patch)) {
-      patch.due_date = dueCheck(patch.priority || wr.priority, 'due_date' in patch ? patch.due_date : ymd(wr.due_date), errors);
+      patch.due_date = dueCheck(patch.priority || wr.priority, 'due_date' in patch ? patch.due_date : ymd(wr.due_date), errors, await require('./holiday.service').set(wr.tenant_id));
     }
     if (errors.length) throw E.badRequest('Invalid work request', errors);
 

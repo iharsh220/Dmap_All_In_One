@@ -42,9 +42,11 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Ready sets of tasks (e.g. Visual Aid + Cover Page + LBL) with type, complexity and default deadline; one click adds them all to a project.
 
 ## 79. Cost per project from the rate card
+**State: ✅ DONE v0.61.0 (2026-12-14):** Dashboard > Manage > Project cost (Super Admin).
 - The rate card (legacy master_card) has new work / changes / resize / last moment rates. Auto estimate per project; month-end report per division and brand.
 
 ## 80. Daily digest email (09:00)
+**State: ✅ DONE v0.61.0 (2026-12-14):** managers + leads only (artists have the deadline alerts + weekly overdue list).
 - One mail per user with today's work: due today, waiting for review, overdue. Fits with item 75 (weekly overdue mail).
 
 ## 81. Rework / first-time-right report
@@ -69,6 +71,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Logos, fonts, guidelines per brand in one place (not affected by file expiry, item 60).
 
 ## 88. Holiday calendar
+**State: ✅ DONE v0.61.0 (2026-12-14):** Dashboard > Setup > Holidays; lead times, start dates and reminder jobs skip holidays.
 - Company holidays skipped in the "how planned" working days and deadline calculations (today only Sat + Sun are skipped).
 
 ## Must have (house rules)

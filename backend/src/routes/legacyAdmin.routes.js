@@ -20,7 +20,7 @@ const legacy = require('../services/legacyAdmin');
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
 ['overview', 'powerbi', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'master-card', 'main-report'].forEach((p) => { PAGES[p] = `${p}.html`; });
+  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays'].forEach((p) => { PAGES[p] = `${p}.html`; });
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
@@ -91,6 +91,7 @@ data.get('/datatable/admin/projectsdetails/data', h((req) => legacy.work.project
 data.get('/datatable/admin/taskdetails/data', h((req) => legacy.work.tasks(req.user, req.query)));
 data.get('/datatable/admin/issuedetails/data', h((req) => legacy.work.changes(req.user, req.query)));
 data.get('/datatable/admin/main-report/data', h((req) => legacy.mainReport.data(req.user, req.query))); // item 89
+data.get('/datatable/admin/cost-report/data', h((req) => legacy.costReport.data(req.user, req.query))); // item 79
 data.get('/datatable/admin/workrequesttasks/data', h((req) => legacy.raw.data(req.user, req.query)));
 data.get('/datatable/admin/linked/:kind/:id', h((req) => legacy.work.linked(req.user, req.params.kind, req.params.id)));
 // edit / delete / cancel buttons: through the app's own services (same rules + logs)

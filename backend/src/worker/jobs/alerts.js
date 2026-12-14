@@ -66,6 +66,7 @@ async function pmtReviewReminder({ job, now }) {
   const st = runner();
   for (const tn of await tenants(job)) {
     if (!on(await settings.get(tn.id, 'notify.pmt_review_reminder_enabled', true))) continue;
+    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
     const rows = await select(`SELECT wr.requester_user_id AS uid, tk.id, tk.task_no, tk.title, tk.current_revision_no AS rev, wr.request_no, wr.title AS project
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                 WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
@@ -97,6 +98,7 @@ async function deadlineAlerts({ job, now }) {
   };
   for (const tn of await tenants(job)) {
     if (!on(await settings.get(tn.id, 'notify.deadline_alerts_enabled', true))) continue;
+    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
     // days before the deadline; the Saturday run also covers Monday (no run on Sunday)
     const before = num(await settings.get(tn.id, 'notify.deadline_alert_days_before', 1), 1, 0);
     const ahead = addDays(today, before + (new Date(`${today}T00:00:00Z`).getUTCDay() === 6 ? 1 : 0));
@@ -141,6 +143,7 @@ async function pendingReminders({ job, now }) {
   const st = runner();
   for (const tn of await tenants(job)) {
     if (!on(await settings.get(tn.id, 'notify.pending_reminders_enabled', true))) continue;
+    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
     const hours = num(await settings.get(tn.id, 'notify.reminder_after_hours', 24), 24, 1);
     const escHours = 24 * num(await settings.get(tn.id, 'notify.escalate_after_days', 3), 3, 1);
     const managersOf = async (r, task, waited) => [...(await notify.recipients('manager', { workRequest: wrOf(r), task })),
@@ -245,6 +248,7 @@ async function artistOverdueWeekly({ job, now }) {
   const st = runner();
   for (const tn of await tenants(job)) {
     if (!on(await settings.get(tn.id, 'notify.artist_overdue_weekly_enabled', true))) continue;
+    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
     const rows = await select(`SELECT a.assignee_user_id AS uid, tk.id, tk.public_id, tk.task_no, tk.title, tk.status, tk.current_revision_no AS rev,
                                       wr.request_no, wr.title AS project,
                                       DATE_FORMAT(IF(tk.current_revision_no > 1, COALESCE(r.deadline, tk.deadline), tk.deadline), '%Y-%m-%d') AS deadline
@@ -272,4 +276,53 @@ async function artistOverdueWeekly({ job, now }) {
   return st.result({ today });
 }
 
-module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly };
+// ---- item 80: morning digest for managers + Creative Leads (09:00 IST Mon-Sat) -------------------------
+// One email per person with their team's day: waiting for review, changes to accept / assign, tasks without an
+// artist, new requests, due today, overdue. Nothing to show = no email. Artists are not mailed (they get the
+// deadline alerts + the weekly overdue list, item 75); the PMT has the approval reminder (item 33).
+async function dailyDigest({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.daily_digest_enabled', true))) continue;
+    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
+    const divs = await select(`SELECT tk.handling_division_id AS dv,
+                                      SUM(tk.status = 'MANAGER_REVIEW') AS review,
+                                      SUM(tk.status IN ('CHANGES_REQUESTED','CHANGE_ACCEPTED')) AS changes,
+                                      SUM(tk.status = 'UNASSIGNED') AS unassigned,
+                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND tk.deadline = ?) AS due_today,
+                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND tk.deadline < ?) AS overdue
+                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id AND wr.deleted_at IS NULL
+                                WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL GROUP BY tk.handling_division_id`, [today, today, tn.id]);
+    const reqs = await select(`SELECT handling_division_id AS dv, COUNT(*) AS n FROM work_requests
+                                WHERE tenant_id = ? AND status = 'REQUESTED' AND deleted_at IS NULL GROUP BY handling_division_id`, [tn.id]);
+    const D = new Map();
+    for (const d of divs) D.set(Number(d.dv), { review: +d.review || 0, changes: +d.changes || 0, unassigned: +d.unassigned || 0, due_today: +d.due_today || 0, overdue: +d.overdue || 0, requests: 0 });
+    for (const r of reqs) { const k = Number(r.dv); if (!D.has(k)) D.set(k, { review: 0, changes: 0, unassigned: 0, due_today: 0, overdue: 0, requests: 0 }); D.get(k).requests = Number(r.n); }
+    const people = await select(`SELECT DISTINCT g.user_id AS uid, g.scope_id AS dv, d.name AS division FROM user_role_scopes g
+                                   JOIN roles r ON r.id = g.role_id AND r.code IN ('MANAGER','CREATIVE_LEAD')
+                                   JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                   JOIN divisions d ON d.id = g.scope_id
+                                  WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.revoked_at IS NULL
+                                    AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3)) ORDER BY g.user_id, d.name`, [tn.id]);
+    const by = new Map();
+    for (const p of people) { if (!by.has(p.uid)) by.set(p.uid, []); by.get(p.uid).push(p); }
+    for (const [uid, list] of by) {
+      const lines = []; let total = 0;
+      for (const p of list) {
+        const c = D.get(Number(p.dv)); if (!c) continue;
+        const parts = [[c.requests, 'new request'], [c.review, 'to review'], [c.changes, 'change to accept / assign'], [c.unassigned, 'task without an artist'],
+          [c.due_today, 'due today'], [c.overdue, 'overdue']].filter(([n]) => n > 0);
+        if (!parts.length) continue;
+        total += c.requests + c.review + c.changes + c.unassigned;
+        lines.push(`${p.division}: ${parts.map(([n, w]) => (/^(to |due|overdue)/.test(w) ? `${n} ${w}` : plural(n, w))).join(' · ')}`);
+      }
+      if (!lines.length) continue;
+      await st.send('digest', { tenantId: tn.id, userIds: [uid], eventCode: 'DIGEST.DAILY', entityType: 'reminder', entityId: uid, version: `digest-${today}`,
+        linkPath: '/', title: `Your team today: ${total ? plural(total, 'item') + ' waiting for you' : 'deadlines to watch'}`, body: [...lines, 'Open D-Map to act on them.'].join('\n') });
+    }
+  }
+  return st.result({ today });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly, dailyDigest };

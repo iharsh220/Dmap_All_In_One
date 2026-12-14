@@ -58,6 +58,7 @@ const nextStep = (text) => (text ? notice('info', 'Next step', text) : '');
 // ---- what each notification looks like (first match wins) -----------------------------------------------
 const CATALOG = [
   [/^PMT\.REVIEW_PENDING_REMINDER$/, { topic: 'Approval Reminder', heading: 'Waiting for your approval', tone: 'warn', next: 'Open each item and approve it, or ask for changes.', btn: 'Review now' }],
+  [/^DIGEST\.DAILY$/, { topic: 'Daily Digest', heading: 'Your team today', tone: 'info', next: 'Open D-Map to act on them.', btn: 'Open D-Map' }], // item 80
   [/^TASK\.OVERDUE_WEEKLY$/, { topic: 'Deadline Alert', heading: 'Your overdue work this week', tone: 'danger', next: 'Please finish them or agree a new date with your manager.', btn: 'Open my tasks' }], // item 75
   [/OVERDUE$/, { topic: 'Deadline Alert', heading: 'Overdue', tone: 'danger', next: 'Please finish it or update the plan with your manager.', btn: 'Open' }],
   [/DEADLINE_NEAR$/, { topic: 'Deadline Alert', heading: 'Deadline is close', tone: 'warn', btn: 'Open' }],
@@ -109,7 +110,8 @@ function notification({ eventCode, title, body, link, name, info = {}, items, fr
   const m = metaFor(eventCode);
   const lines = String(body || '').split('\n').map((l) => l.trim()).filter(Boolean);
   const listItems = items || (eventCode === 'PMT.REVIEW_PENDING_REMINDER' ? lines.filter((l) => !/^Approve them/.test(l))
-    : eventCode === 'TASK.OVERDUE_WEEKLY' ? lines.filter((l) => !/^Please finish/.test(l)) : null); // item 75: the weekly list
+    : eventCode === 'TASK.OVERDUE_WEEKLY' ? lines.filter((l) => !/^Please finish/.test(l))
+    : eventCode === 'DIGEST.DAILY' ? lines.filter((l) => !/^Open D-Map/.test(l)) : null); // items 75 + 80: lists
   const rows = [['Project', info.project && info.request_no ? `${info.request_no} · ${info.project}` : info.request_no || info.project],
     ['Brand', info.brand], ['Task', info.task_no ? `${info.task_no}${info.task ? ` · ${info.task}` : ''}` : null], ['Change', info.change_no],
     ['Priority', info.priority ? String(info.priority).replace(/^./, (c) => c.toUpperCase()) : null], ['Deadline', info.deadline], ['Status', info.status]];

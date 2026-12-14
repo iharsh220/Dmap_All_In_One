@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.61.0 (2026-12-14): Project cost, morning digest, holiday calendar (items 79, 80, 88)
+- **Item 79, Project cost** (Dashboard > Manage, Super Admin only): one row per project with tasks, work pages, new work cost, changes cost, concept / AI / resize charges and total, from the rate card (the same task costs as the Tasks grid). Cards: total, new work, changes, extras, "No rate found" (projects whose task type / division / year has no rate yet). Below the table: totals by division, by brand (top 20) and by month, following the filters.
+- **Item 80, morning digest:** job `daily_digest` Mon-Sat 09:00 IST: ONE email per manager / Creative Lead with their team's day (new requests, to review, changes to accept / assign, tasks without an artist, due today, overdue). Nothing to show = no email. Not for artists (deadline alerts + weekly overdue list) or PMTs (approval reminder). Off: tenant_settings `notify.daily_digest_enabled` = false.
+- **Item 88, Holidays** (Dashboard > Setup > Holidays, Super Admin): add / remove company holidays (logged HOLIDAY.ADDED / HOLIDAY.REMOVED). A holiday is not a working day: "How planned" lead times skip it, an artist cannot pick it as a start date, and the reminder / alert / digest jobs do not run on it. Everyone can read the list (GET /holidays).
+- **DB patches:** `database/patches/2026-12-14_daily_digest.sql` (check: 2 rows) and `database/patches/2026-12-14_holidays.sql` (new table holidays = migration 020; check: 1, 1, 2). Both tested twice on MySQL 8.4.
+- Tests: API 971/971, DB 52/52. Chrome 1366 + 390: Project cost + Holidays pages (add / remove), manager sent away, no errors.
+
 ## 0.60.1 (2026-12-14): My Team = workload board (item 77)
 - My Team (managers / leads): each person also shows "due today" and "due this week"; the team header shows Due today, Due in 7 days, Overdue and On leave today next to Tasks / Changes running and Available / Balanced / Overloaded. Use it before assigning.
 - No DB patch. Tests: API 963/963, DB 52/52. Chrome 1366 + 390: no errors.

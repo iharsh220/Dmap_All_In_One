@@ -116,6 +116,7 @@ module.exports = {
   pending_reminders: alerts.pendingReminders,
   hold_check: alerts.holdCheck, // item 45
   artist_overdue_weekly: alerts.artistOverdueWeekly, // item 75
+  daily_digest: alerts.dailyDigest, // item 80
   file_expiry: (a) => require('../../services/fileExpiry.service').run(a), // item 60
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,

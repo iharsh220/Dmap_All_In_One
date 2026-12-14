@@ -12,4 +12,5 @@ module.exports = {
   weekly: require('./weeklyReport'),
   manage: require('./manage.service'),
   mainReport: require('./mainReport.service'), // item 89
+  costReport: require('./costReport.service'), // item 79
 };
