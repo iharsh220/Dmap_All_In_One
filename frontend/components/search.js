@@ -14,7 +14,7 @@ const GROUPS = [
   { key: 'comments', label: 'Comments', icon: 'message' },
 ];
 // a comment opens its project / task page, scrolled to the comment
-export const commentPath = (c) => `${c.taskId ? `/tasks/${c.taskId}` : `/work-requests/${c.requestId}`}#comment-${c.id}`;
+export const commentPath = (c) => `${c.taskId ? `/tasks/${c.taskPublicId || c.taskId}` : `/work-requests/${c.requestPublicId || c.requestId}`}#comment-${c.id}`;
 const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b || 0} B`);
 
 // highlight the typed words inside a text
@@ -55,21 +55,21 @@ export function globalSearch() {
   function item(kind, r, term) {
     let path = null; let main; let sub; let side = null; let lead = h('span.gs-tile', icon(GROUPS.find((g) => g.key === kind).icon));
     if (kind === 'projects') {
-      path = `/work-requests/${r.id}`;
+      path = `/work-requests/${r.public_id || r.id}`;
       main = h('span', h('b.gs-no', mark(r.request_no, term)), ' ', mark(r.title, term));
       sub = [r.brand, r.request_type, r.division, r.requester_name ? `by ${r.requester_name}` : null].filter(Boolean).join(' · ');
       side = h('span.badge.plain.gs-status', r.status_label || r.status);
       return row(); // eslint-disable-line no-use-before-define
     }
     if (kind === 'tasks') {
-      path = `/tasks/${r.id}`;
+      path = `/tasks/${r.public_id || r.id}`;
       main = h('span', h('b.gs-no', mark(r.task_no, term)), ' ', mark(r.title, term));
       sub = `${r.request_no} · ${r.request_title}${r.current_revision_no > 1 ? ` · round ${r.current_revision_no}` : ''}`;
       side = h('span.badge.plain.gs-status', r.status_label || r.status);
       return row();
     }
     if (kind === 'files') {
-      path = r.task_id ? `/tasks/${r.task_id}` : `/work-requests/${r.request_id}`;
+      path = r.task_id ? `/tasks/${r.task_public_id || r.task_id}` : `/work-requests/${r.request_public_id || r.request_id}`;
       main = h('span', mark(r.original_name, term));
       sub = [r.task_no ? `${r.task_no} ${r.task_title}` : `${r.request_no} ${r.request_title}`, size(r.size_bytes)].join(' · ');
       side = h('button.icon-btn.gs-dl', { type: 'button', title: 'Download', 'aria-label': `Download ${r.original_name}`, tabindex: '-1',

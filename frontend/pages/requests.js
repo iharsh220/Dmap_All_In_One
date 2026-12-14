@@ -44,7 +44,7 @@ export default async function requests({ el, title }) {
   const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), status: q.get('status') || '', q: q.get('q') || '' };
 
   const list = itemList({
-    pinType: 'work-requests', columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.id}`,
+    pinType: 'work-requests', columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.public_id || r.id}`,
     load: (p) => get('/work-requests', { ...p, status: state.status, q: state.q,
       turn: state.view === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({

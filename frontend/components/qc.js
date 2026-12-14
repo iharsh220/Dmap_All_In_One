@@ -73,6 +73,6 @@ export async function qcPendingBox() {
   if (!r.items.length) return null;
   return h('section.qc-pending',
     h('div.row', icon('message'), h('b', `QC questions waiting for you (${r.items.length})`), h('span.small.muted', ' · the client approved these tasks; 1 minute each')),
-    h('div.qc-links', r.items.slice(0, 8).map((i) => h('a.qc-link', { href: href(`/tasks/${i.task_id}#qc`) },
+    h('div.qc-links', r.items.slice(0, 8).map((i) => h('a.qc-link', { href: href(`/tasks/${i.task_public_id || i.public_id || i.task_id}#qc`) },
       h('span', h('b', i.task_no), ` ${i.title}`), h('span.small.muted', ` · ${i.request_no}`), h('span.qc-go', 'Answer ›')))));
 }

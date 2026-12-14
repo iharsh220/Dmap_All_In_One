@@ -54,7 +54,7 @@ export default async function team({ el, title }) {
 
 function projectRow(p) {
   const d = dueInfo(p.due_date, ['COMPLETED', 'CANCELLED', 'REJECTED'].includes(p.status));
-  return h('a.item-card', { href: href(`/work-requests/${p.id}`) },
+  return h('a.item-card', { href: href(`/work-requests/${p.public_id || p.id}`) },
     h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } },
       [p.request_no, p.brand, p.requester_name, p.managers ? `Manager: ${p.managers}` : null].filter(Boolean).join(' · ')))),
     h('div.meta', statusBadge('work_request', p.status), prio(p.priority),
@@ -88,7 +88,7 @@ function row(m, pmt) {
     : [chip(m.tasks_running, m.tasks_running === 1 ? 'task' : 'tasks', 'task'), chip(m.changes_running, m.changes_running === 1 ? 'change' : 'changes', 'change'),
       m.in_review ? chip(m.in_review, 'in review', 'violet') : null, m.overdue ? chip(m.overdue, 'overdue', 'red') : null,
       m.due_today ? chip(m.due_today, 'due today', 'orange') : null, m.due_week ? chip(m.due_week, 'due this week', 'blue') : null]; // item 77
-  return h('a.member', { href: href(`/team/${m.id}`) },
+  return h('a.member', { href: href(`/team/${m.public_id || m.id}`) },
     h('div.avatar.sm', { 'aria-hidden': 'true' }, initials(m.name)),
     h('div.m-main',
       h('div.m-name', m.name, m.me ? h('span.small.muted', ' (you)') : null),

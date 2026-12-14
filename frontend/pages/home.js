@@ -29,7 +29,7 @@ export default async function home({ el, title }) {
     if (due.length) {
       el.append(h('div.warn-box.fb-due', { style: { marginBottom: '16px' } }, icon('alert'),
         h('div', { style: { flex: '1' } }, h('b', `Client feedback needed (${due.length})`), h('div.small', due.slice(0, 3).map((d) => `${d.request_no} ${d.title}`).join(' · '))),
-        h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${due[0].id}`) }, 'Give feedback')));
+        h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${due[0].public_id || due[0].id}`) }, 'Give feedback')));
     }
   }
 
@@ -49,9 +49,9 @@ export default async function home({ el, title }) {
   }
   const listFor = (id) => (id === 'requests'
     ? itemList({ pageSize: 10, pinType: 'work-requests', load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
-      link: (r) => `/work-requests/${r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
+      link: (r) => `/work-requests/${r.public_id || r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
     : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
-      rowClass: kindClass, link: (t) => `/tasks/${t.id}`,
+      rowClass: kindClass, link: (t) => `/tasks/${t.public_id || t.id}`,
       empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change needs your action.' : 'No task needs your action.' } }));
   const seeAll = { requests: '/work-requests?view=turn', task: '/tasks?kind=task&view=turn', change: '/tasks?kind=change&view=turn' };
   if (tabs.length) {
@@ -75,8 +75,8 @@ export default async function home({ el, title }) {
   if (pins.workRequests.length || pins.tasks.length) {
     const box = h('div.list-wrap');
     const cards = [
-      ...pins.workRequests.map((r) => pinRow(`/work-requests/${r.id}`, r.title, r.request_no, 'work_request', r.status)),
-      ...pins.tasks.map((t) => pinRow(`/tasks/${t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status)),
+      ...pins.workRequests.map((r) => pinRow(`/work-requests/${r.public_id || r.id}`, r.title, r.request_no, 'work_request', r.status)),
+      ...pins.tasks.map((t) => pinRow(`/tasks/${t.public_id || t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status)),
     ];
     box.append(...cards);
     el.append(h('div.section-title.pin-title', icon('pin'), h('h2', 'Pinned'), h('div.grow')), box);

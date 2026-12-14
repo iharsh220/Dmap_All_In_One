@@ -89,14 +89,14 @@ async function team(user, q = {}) {
   const all = new Set();
   for (const d of divs) {
     const roles = d.side === 'requester' ? REQUESTER : CREATIVE;
-    const members = await select(`SELECT u.id, u.name, u.email, u.phone, ds.name AS designation,
+    const members = await select(`SELECT u.id, u.public_id, u.name, u.email, u.phone, ds.name AS designation,
                                          GROUP_CONCAT(DISTINCT r.code ORDER BY r.priority) AS roles
                                     FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.status = 'active'
                                     JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
                                     LEFT JOIN designations ds ON ds.id = u.designation_id
                                    WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE}
                                      AND r.code IN (${inList(roles)})
-                                   GROUP BY u.id, u.name, u.email, u.phone, ds.name ORDER BY u.name`, [user.tenantId, d.division_id, ...roles]);
+                                   GROUP BY u.id, u.public_id, u.name, u.email, u.phone, ds.name ORDER BY u.name`, [user.tenantId, d.division_id, ...roles]);
     if (!members.length && d.roles.includes('ADMIN')) continue; // admin view: skip empty sides
     members.forEach((m) => all.add(Number(m.id)));
     groups.push({ division: { id: d.division_id, name: d.name }, side: d.side, myRoles: d.roles, members });
@@ -134,8 +134,11 @@ async function sharedDivisions(user, memberId) {
 
 // GET /team/members/:id: person, workload, their open tasks and projects (within the shared divisions)
 async function member(user, memberId) {
-  const id = Number(memberId);
-  const u = await one(`SELECT u.id, u.name, u.email, u.phone, ds.name AS designation, jr.title AS job_role, l.name AS location
+  // the browser shows the person's public id (UUID); a number still works (old links)
+  const byPublic = isNaN(memberId) ? await one('SELECT id FROM users WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL', [String(memberId), user.tenantId]) : null;
+  if (isNaN(memberId) && !byPublic) throw E.notFound('Team member');
+  const id = byPublic ? Number(byPublic.id) : Number(memberId);
+  const u = await one(`SELECT u.id, u.public_id, u.name, u.email, u.phone, ds.name AS designation, jr.title AS job_role, l.name AS location
                          FROM users u LEFT JOIN designations ds ON ds.id = u.designation_id LEFT JOIN job_roles jr ON jr.id = u.job_role_id
                          LEFT JOIN locations l ON l.id = u.location_id
                         WHERE u.id = ? AND u.tenant_id = ? AND u.deleted_at IS NULL`, [id, user.tenantId]);

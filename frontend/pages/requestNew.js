@@ -7,7 +7,7 @@
 // (checkboxes) -> files (max 10) -> how planned (4 options) -> needed by (auto from how planned) -> Submit (confirm) / Cancel (confirm).
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, put, del } from '../assets/js/core/api.js';
-import { go, href } from '../assets/js/core/router.js';
+import { go, href, showPublicId } from '../assets/js/core/router.js';
 import { session, can } from '../assets/js/core/session.js';
 import { busy, toast, toastError, field, errorBox, empty, confirmBox, modal, fmtDate } from '../assets/js/core/ui.js';
 import { fileDrop, uploadFiles } from '../components/files.js';
@@ -33,6 +33,7 @@ export default async function requestNew({ el, params = {}, title }) {
       get('/reference/project-types'), get('/reference/brief-options'), get('/reference/lead-times')]);
     if (editing) {
       wr = await get(`/work-requests/${encodeURIComponent(params.id)}`);
+      showPublicId('/work-requests', params.id, wr.public_id, '/edit'); // the URL shows the UUID
       if (!wr.can_edit) { el.append(empty({ icon: 'lock', title: 'Cannot edit', text: 'Only the person who raised it can edit, and only before a manager accepts it.' })); return; }
       oldFiles = (await get(`/work-requests/${wr.id}/attachments`)).items || [];
     }
@@ -205,7 +206,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   cancel.addEventListener('click', async () => {
     if (await confirmBox(editing ? 'Discard your changes?' : 'Cancel this project?', 'If you cancel now, your progress won’t be saved.', { okLabel: 'Yes', cancelLabel: 'No', kind: 'danger' })) {
-      if (history.length > 1) history.back(); else go(editing ? `/work-requests/${wr.id}` : '/work-requests');
+      if (history.length > 1) history.back(); else go(editing ? `/work-requests/${wr.public_id || wr.id}` : '/work-requests');
     }
   });
 
@@ -237,7 +238,7 @@ export default async function requestNew({ el, params = {}, title }) {
       if (st.files.length) await uploadFiles(`/work-requests/${wr.id}/attachments`, st.files, { purpose: 'request_brief' });
       if (wr.status === 'DEFERRED') await post(`/work-requests/${wr.id}/transitions/resubmit`, { rowVersion: res.rowVersion });
       toast(wr.status === 'DEFERRED' ? 'Request updated and sent again' : 'Request updated successfully.');
-      go(`/work-requests/${wr.id}`, { replace: true });
+      go(`/work-requests/${wr.public_id || wr.id}`, { replace: true });
     } catch (x) {
       msg.replaceChildren(icon('alert'), h('div', x.message, x.details && Array.isArray(x.details) ? `: ${x.details.join(', ')}` : ''));
       msg.classList.remove('hidden'); msg.scrollIntoView({ block: 'center' });
@@ -274,6 +275,6 @@ function submitted(res) {
         : null),
     h('p.small.muted', h('i', 'Rest assured! We will notify you as soon as your request is accepted.')),
     h('div.row', { style: { justifyContent: 'center' } },
-      h('a.btn.btn-secondary', { href: href(`/work-requests/${res.id}`) }, 'Open the request'),
+      h('a.btn.btn-secondary', { href: href(`/work-requests/${res.publicId || res.public_id || res.id}`) }, 'Open the request'),
       h('a.btn.btn-primary', { href: href('/') }, 'Back to Projects')));
 }

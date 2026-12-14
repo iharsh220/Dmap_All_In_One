@@ -82,11 +82,20 @@ async function ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, user
   return { primary, cc, quiet: new Set(inTeam.filter((u) => u !== primary)) };
 }
 
+// /tasks/12#qc -> /tasks/<uuid>#qc, /work-requests/7 -> /work-requests/<uuid> (other links unchanged)
+async function publicLink(t, linkPath) {
+  const m = String(linkPath || '').match(/^\/(tasks|work-requests)\/(\d+)(.*)$/);
+  if (!m) return linkPath;
+  const row = await select(`SELECT public_id FROM ${m[1] === 'tasks' ? 'tasks' : 'work_requests'} WHERE id = ?`, [Number(m[2])], t);
+  return row[0] && row[0].public_id ? `/${m[1]}/${row[0].public_id}${m[3]}` : linkPath;
+}
+
 async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, entityId, version,
   workRequest, task, changeRequestId, title, linkPath, includeActor = false, templateCode = null, body = null, payload = null }) {
   const users = [...new Set(userIds.map(Number))].filter((u) => u && (includeActor || u !== Number(actorId)));
   const c = ctx.get();
   const plan = await ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, users });
+  linkPath = await publicLink(t, linkPath); // user 2026-12-14: links in the bell + emails use the UUID, never the number
   const basePayload = payload;
   for (const uid of users) {
     // item 91: the primary gets the email with the division team in CC; the other team members get only the bell

@@ -1,12 +1,13 @@
 // One team member (legacy memberDetails / memberalltasks): contact, workload, open tasks, open projects.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
-import { href } from '../assets/js/core/router.js';
+import { href, showPublicId } from '../assets/js/core/router.js';
 import { initials, dueInfo, prio, ago } from '../assets/js/core/ui.js';
 import { statusBadge } from '../components/list.js';
 
 export default async function teamMember({ el, params, title }) {
   const m = await get(`/team/members/${encodeURIComponent(params.id)}`);
+  showPublicId('/team', params.id, m.public_id); // the URL shows the UUID
   title(m.name);
   // a PMT-only person has projects, not tasks: show project numbers only
   const pmtOnly = m.roles.length > 0 && m.roles.every((r) => r.role === 'PMT');
@@ -48,12 +49,12 @@ export default async function teamMember({ el, params, title }) {
       return;
     }
     body.replaceChildren(h('div', t.id === 'proj'
-      ? t.rows.map((p) => h('a.item-card', { href: href(`/work-requests/${p.id}`) },
+      ? t.rows.map((p) => h('a.item-card', { href: href(`/work-requests/${p.public_id || p.id}`) },
         h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } }, `${p.request_no}${p.brand ? ` · ${p.brand}` : ''}`))),
         h('div.meta', statusBadge('work_request', p.status), prio(p.priority), h('span.muted', ago(p.updated_at)))))
       : t.rows.map((x) => {
         const d = dueInfo(x.deadline, false);
-        return h('a.item-card', { href: href(`/tasks/${x.id}`), class: `k-${t.id}` },
+        return h('a.item-card', { href: href(`/tasks/${x.public_id || x.id}`), class: `k-${t.id}` },
           h('div.top', h('div.t', x.title, h('div.small.light', { style: { fontWeight: 500 } },
             `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`))),
           h('div.meta', statusBadge('task', x.status), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));

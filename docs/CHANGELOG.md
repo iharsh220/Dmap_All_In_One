@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.61.2 (2026-12-14): The browser always shows the public id (UUID)
+- User: "browser par ham jo ids dikhate hai usko as public_id rakho always".
+- Every link in D-Map (lists, My work, pins, project tasks + changes, search, comments, team, reports, QC) now uses the project's / task's / person's public id (UUID).
+- Links in the bell and in emails use the UUID too (notify.service rewrites /tasks/<n> and /work-requests/<n>).
+- Safety net: a page opened with an old numeric link still opens and swaps the address bar to the UUID (no reload). /team/<uuid> works for people.
+- No DB patch. Tests: API 971/971, DB 52/52. Chrome crawl (manager, PMT, artist): no numeric link left, address bar always a UUID, no errors.
+
 ## 0.61.1 (2026-12-14): The way between D-Map and the Dashboard is highlighted
 - User: "dashboard and dmap highlighted chahiye taki user ko samje dashboard idhr se jana hai and dmap idhr se jana hai".
 - D-Map: a white "Dashboard · Reports & admin" card at the top of the side menu (icon only when the menu is collapsed); on phones a purple "Dashboard" button in the top bar, and "Dashboard" is highlighted in the account menu.

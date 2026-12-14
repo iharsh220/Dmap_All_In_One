@@ -2,7 +2,7 @@
 // review decisions under each, files, comments and the timeline.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, put, download } from '../assets/js/core/api.js';
-import { href } from '../assets/js/core/router.js';
+import { href, showPublicId } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
@@ -22,6 +22,7 @@ const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', po
 
 export default async function taskDetail({ el, params, title }) {
   const t = await get(`/tasks/${encodeURIComponent(params.id)}`);
+  showPublicId('/tasks', params.id, t.public_id); // the URL shows the UUID
   title(t.task_no || 'Task');
   const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status));
   const isAssignee = Boolean(active && Number(active.assignee_user_id) === Number(session.me.id));
@@ -30,7 +31,7 @@ export default async function taskDetail({ el, params, title }) {
 
   el.append(h('div.detail-head',
     h('div.grow',
-      h('div.crumb', h('a', { href: href(`/work-requests/${t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
+      h('div.crumb', h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
       h('h1', t.title),
       h('div.row', statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version R${t.current_revision_no}`),
         t.kind === 'change' ? h('span.badge.plain.b-change', `Change ${t.current_revision_no - 1}`) : null,

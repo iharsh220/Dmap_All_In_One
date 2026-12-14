@@ -447,7 +447,7 @@ async function get(user, id) {
     divisionId: wr.handling_division_id, workRequestId: wr.id });
   if (await rbac.hidesArtists(user)) for (const x of tasks) if (x.assignee_name) x.assignee_name = rbac.CREATIVE_TEAM; // PMT: no artist names
   // project page (user 2026-12-08): every change round of every task, apart from the tasks themselves
-  const changes = await select(`SELECT c.id, c.change_no, c.task_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
+  const changes = await select(`SELECT c.id, c.change_no, c.task_id, t.public_id AS task_public_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
           c.status AS change_status, c.reason, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
           c.created_at AS requested_at, c.resolved_at, (r.revision_no = t.current_revision_no) AS current,
           c.accepted_at, ua.name AS accepted_by_name, -- item 72: the manager took the change on

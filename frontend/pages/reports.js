@@ -63,7 +63,7 @@ export default async function reports({ el, title }) {
       else if (view === 'pmt') body.replaceChildren(table([['Requester', (g) => g.name], ['Tasks', n('tasks'), 'num'], ['Changes', n('changes'), 'num'],
         ['Accepted in', (g) => hrs(g.request_to_accept_h), 'nowrap'], ['Reviews in', (g) => hrs(g.pmt_review_avg_h), 'nowrap'], ['Total per task', (g) => hrs(g.total_h), 'nowrap'],
         ['Brief / inputs (QC)', (g) => stars(g.qc_client_stars), 'nowrap'], ['Ease (QC)', (g) => stars(g.qc_ease), 'nowrap']], r.byPmt));
-      else body.replaceChildren(table([['Task', (t) => h('a', { href: href(`/tasks/${t.task_id}`) }, h('b', t.task_no), ` ${t.title}`)], ['Status', (t) => statusBadge('task', t.status)],
+      else body.replaceChildren(table([['Task', (t) => h('a', { href: href(`/tasks/${t.task_public_id || t.public_id || t.task_id}`) }, h('b', t.task_no), ` ${t.title}`)], ['Status', (t) => statusBadge('task', t.status)],
         ['Complexity', (t) => complexityBadge(t.complexity) || '—'], ['Artist', (t) => t.artist || '—'], ['Manager', (t) => t.manager || '—'],
         ['Accepts in', (t) => hrs(t.assign_to_accept_h), 'nowrap'], ['First delivery', (t) => hrs(t.accept_to_first_delivery_h), 'nowrap'],
         ['Reviews (mgr / req)', (t) => `${hrs(t.manager_review_avg_h)} / ${hrs(t.pmt_review_avg_h)}`, 'nowrap'], ['Rework / changes', (t) => `${t.rework_rounds} / ${t.changes}`, 'num'],

@@ -2,7 +2,7 @@
 // files, comments and the timeline.
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
-import { href, go } from '../assets/js/core/router.js';
+import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
@@ -19,6 +19,7 @@ const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
 export default async function requestDetail({ el, params, title }) {
   const wr = await get(`/work-requests/${encodeURIComponent(params.id)}`);
+  showPublicId('/work-requests', params.id, wr.public_id); // the URL shows the UUID
   const pmt = kind() === 'pmt';
   title(wr.request_no || 'Request');
   const reload = () => refreshPage();
@@ -30,7 +31,7 @@ export default async function requestDetail({ el, params, title }) {
       h('h1', wr.title),
       h('div.row', statusBadge('work_request', wr.status), prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     h('div.row', { style: { gap: '8px' } },
-      wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Edit & send again' : 'Edit') : null,
+      wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.public_id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Edit & send again' : 'Edit') : null,
       pinButton('work-requests', wr, null))));
 
   if (wr.deferral) {
@@ -238,7 +239,7 @@ function rowShell(cls, id, kids) {
 }
 const reviewButtons = (t, reload, label = 'Approve') => h('div.row.wl-act', { style: { gap: '8px' }, onclick: (e) => e.stopPropagation() },
   h('button.btn.btn-sm.btn-success', { type: 'button', onclick: (e) => approve(e.currentTarget, t, reload) }, icon('check'), label),
-  h('a.btn.btn-sm.btn-secondary', { href: href(`/tasks/${t.id}`) }, 'See work / ask for changes'));
+  h('a.btn.btn-sm.btn-secondary', { href: href(`/tasks/${t.public_id || t.id}`) }, 'See work / ask for changes'));
 
 // a task: always listed; once changes came, it says so (the changes live in the Changes tab)
 function taskRow(t, changes, act, pmt, reload) {
@@ -246,8 +247,8 @@ function taskRow(t, changes, act, pmt, reload) {
   const running = mine.find((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status));
   const firstRoundWaits = t.status === 'PMT_REVIEW' && t.current_revision_no === 1;
   const state = mine.length ? (running ? `Change ${running.revision_no - 1} running` : `${mine.length} change${mine.length > 1 ? 's' : ''} done`) : null;
-  return rowShell(`k-task${act && firstRoundWaits ? '.wl-mine' : ''}`, t.id, [
-    h('div.top', h('div.t', h('a', { href: href(`/tasks/${t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
+  return rowShell(`k-task${act && firstRoundWaits ? '.wl-mine' : ''}`, t.public_id || t.id, [
+    h('div.top', h('div.t', h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
@@ -266,8 +267,8 @@ function taskRow(t, changes, act, pmt, reload) {
 // a change round: what was asked, by whom, deadline, where it is now
 function changeRow(c, t, act, pmt, reload) {
   const waits = c.current && c.status === 'PMT_REVIEW';
-  return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, c.task_id, [
-    h('div.top', h('div.t', h('a', { href: href(`/tasks/${c.task_id}`), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
+  return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, c.task_public_id || c.task_id, [
+    h('div.top', h('div.t', h('a', { href: href(`/tasks/${c.task_public_id || c.task_id}`), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),

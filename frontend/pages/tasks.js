@@ -94,7 +94,7 @@ export default async function tasks({ el, title }) {
   const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), status: q.get('status') || '' };
   const ks = kindSwitch(state.kind, (k) => { state.kind = k; reload(); });
   const list = itemList({
-    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: (t) => `/tasks/${t.id}`, rowClass: kindClass,
+    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: (t) => `/tasks/${t.public_id || t.id}`, rowClass: kindClass,
     onLoad: (res) => ks.set(res.kinds),
     load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),

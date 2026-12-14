@@ -37,6 +37,13 @@ export function go(path, { replace = false } = {}) {
   return dispatch();
 }
 
+// user 2026-12-14: the browser always shows the public id (UUID), never the number. A page opened with a number
+// swaps its own address (no reload, no new history entry): /tasks/12 -> /tasks/<uuid> (query + #hash kept).
+export function showPublicId(prefix, given, publicId, suffix = '') {
+  if (!publicId || String(given) === String(publicId)) return;
+  history.replaceState(history.state, '', href(`${prefix}/${publicId}${suffix}`) + window.location.search + window.location.hash);
+}
+
 export const query = () => new URLSearchParams(window.location.search);
 export function setQuery(params) {
   const q = query();
