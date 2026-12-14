@@ -73,6 +73,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 | `deadline_alerts` | 09:30 IST Mon–Sat (item 34) | Task due today / tomorrow / overdue (every day until done) → artist (while the artist holds it) + managers; project due / overdue → PMT + managers. Saturday also covers Monday | yes |
 | `hold_check` | 09:15 IST Mon–Sat (item 45) | Task / project on hold 30+ days → managers: resume, cancel or keep on hold (max 3, then resume or cancel). A task stopped by its project's hold is covered by the project alert | yes |
 | `pending_reminders` | 10:00 IST Mon–Sat (item 35) | Waiting longer than 24 h: task not accepted (artist + managers), submission not reviewed / PMT changes not accepted (managers), new request not accepted (team managers). After 3 days the team's Creative Lead too | yes |
+| `sla_alerts` | 11:00 IST Mon–Sat (item 82) | A step waits longer than its limit by "How planned" (working days, holidays skipped): Delayed / Rushed 1, Well-timed 2, Visionary 3. New request not accepted, review not done, PMT changes not taken -> the team's Creative Leads; artist has not accepted -> the task's manager(s). Twice the limit -> the Super Admin(s) too. Event SLA.BREACHED; never to the PMT | yes |
 | `file_expiry` | 02:20 IST daily (item 60) | Files of a project ended 60+ days ago (or re-uploaded 60+ days ago): bytes deleted, `attachments.expired_at` set, `ATTACHMENT.EXPIRED` per file. 7 days before: PMT + managers warned once (`WORK_REQUEST.FILES_EXPIRING`). `files.expire_mode = dry_run` (default) only lists them in the run summary; `on` deletes. By hand: `npm run files:expiry [-- --apply] [-- --project <id>]` | yes |
 | `outbox_dispatch_sweep` | every minute | Release rows of crashed workers + drain the outbox | no |
 | `role_grant_expiry` | every 15 min | Grants past `valid_to` → closed (`revoked_at = valid_to`) + `ACCESS.GRANT_EXPIRED` | no |
@@ -83,7 +84,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 Alerts (items 33-35, `worker/jobs/alerts.js`):
 - In-app + email. Event codes `PMT.REVIEW_PENDING_REMINDER`, `TASK.DEADLINE_NEAR`, `TASK.OVERDUE`, `WORK_REQUEST.DEADLINE_NEAR`, `WORK_REQUEST.OVERDUE`, `TASK.ACCEPT_REMINDER`, `TASK.REVIEW_REMINDER`, `CHANGE_REQUEST.ACCEPT_REMINDER`, `WORK_REQUEST.ACCEPT_REMINDER` (a user can switch the email off per code in `notification_preferences`).
 - No duplicates: one alert per item per person per day (PMT reminder: per half day). Every alert is a `notifications` row; every run a `scheduled_job_runs` row with counts per kind.
-- Tenant settings: `notify.pmt_review_reminder_enabled`, `notify.deadline_alerts_enabled`, `notify.deadline_alert_days_before` (1), `notify.pending_reminders_enabled`, `notify.reminder_after_hours` (24), `notify.escalate_after_days` (3). Times = the job cron.
+- Tenant settings: `notify.pmt_review_reminder_enabled`, `notify.deadline_alerts_enabled`, `notify.deadline_alert_days_before` (1), `notify.pending_reminders_enabled`, `notify.reminder_after_hours` (24), `notify.escalate_after_days` (3), `sla.enabled` (true), `sla.limit_days` (JSON, e.g. `{"critical":1,"high":1,"medium":2,"low":3}`), `sla.escalate_admin` (true). Times = the job cron.
 - PMT alerts never name an artist.
 
 Rules:

@@ -61,6 +61,7 @@ INSERT INTO scheduled_jobs (tenant_id, code, description, cron_expression, timez
  (NULL,'hold_check',              'On hold for 30 days: alert the managers to resume / cancel / keep on hold (item 45)', '15 9 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'pending_reminders',       'Not accepted / not reviewed / new request waiting; Creative Lead after N days (item 35)', '0 10 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'daily_digest',            'Mon-Sat 09:00: one morning mail per manager / lead with the team\'s day (item 80)', '0 9 * * 1-6', 'Asia/Kolkata', 1),
+ (NULL,'sla_alerts',              'Mon-Sat 11:00: a step waits longer than its limit (by How planned) -> the next level is told (item 82)', '0 11 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'artist_overdue_weekly',   'Monday 10:00: one mail per artist with their overdue tasks + changes (item 75)', '0 10 * * 1', 'Asia/Kolkata', 1),
  (NULL,'file_expiry',             'Delete project files N days after the project ended + warn 7 days before (item 60)', '20 2 * * *', 'Asia/Kolkata', 1),
  (NULL,'outbox_dispatch_sweep',   'Re-dispatch outbox rows left PENDING (Redis outage recovery)',                        '* * * * *',   'UTC', 1),

@@ -325,4 +325,89 @@ async function dailyDigest({ job, now }) {
   return st.result({ today });
 }
 
-module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly, dailyDigest };
+// ---- item 82: step SLA. A step waits longer than its limit -> the next level is told -------------------
+// The limit depends on "How planned" (the project's priority), counted in working days (Sat, Sun, holidays skipped):
+//   Delayed / Rushed (critical / high) 1 day, Well-timed (medium) 2 days, Visionary (low) 3 days  (tenant_settings sla.limit_days).
+// Level 1 (limit passed): the next level. Level 2 (twice the limit): the Super Admin(s) too (sla.escalate_admin, default on).
+//   new request not accepted by the manager      -> Creative Leads of the team
+//   artist has not accepted the task             -> the task's manager(s)
+//   manager has not reviewed the work            -> Creative Leads of the team
+//   manager has not taken the PMT's changes      -> Creative Leads of the team
+// One alert per step and level a day (dedupe), every one logged (notifications + SLA.BREACHED mail). PMT never gets these.
+const SLA_DEFAULT = { critical: 1, high: 1, medium: 2, low: 3 };
+async function adminsOf(tenantId) {
+  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code IN ('TENANT_ADMIN','PLATFORM_ADMIN')
+                              JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                              WHERE u.tenant_id = ? AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [tenantId]);
+  return rows.map((r) => Number(r.user_id));
+}
+// working days that passed since `since` (UTC datetime) until today (local), not counting the start day
+function workingDaysSince(since, today, tz, hol) {
+  const lt = require('../../utils/leadTime');
+  let d = utcToDate(since, tz); let n = 0;
+  while (d < today) { d = addDays(d, 1); if (lt.isWorkingDay(d, hol)) n += 1; }
+  return n;
+}
+const PRIO_LABEL = { critical: 'Delayed', high: 'Rushed', medium: 'Well-timed', low: 'Visionary' };
+
+async function slaAlerts({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'sla.enabled', true))) continue;
+    const hol = await require('../../services/holiday.service').set(tn.id);
+    if (hol.has(today)) { st.counts.skipped_holiday = 1; continue; }
+    let custom = await settings.get(tn.id, 'sla.limit_days', null);
+    if (typeof custom === 'string') { try { custom = JSON.parse(custom); } catch (_) { custom = null; } }
+    const limits = { ...SLA_DEFAULT, ...(custom && typeof custom === 'object' ? custom : {}) };
+    const withAdmin = on(await settings.get(tn.id, 'sla.escalate_admin', true));
+    const admins = withAdmin ? await adminsOf(tn.id) : [];
+    const limitOf = (p) => num(limits[p] !== undefined ? limits[p] : limits.medium, 2, 1);
+
+    // every waiting step: what, since when, the project's priority, who is next
+    const steps = [];
+    const reqs = await select(`SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title AS project, wr.priority,
+                                      COALESCE(wr.requested_at, wr.created_at) AS since
+                                 FROM work_requests wr WHERE wr.tenant_id = ? AND wr.status = 'REQUESTED' AND wr.deleted_at IS NULL LIMIT 2000`, [tn.id]);
+    for (const r of reqs) steps.push({ step: 'request_accept', r, task: null, what: `New request ${r.request_no} ${r.project} is not accepted by the manager`,
+      next: async () => leadsOf(tn.id, r.wr_div), entityType: 'work_request', entityId: r.wr_id, link: `/work-requests/${r.wr_id}` });
+    const tks = await select(`SELECT ${TASK_COLS}, wr.priority, ta.assignee_user_id, ta.assigned_at,
+                                     (SELECT MAX(sh.occurred_at) FROM status_history sh WHERE sh.entity_type = 'task' AND sh.entity_id = tk.id) AS changed_at
+                                FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
+                                LEFT JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
+                               WHERE tk.tenant_id = ? AND tk.status IN ('ASSIGNED','MANAGER_REVIEW','CHANGES_REQUESTED')
+                                 AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL LIMIT 3000`, [tn.id]);
+    for (const r of tks) {
+      const task = taskOf(r);
+      if (r.status === 'ASSIGNED') {
+        if (!r.assigned_at) continue;
+        steps.push({ step: 'artist_accept', r: { ...r, since: r.assigned_at }, task, what: `${r.task_no} ${r.title} is not accepted by the artist`,
+          next: async () => (await notify.recipients('manager', { workRequest: wrOf(r), task })).filter((u) => u !== Number(r.assignee_user_id)),
+          entityType: 'task', entityId: r.id, link: `/tasks/${r.id}` });
+      } else {
+        const review = r.status === 'MANAGER_REVIEW';
+        steps.push({ step: review ? 'manager_review' : 'change_accept', r: { ...r, since: r.changed_at }, task,
+          what: review ? `${r.task_no} ${r.title} is waiting for the manager's review` : `The PMT's changes on ${r.task_no} ${r.title} are not taken by the manager`,
+          next: async () => leadsOf(tn.id, r.handling_division_id || r.wr_div), entityType: 'task', entityId: r.id, link: `/tasks/${r.id}` });
+      }
+    }
+
+    for (const s of steps) {
+      if (!s.r.since) continue;
+      const prio = s.r.priority || 'medium'; const limit = limitOf(prio);
+      const waited = workingDaysSince(s.r.since, today, tz, hol);
+      if (waited < limit) continue;
+      const level = waited >= 2 * limit ? 2 : 1;
+      const users = [...new Set([...(await s.next()), ...(level === 2 ? admins : [])])];
+      st.counts[`${s.step}_late`] = (st.counts[`${s.step}_late`] || 0) + 1;
+      await st.send(`sla_${s.step}_l${level}`, { tenantId: tn.id, userIds: users, eventCode: 'SLA.BREACHED', entityType: s.entityType, entityId: s.entityId,
+        version: `${today}:${s.step}:L${level}`, workRequest: wrOf(s.r), task: s.task, linkPath: s.link,
+        title: `Late: ${s.what} for ${plural(waited, 'working day')} (limit ${plural(limit, 'day')}, ${PRIO_LABEL[prio] || prio})${level === 2 ? ' · second alert' : ''}`.slice(0, 255),
+        body: `${s.what}.\nWaiting since ${shortDate(utcToDate(s.r.since, tz))}: ${plural(waited, 'working day')}. The limit for a ${PRIO_LABEL[prio] || prio} request is ${plural(limit, 'working day')}.\nPlease follow up.`,
+        payload: { sla: { step: s.step, waited_days: waited, limit_days: limit, level, priority: prio } } });
+    }
+  }
+  return st.result({ today });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly, dailyDigest, slaAlerts };

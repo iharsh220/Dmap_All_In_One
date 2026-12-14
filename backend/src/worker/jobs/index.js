@@ -117,6 +117,7 @@ module.exports = {
   hold_check: alerts.holdCheck, // item 45
   artist_overdue_weekly: alerts.artistOverdueWeekly, // item 75
   daily_digest: alerts.dailyDigest, // item 80
+  sla_alerts: alerts.slaAlerts, // item 82
   file_expiry: (a) => require('../../services/fileExpiry.service').run(a), // item 60
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,

@@ -2679,8 +2679,35 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await jobs.pending_reminders({ job, now: new Date(Date.now() + 80 * 3600000) });
       const er = await notes('TASK.REVIEW_REMINDER', 'task_id', tD.id);
       ok('item 35: after 3 days the Creative Lead is reminded too (not before)', !rr.some((n) => n.u === lead) && er.some((n) => n.u === lead), er);
-      await root.query('UPDATE user_role_scopes SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ?', [lead]);
+      // item 82: step SLA by "How planned" (these projects are Rushed = high: limit 1 working day; twice the limit = the admin too)
+      {
+        const sla = () => q("SELECT recipient_user_id AS u, title, task_id, work_request_id, dedupe_key, payload FROM notifications WHERE event_code = 'SLA.BREACHED' ORDER BY id");
+        const s0 = await jobs.sla_alerts({ job, now: new Date() });
+        ok('item 82: fresh steps -> no SLA alert', (await sla()).filter((n) => [tA.id, tD.id].includes(n.task_id) || n.work_request_id === aw2.id).length === 0, s0.summary);
+        const FUT = Date.now() + 14 * 86400000; // the job runs 14 days later (status_history cannot be changed): >= 8 working days waited
+        const s1 = await jobs.sla_alerts({ job, now: new Date(FUT) });
+        const admins = (await q("SELECT DISTINCT g.user_id AS u FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code IN ('TENANT_ADMIN','PLATFORM_ADMIN') JOIN users u ON u.id = g.user_id AND u.status = 'active' WHERE g.revoked_at IS NULL")).map((r) => r.u);
+        const all = await sla();
+        const rev = all.filter((n) => n.task_id === tD.id); const acc = all.filter((n) => n.task_id === tA.id); const req = all.filter((n) => n.work_request_id === aw2.id && !n.task_id);
+        ok('item 82: review waiting 10 days on a Rushed project -> the Creative Lead + the admin (second level), "limit 1 day, Rushed"',
+          rev.some((n) => n.u === lead) && admins.length > 0 && admins.every((a) => rev.some((n) => n.u === a)) && /Late: .* waiting for the manager's review .*limit 1 day, Rushed/.test(rev[0].title)
+          && /second alert/.test(rev[0].title), rev.map((n) => [n.u, n.title]));
+        ok('item 82: artist has not accepted -> the task\'s manager is told (not the artist)', acc.some((n) => n.u === pm.id) && !acc.some((n) => n.u === PA), acc.map((n) => [n.u, n.title]));
+        ok('item 82: new request not accepted -> the Creative Lead; the PMT never gets SLA alerts', req.some((n) => n.u === lead) && !all.some((n) => n.u === U.pmt), req.map((n) => [n.u, n.title]));
+        await jobs.sla_alerts({ job, now: new Date(FUT + 60000) });
+        ok('item 82: a second run the same day adds nothing; run counts per step', (await sla()).length === all.length && s1.summary.manager_review_late >= 1 && s1.summary.artist_accept_late >= 1, s1.summary);
+        await root.query("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value) VALUES (1, 'sla.limit_days', '{\"high\": 30}') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        settingsSvc.clear();
+        const nBefore = (await sla()).filter((n) => [tA.id, tD.id].includes(n.task_id)).length;
+        await jobs.sla_alerts({ job, now: new Date(FUT + 86400000) }); // the next day: a new alert would be due without the setting
+        ok('item 82: limits come from tenant_settings sla.limit_days (Rushed = 30 days -> nothing late)', (await sla()).filter((n) => [tA.id, tD.id].includes(n.task_id)).length === nBefore, nBefore);
+        await root.query("DELETE FROM tenant_settings WHERE tenant_id = 1 AND setting_key = 'sla.limit_days'");
+        settingsSvc.clear();
+        const [js] = await q("SELECT cron_expression, is_enabled FROM scheduled_jobs WHERE code = 'sla_alerts'");
+        ok('item 82: job sla_alerts Mon-Sat 11:00, on', js && js.cron_expression === '0 11 * * 1-6' && js.is_enabled === 1, js);
+      }
 
+      await root.query('UPDATE user_role_scopes SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ?', [lead]);
       // switched off in settings -> nothing
       await root.query("UPDATE tenant_settings SET setting_value = 'false' WHERE tenant_id = 1 AND setting_key = 'notify.deadline_alerts_enabled'");
       settingsSvc.clear();

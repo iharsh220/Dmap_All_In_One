@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.65.0 (2026-12-14): Step SLA alerts (item 82)
+- New job `sla_alerts`, Mon-Sat 11:00 IST. It looks for steps that wait longer than their limit. The limit comes from "How planned", counted in working days (Sat, Sun and holidays skipped): Delayed / Rushed 1 day, Well-timed 2, Visionary 3.
+- Who is told (the next level):
+  - new request not accepted by the manager, review not done by the manager, or PMT changes not taken by the manager: the team's Creative Leads;
+  - artist has not accepted the task: the task's manager(s);
+  - twice the limit: the Super Admin(s) too ("second alert").
+- Bell + email "A step is late" with how long it waited, the limit and the How-planned label. One alert per step and level a day. The PMT never gets these.
+- Settings: `sla.enabled`, `sla.limit_days` (JSON per priority), `sla.escalate_admin`.
+- **DB patch:** `database/patches/2026-12-14_sla_alerts.sql` (event SLA.BREACHED + job sla_alerts; check: 2 rows). Tested twice on MySQL 8.4.
+- Tests: API 1006/1006 (7 new), DB 52/52.
+
 ## 0.64.0 (2026-12-14): Task templates (item 78)
 - A template = a ready set of tasks for one creative team (e.g. Visual Aid + Cover Page + LBL), each with task type, complexity, quantity, instructions and a default deadline in working days.
 - Project page, Tasks tab:

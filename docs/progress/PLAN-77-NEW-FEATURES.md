@@ -55,6 +55,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Per artist and team: approved first time vs rounds needed (from review decisions).
 
 ## 82. Step SLA alerts
+**State: ✅ DONE v0.65.0 (2026-12-14):** job sla_alerts Mon-Sat 11:00; limits by How planned (1/1/2/3 working days); next level = Creative Lead / task manager, twice the limit = Super Admin; patch `2026-12-14_sla_alerts.sql`.
 - If a step waits too long (e.g. 2 days in manager review), alert the next level. By "how planned" (urgent / well-timed).
 
 ## 83. Version compare (R1 vs R2)

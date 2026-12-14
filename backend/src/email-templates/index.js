@@ -64,6 +64,7 @@ const CATALOG = [
   [/DEADLINE_NEAR$/, { topic: 'Deadline Alert', heading: 'Deadline is close', tone: 'warn', btn: 'Open' }],
   [/HOLD_CHECK$/, { topic: 'Hold Alert', heading: 'On hold for a long time', tone: 'warn', next: 'Resume it, cancel it, or keep it on hold with a reason.', btn: 'Decide now' }],
   [/ACCEPT_REMINDER$/, { topic: 'Reminder', heading: 'Waiting to be accepted', tone: 'warn', btn: 'Open' }],
+  [/^SLA\.BREACHED$/, { topic: 'Late Step', heading: 'A step is late', tone: 'danger', next: 'Check with the team and help it move.', btn: 'Open' }], // item 82
   [/REVIEW_REMINDER$/, { topic: 'Reminder', heading: 'Waiting for your review', tone: 'warn', btn: 'Review now' }],
   [/^WORK_REQUEST\.(CREATED|SUBMITTED|RESUBMITTED)$/, { topic: 'Project Request', heading: 'New project request', tone: 'info', next: 'Read the request: accept it, or ask for more details.', btn: 'Open request' }],
   [/^WORK_REQUEST\.ACCEPTED$/, { topic: 'Project Request', heading: 'Your request was accepted', tone: 'success', next: 'The team is planning the work. You will hear about every step.', btn: 'Track project' }],
