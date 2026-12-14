@@ -39,6 +39,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - One screen: each person of the team with open tasks, due today / this week, overdue, on leave. Used before assigning.
 
 ## 78. Task templates
+**State: ✅ DONE v0.64.0 (2026-12-14):** Save as template + Add task > From a template on the project page; patch `2026-12-14_task_templates.sql` (migration 021).
 - Ready sets of tasks (e.g. Visual Aid + Cover Page + LBL) with type, complexity and default deadline; one click adds them all to a project.
 
 ## 79. Cost per project from the rate card

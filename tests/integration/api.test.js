@@ -1873,6 +1873,61 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [ul4] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_path LIKE '%/me/updates' AND status_code >= 400");
     ok('successful /me/updates calls are not written to api_request_logs (failures are)', ul.n === 0 && ul4.n >= 1, { ul, ul4 });
 
+    console.log('\n-- item 78: task templates');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Launch kit A' } });
+      const pa = x.body;
+      await call('POST', `/work-requests/${pa.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const items = [{ title: 'Visual Aid', taskTypeId: tt.id, complexity: 'high', quantity: 3, deadlineDays: 5 },
+        { title: 'Cover Page', taskTypeId: tt.id, complexity: 'low', quantity: 1, deadlineDays: 2 }, { title: 'LBL', taskTypeId: tt.id, complexity: 'medium' }];
+      x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Launch kit', description: 'VA + cover + LBL', items } });
+      const tp = x.body;
+      ok('item 78: manager saves a template (3 tasks), logged TASK_TEMPLATE.SAVED', x.status === 201 && tp.tasks === 3 && tp.publicId
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.SAVED' AND entity_id = ?", [tp.id]))[0].n === 1, x.body);
+      x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Launch kit', items } });
+      ok('item 78: same name twice for a team -> 409', x.status === 409, x.body);
+      x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Bad', items: [{ title: '', taskTypeId: 0 }] } });
+      ok('item 78: a task without title / type -> 400 with details', x.status === 400 && x.body.error.details.length >= 2, x.body);
+      x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.art, body: { name: 'Artist kit', items } });
+      ok('item 78: an artist cannot save templates (403)', x.status === 403, x.status);
+      x = await call('GET', `/work-requests/${pa.id}/task-templates`, { token: T.pm });
+      const got = (x.body.items || []).find((t) => t.public_id === tp.publicId) || {};
+      ok('item 78: list: the team\'s templates with their tasks in order and a suggested deadline (working days)', x.status === 200 && got.tasks.length === 3
+        && got.tasks.map((t) => t.title).join() === 'Visual Aid,Cover Page,LBL' && got.tasks[0].suggested_deadline > got.tasks[1].suggested_deadline
+        && got.tasks[2].suggested_deadline === null, got.tasks);
+      x = await call('GET', `/work-requests/${pa.id}/task-templates`, { token: T.pmt });
+      ok('item 78: the PMT cannot see templates (403)', x.status === 403, x.status);
+      // use it on a second project: the manager leaves one out and picks an artist for another
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Launch kit B' } });
+      const pb = x.body;
+      x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [{ title: 'Visual Aid', taskTypeId: tt.id, complexity: 'high' }] } });
+      ok('item 78: before the project is accepted -> 400, no task made', x.status === 400 && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 0, x.body);
+      await call('POST', `/work-requests/${pb.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [
+        { title: 'Visual Aid (12 pages)', taskTypeId: tt.id, complexity: 'high', quantity: 12, deadline: got.tasks[0].suggested_deadline, assigneeUserId: PA },
+        { title: 'LBL', taskTypeId: tt.id, complexity: '' }] } });
+      ok('item 78: a task without complexity -> 400 and nothing is made (all checked first)', x.status === 400 && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 0, x.body);
+      x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [
+        { title: 'Visual Aid (12 pages)', taskTypeId: tt.id, complexity: 'high', quantity: 12, deadline: got.tasks[0].suggested_deadline, assigneeUserId: PA },
+        { title: 'LBL', taskTypeId: tt.id, complexity: 'medium' }] } });
+      const made = await q('SELECT title, quantity, complexity, status, DATE_FORMAT(deadline, \'%Y-%m-%d\') AS dl FROM tasks WHERE work_request_id = ? ORDER BY id', [pb.id]);
+      const [used] = await q('SELECT used_count FROM task_templates WHERE public_id = ?', [tp.publicId]);
+      ok('item 78: from a template -> 2 tasks (one left out), edited title / qty / deadline, artist assigned, used once, logged TASK_TEMPLATE.USED',
+        x.status === 201 && x.body.created === 2 && made.length === 2 && made[0].title === 'Visual Aid (12 pages)' && made[0].quantity === 12 && made[0].dl === got.tasks[0].suggested_deadline
+        && made[0].status !== made[1].status && used.used_count === 1
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.USED' AND work_request_id = ?", [pb.id]))[0].n === 1, { b: x.body, made });
+      x = await call('DELETE', `/task-templates/${tp.publicId}`, { token: T.art });
+      ok('item 78: an artist cannot remove a template (403)', x.status === 403, x.status);
+      x = await call('DELETE', `/task-templates/${tp.publicId}`, { token: T.pm });
+      const gone = ((await call('GET', `/work-requests/${pa.id}/task-templates`, { token: T.pm })).body.items || []).some((t) => t.public_id === tp.publicId);
+      ok('item 78: manager removes it -> not offered any more, the tasks made from it stay, logged', x.status === 200 && !gone
+        && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 2
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.REMOVED'"))[0].n === 1, x.body);
+      // tidy up: the two test projects are cancelled so later counts stay as they were
+      for (const w of [pa, pb]) await root.query("UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?", [w.id]);
+      await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id IN (?, ?)', [pa.id, pb.id]);
+    }
+
     console.log('\n-- item 73: linked work (a task waits for other tasks)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Video framer' } });

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.64.0 (2026-12-14): Task templates (item 78)
+- A template = a ready set of tasks for one creative team (e.g. Visual Aid + Cover Page + LBL), each with task type, complexity, quantity, instructions and a default deadline in working days.
+- Project page, Tasks tab:
+  - **Save as template**: the project's own tasks become a template. The deadline is kept as working days after the task was made; artists and dates are not kept.
+  - **Add task → From a template**: pick a template. Every task can be changed (title, type, complexity, quantity, deadline, artist) or unticked, then "Add the tasks" adds them all. Each one is a normal "Add task", with the same checks, logs and mails.
+  - Deadlines are suggested in working days from today, with holidays skipped. Everything is checked first: if one task is wrong, nothing is made.
+  - "Remove template" in the same dialog hides it; tasks already made from it stay.
+- Who: whoever may add tasks to the project (managers / leads of the team, admin). Artists and PMT users cannot (403).
+- Logs: TASK_TEMPLATE.SAVED / REMOVED / USED, plus each task's own events.
+- API: `GET|POST /work-requests/:id/task-templates`, `POST /work-requests/:id/tasks/from-template`, `DELETE /task-templates/:id`.
+- **DB patch:** `database/patches/2026-12-14_task_templates.sql` (2 new tables = migration 021, 3 event codes; check: 2, 1, 3). Tested twice on MySQL 8.4.
+- Tests: API 999/999 (11 new), DB 52/52. Chrome 1366 + 390: save + use a template, no errors.
+
 ## 0.63.1 (2026-12-14): The chain on the task page too, long chains, phone layout (item 96 follow-up)
 - User: "v20 ya 10 ho to sirf task v1 and change 1 hoga and last ke 2, bich me ...; kahi aur jana to task se ja sakta udhr list hai".
 - The chain "Task v1 → Change 1 v2 → Change 2 v3 …" is now at the top of the task page too (the task marked), and on every change page (that change marked).

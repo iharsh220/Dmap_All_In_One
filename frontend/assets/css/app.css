@@ -1050,3 +1050,25 @@ a.chain-step:hover { border-color: var(--change); }
   .change-box .cb-who { font-size: 12px; }
   .chg-chain .card-body { padding: 12px; }
 }
+
+/* item 78: task templates (Add task > From a template, Save as template) */
+.tpl-info { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.tpl-info .tpl-del { margin-left: auto; color: var(--danger, #b91c1c); }
+.tpl-rows { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 2px; }
+.tpl-row { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 12px; border: 1px solid var(--border); border-left: 4px solid var(--task, #2f6fde); border-radius: 10px; background: var(--surface); }
+.tpl-row.off { opacity: .5; border-left-color: var(--border); }
+.tpl-on { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 6px; cursor: pointer; }
+.tpl-on input { width: 18px; height: 18px; }
+.tpl-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
+.tpl-fields .tpl-wide { grid-column: span 2; }
+.tpl-fields .field, .tpl-fields label { margin: 0; }
+.tpl-pick { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+@media (max-width: 760px) {
+  .tpl-fields { grid-template-columns: 1fr 1fr; }
+  .tpl-fields .tpl-wide { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .tpl-row { grid-template-columns: 1fr; }
+  .tpl-on { flex-direction: row; justify-content: flex-start; padding-top: 0; gap: 8px; }
+  .tpl-rows { max-height: none; }
+}

@@ -1,7 +1,7 @@
 // One work request: what is needed, whose turn it is (one-tap actions), its tasks,
 // files, comments and the timeline.
 import { h, icon, clear } from '../assets/js/core/dom.js';
-import { get, post } from '../assets/js/core/api.js';
+import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
@@ -176,6 +176,8 @@ function workArea(wr, { pmt, act, reload, canMakeTask }) {
     head.replaceChildren(...[
       active !== 'out' && waiting.length ? h('button.btn.btn-sm.btn-success', { type: 'button', onclick: () => forwardMany(wr, waiting, reload) },
         icon('check'), `Approve & send (${waiting.length})`) : null,
+      // item 78: keep this project's tasks as a template for next time
+      active === 'task' && canMakeTask && wr.tasks.some((t) => !t.delegated && t.task_type_id) ? h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: () => saveAsTemplate(wr) }, icon('copy'), 'Save as template') : null,
       active === 'task' && canMakeTask ? h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => newTask(wr, reload) }, icon('plus'), 'Add task') : null,
     ].filter(Boolean));
     if (active === 'task') {
@@ -347,12 +349,13 @@ const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', v instanceof Node ? v : 
 // Self = my own team: my division's task types + my artists. Others = only a manager of another Digilabs division;
 // the task goes to them and they pick the task type and their artist.
 async function newTask(wr, done) {
-  const pick = (mode) => (mode === 'self' ? newTaskSelf(wr, done) : newTaskOthers(wr, done));
+  const pick = (mode) => (mode === 'self' ? newTaskSelf(wr, done) : mode === 'template' ? newTasksFromTemplate(wr, done) : newTaskOthers(wr, done));
   const card = (mode, ic, title, text) => h('button.choice-card', { type: 'button', onclick: () => { m.close(); pick(mode); } },
     h('span.ico', icon(ic)), h('b', title), h('span.small.muted', text));
   const m = modal({ title: 'Add task', body: h('div.choice-grid',
     card('self', 'user', 'Self', 'My team does it: I pick the task type and the artist.'),
-    card('others', 'users', 'Others', 'Another Digilabs team does it: I pick their manager; they pick the type and the artist.')),
+    card('others', 'users', 'Others', 'Another Digilabs team does it: I pick their manager; they pick the type and the artist.'),
+    card('template', 'copy', 'From a template', 'A ready set of tasks (e.g. Visual Aid + Cover Page + LBL). Change what you need, add them all at once.')),
   actions: [{ label: 'Cancel' }] });
 }
 
@@ -403,6 +406,111 @@ async function newTaskSelf(wr, done) {
         description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined });
       toast(`Task ${res.taskNo || ''} created${who.value ? ' and assigned' : ''}`);
       await done();
+      return true;
+    } }] });
+}
+
+// ---- item 78 (2026-12-14): task templates --------------------------------------------------------------
+const CX_OPTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
+// Mon-Fri between two dates (a template keeps the deadline as "working days from the day it is used")
+function workingDaysBetween(from, to) {
+  const a = new Date(`${String(from).slice(0, 10)}T00:00:00Z`); const b = new Date(`${String(to).slice(0, 10)}T00:00:00Z`);
+  if (!(b > a)) return 0;
+  let n = 0;
+  for (let d = new Date(a); d < b; d.setUTCDate(d.getUTCDate() + 1)) { const w = new Date(d.getTime() + 86400000).getUTCDay(); if (w !== 0 && w !== 6) n += 1; }
+  return n;
+}
+
+async function newTasksFromTemplate(wr, done) {
+  let data; let types; let people;
+  try {
+    [data, types, people] = await Promise.all([get(`/work-requests/${wr.id}/task-templates`), get(`/work-requests/${wr.id}/task-types`),
+      get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }))]);
+  } catch (e) { toastError(e); return; }
+  if (!data.items.length) {
+    modal({ title: 'Add tasks · From a template', body: h('div.empty', { style: { padding: '12px' } }, icon('copy'),
+      h('p', h('b', 'No templates for this team yet.')),
+      h('p.small.muted', 'Open a project whose tasks you use again and again, then press "Save as template" on its Tasks tab.')),
+    actions: [{ label: 'Close' }] });
+    return;
+  }
+  const typeOpts = (sel) => [h('option', { value: '' }, 'Choose…'), ...types.items.map((t) => h('option', { value: String(t.id), selected: Number(sel) === Number(t.id) }, t.name))];
+  const whoOpts = () => [h('option', { value: '' }, 'Assign later'), ...people.items.map((p) => h('option', { value: String(p.id) }, `${p.is_me ? `${p.name} (you)` : p.name} · ${p.open_tasks} open`))];
+  const pickSel = h('select.select', data.items.map((t) => h('option', { value: String(t.id) }, `${t.name} · ${t.tasks.length} task${t.tasks.length === 1 ? '' : 's'}`)));
+  const info = h('div.small.muted.tpl-info');
+  const rowsEl = h('div.tpl-rows');
+  let rows = [];
+  function paint() {
+    const tpl = data.items.find((t) => String(t.id) === pickSel.value) || data.items[0];
+    info.replaceChildren(...[tpl.description ? h('div', tpl.description) : null,
+      h('div', `Made by ${tpl.created_by_name || '—'} · used ${tpl.used_count} time${Number(tpl.used_count) === 1 ? '' : 's'}`),
+      h('button.btn.btn-ghost.btn-sm.tpl-del', { type: 'button', onclick: async () => {
+        if (!(await confirmBox('Remove this template?', `“${tpl.name}” will not be offered any more. Tasks made from it stay.`, { okLabel: 'Remove', kind: 'danger' }))) return;
+        try { await del(`/task-templates/${tpl.public_id}`); toast('Template removed'); data.items = data.items.filter((x) => x !== tpl);
+          if (!data.items.length) { m.close(); return; }
+          pickSel.replaceChildren(...data.items.map((t) => h('option', { value: String(t.id) }, `${t.name} · ${t.tasks.length} tasks`))); paint();
+        } catch (e) { toastError(e); }
+      } }, icon('trash'), ' Remove template')].filter(Boolean)); // no "null" text when there is no description
+    rows = tpl.tasks.map((x) => {
+      const on = h('input', { type: 'checkbox', checked: true, 'aria-label': `Add ${x.title}` });
+      const title = h('input.input', { value: x.title, maxlength: '255', 'aria-label': 'Title' });
+      const type = h('select.select', { 'aria-label': 'Task type' }, typeOpts(x.task_type_id));
+      const cx = h('select.select', { 'aria-label': 'Complexity' }, h('option', { value: '' }, 'Complexity…'), CX_OPTS.map(([v, l]) => h('option', { value: v, selected: v === x.complexity }, l)));
+      const qty = h('input.input', { type: 'number', min: '1', value: String(x.quantity || 1), 'aria-label': 'Quantity' });
+      const dl = h('input.input', { type: 'date', min: new Date().toISOString().slice(0, 10), value: x.suggested_deadline || '', 'aria-label': 'Deadline' });
+      const who = h('select.select', { 'aria-label': 'Who will do it' }, whoOpts());
+      const card = h('div.tpl-row',
+        h('label.tpl-on', on, h('span.small', 'Add')),
+        h('div.tpl-fields',
+          h('div.tpl-wide', field('Title', title)), field('Task type', type), field('Complexity', cx),
+          field('Quantity', qty), field('Deadline', dl), h('div.tpl-wide', field('Who will do it', who))));
+      on.addEventListener('change', () => card.classList.toggle('off', !on.checked));
+      return { on, title, type, cx, qty, dl, who, description: x.description };
+    });
+    rowsEl.replaceChildren(...rows.map((r) => r.on.closest('.tpl-row')));
+  }
+  pickSel.addEventListener('change', paint);
+  const m = modal({ title: 'Add tasks · From a template', wide: true,
+    body: h('div.stack', field('Template', pickSel), info, h('p.small.muted', { style: { margin: 0 } }, 'Change anything for this project. Untick a task to leave it out. Deadlines are counted in working days from today (holidays skipped).'), rowsEl),
+    actions: [{ label: 'Cancel' }, { label: 'Add the tasks', kind: 'primary', onClick: async () => {
+      const tpl = data.items.find((t) => String(t.id) === pickSel.value) || data.items[0];
+      const chosen = rows.filter((r) => r.on.checked);
+      if (!chosen.length) { toast('Tick at least one task', 'err'); return false; }
+      const missing = chosen.filter((r) => !r.title.value.trim() || !r.type.value || !r.cx.value);
+      if (missing.length) { toast('Every ticked task needs a title, a task type and the complexity', 'err'); return false; }
+      try {
+        const res = await post(`/work-requests/${wr.id}/tasks/from-template`, { templateId: tpl.public_id, tasks: chosen.map((r) => ({
+          title: r.title.value.trim(), taskTypeId: Number(r.type.value), complexity: r.cx.value, quantity: Number(r.qty.value) || 1,
+          deadline: r.dl.value || undefined, assigneeUserId: Number(r.who.value) || undefined, description: r.description || undefined })) });
+        toast(`${res.created} task${res.created === 1 ? '' : 's'} added from “${res.template}”`);
+      } catch (e) { toastError(e); return false; }
+      await done();
+      return true;
+    } }] });
+  paint();
+}
+
+// "Save as template": this project's own tasks (round 1 details) become a template of the team
+async function saveAsTemplate(wr) {
+  const mine = wr.tasks.filter((t) => !t.delegated && t.task_type_id && t.status !== 'CANCELLED');
+  const name = h('input.input', { maxlength: '120', placeholder: 'e.g. Product launch kit', value: wr.title ? String(wr.title).slice(0, 120) : '' });
+  const desc = h('input.input', { maxlength: '500', placeholder: 'When to use it (optional)' });
+  const checks = mine.map((t) => ({ t, cb: h('input', { type: 'checkbox', checked: true }) }));
+  modal({ title: 'Save as template', wide: true,
+    body: h('div.stack', field('Template name', name, { required: true }), field('Description', desc),
+      h('div', h('div.label', { style: { marginBottom: '6px' } }, `Tasks to keep (${mine.length})`),
+        h('div.tpl-pick', checks.map(({ t, cb }) => h('label.check', cb, h('span.box', icon('check')),
+          h('span', h('b', t.title), h('span.small.muted', ` · ${t.task_no}${t.complexity ? ` · ${t.complexity}` : ''}${t.quantity ? ` · qty ${t.quantity}` : ''}`)))))),
+      h('p.small.muted', { style: { margin: 0 } }, 'Kept: title, task type, complexity, quantity, instructions and the deadline as working days after the task was made. Artists and dates are picked each time.')),
+    actions: [{ label: 'Cancel' }, { label: 'Save template', kind: 'primary', onClick: async () => {
+      const items = checks.filter((c) => c.cb.checked).map(({ t }) => ({ title: t.title, taskTypeId: t.task_type_id, complexity: t.complexity || undefined,
+        quantity: Number(t.quantity) || 1, description: t.description || undefined,
+        deadlineDays: t.deadline && t.created_at ? workingDaysBetween(t.created_at, t.deadline) : undefined }));
+      if (!name.value.trim()) { toast('Give the template a name', 'err'); return false; }
+      if (!items.length) { toast('Tick at least one task', 'err'); return false; }
+      try { const r = await post(`/work-requests/${wr.id}/task-templates`, { name: name.value.trim(), description: desc.value.trim() || undefined, items });
+        toast(`Template “${r.name}” saved with ${r.tasks} task${r.tasks === 1 ? '' : 's'}`);
+      } catch (e) { toastError(e); return false; }
       return true;
     } }] });
 }

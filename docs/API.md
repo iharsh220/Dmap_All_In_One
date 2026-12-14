@@ -103,6 +103,14 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | GET | /datatable/admin/first-time-right/data | Grid protocol. One row per manager-approved round; summary: rounds, ftr, ftr_pct, rework_rounds, pmt_rounds, by_artist, by_division. Admin / manager / lead (scoped); others 403. |
 | POST | /work-requests | Optional `repeatOf` (old project public_id or id): logged as `repeat_of` in the create audit row; 404 if the user cannot see it. |
 
+## Task templates (item 78, v0.64.0)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /work-requests/:id/task-templates | The project team's templates with their tasks (+ suggested_deadline). Needs task.create on the project. |
+| POST | /work-requests/:id/task-templates | `{ name, description?, items: [{ title, taskTypeId, complexity?, quantity?, deadlineDays?, description? }], templateId? }` (templateId = replace). 409 TEMPLATE_NAME_TAKEN. |
+| POST | /work-requests/:id/tasks/from-template | `{ templateId, tasks: [{ title, taskTypeId, complexity, quantity?, deadline?, assigneeUserId?, description? }] }`: all checked first, then each made like "Add task". |
+| DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
+
 ## List order, pins, "waiting for me" (D-031, D-032)
 Both lists answer `{ items, total, limit, offset }`. Each row has `pinned`, `my_turn`, `status_label`, `waiting_on`.
 Default order: **my pins → waiting for me → open → latest activity** (`updated_at`). `sort=newest` = plain newest first.

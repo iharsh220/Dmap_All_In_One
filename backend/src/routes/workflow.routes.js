@@ -29,6 +29,12 @@ router.delete('/holidays/:id', h((req) => require('../services/holiday.service')
 router.post('/work-requests/:id/transfer', h((req) => wrs.transfer(req.user, req.params.id, req.body || {}))); // item 65
 router.post('/work-requests/:id/forward', h((req) => tasks.forwardMany(req.user, req.params.id, req.body || {})));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));
+// item 78: task templates (a ready set of tasks for the project's team)
+const tpls = () => require('../services/taskTemplate.service');
+router.get('/work-requests/:id/task-templates', h((req) => tpls().list(req.user, req.params.id)));
+router.post('/work-requests/:id/task-templates', h(async (req, res) => { res.status(201); return tpls().save(req.user, req.params.id, req.body || {}); }));
+router.post('/work-requests/:id/tasks/from-template', h(async (req, res) => { res.status(201); return tpls().use(req.user, req.params.id, req.body || {}); }));
+router.delete('/task-templates/:templateId', h((req) => tpls().remove(req.user, req.params.templateId)));
 
 // --- tasks ---------------------------------------------------------------
 router.get('/tasks', h((req) => tasks.list(req.user, req.query)));
