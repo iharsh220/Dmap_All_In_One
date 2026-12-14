@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.1 (2026-12-14): Repeat in the projects list (item 86 follow-up)
+- User: "repeat button table me bhi dedo pin ke baju me".
+- Projects list and My work (projects): a Repeat icon next to the pin on every row (table and phone cards). It opens the new-request form filled from that project.
+- Shown to whoever may raise requests (PMT). Managers do not raise requests, so they do not see it.
+- Frontend only, no DB patch. Chrome 1366 + 390: PMT sees it and it opens "Repeat a project"; the manager does not see it; no errors.
+
 ## 0.65.0 (2026-12-14): Step SLA alerts (item 82)
 - New job `sla_alerts`, Mon-Sat 11:00 IST. It looks for steps that wait longer than their limit. The limit comes from "How planned", counted in working days (Sat, Sun and holidays skipped): Delayed / Rushed 1 day, Well-timed 2, Visionary 3.
 - Who is told (the next level):

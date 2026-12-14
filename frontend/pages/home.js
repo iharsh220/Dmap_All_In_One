@@ -3,7 +3,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { session, can, kind, refreshSummary } from '../assets/js/core/session.js';
-import { requestColumns, requestCard } from './requests.js';
+import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
@@ -50,7 +50,7 @@ export default async function home({ el, title }) {
     tabs.push({ id: 'change', tone: 'change', label: 'Changes', sub: k === 'pmt' ? 'to approve' : k === 'artist' ? 'to do' : 'waiting for you', n: kc.changeTurn });
   }
   const listFor = (id) => (id === 'requests'
-    ? itemList({ pageSize: 10, pinType: 'work-requests', load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
+    ? itemList({ pageSize: 10, pinType: 'work-requests', rowAction: repeatAction, load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
       link: (r) => `/work-requests/${r.public_id || r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
     : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
       rowClass: kindClass, link: taskLink,

@@ -1072,3 +1072,11 @@ a.chain-step:hover { border-color: var(--change); }
   .tpl-on { flex-direction: row; justify-content: flex-start; padding-top: 0; gap: 8px; }
   .tpl-rows { max-height: none; }
 }
+
+/* item 86: Repeat next to the pin in project lists */
+.pin-acts { display: inline-flex; align-items: center; gap: 0; }
+.table .col-pin.has-act { width: 76px; }
+.pin-btn.repeat-row { color: #9aa0b4; }
+.pin-btn.repeat-row:hover { color: var(--primary, #5b2be0); background: #f1edff; }
+.item-card .pin-acts .pin-btn { margin: -6px 0 0 0; }
+.pin-btn.repeat-row svg, .pin-btn.repeat-row[aria-pressed] svg { transform: none !important; } /* the pin icon is tilted; Repeat stays straight */

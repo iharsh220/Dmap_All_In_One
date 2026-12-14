@@ -39,6 +39,7 @@ export function pinButton(type, row, onChange) {
  *   link: (row) => '/tasks/5', pinType: 'tasks' | 'work-requests',
  *   pageSize, empty: { icon, title, text, action },
  *   rowClass: (row) => 'k-task', onLoad: (res) => {}   (optional)
+ *   rowAction: (row) => Node|null   (optional; a small button next to the pin, e.g. Repeat, item 86)
  * }) -> { el, reload() }
  */
 export function itemList(cfg) {
@@ -65,10 +66,11 @@ export function itemList(cfg) {
     clear(el);
     if (!items.length) { el.append(empty((typeof cfg.empty === 'function' ? cfg.empty() : cfg.empty) || { title: 'Nothing here' })); return; }
     const onPin = () => reload({ keepPage: true, quiet: true });
-    const thead = h('thead', h('tr', cfg.pinType ? h('th.col-pin', h('span.sr-only', 'Pin')) : null, cfg.columns.map((c) => h('th', { class: c.cls || '' }, c.label))));
+    const pinCell = (row) => (cfg.rowAction ? h('div.pin-acts', pinButton(cfg.pinType, row, onPin), cfg.rowAction(row)) : pinButton(cfg.pinType, row, onPin));
+    const thead = h('thead', h('tr', cfg.pinType ? h('th.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, h('span.sr-only', 'Pin')) : null, cfg.columns.map((c) => h('th', { class: c.cls || '' }, c.label))));
     const tbody = h('tbody', items.map((row) => {
       const tr = h('tr', { class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' '), tabindex: '0' },
-        cfg.pinType ? h('td.col-pin', pinButton(cfg.pinType, row, onPin)) : null,
+        cfg.pinType ? h('td.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, pinCell(row)) : null,
         cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
       const open = () => go(cfg.link(row));
       tr.addEventListener('click', (e) => { if (!e.target.closest('button, a')) open(); });
@@ -79,7 +81,7 @@ export function itemList(cfg) {
       const c = cfg.card(row);
       return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' ') },
         h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
-          cfg.pinType ? pinButton(cfg.pinType, row, onPin) : null),
+          cfg.pinType ? pinCell(row) : null),
         h('div.meta', c.badges || [], c.meta || []), c.note || null);
     }));
     el.append(h('table.table', thead, tbody), cards);

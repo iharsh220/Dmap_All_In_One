@@ -1,12 +1,17 @@
 // Work requests ("Projects" for PMT). Tabs: Waiting for me / All / Raised by me / Pinned.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
-import { href, query, setQuery } from '../assets/js/core/router.js';
+import { href, go, query, setQuery } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
 import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
+
+// item 86 (user 2026-12-14): "Repeat" next to the pin in the projects list (whoever may raise requests)
+export const repeatAction = (r) => (can('work_request.create') && r.status !== 'DRAFT' && r.public_id
+  ? h('button.pin-btn.repeat-row', { type: 'button', title: `Repeat: new request like ${r.request_no || 'this one'}`, 'aria-label': `Repeat ${r.request_no || 'this project'}`,
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); go(`/work-requests/new?repeat=${r.public_id}`); } }, icon('copy')) : null);
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -44,7 +49,7 @@ export default async function requests({ el, title }) {
   const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), status: q.get('status') || '', q: q.get('q') || '' };
 
   const list = itemList({
-    pinType: 'work-requests', columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.public_id || r.id}`,
+    pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.public_id || r.id}`,
     load: (p) => get('/work-requests', { ...p, status: state.status, q: state.q,
       turn: state.view === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({
