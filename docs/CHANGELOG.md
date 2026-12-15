@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.74.1 (2026-12-15): Old files not brought over -> "Upload again"
+- User: "migration nai karte (files) ... file nai mila to reupload de denge ... pmt ko chahiye and manager ko bhi chahiye to reupload kar sakte hai".
+- The legacy migration loads the file RECORDS only (no file copy). A migrated file whose bytes are not on the server shows **File not available** (download off) with **Upload again** for the PMT (files they can see, own projects) and the manager / lead / admin; artists see "ask the manager".
+- Upload again puts the file into the SAME record, at the place the record points to (`legacy/...`; the DB rule "file identity is immutable" stays untouched), so name, version and delivery links stay; same upload checks; the same file type only; only while missing (409 otherwise; never overwrites). Logged ATTACHMENT.UPLOADED with `reupload: true` + sha256.
+- Download of a missing old file: 410 `FILE_MISSING` with a plain message (no error-log row per click). File lists add `missing` and `canReupload`.
+- If the old files are copied to `<UPLOAD_DIR>/legacy/` later after all, they show up by themselves (checked live).
+- API: `POST /attachments/:publicId/reupload` (multipart `file`). No DB change, no patch.
+- Migration: reset step now also clears image pins (`file_annotations`); schema check for v0.74.0 done (PLAN-59).
+
 ## 0.74.0 (2026-12-15): Comments pinned on an image (item 84) + Brand library (item 87)
 - **Pins on images (item 84):** in the preview of an image file (PNG, JPG, GIF, WEBP) of a project / task: **Add a pin** -> click the spot -> write the comment. Numbered pins on the image, the list beside it (under it on a phone). **Mark done / Open again**; **Remove** for the person who added it (or a comment moderator). Pins stay in place at any screen size (x / y in % of the image).
   - Who: everyone who may see the file sees its pins; everyone who may comment may add. The creative team can tick **Only the creative team sees it** (internal, never shown to the PMT side). The PMT sees an artist's pin as "Creative team".

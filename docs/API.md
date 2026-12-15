@@ -251,6 +251,12 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 | GET | /me/whats-new | `{ current, seen, popup, unseen: [release], releases: [release] }`; release = `{ version, date, title, items: [{ title, text, link }] }`, only the items for my role(s). First time: last 3 releases. |
 | POST | /me/whats-new/seen | `{ version }` "Got it": kept on the user (never goes back); logged WHATS_NEW.SEEN. 400 when not x.y.z. |
 
+## Old files not brought over (v0.74.1)
+| Method | Path | Notes |
+|---|---|---|
+| POST | /attachments/:publicId/reupload | multipart `file`. Only for a migrated file whose bytes are missing (`missing: true` in the file list). PMT (own project, files they see) or manager / lead / admin; artist 403. Same file type as the record (400), same checks (413 / 422), 409 when the file is there. Same record gets the bytes. |
+`GET /attachments/:publicId/download` of a missing old file: 410 `FILE_MISSING`. File lists add `missing` per file and `canReupload`.
+
 ## Pins on images (item 84)
 | Method | Path | Notes |
 |---|---|---|

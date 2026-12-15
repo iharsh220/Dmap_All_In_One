@@ -3904,6 +3904,49 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [iw.id]);
     }
 
+    console.log('\n-- old files not brought over: "File not available" + Upload again (user 2026-12-15)');
+    {
+      const IMG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(120)]);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email LIKE 'pinartist@%' LIMIT 1");
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Old file test' } });
+      const ow = x.body;
+      await call('POST', `/work-requests/${ow.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Old file task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      const ot = x.body;
+      const [ins] = await root.query(`INSERT INTO attachments (tenant_id, public_id, work_request_id, task_id, purpose, original_name, storage_key, mime_type, size_bytes,
+                          upload_status, uploaded_by, uploader_side, shared_with_pmt, source) VALUES (1, UUID(), ?, ?, 'submission', 'old-artwork.png', 'legacy/OldProject/task/V1/old-artwork.png', 'image/png', 10, 'UPLOADED', ?, 'artist', 1, 'migration')`,
+      [ow.id, ot.id, PA]);
+      const [{ public_id: OP }] = await q('SELECT public_id FROM attachments WHERE id = ?', [ins.insertId]);
+      const ml = (await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pm })).body;
+      const pl = (await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pmt })).body;
+      const al = (await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pa })).body;
+      const mf = ml.items.find((f) => f.public_id === OP) || {};
+      ok('old file without its bytes: listed as missing (no storage path sent); manager + PMT may upload again, the artist not',
+        mf.missing === true && !('storage_key' in mf) && ml.canReupload === true && (pl.items.find((f) => f.public_id === OP) || {}).missing === true
+        && pl.canReupload === true && al.canReupload === false, { mf, m: ml.canReupload, p: pl.canReupload, a: al.canReupload });
+      const before = (await q('SELECT COUNT(*) n FROM error_logs'))[0].n;
+      x = await call('GET', `/attachments/${OP}/download`, { token: T.pm });
+      ok('download of a missing old file -> 410 FILE_MISSING (no error log row)', x.status === 410 && x.body.error.code === 'FILE_MISSING'
+        && (await q('SELECT COUNT(*) n FROM error_logs'))[0].n === before, x.body);
+      x = await upload(`/attachments/${OP}/reupload`, T.pa, 'old-artwork.png', IMG);
+      const y = await upload(`/attachments/${OP}/reupload`, T.pm, 'old-artwork.pdf', Buffer.from('%PDF-1.4\n'));
+      const z = await upload(`/attachments/${OP}/reupload`, T.pm, 'fake.png', Buffer.from('not a png'));
+      ok('upload again: artist 403; another file type 400; fake content 422', x.status === 403 && y.status === 400 && z.status === 422, [x.status, y.status, z.status]);
+      x = await upload(`/attachments/${OP}/reupload`, T.pmt, 'my copy.png', IMG);
+      const [row] = await q('SELECT original_name, storage_key, checksum_sha256, size_bytes FROM attachments WHERE id = ?', [ins.insertId]);
+      const dl = await fetch(`${base}/attachments/${OP}/download`, { headers: { Authorization: `Bearer ${T.pm}` } });
+      const got = Buffer.from(await dl.arrayBuffer());
+      const ml2 = (await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pm })).body.items.find((f) => f.public_id === OP) || {};
+      ok('PMT uploads it again: same record + name, new bytes stored, downloads, no longer missing', x.status === 200 && x.body.reuploaded === true
+        && row.original_name === 'old-artwork.png' && row.storage_key === 'legacy/OldProject/task/V1/old-artwork.png' && Number(row.size_bytes) === IMG.length
+        && dl.status === 200 && got.equals(IMG) && ml2.missing === false, { b: x.body, row, s: dl.status });
+      x = await upload(`/attachments/${OP}/reupload`, T.pm, 'old-artwork.png', IMG);
+      const [lg] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOADED' AND entity_id = ? AND after_data LIKE '%reupload%'", [ins.insertId]);
+      ok('a file that is there already cannot be replaced (409); the upload again is logged', x.status === 409 && lg.n === 1, [x.status, lg]);
+      await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
+      await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);
+    }
+
     console.log('\n-- logout');
     r = await call('POST', '/auth/logout', { token: T.pmt });
     r = await call('GET', '/auth/me', { token: T.pmt });

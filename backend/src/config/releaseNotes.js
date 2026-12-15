@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.74.1', date: '2026-12-15', title: 'Old projects are here',
+    items: [
+      { for: ['pmt', 'manager', 'admin'], title: 'Your old projects from the old D-Map', text: 'Old projects, tasks and changes are now in D-Map. Some old files were not brought over: they show "File not available". If you have the file, press "Upload again" next to it.' },
+      { for: ['artist'], title: 'Your old tasks from the old D-Map', text: 'Old tasks are now in D-Map. An old file that shows "File not available" can be put back by the manager or the PMT.' },
+    ],
+  },
+  {
     version: '0.74.0', date: '2026-12-15', title: 'Comments on the image + Brand library',
     items: [
       { for: ['pmt'], title: 'Point at the exact spot', text: 'Open an image (eye button on a file) and press "Add a pin". Click where the change is needed and write it, e.g. "make the logo bigger". The team sees the number on the image.' },

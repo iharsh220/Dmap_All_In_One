@@ -184,6 +184,10 @@ async function upload(user, target, file, b = {}) {
 }
 
 // ------------------------------------------------------------------- read
+async function onDisk(key) {
+  try { const root = path.resolve(env.uploadDir); const f = path.resolve(root, key); return f.startsWith(root + path.sep) && (await fsp.stat(f)).isFile(); } catch (_) { return false; }
+}
+const MISSING_MSG = 'This old file was not brought over from the old D-Map. If you have it, use "Upload again".';
 const visibleSql = (creative) => (creative ? '' : " AND (a.shared_with_pmt = 1 OR a.uploader_side = 'pmt')");
 
 async function list(user, target, q = {}) {
@@ -192,13 +196,18 @@ async function list(user, target, q = {}) {
   if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
                                     a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
-                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at
+                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at, a.source, a.storage_key
                                FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
                               WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
   const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
   const items = await require('./fileExpiry.service').decorate(a.wr, rows); // item 60: expired / expires_at
   const pins = await require('./annotation.service').countsFor(items.map((r) => Number(r.id)), a.creative); // item 84
-  return { items: items.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+  // old files from the legacy app whose bytes were not brought over: "File not available" + "Upload again" (user 2026-12-15)
+  const missing = new Set();
+  await Promise.all(items.filter((r) => r.source === 'migration' && !r.expired_at).map(async (r) => { if (!(await onDisk(r.storage_key))) missing.add(Number(r.id)); }));
+  const canReupload = a.side !== 'artist';
+  return { canReupload, items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+    missing: missing.has(Number(r.id)),
     pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
@@ -220,6 +229,7 @@ async function download(user, publicId, res, { inline = false } = {}) {
     throw new AppError(410, 'FILE_EXPIRED', 'This file has expired (it was deleted some time after the project ended). Use "Request file" to ask the manager for it.');
   }
   const file = storedPath(att.storage_key, 'attachment', att.id);
+  if (att.source === 'migration' && !(await onDisk(att.storage_key))) throw new AppError(410, 'FILE_MISSING', MISSING_MSG);
   await sendFile(res, { file, row: att, inline, resourceType: 'attachment', log: {
     roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id } });
 }
@@ -261,6 +271,48 @@ function storedPath(key, resourceType, id) {
 }
 
 // ------------------------------------------------------------------ write
+// POST /attachments/:publicId/reupload (multipart "file"): an old file that was not brought over from the old D-Map
+// (user 2026-12-15 "file nai mila to reupload de denge"). The PMT (files they can see) or the manager / lead / admin
+// puts the file in again: the SAME file record (name, version, links) gets the new bytes. Same upload checks;
+// the file type must stay the same. Only while the file is missing. Logged ATTACHMENT.UPLOADED (reupload: true).
+async function reupload(user, publicId, file) {
+  let finalPath = null;
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(String(publicId))) throw E.notFound('Attachment');
+    const pre = await one('SELECT work_request_id, task_id FROM attachments WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL', [publicId, user.tenantId]);
+    if (!pre) throw E.notFound('Attachment');
+    const ids = { workRequestId: Number(pre.work_request_id), taskId: pre.task_id ? Number(pre.task_id) : undefined };
+    const { ext, checksum } = await checkFile(user, file, ids);
+    return await tx(async (t) => {
+      const { att, a } = await load(user, publicId, 'attachment.upload', t);
+      if (a.side === 'artist') throw E.forbidden('Ask the manager to upload this file again', { code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'attachment.upload', resourceType: 'attachment', resourceId: att.id });
+      if (a.side === 'pmt') await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr); // same rule as a new upload
+      if (att.expired_at || (await onDisk(att.storage_key))) throw E.conflict('This file is not missing', 'NOT_MISSING');
+      const oldExt = path.extname(att.original_name).slice(1).toLowerCase();
+      if (oldExt && oldExt !== ext) throw E.badRequest('Invalid upload', [`Upload the same kind of file (.${oldExt})`]);
+      // the file goes exactly where the record says it lives (storage_key + checksum are fixed by the DB trigger
+      // "uploaded file identity is immutable"); only the size / type are refreshed. The sha256 is kept in the log.
+      const target = storedPath(att.storage_key, 'attachment', att.id);
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      try { await fsp.copyFile(file.path, target, fs.constants.COPYFILE_EXCL); } // never overwrites a file that appeared meanwhile
+      catch (e) { if (e.code === 'EEXIST') throw E.conflict('This file is not missing', 'NOT_MISSING'); throw e; }
+      finalPath = target; // only now: on a later error the copy we made is removed (never someone else's file)
+      await unlinkQuiet(file.path);
+      await exec('UPDATE attachments SET size_bytes = ?, mime_type = ? WHERE id = ?', [file.size, MIME[ext] || att.mime_type || 'application/octet-stream', att.id], t);
+      await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
+        entityType: 'attachment', entityId: att.id, entityPublicId: att.public_id, entityLabel: att.original_name, workRequestId: att.work_request_id,
+        taskId: att.task_id, divisionId: a.wr.handling_division_id, changedFields: ['size_bytes'],
+        before: { size: att.size_bytes, missing: true },
+        after: { reupload: true, name: att.original_name, uploaded_name: safeName(file.originalname), size: file.size, sha256: checksum } }, t);
+      return { id: att.id, publicId: att.public_id, name: att.original_name, size: file.size, reuploaded: true };
+    });
+  } catch (e) {
+    await unlinkQuiet(finalPath);
+    await unlinkQuiet(file && file.path);
+    throw e;
+  }
+}
+
 async function share(user, publicId, on) {
   return tx(async (t) => {
     const { att, a } = await load(user, publicId, 'attachment.share_with_pmt', t);
@@ -299,4 +351,4 @@ async function remove(user, publicId, b = {}) {
   });
 }
 
-module.exports = { PREVIEW, MIME, load, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF, checkFile, sendFile, storedPath, safeName, unlinkQuiet };
+module.exports = { PREVIEW, MIME, load, upload, reupload, onDisk, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF, checkFile, sendFile, storedPath, safeName, unlinkQuiet };

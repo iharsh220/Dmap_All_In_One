@@ -388,7 +388,7 @@ function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
           h('div.or-head', h(`span.kind-mark.km-${r.c ? 'change' : 'task'}`), h('b', r.c ? `Change ${r.c.revision_no - 1}` : 'First work'),
             r.c ? h('span.small.muted', ` “${r.c.reason}”`) : null,
             h('span.grow'), current && t ? statusBadge('task', t.status) : h('span.badge.plain', 'Earlier round')),
-          h('div.files', r.files.map(fileRow)),
+          h('div.files', r.files.map((f) => fileRow(f))),
           act && waits ? reviewButtons(t, reload, r.c ? 'Approve change' : 'Approve') : null));
       }
       body.append(grp);

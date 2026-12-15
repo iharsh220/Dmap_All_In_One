@@ -49,9 +49,32 @@ function expiredRow(f) {
     h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: file expired, download not possible`, title: 'File expired' }, icon('download')), ask);
 }
 
+// an old file from the legacy D-Map whose bytes were not brought over (user 2026-12-15): the PMT / manager uploads it again
+// into the same record; artists see who to ask
+function missingRow(f, { canReupload, onDone } = {}) {
+  const ext = String(f.original_name || '').split('.').pop().toLowerCase();
+  const input = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', accept: ext ? `.${ext}` : undefined });
+  const btn = canReupload ? h('button.btn.btn-secondary.btn-sm', { type: 'button', title: `Upload ${f.original_name} again`, onclick: () => input.click() }, icon('upload'), 'Upload again') : null;
+  input.addEventListener('change', async () => {
+    const file = input.files[0]; input.value = '';
+    if (!file) return;
+    const fd = new FormData(); fd.append('file', file, file.name);
+    btn.disabled = true;
+    try { await api(`/attachments/${f.public_id}/reupload`, { method: 'POST', body: fd }); toast(`${f.original_name} is back`); if (onDone) onDone(); }
+    catch (e) { toastError(e); btn.disabled = false; }
+  });
+  return h('div.file.file-expired', h('div.ico', icon('file')),
+    h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),
+      h('div.small.light', h('span.mchip.c-orange', 'File not available'), ` ${PURPOSE[f.purpose] || f.purpose} · ${f.uploaded_by_name || ''} · ${fmtDate(f.uploaded_at)}`,
+        canReupload ? null : h('span', ' · ask the manager to upload it again'))),
+    h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: not available`, title: 'Old file not brought over from the old D-Map' }, icon('download')),
+    btn, input);
+}
+
 // one file line: name (opens the preview when possible), details, preview + download buttons
-export function fileRow(f) {
+export function fileRow(f, opts = {}) {
   if (f.expired) return expiredRow(f);
+  if (f.missing) return missingRow(f, opts);
   const pv = canPreview(f.original_name);
   return h('div.file', h('div.ico', icon('file')),
     h('div', { style: { flex: '1', minWidth: '0' } },
@@ -72,11 +95,11 @@ export function filesPanel(base, { canUpload = true, purpose, onCount } = {}) {
   async function load() {
     clear(listEl).append(h('div.center', h('div.spinner')));
     try {
-      const { items } = await get(`${base}/attachments`);
+      const { items, canReupload } = await get(`${base}/attachments`);
       if (onCount) onCount(items.length); // item 100: hint of the closed Files box
       clear(listEl);
       if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
-      for (const f of items) listEl.append(fileRow(f));
+      for (const f of items) listEl.append(fileRow(f, { canReupload, onDone: load }));
     } catch (e) { clear(listEl).append(errorBox(e, load)); }
   }
   if (canUpload) box.append(fileDrop(async (files) => { await uploadFiles(`${base}/attachments`, files, { purpose }); load(); }));

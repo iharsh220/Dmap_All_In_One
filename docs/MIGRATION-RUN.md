@@ -24,6 +24,8 @@ Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me term
 
 **2026-12-15 (v0.74.0) schema check DONE:** naye schema par local test OK (counts diff 0, sirf sales 1; 7/7 checks). Reset ab image pins bhi saaf karta hai; brand library, task templates, holidays rehte hai. **Migration ke baad file expiry dry run me hi rakho** (1616 purane projects already khatam hai, ON karte hi unki files expire ho jayegi).
 
+**2026-12-15 decision: purani files copy NAHI karni.** `LEGACY_UPLOAD_DIR` / `--files` mat do. Sirf records aayenge; jo file nahi hai wo app me "File not available" dikhegi aur PMT / manager "Upload again" se daal sakte hai (v0.74.1). Report me `missing_file` issues aana normal hai.
+
 Go-live ke din bhi yahi: purana app band → `npm run migrate:legacy -- --apply` → app start. Test ke liye jitni baar chaho chala sakte ho (har baar naye app ka test data hat jayega).
 
 Neeche purana manual tareeka (phpMyAdmin) abhi bhi kaam karta hai, zaroorat ho to.

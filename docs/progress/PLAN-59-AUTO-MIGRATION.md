@@ -61,3 +61,7 @@ User: "phele schemas dekho and changes hai to vo batao ... migration start karna
 - Notes for the user: legacy tasks have no complexity (2812 tasks: cost / complexity reports show them without one);
   1616 legacy projects are already ended, so **file expiry must stay in dry run** after the migration (else their copied
   files expire at once); the Brand library will list ~617 brands from the old projects.
+
+## Decision 2026-12-15: no file copy
+User: "chodo migration nai karte (files) ... file nai mila to reupload de denge". The run goes WITHOUT `--files` /
+`LEGACY_UPLOAD_DIR`: records only. v0.74.1 shows such files as "File not available" with "Upload again" (PMT + manager).
