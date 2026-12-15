@@ -1111,3 +1111,27 @@ a.chain-step:hover { border-color: var(--change); }
   .trk-dot { flex: 0 0 30px; }
   .trk-txt { padding-top: 4px; }
 }
+
+/* item 100: open / close cards (one thin line when closed) */
+.sec-bar { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.sec-all svg { transition: transform .15s; }
+.sec-all.up svg { transform: rotate(180deg); }
+.card.sec > .sec-head { cursor: pointer; user-select: none; }
+.card.sec > .sec-head h2, .card.sec > .sec-head h3 { display: flex; align-items: baseline; gap: 0 6px; flex-wrap: nowrap; min-width: 0; white-space: nowrap; }
+.card.sec > .sec-head .sec-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sec-hint { font-size: 12.5px; font-weight: 500; color: var(--text-3); }
+.sec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); display: inline-block; order: 3; flex: none; align-self: center; }
+.sec-dot.hidden { display: none; }
+.sec-toggle { flex: none; width: 30px; height: 30px; margin: -6px -8px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3);
+  display: inline-grid; place-items: center; cursor: pointer; }
+.sec-toggle:hover { background: var(--surface-2); color: var(--text); }
+.sec-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.sec-toggle svg { width: 18px; height: 18px; transition: transform .15s; transform: rotate(180deg); }
+.card.sec.is-closed .sec-toggle svg { transform: none; }
+.card.sec.is-closed > :not(.sec-head) { display: none !important; }
+.card.sec.is-closed > .sec-head { border-bottom: 0; padding-top: 11px; padding-bottom: 11px; }
+.sec-grid > .stack { gap: 12px; }
+@media (max-width: 640px) {
+  .sec-bar { margin: 0 0 6px; }
+  .card.sec.is-closed > .sec-head { padding: 10px 14px; }
+}

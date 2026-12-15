@@ -14,6 +14,7 @@ import { waitsForPicker } from '../components/links.js';
 import { timeline, activityFeed, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
+import { section, openCloseAll } from '../components/section.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -83,20 +84,40 @@ export default async function requestDetail({ el, params, title }) {
   const canTemplate = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status) && (wr.template_divisions || []).length > 0;
   const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
   const act = pmt && !wr.view_only; // approve here only on my own (or handed over) project
-  const comments = commentsPanel(`/work-requests/${wr.id}`);
-  const left = h('div.stack', wr.tracker ? trackerCard(wr.tracker, pmt) : null, details, live.length ? progressCard(live, wr.changes || [], pmt) : null,
-    workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }),
-    h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el)));
+  // item 100: info cards open / close (closed by default, one thin line each); the work area stays open, right under the actions.
+  // A link to a comment (#comment-N) opens the Comments box.
+  const toComment = /^#comment-\d+$/.test(location.hash);
+  let cSec = null;
+  const comments = commentsPanel(`/work-requests/${wr.id}`, { peek: !toComment,
+    onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
+  const trk = wr.tracker ? section(trackerCard(wr.tracker, pmt), { key: 'project.tracker', open: pmt,
+    hint: (wr.tracker.steps.find((x) => x.key === wr.tracker.now) || {}).label || '' }).el : null;
+  section(details, { key: 'project.details', hint: [wr.request_type, wr.brand].filter(Boolean).join(' · ') });
+  const prog = live.length ? progressCard(live, wr.changes || [], pmt) : null;
+  if (prog) {
+    const dn = live.filter((t) => t.status === 'COMPLETED').length; const wt = live.filter((t) => t.status === 'PMT_REVIEW').length;
+    section(prog, { key: 'project.progress', hint: `${Math.round((dn / live.length) * 100)}% done${wt ? ` · ${wt} ${pmt ? 'waiting for you' : 'with the PMT'}` : ''}` });
+  }
+  const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el));
+  cSec = section(commentsCard, { key: 'project.comments', open: toComment, onOpen: () => comments.markRead() });
+  if (toComment) cSec.open();
+  const left = h('div.stack', trk, workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, prog, commentsCard);
 
   // right column
-  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined });
-  const right = h('div.stack',
-    // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
-    (wr.feedback || []).length ? h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback')), h('div.card-body', feedbackView(wr.feedback))) : null,
-    h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
-    h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))));
+  let fSec = null;
+  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined,
+    onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
+  const fbCard = (wr.feedback || []).length ? section(h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback')), h('div.card-body', feedbackView(wr.feedback))),
+    { key: 'project.feedback', hint: String(wr.feedback.length) }).el : null;
+  fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'project.files', open: location.hash === '#files' });
+  const lastStep = (wr.history || [])[wr.history.length - 1];
+  const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
+    { key: 'project.timeline', hint: lastStep ? (lastStep.occurred_at ? fmtDate(lastStep.occurred_at) : '') : '' }).el;
+  const right = h('div.stack', fbCard, fSec.el, tl);
 
-  el.append(h('div.grid-2', left, right));
+  const grid = h('div.grid-2.sec-grid', left, right);
+  el.append(h('div.sec-bar', openCloseAll(grid)), grid);
   // item 63: completed + my feedback missing -> the feedback form opens and must be sent
   if (wr.feedback_needed && !wr.view_only) {
     el.prepend(h('div.warn-box.fb-due', { style: { marginBottom: '12px' } }, icon('alert'),
@@ -124,7 +145,7 @@ function progressCard(live, changes, pmt) {
   const waiting = live.filter((t) => t.status === 'PMT_REVIEW').length;
   const running = changes.filter((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status)).length;
   const pct = Math.round((done / live.length) * 100);
-  return h('div.card.progress-card', h('div.card-body',
+  return h('div.card.progress-card', h('div.card-head', h('h2', 'Progress')), h('div.card-body',
     h('div.pg-top', h('b', `${pct}% done`), h('span.small.muted', `${done} of ${live.length} task${live.length > 1 ? 's' : ''} finished`)),
     h('div.pg-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Project progress' },
       h('span', { style: { width: `${pct}%` } })),

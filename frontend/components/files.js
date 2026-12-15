@@ -64,13 +64,14 @@ export function fileRow(f) {
 }
 
 // list + optional upload for a work request (/work-requests/:id) or task (/tasks/:id)
-export function filesPanel(base, { canUpload = true, purpose } = {}) {
+export function filesPanel(base, { canUpload = true, purpose, onCount } = {}) {
   const listEl = h('div.files');
   const box = h('div.stack', { style: { gap: '12px' } });
   async function load() {
     clear(listEl).append(h('div.center', h('div.spinner')));
     try {
       const { items } = await get(`${base}/attachments`);
+      if (onCount) onCount(items.length); // item 100: hint of the closed Files box
       clear(listEl);
       if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
       for (const f of items) listEl.append(fileRow(f));

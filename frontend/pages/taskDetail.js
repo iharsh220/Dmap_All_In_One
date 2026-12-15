@@ -9,6 +9,7 @@ import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
+import { section, openCloseAll } from '../components/section.js';
 import { timeline, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { rawFileCard } from '../components/rawFile.js';
@@ -90,15 +91,29 @@ export default async function taskDetail({ el, params, title }) {
 
   const deliveries = deliveriesCard(t.revisions, t.submissions, t.decisions);
 
-  const comments = commentsPanel(`/tasks/${t.id}`);
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
-  el.append(h('div.grid-2',
-    h('div.stack', details, changesList ? changesList.el : null, deliveries, h('div.card', h('div.card-head', h('h2', 'Comments')), h('div.card-body',
-      (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el))),
-    h('div.stack',
-      linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }), // item 73
-      h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)),
-      h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))))));
+  // item 100: the work (deliveries + changes) stays open; the info cards open / close (closed by default)
+  const toComment = /^#comment-\d+$/.test(location.hash);
+  let cSec = null; let fSec = null;
+  const comments = commentsPanel(`/tasks/${t.id}`, { peek: !toComment,
+    onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  section(details, { key: 'task.details', hint: [t.task_type, t.deadline ? `deadline ${fmtDate(t.deadline)}` : ''].filter(Boolean).join(' · ') });
+  const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body',
+    (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el));
+  cSec = section(commentsCard, { key: 'task.comments', open: toComment, onOpen: () => comments.markRead() });
+  if (toComment) cSec.open();
+  const links = linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }); // item 73
+  if (links) section(links, { key: 'task.links', hint: String((t.waits_for || []).length || '') });
+  fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'task.files', open: location.hash === '#files' });
+  const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))),
+    { key: 'task.timeline', hint: (t.history || []).length ? fmtDate(t.history[t.history.length - 1].occurred_at) : '' }).el;
+  const grid = h('div.grid-2.sec-grid',
+    h('div.stack', deliveries, changesList ? changesList.el : null, details, commentsCard),
+    h('div.stack', links, fSec.el, tl));
+  const dc = el.querySelector('.dates-card');
+  const bar = h('div.sec-bar', openCloseAll(el));
+  if (dc) el.insertBefore(bar, dc); else el.append(bar);
+  el.append(grid);
   const delBtn = deleteButton({ what: 'task', path: `/tasks/${t.id}`, label: `${t.task_no} ${t.title}`, after: `/work-requests/${t.request_id}` });
   if (delBtn) el.append(h('div.danger-zone', delBtn));
 }
@@ -185,8 +200,7 @@ export function datesCard(d, status) {
     : d.overdue_days ? h('span.badge.b-red', `Overdue ${d.overdue_days} day${d.overdue_days > 1 ? 's' : ''}`)
       : d.on_time ? h('span.badge.b-green', 'On time') : status !== 'CANCELLED' && p.deadline ? h('span.badge.b-blue', 'On track') : null;
   const cell = (k, v, when) => h('div.dt-cell', h('span.small.muted', k), h('b', v ? (when ? fmtDateTime(v) : fmtDate(v)) : '—'));
-  return h('div.card.dates-card', h('div.card-body',
-    h('div.row', { style: { justifyContent: 'space-between', alignItems: 'center' } }, h('b', 'Dates'), tag),
+  const card = h('div.card.dates-card', h('div.card-head', h('h2', 'Dates'), tag), h('div.card-body',
     h('div.dt-grid',
       h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), cell('Deadline', p.deadline)),
       h('div.dt-col', h('div.label', 'Actual'), cell('Start date', a.start_date), cell('End date (submitted)', a.end_date),
@@ -197,6 +211,8 @@ export function datesCard(d, status) {
       ...a.manager_approvals.map((m) => h('div.small', h('b', m.version || 'Version'), ' · submitted ', m.submitted_at ? fmtDateTime(m.submitted_at) : '—',
         ' · approved ', h('b', fmtDateTime(m.approved_at))))) : null,
     d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
+  // item 100: closed by default, the head still says the deadline + on time / late
+  return section(card, { key: 'task.dates', hint: p.deadline ? `deadline ${fmtDate(p.deadline)}` : '' }).el;
 }
 
 // item 46: a manager changes the complexity (reason optional, logged)

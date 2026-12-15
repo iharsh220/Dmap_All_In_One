@@ -70,6 +70,18 @@ async function unreadCount(user) {
 }
 
 // a project / task thread was read up to maxId (called when its comments are listed)
+// item 100: the read marker of one thread (project = 0, or a task), so a closed Comments box can say "2 new"
+async function threadSeen(user, workRequestId, taskId) {
+  // read the "everything up to here" floor without creating it (it is made on the first badge count, item 58);
+  // no floor yet = nothing is unread for this person
+  const fr = await one('SELECT last_read_comment_id AS n FROM comment_reads WHERE user_id = ? AND work_request_id = 0 AND task_id = 0', [user.id]);
+  if (!fr) return Infinity;
+  const floor = Number(fr.n);
+  const r = await one('SELECT MAX(last_read_comment_id) AS n FROM comment_reads WHERE user_id = ? AND work_request_id = ? AND task_id IN (0, ?)',
+    [user.id, Number(workRequestId), Number(taskId || 0)]);
+  return Math.max(floor, Number((r && r.n) || 0));
+}
+
 async function markThread(user, workRequestId, taskId, maxId) {
   if (!maxId) return;
   const key = [user.id, Number(workRequestId), Number(taskId || 0)];
@@ -134,4 +146,4 @@ async function feed(user, q = {}) {
   return { items: list.slice(0, limit), more: list.length > limit, view, limit, offset, unread: await unreadCount(user) };
 }
 
-module.exports = { feed, search, readable, unreadCount, markThread, markAll };
+module.exports = { threadSeen, feed, search, readable, unreadCount, markThread, markAll };

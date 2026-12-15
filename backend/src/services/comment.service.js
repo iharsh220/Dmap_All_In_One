@@ -58,13 +58,16 @@ async function list(user, target, q = {}) {
   if (!a.creative) where.push("c.visibility = 'all_parties'");
   const rows = await select(`SELECT c.*, u.name AS author_name FROM comments c JOIN users u ON u.id = c.author_user_id
                               WHERE ${where.join(' AND ')} ORDER BY c.id LIMIT 500`, p);
+  // item 100: new for me = written by someone else after my read marker of this thread; peek=1 = do not mark read (closed box)
+  const thread = a.task ? a.task.id : q.taskId ? Number(q.taskId) : q.scope === 'request' ? null : 0;
+  const seen = thread !== null ? await require('./commentFeed.service').threadSeen(user, a.wr.id, thread) : Infinity;
+  const unread = rows.filter((c) => Number(c.author_user_id) !== Number(user.id) && Number(c.id) > seen).length;
   const moderator = await canModerate(user, a.wr);
   const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
   if (hide) for (const c of rows) if (c.author_role_code === 'ARTIST') { c.author_user_id = null; c.author_name = 'Creative team'; }
   // item 58: reading the thread clears its unread comments (whole project thread, or one task)
-  const thread = a.task ? a.task.id : q.taskId ? Number(q.taskId) : q.scope === 'request' ? null : 0;
-  if (thread !== null && rows.length) await require('./commentFeed.service').markThread(user, a.wr.id, thread, Math.max(...rows.map((c) => Number(c.id))));
-  return { items: rows.map((c) => shape(c, { moderator })), canPostInternal: a.creative, internalOnly: a.side === 'artist', canModerate: moderator };
+  if (thread !== null && rows.length && !q.peek) await require('./commentFeed.service').markThread(user, a.wr.id, thread, Math.max(...rows.map((c) => Number(c.id))));
+  return { items: rows.map((c) => shape(c, { moderator })), unread, canPostInternal: a.creative, internalOnly: a.side === 'artist', canModerate: moderator };
 }
 
 async function create(user, target, b = {}) {

@@ -111,6 +111,9 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | POST | /work-requests/:id/tasks/from-template | `{ templateId, tasks: [{ title, taskTypeId, complexity, quantity?, deadline?, assigneeUserId?, description? }] }`: all checked first, then each made like "Add task". |
 | DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
 
+## Comments peek (item 100, v0.68.0)
+`GET /work-requests/:id/comments`, `/tasks/:id/comments`, `/changes/:changeId/comments` answer `unread` (comments of others after my read marker in this thread). `?peek=1` = do not mark the thread as read (used while the Comments box is closed).
+
 ## Project tracker (item 85, v0.66.0)
 `GET /work-requests/:id` also returns `can_add_task` (v0.66.1: may this user add tasks / save templates on this project) and `tracker`: `{ steps: [{ key, label, done_at, expected?, note, state }], now, stopped, needed_by, expected_delivery, delivered_on, late, tasks: { total, approved, waiting_review } }`.
 - Steps: `request`, `accepted`, `in_work` (first task started), `review` (first work approved by the manager, sent to the PMT), `delivered` (project completed).

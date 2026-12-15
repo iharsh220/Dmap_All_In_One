@@ -5,7 +5,10 @@ import { get, post } from '../assets/js/core/api.js';
 import { session, refreshSummary } from '../assets/js/core/session.js';
 import { ago, initials, busy, toastError, errorBox } from '../assets/js/core/ui.js';
 
-export function commentsPanel(base) {
+// item 100: peek = the box starts closed: load without marking the thread read; markRead() when it is opened.
+// onInfo({ total, unread }) feeds the closed box's hint ("Comments · 3 · 1 new").
+export function commentsPanel(base, { peek = false, onInfo } = {}) {
+  let usePeek = peek;
   const list = h('div.comments');
   const text = h('textarea.textarea', { rows: '1', placeholder: 'Write a comment…', 'aria-label': 'Comment' });
   text.addEventListener('input', () => { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 200)}px`; });
@@ -18,7 +21,8 @@ export function commentsPanel(base) {
   async function load() {
     clear(list).append(h('div.center', h('div.spinner')));
     try {
-      const res = await get(`${base}/comments`);
+      const res = await get(`${base}/comments${usePeek ? '?peek=1' : ''}`);
+      if (onInfo) onInfo({ total: res.items.length, unread: Number(res.unread) || 0 });
       // flow rule: an artist's comment always stays inside the creative team (never to the PMT)
       internalLbl.classList.toggle('hidden', !res.canPostInternal || Boolean(res.internalOnly));
       onlyTeam.classList.toggle('hidden', !res.internalOnly);
@@ -35,7 +39,7 @@ export function commentsPanel(base) {
       // item 56: a link from the comments list / search opens the page at that comment
       const want = /^#comment-\d+$/.test(location.hash) ? list.querySelector(location.hash) : null;
       if (want) setTimeout(() => { want.scrollIntoView({ behavior: 'smooth', block: 'center' }); want.classList.add('flash'); }, 150);
-      if (res.items.length) refreshSummary(); // item 58: this thread is read now, update the unread badge
+      if (res.items.length && !usePeek) refreshSummary(); // item 58: this thread is read now, update the unread badge
     } catch (e) { clear(list).append(errorBox(e, load)); }
   }
   async function submit() {
@@ -50,5 +54,5 @@ export function commentsPanel(base) {
   send.addEventListener('click', submit);
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(); });
   load();
-  return { el, reload: load };
+  return { el, reload: load, markRead: () => { if (!usePeek) return null; usePeek = false; return load(); } };
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.68.0 (2026-12-15): Open / close sections, less scrolling (item 100)
+- Project, task and change pages: every info card has an arrow on the right of its head (tap the head or the arrow). Closed = one thin line with a short hint: "Details · Design & Graphics · Brand", "Files · 4", "Comments · 3 · 1 new" (red dot when new), "Timeline · 15 Dec", "Dates · deadline 25 Dec" + On track / late.
+- Closed by default. Always open: the action buttons, the project's Tasks / Changes / Output / Updates, and on task / change pages the Deliveries and the change list. The work area moved up, right under the action buttons.
+- "Where is my project": open for the PMT, closed for the others (user decision).
+- Each person's choice is kept per card in the browser; "Open all / Close all" at the top. A link to a comment (#comment-N) or #files opens that card.
+- Comments: a closed box does not mark the thread as read (`GET .../comments?peek=1`); opening it does. The list answer has `unread` (new for me in this thread).
+- No DB patch. API 1014/1014. Chrome 1366 + 390 for PMT, manager, artist: work area at the top, choice remembered, Open all / Close all, no overflow, no errors.
+
 ## 0.67.0 (2026-12-14): Creative Lead = manager rights; templates only from my team's tasks
 - User: "creative lead ko option hi nai dikh raha ... jo rights manager ko hai same creative lead ko hai".
 - Role CREATIVE_LEAD gets every right of MANAGER (D-041): reject / cancel / delete projects and tasks, cancel changes, give a project to another manager, moderate comments, export reports, weekly reports, logs. **Patch `2026-12-14_lead_same_as_manager.sql`** (check: missing_for_lead = 0).

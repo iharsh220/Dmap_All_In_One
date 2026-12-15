@@ -1565,8 +1565,12 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('comments list "written by me"', r2.status === 200 && r2.body.items.length >= 1 && r2.body.items.every((c) => c.mine) && r2.body.items[0].body === 'zz-cmt question from pmt', r2.body.items && r2.body.items[0]);
       r2 = await call('GET', '/me/comments?view=all&limit=2', { token: T.sm });
       ok('comments list "all" (manager): newest first, internal too, paging', r2.status === 200 && r2.body.items.length === 2 && r2.body.items[0].body === 'zz-cmt internal note' && r2.body.more === true, r2.body);
+      // item 100: a closed Comments box peeks: count + new, nothing marked as read
+      r2 = await call('GET', `/work-requests/${sw.id}/comments?peek=1`, { token: T.pmt });
+      ok('item 100: peek -> the thread with unread = 1, still unread after', r2.status === 200 && r2.body.unread === 1 && (await sum(T.pmt)) === 1, { u: r2.body.unread, n: r2.body.items && r2.body.items.length });
       const rd0 = (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'COMMENT.READ'"))[0].n;
       await call('GET', `/work-requests/${sw.id}/comments`, { token: T.pmt });
+      ok('item 100: after reading, the thread says 0 new', (await call('GET', `/work-requests/${sw.id}/comments?peek=1`, { token: T.pmt })).body.unread === 0);
       ok('reading the project thread clears its unread comments + COMMENT.READ', (await sum(T.pmt)) === 0
         && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'COMMENT.READ'"))[0].n > rd0);
       r2 = await call('POST', '/me/comments/read', { token: T.sm });

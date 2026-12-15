@@ -11,6 +11,7 @@ import { statusBadge } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
+import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
 import { changeBox, deliveriesCard, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
@@ -72,11 +73,19 @@ export default async function changeDetail({ el, params, title }) {
       kv('Task', `${t.task_no} · ${t.task_type || ''}`.replace(/ · $/, '')), kv('Creative team', t.handling_division))));
 
   const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`);
-  const comments = commentsPanel(`/changes/${c.public_id}`); // its own thread
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only });
-  el.append(h('div.grid-2',
-    h('div.stack', details, deliveries, h('div.card', { id: 'comments' }, h('div.card-head', h('h2', 'Comments on this change')), h('div.card-body', comments.el))),
-    h('div.stack',
-      h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files of the task')), h('div.card-body', files.el)),
-      h('div.card', h('div.card-head', h('h2', 'Steps of this change')), h('div.card-body', d.history.length ? timeline('task', d.history) : h('p.small.muted', 'No steps yet.'))))));
+  // item 100: deliveries stay open; the info cards open / close (closed by default)
+  const toComment = /^#comment-\d+$/.test(location.hash);
+  let cSec = null; let fSec = null;
+  const comments = commentsPanel(`/changes/${c.public_id}`, { peek: !toComment, // its own thread
+    onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  section(details, { key: 'change.details', hint: c.deadline ? `deadline ${fmtDate(c.deadline)}` : '' });
+  const commentsCard = h('div.card', { id: 'comments' }, h('div.card-head', h('h2', 'Comments on this change')), h('div.card-body', comments.el));
+  cSec = section(commentsCard, { key: 'change.comments', open: toComment, onOpen: () => comments.markRead() });
+  if (toComment) cSec.open();
+  fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files of the task')), h('div.card-body', files.el)), { key: 'change.files' });
+  const steps = section(h('div.card', h('div.card-head', h('h2', 'Steps of this change')), h('div.card-body', d.history.length ? timeline('task', d.history) : h('p.small.muted', 'No steps yet.'))),
+    { key: 'change.steps', hint: d.history.length ? String(d.history.length) : '' }).el;
+  const grid = h('div.grid-2.sec-grid', h('div.stack', deliveries, details, commentsCard), h('div.stack', fSec.el, steps));
+  el.append(h('div.sec-bar', openCloseAll(grid)), grid);
 }
