@@ -18,6 +18,7 @@ import { complexityBadge, complexityPicker } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
 import { linksCard } from '../components/links.js';
 import { changeChain } from '../components/changeChain.js';
+import { compareButton } from '../components/compare.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework', change_request: 'Change round' };
@@ -89,7 +90,7 @@ export default async function taskDetail({ el, params, title }) {
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));
 
-  const deliveries = deliveriesCard(t.revisions, t.submissions, t.decisions);
+  const deliveries = deliveriesCard(t.revisions, t.submissions, t.decisions, 'Deliveries', { compare: compareButton(t.id, t.revisions, t.submissions) }); // item 83
 
   // item 100: the work (deliveries + changes) stays open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
@@ -119,7 +120,7 @@ export default async function taskDetail({ el, params, title }) {
 }
 
 // deliveries grouped per version (newest first); also used by the change page (item 96)
-export function deliveriesCard(revisions, submissions, decisions, title = 'Deliveries') {
+export function deliveriesCard(revisions, submissions, decisions, title = 'Deliveries', { compare = null } = {}) { // item 83: compare = a head button
   const byRev = [...revisions].reverse().map((r) => {
     const subs = submissions.filter((s) => s.revision_id === r.id).reverse();
     return h('div.version',
@@ -137,7 +138,7 @@ export function deliveriesCard(revisions, submissions, decisions, title = 'Deliv
             h('span.muted', `${d.reviewer_name || ''} · ${fmtDateTime(d.decided_at)}`), d.reason ? h('span', `“${d.reason}”`) : null)));
       }) : h('p.small.light', { style: { marginTop: '8px' } }, 'Nothing delivered yet.'));
   });
-  return h('div.card', h('div.card-head', h('h2', title)), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
+  return h('div.card', h('div.card-head', h('h2', title), compare), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
 }
 
 // item 96: path of a change page

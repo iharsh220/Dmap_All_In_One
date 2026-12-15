@@ -59,6 +59,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - If a step waits too long (e.g. 2 days in manager review), alert the next level. By "how planned" (urgent / well-timed).
 
 ## 83. Version compare (R1 vs R2)
+**State: ✅ DONE v0.73.0 (2026-12-15):** "Compare versions" on the task Deliveries card and "Compare with earlier" on a change page: side by side + slider for two images; only files the person may see; no API / DB change (`frontend/components/compare.js`).
 - Old and new output side by side when reviewing.
 
 ## 84. Comments on the image (annotation)

@@ -42,7 +42,7 @@ export function modal({ title, body, actions = [], wide = false, onClose, locked
     return b;
   })) : null;
   box.append(h('div.modal-head', h('h2', title), locked ? null : h('button.icon-btn', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('x'))),
-    h('div.modal-body', body), foot);
+    h('div.modal-body', body), ...(foot ? [foot] : [])); // no "null" text when a window has no buttons
   back.append(box);
   back.addEventListener('mousedown', (e) => { if (e.target === back && !locked) close(); });
   document.addEventListener('keydown', onKey);

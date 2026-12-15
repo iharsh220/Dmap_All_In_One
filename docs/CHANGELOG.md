@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.73.0 (2026-12-15): Compare two versions (item 83)
+- Task page > Deliveries: **Compare versions** (when two or more versions delivered something). Change page: **Compare with earlier**.
+- Pick any two versions (R1, R2 ...; and the file when a version has several). **Side by side** for images, PDFs and videos; **Slider** for two images: one on top of the other, drag the line (or the bar below) to see what changed. Phone: one above the other.
+- Only the files the person may see (the PMT: the files shared with them). Each file opens through the normal preview (logged as a preview). No API or DB change.
+- Fix: a window without buttons showed the word "null" at the bottom.
+- Checked: Save as template for a Creative Lead (only the own team's tasks) and for another team's manager on a delegated task (only that task; kept for their team), 1366 + 390.
+
 ## 0.72.0 (2026-12-15): "What's new" for each role (item 101)
 - After an update, a **What's new** window opens once (after sign-in / first page) with the new things **for that person's role**: PMT, Manager + Creative Lead, creative team, Super Admin. Plain feature words with "Show me" links, no technical text.
 - "Got it" is kept on the user (every device). The first time: the last 3 releases that have something for the person (default chosen; easy to change, `BACKFILL` in whatsNew.service.js).

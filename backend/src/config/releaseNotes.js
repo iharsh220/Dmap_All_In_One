@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.73.0', date: '2026-12-15', title: 'Compare versions',
+    items: [
+      { for: ['pmt'], title: 'Before and after, side by side', text: 'When a task comes back after your changes, open it and press "Compare versions" (Deliveries). See the old and new work next to each other, or drag the slider over two images.' },
+      { for: ['manager', 'admin'], title: 'Compare versions', text: 'Task page > Deliveries > "Compare versions": any two versions side by side, or a slider over two images. On a change page: "Compare with earlier".' },
+      { for: ['artist'], title: 'Compare your versions', text: 'On a task with changes, "Compare versions" (Deliveries) shows your earlier and latest work side by side.' },
+    ],
+  },
+  {
     version: '0.72.0', date: '2026-12-15', title: 'What\'s new, for you',
     items: [
       { for: ALL, title: 'This window', text: 'After every D-Map update you see here what is new for you. Find it again any time: your name (top right) > What\'s new.', link: '/whats-new' },

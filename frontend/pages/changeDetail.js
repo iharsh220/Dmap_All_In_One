@@ -15,6 +15,7 @@ import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
 import { changeBox, deliveriesCard, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
+import { openCompare } from '../components/compare.js';
 
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
@@ -72,7 +73,10 @@ export default async function changeDetail({ el, params, title }) {
       kv('Cancelled', c.cancelled_at ? `${fmtDateTime(c.cancelled_at)}${c.cancel_reason ? ` · ${c.cancel_reason}` : ''}` : null),
       kv('Task', `${t.task_no} · ${t.task_type || ''}`.replace(/ · $/, '')), kv('Creative team', t.handling_division))));
 
-  const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`);
+  // item 83: compare this change's delivery with the earlier versions of the task
+  const cmp = Number(rev.revision_no) > 1 && (d.submissions || []).length ? h('button.btn.btn-secondary.btn-sm', { type: 'button', title: 'See this version next to an earlier one',
+    onclick: () => openCompare(t.id, null, { focusRev: rev.revision_no }) }, icon('sliders'), 'Compare with earlier') : null;
+  const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`, { compare: cmp });
   // item 100: deliveries stay open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null; let fSec = null;
