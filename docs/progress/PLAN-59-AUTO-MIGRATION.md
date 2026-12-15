@@ -72,3 +72,13 @@ tables but did not write their schema_migrations line. Fix: `database/patches/20
 (CREATE TABLE IF NOT EXISTS for the 5 + INSERT IGNORE of the 5 lines; check tables_there 5, migrations 5). Tested twice on
 MySQL 8.4 with the tables there and with one table missing. Legacy rows seen live: users 225, work_requests 2277, tasks 2930,
 changes 1922, history 23824, feedback 595, leaves 764, work_reports 365 (legacy DB name set in .env: ..._v2).
+
+## Live trial apply 2026-12-15 (user, from the laptop against the live DBs)
+- Patch 013-017 RUN (tables_there 5, migrations 5); dry run OK on `alembicdigilabs_Digi_dmap` (users 225, projects 2321, tasks 2978,
+  changes 1940, feedback 637, leaves 898, work reports 477).
+- Apply: parts 01-07 OK, 08 FAILED `Data truncated for column 'leave_type'`. Read-only query by the user on the old DB: leave_type
+  Unplanned 422 / Planned 386 / **Policy 90**; day type Full 359 / Half 88 / Short Hours 302 / WFH 95 / Optional 54;
+  status Inform 387 / **Same-day Info 494** / Not Inform 17. (The local Dmap_Backend copy and the 2 Dec dump do not have these values.)
+- Fix v0.74.2: migration 024 + patch adds both values; 08 keeps them; unknown / empty leave values are defaulted + listed in
+  migration_issues instead of stopping the run. Tested on the 2 Dec dump with Policy / Same-day / empty / unknown values injected.
+- The user tests the trial data now; the final run happens later on production (mail allow-list during the trial).

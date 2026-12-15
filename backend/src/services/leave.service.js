@@ -26,8 +26,8 @@ const env = require('../config/env');
 
 const DAY_TYPES = ['Full day', 'Half day', 'Short Hours', 'WFH', 'Optional Leave'];
 const MULTI_DAY = ['Full day', 'WFH'];
-const LEAVE_TYPES = ['Unplanned', 'Planned'];
-const INFORM = ['Inform', 'Not Inform'];
+const LEAVE_TYPES = ['Unplanned', 'Planned', 'Policy']; // 'Policy' + 'Same-day Info': values of the old D-Map (live data, 2026-12-15)
+const INFORM = ['Inform', 'Not Inform', 'Same-day Info'];
 const REASONS = ['Emergency', 'Medical', 'Family Emergency', 'Feeling not well', 'Go Early', 'Personal', 'Hospitalized', 'WFH',
   'Short Leave', 'Optional', 'Sick Leave', 'Going Early', 'Reached late', 'FWFH', 'RWFH'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -262,7 +262,7 @@ async function create(actor, b = {}) {
     const cc = await ccFor(t, actor.tenantId, emp);
     const body = [`Employee: ${emp.name} (${emp.email})`, `Division: ${row.vertical || '-'}`, `Day type: ${row.day_type}`, `Dates: ${dateLabel}`,
       `Days: ${row.days_count}`, `Reason: ${row.leave_reason}`, `Leave type: ${row.leave_type}`,
-      `Informed: ${row.inform_status === 'Not Inform' ? 'Not informed in advance' : 'Informed'}`,
+      `Informed: ${row.inform_status === 'Not Inform' ? 'Not informed in advance' : row.inform_status === 'Same-day Info' ? 'Informed the same day' : 'Informed'}`,
       row.remark ? `Remark: ${row.remark}` : null, userId !== Number(actor.id) ? `Recorded by: ${actor.name || 'D-Map'}` : null].filter(Boolean).join('\n');
     await notify.toUsers(t, { tenantId: actor.tenantId, actorId: actor.id, userIds: [userId], includeActor: true, eventCode: 'LEAVE.CREATED',
       templateCode: 'leave.applied', entityType: 'leave', entityId: id, version: 1, linkPath: `/leaves/${id}`,

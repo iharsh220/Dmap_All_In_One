@@ -194,7 +194,9 @@
         Planned: ['Planned', 'success'],
         Unplanned: ['Unplanned', 'warning'],
         Inform: ['Informed', 'success'],
-        'Not Inform': ['Not informed', 'danger']
+        'Not Inform': ['Not informed', 'danger'],
+        Policy: ['Policy', 'info'], // old D-Map value
+        'Same-day Info': ['Same-day info', 'warning'] // old D-Map value
     };
     // Fixed chart slot per status (categorical palette order; validated adjacent pairs).
     // Segments are always drawn in slot order; rejected folds into cancelled's slot.

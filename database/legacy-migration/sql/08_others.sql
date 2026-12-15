@@ -57,7 +57,14 @@ SELECT 1, 'feedbacks', l.id, 'task_feedback', n.id, @run FROM
 SET @done = (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'leaves');
 INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, leave_type, inform_status, leave_reason, days_count, vertical,
                     remark, checker_remark, reason, import_id, created_by, updated_by, created_at, updated_at, deleted_at)
-SELECT 1, mu.target_id, lv.from_date, lv.to_date, lv.leave_day_type, lv.leave_type, lv.status, lv.leave_reason, lv.days_count,
+-- 2026-12-15 (live run): a value the new list does not know (empty, or added to the old app later) no longer stops the run:
+-- the row comes with the default and the old value is listed in migration_issues (invalid_value, defaulted) below.
+SELECT 1, mu.target_id, lv.from_date, lv.to_date,
+       IF(lv.leave_day_type IN ('Full day','Half day','Short Hours','WFH','Optional Leave'), lv.leave_day_type, 'Full day'),
+       IF(lv.leave_type IN ('Unplanned','Planned','Policy'), lv.leave_type, 'Unplanned'),
+       IF(lv.status IN ('Inform','Not Inform','Same-day Info'), lv.status, 'Inform'),
+       IF(lv.leave_reason IN ('Emergency','Medical','Family Emergency','Feeling not well','Go Early','Personal','Hospitalized','WFH','Short Leave','Optional','Sick Leave','Going Early','Reached late','FWFH','RWFH'), lv.leave_reason, 'Feeling not well'),
+       lv.days_count,
        NULLIF(TRIM(lv.vertical), ''), lv.remark, lv.checker_remark, lv.reason, NULL, NULL, NULL,
        IF(lv.created_at < @ist_cut, lv.created_at, lv.created_at - INTERVAL 330 MINUTE),
        IF(COALESCE(lv.updated_at, lv.created_at) < @ist_cut, COALESCE(lv.updated_at, lv.created_at), COALESCE(lv.updated_at, lv.created_at) - INTERVAL 330 MINUTE),
@@ -70,14 +77,27 @@ SELECT 1, mu.target_id, lv.from_date, lv.to_date, lv.leave_day_type, lv.leave_ty
 -- pair legacy and new rows on user + dates + day type (+ order for exact duplicates); only rows added by this migration
 INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
 SELECT 1, 'leaves', l.id, 'leaves', n.id, @run FROM
-  (SELECT lv.id, mu.target_id user_id, lv.from_date, lv.to_date, lv.leave_day_type dt,
-          ROW_NUMBER() OVER (PARTITION BY mu.target_id, lv.from_date, lv.to_date, lv.leave_day_type ORDER BY lv.id) rn
+  (SELECT lv.id, mu.target_id user_id, lv.from_date, lv.to_date, IF(lv.leave_day_type IN ('Full day','Half day','Short Hours','WFH','Optional Leave'), lv.leave_day_type, 'Full day') dt,
+          ROW_NUMBER() OVER (PARTITION BY mu.target_id, lv.from_date, lv.to_date, IF(lv.leave_day_type IN ('Full day','Half day','Short Hours','WFH','Optional Leave'), lv.leave_day_type, 'Full day') ORDER BY lv.id) rn
      FROM alembicdigilabs_Digi_dmap.leaves lv
      JOIN legacy_id_mappings mu ON mu.tenant_id = 1 AND mu.legacy_table = 'users' AND mu.legacy_id = lv.user_id AND mu.target_table = 'users') l
   JOIN (SELECT id, user_id, from_date, to_date, day_type,
                ROW_NUMBER() OVER (PARTITION BY user_id, from_date, to_date, day_type ORDER BY id) rn
           FROM leaves WHERE created_by IS NULL AND import_id IS NULL) n
     ON n.user_id = l.user_id AND n.from_date = l.from_date AND n.to_date = l.to_date AND n.day_type = l.dt AND n.rn = l.rn;
+
+-- old values the new lists do not know: loaded with the default, listed here for the admin
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'leaves', x.id, 'invalid_value', 'info', x.f, LEFT(x.v, 500), CONCAT('Leave ', x.f, ': unknown value, loaded as "', x.d, '"'), 'defaulted'
+  FROM (SELECT lv.id, 'leave_day_type' f, CAST(lv.leave_day_type AS CHAR) v, 'Full day' d FROM alembicdigilabs_Digi_dmap.leaves lv
+         WHERE IF(lv.leave_day_type IN ('Full day','Half day','Short Hours','WFH','Optional Leave'), lv.leave_day_type, 'Full day') <> lv.leave_day_type OR lv.leave_day_type IS NULL
+        UNION ALL SELECT lv.id, 'leave_type', CAST(lv.leave_type AS CHAR), 'Unplanned' FROM alembicdigilabs_Digi_dmap.leaves lv
+         WHERE IF(lv.leave_type IN ('Unplanned','Planned','Policy'), lv.leave_type, 'Unplanned') <> lv.leave_type OR lv.leave_type IS NULL
+        UNION ALL SELECT lv.id, 'status', CAST(lv.status AS CHAR), 'Inform' FROM alembicdigilabs_Digi_dmap.leaves lv
+         WHERE IF(lv.status IN ('Inform','Not Inform','Same-day Info'), lv.status, 'Inform') <> lv.status OR lv.status IS NULL
+        UNION ALL SELECT lv.id, 'leave_reason', CAST(lv.leave_reason AS CHAR), 'Feeling not well' FROM alembicdigilabs_Digi_dmap.leaves lv
+         WHERE IF(lv.leave_reason IN ('Emergency','Medical','Family Emergency','Feeling not well','Go Early','Personal','Hospitalized','WFH','Short Leave','Optional','Sick Leave','Going Early','Reached late','FWFH','RWFH'), lv.leave_reason, 'Feeling not well') <> lv.leave_reason OR lv.leave_reason IS NULL) x
+ WHERE @done = 0;
 
 -- leave upload log
 INSERT INTO data_imports (tenant_id, import_type, source_file, file_type, file_size_bytes, job_id, status, rows_total, rows_processed, rows_failed,

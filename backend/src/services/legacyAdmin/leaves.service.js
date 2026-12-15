@@ -55,6 +55,7 @@ async function data(user, q) {
         short_hours: n((x) => x.leave_day_type === 'Short Hours'), wfh: n((x) => x.leave_day_type === 'WFH'),
         optional: n((x) => x.leave_day_type === 'Optional Leave'), planned: n((x) => x.leave_type === 'Planned'),
         unplanned: n((x) => x.leave_type === 'Unplanned'), informed: n((x) => x.status === 'Inform'), not_informed: n((x) => x.status === 'Not Inform'),
+        policy: n((x) => x.leave_type === 'Policy'), same_day: n((x) => x.status === 'Same-day Info'), // old D-Map values
       };
     },
   });

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.74.2 (2026-12-15): legacy migration fixes from the live trial run
+- Live apply stopped at 08_others: `Data truncated for column 'leave_type'`. The old D-Map has 2 leave values the new app did not know:
+  leave_type **Policy** (90) and inform status **Same-day Info** (494). Added to the new app (migration 024, Dashboard > Leaves
+  filters / form / badges, leave mail text "Informed the same day"). New leaves keep the current rules (Planned / Unplanned, Inform / Not Inform).
+- Safety net in 08_others: any other leave value the new lists do not know (also empty values) no longer stops the run: the row
+  comes with the default and the old value is listed in migration_issues (`invalid_value`, `defaulted`).
+- Patch `2026-12-15_migration_list_013_017.sql`: old patches made 5 tables without their schema_migrations line (dry run "misses 5 migrations"). RUN by the user.
+- **Patch `2026-12-15_leave_values_from_old_dmap.sql`** (check: policy 1, same_day 1, migration 1). Run BEFORE the next --apply.
+
 ## 0.74.1 (2026-12-15): Old files not brought over -> "Upload again"
 - User: "migration nai karte (files) ... file nai mila to reupload de denge ... pmt ko chahiye and manager ko bhi chahiye to reupload kar sakte hai".
 - The legacy migration loads the file RECORDS only (no file copy). A migrated file whose bytes are not on the server shows **File not available** (download off) with **Upload again** for the PMT (files they can see, own projects) and the manager / lead / admin; artists see "ask the manager".

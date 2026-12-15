@@ -56,7 +56,7 @@ async function filterOptions(user) {
       work_request_statuses: WORK_REQUEST_STATUSES, task_statuses: TASK_STATUSES, issue_statuses: ISSUE_STATUSES,
       review_statuses: ['pending', 'approved', 'change_request'],
       review_stages: ['not_started', 'manager_review', 'pm_review', 'change_requested', 'final_approved'],
-      leave_day_types: LEAVE_DAY_TYPES, leave_types: ['Planned', 'Unplanned'], leave_statuses: ['Inform', 'Not Inform'],
+      leave_day_types: LEAVE_DAY_TYPES, leave_types: ['Planned', 'Unplanned', 'Policy'], leave_statuses: ['Inform', 'Not Inform', 'Same-day Info'],
     },
   };
 }
