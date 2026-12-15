@@ -1583,7 +1583,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
     console.log('\n-- artist assigned to a task of another division (item 57, legacy assignments)');
     {
-      const [lt] = await q(`SELECT t.id, t.current_revision_id FROM tasks t WHERE t.handling_division_id = ? AND t.deleted_at IS NULL ORDER BY t.id LIMIT 1`, [handling]);
+      const [lt] = await q(`SELECT t.id, t.current_revision_id, t.work_request_id FROM tasks t WHERE t.handling_division_id = ? AND t.deleted_at IS NULL ORDER BY t.id LIMIT 1`, [handling]);
       const [lt2] = await q(`SELECT t.id FROM tasks t WHERE t.handling_division_id = ? AND t.deleted_at IS NULL AND t.id <> ? ORDER BY t.id LIMIT 1`, [handling, lt.id]);
       const xa = await mk('xdivart', 'ARTIST', 'division', reqDiv.id); // artist of ANOTHER division
       await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by)
@@ -1601,6 +1601,39 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       }
       r3 = await call('GET', `/tasks/${lt.id}`, { token: T.other });
       ok('a manager of another division still cannot open it', r3.status === 403, r3.status);
+
+      // user 2026-12-15: artists see the projects of their tasks (any division); every task shows, only their own opens
+      r3 = await call('GET', '/work-requests?limit=200', { token: tx });
+      ok('artist projects list = only projects with a task of theirs (here: the other division\'s project)',
+        r3.status === 200 && r3.body.items.length >= 1 && r3.body.items.every((x) => Number(x.id) === Number(lt.work_request_id)), r3.body.items.map((x) => x.id));
+      r3 = await call('GET', `/work-requests/${lt.work_request_id}`, { token: tx });
+      const others = (r3.body.tasks || []).filter((x) => Number(x.id) !== Number(lt.id));
+      ok('artist opens that project: every task listed, own task can_open, others not; changes follow their task',
+        r3.status === 200 && r3.body.artist_view === true && r3.body.tasks.find((x) => Number(x.id) === Number(lt.id)).can_open === true
+        && others.every((x) => x.can_open === false) && r3.body.changes.every((c) => c.can_open === (Number(c.task_id) === Number(lt.id))),
+        { s: r3.status, t: (r3.body.tasks || []).map((x) => [x.id, x.can_open]) });
+      if (others.length) {
+        r3 = await call('GET', `/tasks/${others[0].id}`, { token: tx });
+        ok('...and another person\'s task of that project still does not open (403)', r3.status === 403, r3.status);
+      }
+      r3 = await call('GET', `/work-requests/${lt.work_request_id}/attachments`, { token: tx });
+      ok('artist on the project: files = project files + own task only', r3.status === 200
+        && r3.body.items.every((f) => f.task_id === null || Number(f.task_id) === Number(lt.id)), { s: r3.status, b: r3.body.error || (r3.body.items || []).map((f) => f.task_id) });
+      r3 = await call('GET', `/work-requests/${lt.work_request_id}/activity`, { token: tx });
+      ok('artist on the project: project updates open', r3.status === 200, r3.status);
+      const [otherWr] = await q('SELECT id FROM work_requests WHERE id <> ? AND deleted_at IS NULL ORDER BY id LIMIT 1', [lt.work_request_id]);
+      if (otherWr) {
+        r3 = await call('GET', `/work-requests/${otherWr.id}`, { token: tx });
+        ok('artist: a project without a task of theirs -> 403', r3.status === 403, r3.status);
+      }
+      await mk('notaskart', 'ARTIST', 'division', handling);
+      const tn = (await login('notaskart')).body.token;
+      r3 = await call('GET', '/work-requests?limit=200', { token: tn });
+      ok('artist with no task: no projects (no longer every project of the division)', r3.status === 200 && r3.body.total === 0, r3.body.total);
+      r3 = await call('GET', `/work-requests/${lt.work_request_id}`, { token: tn });
+      ok('artist with no task: a project of their division -> 403', r3.status === 403, r3.status);
+      r3 = await call('GET', `/work-requests/${lt.work_request_id}`, { token: T.admin });
+      ok('admin (other roles): no artist_view, every task opens', r3.status === 200 && r3.body.artist_view === false && r3.body.tasks.every((x) => x.can_open === true), { s: r3.status, v: r3.body.artist_view, e: r3.body.error });
     }
 
     console.log('\n-- invite / set-password links (D-029)');

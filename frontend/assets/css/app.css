@@ -1300,3 +1300,10 @@ a.chain-step:hover { border-color: var(--change); }
 .bl-actions { display: flex; flex-wrap: wrap; gap: 2px; flex: none; max-width: 76px; justify-content: flex-end; }
 .bl-form-row { display: grid; grid-template-columns: 180px 1fr; gap: 12px; }
 @media (max-width: 600px) { .bl-form-row { grid-template-columns: 1fr; } .bl-files { grid-template-columns: 1fr; } }
+
+/* user 2026-12-15: an artist sees every task of the project, but opens only their own */
+.mchip.c-grey { background: var(--bg-soft, #f1f3f5); color: var(--text-muted, #6b7280); display: inline-flex; align-items: center; gap: 4px; }
+.mchip.c-grey .svg-icon { width: 12px; height: 12px; }
+.item-card.locked { cursor: default; background: var(--bg-soft, #fafbfc); }
+.item-card.locked:active { background: var(--bg-soft, #fafbfc); }
+.item-card.locked .t .nm { color: var(--text-muted, #6b7280); }

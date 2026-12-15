@@ -194,6 +194,10 @@ async function list(user, target, q = {}) {
   const a = await accessOf.resolve(user, 'attachment.view', target);
   const where = ['a.work_request_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'"]; const p = [a.wr.id];
   if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
+  // user 2026-12-15: on the project, an artist gets the project's own files + files of their own tasks (others' tasks do not open for them)
+  if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
+    where.push('(a.task_id IS NULL OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))'); p.push(user.id);
+  }
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
                                     a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
                                     a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at, a.source, a.storage_key

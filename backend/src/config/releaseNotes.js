@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.75.0', date: '2026-12-15', title: 'Your projects',
+    items: [
+      { for: ['artist'], title: 'See the whole project', text: 'Requests now shows the projects you have a task in. Open one to see all its tasks and changes and who is on them. Your own tasks open as before; other people\'s tasks show "Not your task".', link: '/work-requests' },
+    ],
+  },
+  {
     version: '0.74.1', date: '2026-12-15', title: 'Old projects are here',
     items: [
       { for: ['pmt', 'manager', 'admin'], title: 'Your old projects from the old D-Map', text: 'Old projects, tasks and changes are now in D-Map. Some old files were not brought over: they show "File not available". If you have the file, press "Upload again" next to it.' },

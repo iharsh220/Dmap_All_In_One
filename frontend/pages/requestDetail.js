@@ -294,7 +294,10 @@ async function forwardMany(wr, waiting, reload) {
 }
 
 const openTask = (id) => () => go(String(id).startsWith('/') ? id : `/tasks/${id}`); // a full path (a change page, item 96) or a task id
-function rowShell(cls, id, kids) {
+// user 2026-12-15: an artist sees every task of the project, but opens only their own
+const lockedTag = () => h('span.mchip.c-grey', { title: 'Only the person working on this task (and the managers) can open it' }, icon('lock'), ' Not your task');
+function rowShell(cls, id, kids, locked = false) {
+  if (locked) return h(`div.item-card.${cls}.locked`, { 'aria-disabled': 'true' }, ...kids);
   const open = openTask(id);
   return h(`div.item-card.${cls}`, { role: 'link', tabindex: '0', onclick: open,
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) open(); } }, ...kids);
@@ -311,10 +314,11 @@ function taskRow(t, changes, act, pmt, reload) {
   const running = mine.find((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status));
   const firstRoundWaits = t.status === 'PMT_REVIEW' && t.current_revision_no === 1;
   const state = mine.length ? (running ? `Change ${running.revision_no - 1} running` : `${mine.length} change${mine.length > 1 ? 's' : ''} done`) : null;
+  const locked = t.can_open === false;
   return rowShell(`k-task${act && firstRoundWaits ? '.wl-mine' : ''}`, t.public_id || t.id, [
-    h('div.top', h('div.t', h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
+    h('div.top', h('div.t', locked ? h('span.nm', t.title) : h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
-      act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null),
+      act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
       t.delegated ? h('span.dlg-tag', { title: 'Given to another team' }, icon('users'), ` ${t.handling_division || 'Other team'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
       // item 73: linked work
@@ -325,16 +329,18 @@ function taskRow(t, changes, act, pmt, reload) {
       t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline)) : null,
       state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
       !mine.length && t.status !== 'CANCELLED' ? h('span.light', waitingOn(t.status, pmt)) : null),
-    act && firstRoundWaits ? reviewButtons(t, reload) : null]);
+    act && firstRoundWaits && !locked ? reviewButtons(t, reload) : null], locked);
 }
 
 // a change round: what was asked, by whom, deadline, where it is now
 function changeRow(c, t, act, pmt, reload) {
   const waits = c.current && c.status === 'PMT_REVIEW';
+  const locked = c.can_open === false;
+  const name = `Change ${c.revision_no - 1} · ${c.task_title}`;
   return rowShell(`k-change${act && waits ? '.wl-mine' : ''}`, changePath(c), [
-    h('div.top', h('div.t', h('a', { href: href(changePath(c)), onclick: (e) => e.stopPropagation() }, `Change ${c.revision_no - 1} · ${c.task_title}`),
+    h('div.top', h('div.t', locked ? h('span.nm', name) : h('a', { href: href(changePath(c)), onclick: (e) => e.stopPropagation() }, name),
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
-      act && waits ? h('span.badge.b-green', 'Waiting for you') : null),
+      act && waits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
     h('div.meta', statusBadge('task', c.status),
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
@@ -345,7 +351,7 @@ function changeRow(c, t, act, pmt, reload) {
       c.accepted_at ? h('span.mchip.c-blue', icon('check'), ` Accepted by ${c.accepted_by_name || 'manager'} · ${fmtDate(c.accepted_at)}`) : null,
       c.manager_approved_at ? h('span.mchip.c-blue', icon('check'), ` Manager approved · ${fmtDate(c.manager_approved_at)}`) : null,
       c.pmt_approved_at ? h('span.mchip.c-green', icon('checkCircle'), ` ${pmt ? 'Approved by you' : 'Approved by requester'} · ${fmtDate(c.pmt_approved_at)}`) : null) : null,
-    act && waits && t ? reviewButtons(t, reload, 'Approve change', changePath(c)) : null]);
+    act && waits && t && !locked ? reviewButtons(t, reload, 'Approve change', changePath(c)) : null], locked);
 }
 
 async function approve(btn, t, reload) {

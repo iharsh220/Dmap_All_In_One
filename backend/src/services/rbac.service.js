@@ -102,6 +102,15 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
       const [row] = await select('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [rec.task_id, user.id], t);
       if (row) return { ...a, via: 'assignment' };
     }
+  } else if (rec.work_request_id) {
+    // user 2026-12-15: same for the project of such a task (project page, its comments and files); the caller
+    // still limits what the artist sees there (only their own tasks open)
+    const a = list.find((x) => x.role_code === 'ARTIST');
+    if (a) {
+      const [row] = await select(`SELECT 1 AS ok FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
+                                   WHERE tk.work_request_id = ? AND ta.assignee_user_id = ? AND tk.deleted_at IS NULL LIMIT 1`, [rec.work_request_id, user.id], t);
+      if (row) return { ...a, via: 'assignment' };
+    }
   }
   throw deny('SECURITY.SCOPE_VIOLATION');
 }
@@ -147,6 +156,11 @@ async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignor
     if (g.role_code === 'ARTIST' && artistTaskAlias) {
       // artists: only tasks they are / were assigned to (RBAC.md "extra rules")
       parts.push(`${artistTaskAlias}.id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?)`);
+      params.push(user.id);
+    } else if (g.role_code === 'ARTIST' && permissionCode === 'work_request.view') {
+      // user 2026-12-15: an artist sees the projects that have a task they are / were assigned to (any division), not the whole division
+      parts.push(`${alias}.id IN (SELECT atk.work_request_id FROM tasks atk JOIN task_assignments ata ON ata.task_id = atk.id
+                                   WHERE ata.assignee_user_id = ? AND atk.deleted_at IS NULL)`);
       params.push(user.id);
     } else if (g.scope_type === 'division') { parts.push(any((c) => `${c} = ?`)); for (let i = 0; i < nCols; i += 1) params.push(g.scope_id); }
     else if (g.scope_type === 'department') {

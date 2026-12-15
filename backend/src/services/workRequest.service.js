@@ -26,7 +26,8 @@ const taskScope = (wr, task, projectSide = true) => ({ ...scopeOf(wr), task_id: 
 async function viewScope(wr, t) {
   const rows = await select(`SELECT DISTINCT handling_division_id AS d FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL
                                AND handling_division_id <> ?`, [wr.id, wr.handling_division_id], t);
-  return { ...scopeOf(wr), handling_division_ids: [Number(wr.handling_division_id), ...rows.map((r) => Number(r.d))] };
+  // work_request_id: lets an artist reach the project of a task they are / were assigned to, in any division (rbac.authorize)
+  return { ...scopeOf(wr), work_request_id: wr.id, handling_division_ids: [Number(wr.handling_division_id), ...rows.map((r) => Number(r.d))] };
 }
 
 async function lock(t, user, id) {
@@ -412,10 +413,32 @@ function normal(v) {
   return v;
 }
 
+/*
+ * user 2026-12-15: "artist ko projects dikhne chahiye jiske task usko assigned hai; task sare dikhenge but click vo hi
+ * karenge jo unke honge". An artist (ARTIST grant, not tenant-wide) opens a project only when one of its tasks is / was
+ * assigned to them, in any division (same rule as comments / files on the project, collabAccess). Returns the grant;
+ * grant.artistOnly = true means the page marks other people's tasks as not openable.
+ */
+async function authorizeView(user, wr) {
+  const meta = { resourceType: 'work_request', resourceId: wr.id };
+  let g = null; let denied = null;
+  try { g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), meta); } catch (e) { denied = e; }
+  const artistOnly = (x) => x && x.role_code === 'ARTIST' && !['tenant', 'platform'].includes(x.scope_type);
+  if (g && !artistOnly(g)) return g;
+  const artist = g || (await rbac.grants(user, 'work_request.view')).find(artistOnly);
+  if (artist) {
+    const mine = await one(`SELECT 1 AS ok FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
+                             WHERE ta.assignee_user_id = ? AND tk.work_request_id = ? AND tk.deleted_at IS NULL LIMIT 1`, [user.id, wr.id]);
+    if (mine) return { ...artist, artistOnly: true, via: g ? artist.via : 'assignment' };
+  }
+  if (denied) throw denied;
+  throw E.forbidden('This project has no task of yours', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'work_request.view', ...meta });
+}
+
 async function get(user, id) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
-  const g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), { resourceType: 'work_request', resourceId: wr.id });
+  const g = await authorizeView(user, wr);
   const [tasks, managers, history, [names], pinned] = await Promise.all([
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity, au.name AS assignee_name,
                    t.task_type_id, t.quantity, t.description, t.created_at, -- item 78: "Save as template"
@@ -465,6 +488,11 @@ async function get(user, id) {
   for (const c of changes) c.current = Boolean(c.current);
   for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
   for (const x of tasks) { x.delegated = Boolean(Number(x.delegated)); x.links_total = Number(x.links_total); x.links_open = Number(x.links_open); }
+  // user 2026-12-15: an artist sees every task of the project but opens only their own (is / was assigned)
+  const myTaskIds = g.artistOnly && tasks.length ? new Set((await select(`SELECT DISTINCT task_id FROM task_assignments
+      WHERE assignee_user_id = ? AND task_id IN (${tasks.map(() => '?').join(',')})`, [user.id, ...tasks.map((x) => x.id)])).map((r) => Number(r.task_id))) : null;
+  for (const x of tasks) x.can_open = !myTaskIds || myTaskIds.has(Number(x.id));
+  for (const c of changes) c.can_open = !myTaskIds || myTaskIds.has(Number(c.task_id));
   const mine = await mayEdit(user, wr);
   // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
   const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
@@ -481,7 +509,7 @@ async function get(user, id) {
     if (await rbac.allows(user, 'task.create', { ...scopeOf(wr), handling_division_id: d })) templateDivisions.push(d);
   }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
-    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
+    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 
 /*
@@ -557,7 +585,7 @@ const PMT_HIDDEN = new Set(['submit', 'manager_reject']);
 async function activity(user, id, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
-  await rbac.authorize(user, 'work_request.view', await viewScope(wr), { resourceType: 'work_request', resourceId: wr.id });
+  await authorizeView(user, wr);
   const limit = Math.min(Number(q.limit) || 100, 300);
   const rows = await select(
     `SELECT sh.id, sh.entity_type, sh.entity_id, sh.transition_code, sh.from_status, sh.to_status, sh.actor_user_id, u.name AS actor_name,

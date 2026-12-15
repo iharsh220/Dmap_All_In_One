@@ -275,3 +275,8 @@ File lists (`GET /tasks/:id/attachments`, `/work-requests/:id/attachments`) add 
 | PATCH | /brand-assets/:publicId | `{ title?, category?, description? }` uploader, manager / lead or admin. 409 when nothing changed. |
 | DELETE | /brand-assets/:publicId | `{ reason? }` uploader, manager / lead or admin. Soft delete. |
 | GET | /brand-assets/:publicId/download | `?inline=1` = preview (images, PDF, video, audio). Logged in data_access_logs (resource brand_asset). Never expires. |
+
+## Artist on a project (item 102, v0.75.0)
+- `GET /work-requests` for an artist: only projects with a task they are / were assigned to (any division).
+- `GET /work-requests/:id`: `artist_view` (true for an artist), `tasks[].can_open`, `changes[].can_open` (false = another person's task; its page answers 403).
+- `GET /work-requests/:id/attachments` for an artist: project files + own tasks' files.
