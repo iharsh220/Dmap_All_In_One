@@ -25,8 +25,8 @@ async function dueFor(user, t) {
   return select(`SELECT w.id, w.public_id, w.request_no, w.title, w.completed_at FROM work_requests w
                   WHERE w.tenant_id = ? AND w.deleted_at IS NULL AND w.status = 'COMPLETED'
                     AND w.requester_user_id IN (${owners.map(() => '?').join(',')})
-                    AND NOT EXISTS (SELECT 1 FROM task_feedback f WHERE f.work_request_id = w.id AND f.deleted_at IS NULL
-                                     AND (w.completed_at IS NULL OR f.created_at >= w.completed_at))
+                    -- user 2026-12-14 (item 97): once given, not asked again when the project is completed again after a reopen
+                    AND NOT EXISTS (SELECT 1 FROM task_feedback f WHERE f.work_request_id = w.id AND f.deleted_at IS NULL)
                   ORDER BY w.completed_at DESC, w.id DESC LIMIT 50`, [user.tenantId, ...owners], t);
 }
 

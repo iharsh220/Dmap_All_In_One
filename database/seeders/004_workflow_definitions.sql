@@ -55,6 +55,7 @@ INSERT INTO workflow_transitions
  ('work_request','reject',       'REQUESTED',        'REJECTED',         'work_request.reject',  'manager',1,'pmt',        'WORK_REQUEST.REJECTED',   NULL),
  ('work_request','start',        'MANAGER_ACCEPTED', 'IN_PROGRESS',      NULL,                   'system', 0,'none',       'WORK_REQUEST.STARTED',    'When the first task is created'),
  ('work_request','complete',     'IN_PROGRESS',      'COMPLETED',        NULL,                   'system', 0,'pmt',        'WORK_REQUEST.COMPLETED',  'When every non-cancelled task is COMPLETED'),
+ ('work_request','manager_reopen','COMPLETED',       'IN_PROGRESS',      'task.create',          'manager',1,'pmt',        'WORK_REQUEST.REOPENED',   'Manager / Creative Lead reopens a completed project, or adds a task to it (item 97); the PMT is told'),
  ('work_request','reopen',       'COMPLETED',        'IN_PROGRESS',      NULL,                   'system', 0,'manager',    'WORK_REQUEST.REOPENED',   'Change request on a completed task'),
  ('work_request','cancel',       'DRAFT',            'CANCELLED',        'work_request.cancel',  'pmt',    1,'all_parties','WORK_REQUEST.CANCELLED',  NULL),
  ('work_request','cancel',       'REQUESTED',        'CANCELLED',        'work_request.cancel',  'pmt',    1,'all_parties','WORK_REQUEST.CANCELLED',  NULL),

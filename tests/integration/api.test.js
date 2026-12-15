@@ -1987,6 +1987,47 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 73: now the task starts', x.status === 200 && x.body.to === 'IN_PROGRESS', x.body);
     }
 
+    console.log('\n-- item 97: manager / lead reopens a completed project, or adds a task to it');
+    {
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Reopen me' } });
+      const rw = x.body;
+      await call('POST', `/work-requests/${rw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const doneTask = async (title) => {
+        const tk = (await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
+        let tv = 1;
+        const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
+        await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'done' });
+        await ta(T.pm, 'manager_approve'); return ta(T.pmt, 'pmt_approve');
+      };
+      await doneTask('Leaflet');
+      const wget = async (tok = T.pmt) => (await call('GET', `/work-requests/${rw.id}`, { token: tok })).body;
+      let w = await wget();
+      ok('item 97 setup: project completed, feedback asked', w.status === 'COMPLETED' && w.feedback_needed === true, { s: w.status, f: w.feedback_needed });
+      await call('POST', `/work-requests/${rw.id}/feedback`, { token: T.pmt, body: { ratingQuality: 5, ratingTimeliness: 4, ratingCommunication: 5, recommendation: 9 } });
+      x = await call('POST', `/work-requests/${rw.id}/transitions/manager_reopen`, { token: T.pmt, body: { rowVersion: w.row_version, reason: 'x' } });
+      ok('item 97: the PMT cannot use the manager reopen (403)', x.status === 403, x.status);
+      x = await call('POST', `/work-requests/${rw.id}/transitions/manager_reopen`, { token: T.pm, body: { rowVersion: w.row_version } });
+      ok('item 97: reopen needs a reason (400)', x.status === 400, x.body);
+      const n0 = (await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'WORK_REQUEST.REOPENED' AND work_request_id = ? AND recipient_user_id = ?", [rw.id, U.pmt]))[0].n;
+      x = await call('POST', `/work-requests/${rw.id}/transitions/manager_reopen`, { token: T.pm, body: { rowVersion: w.row_version, reason: 'Client wants one more size' } });
+      const [hr] = await q("SELECT actor_role_code, reason, completed_at FROM status_history sh JOIN work_requests w ON w.id = sh.entity_id WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? AND sh.transition_code = 'manager_reopen'", [rw.id]);
+      const n1 = (await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'WORK_REQUEST.REOPENED' AND work_request_id = ? AND recipient_user_id = ?", [rw.id, U.pmt]))[0].n;
+      ok('item 97: the manager reopens with a reason -> In progress, logged with the reason, the PMT gets a mail', x.status === 200 && x.body.to === 'IN_PROGRESS'
+        && hr && hr.reason === 'Client wants one more size' && hr.completed_at === null && n1 === n0 + 1, { b: x.body, hr, n0, n1 });
+      await doneTask('Leaflet A5');
+      w = await wget();
+      ok('item 97: the new task approved -> completed again by itself; feedback NOT asked again', w.status === 'COMPLETED' && w.feedback_needed === false, { s: w.status, f: w.feedback_needed });
+      // add a task straight on the completed project: it reopens first
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet A6', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: FAR } });
+      w = await wget();
+      const [hr2] = await q("SELECT COUNT(*) AS n FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'manager_reopen'", [rw.id]);
+      const n2 = (await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'WORK_REQUEST.REOPENED' AND work_request_id = ? AND recipient_user_id = ?", [rw.id, U.pmt]))[0].n;
+      ok('item 97: "Add task" on a completed project -> task made, project In progress again, PMT told, logged', x.status === 201 && w.status === 'IN_PROGRESS'
+        && hr2.n === 2 && n2 === n1 + 1 && (await wget(T.pm)).can_add_task === true, { s: x.status, b: x.body, st: w.status, hr2, n2 });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pa, body: { title: 'Artist task', taskTypeId: tt.id, complexity: 'low' } });
+      ok('item 97: an artist cannot add a task (403)', x.status === 403, x.status);
+    }
+
     console.log('\n-- cancel + take back a change (user 2026-12-08)');
     {
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Cancel me' } });

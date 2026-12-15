@@ -111,6 +111,9 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | POST | /work-requests/:id/tasks/from-template | `{ templateId, tasks: [{ title, taskTypeId, complexity, quantity?, deadline?, assigneeUserId?, description? }] }`: all checked first, then each made like "Add task". |
 | DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
 
+## Manager reopen (item 97, v0.69.0)
+`POST /work-requests/:id/transitions/manager_reopen` `{ rowVersion, reason }`: COMPLETED -> IN_PROGRESS (task.create on the project's team, reason required, PMT mailed). `POST /work-requests/:id/tasks` and `/tasks/from-template` on a COMPLETED project reopen it first (optional `reopenReason`).
+
 ## Comments peek (item 100, v0.68.0)
 `GET /work-requests/:id/comments`, `/tasks/:id/comments`, `/changes/:changeId/comments` answer `unread` (comments of others after my read marker in this thread). `?peek=1` = do not mark the thread as read (used while the Comments box is closed).
 

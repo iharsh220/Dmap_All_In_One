@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.69.0 (2026-12-15): Manager / lead reopens a completed project, or adds a task to it (item 97)
+- Completed project: the team's manager / Creative Lead gets **Reopen project** (reason required) and **Add task** (also From a template).
+- Adding a task to a completed project reopens it first (In progress again); the dialog says so.
+- The PMT gets a mail on every reopen (user decision); logged WORK_REQUEST.REOPENED with who + why (transition `manager_reopen`).
+- When every task is approved again, the project completes again by itself.
+- Client feedback is asked **once per project**: not again after a reopen (user decision; this also covers reopen by PMT changes).
+- PMT keeps "Ask for changes (reopen)"; PMT / artist / another team cannot use the manager reopen.
+- **Patch `2026-12-15_manager_reopen.sql`** (check: 1 row). API 1021/1021, DB 52/52; patch tested twice on MySQL 8.4; Chrome 1366 + 390.
+
 ## 0.68.0 (2026-12-15): Open / close sections, less scrolling (item 100)
 - Project, task and change pages: every info card has an arrow on the right of its head (tap the head or the arrow). Closed = one thin line with a short hint: "Details · Design & Graphics · Brand", "Files · 4", "Comments · 3 · 1 new" (red dot when new), "Timeline · 15 Dec", "Dates · deadline 25 Dec" + On track / late.
 - Closed by default. Always open: the action buttons, the project's Tasks / Changes / Output / Updates, and on task / change pages the Deliveries and the change list. The work area moved up, right under the action buttons.

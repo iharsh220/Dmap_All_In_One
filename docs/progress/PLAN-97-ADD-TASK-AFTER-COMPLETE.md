@@ -1,6 +1,6 @@
 # PLAN-97: Manager / Creative Lead add tasks and reopen a completed project
 
-Status: ⬜ TO DO (asked 2026-12-14, start when the user says so).
+Status: ✅ DONE v0.69.0 (2026-12-15). Patch `2026-12-15_manager_reopen.sql` TO RUN by the user. Feedback: once per project (all reopens).
 
 ## What the user asked
 "project complete hone ke baad bhi manager and creative lead task bana sakte hai and project open kar sakte hai..!!"

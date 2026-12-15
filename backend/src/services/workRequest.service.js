@@ -233,6 +233,7 @@ async function transition(user, id, code, body = {}) {
       },
       resume: async () => ({ patch: { status_before_hold: null }, metadata: { tasks_resumed: await cascadeResume(t, user, wr) } }),
       keep_hold: async () => ({ metadata: await keepHold(t, 'work_request', wr) }),
+      manager_reopen: async () => ({ patch: { completed_at: null }, metadata: { reopened_by: 'manager' } }), // item 97
     };
     if (!handlers[code]) throw E.unprocessable(`Unknown action "${code}"`, 'INVALID_TRANSITION');
     return wf.apply(t, { user, entityType: 'work_request', row: wr, code, rowVersion: body.rowVersion, reason,

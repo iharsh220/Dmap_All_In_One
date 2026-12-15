@@ -14,6 +14,7 @@ const META = {
     submit_draft: ['Send request', 'primary', 1], accept: ['Accept request', 'success', 1], resubmit: ['Send again', 'primary', 1],
     defer: ['Send back for details', 'warn', 1], reject: ['Reject', 'danger', 1], cancel: ['Cancel request', 'danger', 0],
     hold: ['Put project on hold', 'secondary', 0], resume: ['Resume project', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], // item 45
+    manager_reopen: ['Reopen project', 'secondary', 0], // item 97: manager / lead of the project's team
   },
   task: {
     assign: ['Assign', 'primary', 1], assign_change: ['Assign change', 'primary', 1], accept_change: ['Accept change', 'success', 1],
@@ -95,6 +96,7 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   }
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
+  if (entity === 'work_request') list = list.filter((t) => t.transition_code !== 'manager_reopen' || row.can_add_task !== false); // item 97: own team only
   const main = list.filter((t) => meta[t.transition_code][2]);
   const side = list.filter((t) => !meta[t.transition_code][2]);
   const st = (session.workflow.states || []).find((s) => s.entity_type === entity && s.code === row.status) || {};

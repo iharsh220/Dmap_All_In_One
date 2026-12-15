@@ -274,6 +274,14 @@ async function createOne(user, wrId, b, others) {
 
   return tx(async (t) => {
     const wr = await wrs.lock(t, user, wrId);
+    // item 97 (user 2026-12-14): a task on a COMPLETED project reopens it first (manager / lead; the PMT gets a mail)
+    if (wr.status === 'COMPLETED') {
+      const ro = await wf.apply(t, { user, entityType: 'work_request', row: wr, code: 'manager_reopen', rowVersion: wr.row_version,
+        reason: String(b.reopenReason || `New task added: ${String(b.title || '').trim().slice(0, 150)}`),
+        scopeRecord: wrs.scopeOf(wr), workRequest: wr, entityLabel: wrs.label(wr), divisionId: wr.handling_division_id,
+        handler: async () => ({ patch: { completed_at: null }, metadata: { reopened_by: 'manager', for: 'new_task' } }) });
+      wr.status = ro.to; wr.row_version = ro.rowVersion; wr.completed_at = null;
+    }
     if (!['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status)) {
       throw E.unprocessable(`Tasks can be added only after the request is accepted (now ${wr.status})`);
     }

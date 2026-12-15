@@ -79,7 +79,8 @@ export default async function requestDetail({ el, params, title }) {
 
   // user 2026-12-14: only a manager of THIS project's team (the server says so); Add task only while open, templates also when completed
   const mayTasks = can('task.create') && wr.can_add_task !== false;
-  const canMakeTask = mayTasks && ['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status);
+  // item 97: also on a COMPLETED project (adding a task reopens it; the PMT gets a mail)
+  const canMakeTask = mayTasks && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status);
   // user 2026-12-14: templates only from my team's tasks (project team, or my team when tasks were given to us)
   const canTemplate = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status) && (wr.template_divisions || []).length > 0;
   const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
@@ -405,10 +406,13 @@ async function newTask(wr, done) {
   const pick = (mode) => (mode === 'self' ? newTaskSelf(wr, done) : mode === 'template' ? newTasksFromTemplate(wr, done) : newTaskOthers(wr, done));
   const card = (mode, ic, title, text) => h('button.choice-card', { type: 'button', onclick: () => { m.close(); pick(mode); } },
     h('span.ico', icon(ic)), h('b', title), h('span.small.muted', text));
-  const m = modal({ title: 'Add task', body: h('div.choice-grid',
+  const m = modal({ title: 'Add task', body: h('div.stack',
+    wr.status === 'COMPLETED' ? h('div.warn-box', icon('info'), h('div', h('b', 'This project is completed.'),
+      ' Adding a task reopens it (In progress again) and the requester gets an email. When every task is approved, it completes again.')) : null,
+    h('div.choice-grid',
     card('self', 'user', 'Self', 'My team does it: I pick the task type and the artist.'),
     card('others', 'users', 'Others', 'Another Digilabs team does it: I pick their manager; they pick the type and the artist.'),
-    card('template', 'copy', 'From a template', 'A ready set of tasks (e.g. Visual Aid + Cover Page + LBL). Change what you need, add them all at once.')),
+    card('template', 'copy', 'From a template', 'A ready set of tasks (e.g. Visual Aid + Cover Page + LBL). Change what you need, add them all at once.'))),
   actions: [{ label: 'Cancel' }] });
 }
 

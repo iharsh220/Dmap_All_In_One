@@ -153,7 +153,8 @@ async function use(user, wrId, b = {}) {
     if (!CX.includes(String((x && x.complexity) || '').toLowerCase())) errors.push(`${n}: choose the complexity`);
     if (x && x.deadline && !DATE.test(String(x.deadline))) errors.push(`${n}: deadline must be YYYY-MM-DD`);
   });
-  if (!['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status)) errors.push(`Tasks can be added only after the request is accepted (now ${wr.status})`);
+  if (!['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status)) errors.push( // item 97: completed = reopens on the first task
+    `Tasks can be added only after the request is accepted (now ${wr.status})`);
   if (errors.length) throw E.badRequest('Cannot add the tasks', errors);
   const made = [];
   for (const x of list) {
