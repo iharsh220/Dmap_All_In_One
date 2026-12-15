@@ -11,12 +11,13 @@
 --   brief options, work mediums, metrics, rate cards), roles, permissions,
 --   workflow, notification templates + preferences, audit event catalog,
 --   scheduled jobs, log retention policies, tenant settings/features,
---   schema_migrations, migration run history.
+--   schema_migrations, migration run history,
+--   task templates, holidays, the brand library (item 87: logos / fonts stay; they belong to brands, not to projects).
 --   Field users stay as users (you said: keep all users).
 --
 -- CLEARS:
 --   * work: projects, requests, tasks, changes, submissions, reviews, status
---     history, comments, files (DB rows only), pins, handovers, covers, feedback
+--     history, comments, files (DB rows only) + pins on images, pins, handovers, covers, feedback
 --   * leaves, work reports, weekly reports
 --   * field force: field activities, doctors, data imports
 --   * notifications, outbox, job runs, master-data requests
@@ -53,6 +54,8 @@ TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.comments;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.comment_versions;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.comment_reads;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.attachments;
+-- item 84 (2026-12-15): pins on images belong to the cleared files (else they would sit on the wrong image after a re-import)
+TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.file_annotations;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.raw_file_requests;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.task_feedback;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.qc_feedback;

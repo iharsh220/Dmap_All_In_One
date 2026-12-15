@@ -22,6 +22,8 @@ Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me term
    - Result `SUCCEEDED` = sab counts match + sab checks OK. `SUCCEEDED WITH CHECKS` = report me "CHECK" wali line dekho. `FAILED` = error dikhega; theek karke dobara chalao (har run saaf state se shuru hota hai).
 5. App start karo, login karo, 2-3 purane projects kholo. Jinka password nahi tha: Admin → Users → Send password link.
 
+**2026-12-15 (v0.74.0) schema check DONE:** naye schema par local test OK (counts diff 0, sirf sales 1; 7/7 checks). Reset ab image pins bhi saaf karta hai; brand library, task templates, holidays rehte hai. **Migration ke baad file expiry dry run me hi rakho** (1616 purane projects already khatam hai, ON karte hi unki files expire ho jayegi).
+
 Go-live ke din bhi yahi: purana app band → `npm run migrate:legacy -- --apply` → app start. Test ke liye jitni baar chaho chala sakte ho (har baar naye app ka test data hat jayega).
 
 Neeche purana manual tareeka (phpMyAdmin) abhi bhi kaam karta hai, zaroorat ho to.

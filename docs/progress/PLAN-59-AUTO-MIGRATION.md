@@ -44,3 +44,20 @@ Before the dry run:
 - Apply: "type YES" (or `--yes`), `GET_LOCK` (one run at a time), reset (the reset patch file, so one list), `migration_issues` emptied (fresh list), parts 01-08, files copy (no overwrite) + check of every file record (missing -> `migration_issues`), 99 validate, verdict, report `storage/migration-reports/migrate-legacy-<mode>-<time>.md/.json`, audit MIGRATION.* rows.
 - DB names: from `.env` (`DB_NAME`, `LEGACY_DB_NAME`); other names are swapped into the SQL automatically.
 - Local test on the 2 Dec dump: users 222, projects 2194, tasks 2812, changes 1836, submissions 4562, files 8053, history 33423, leaves 697, feedback 410, reminder emails 17114; all differences 0 except sales 1 (known duplicate, reported); 7/7 checks OK; ~22 s; a second run gives the same result.
+
+## Schema check before the real run (2026-12-15, v0.74.0) — the "REMEMBER" above is DONE
+User: "phele schemas dekho and changes hai to vo batao ... migration start karna hai".
+- Since v0.56.0 the new DB got: `attachments.expired_at`, `work_requests.files_warned_at` (item 60), `tasks.task_type_id` nullable
+  (task for others), `users.whats_new_seen` (item 101), new tables `holidays`, `task_templates` + `task_template_items`,
+  `file_annotations` (item 84), `brand_assets` (item 87). The other patches (linked work, digest, SLA, lead rights, reopen,
+  assign to team, division task types) only add rows (events, rights, jobs, settings): no structure change.
+- All new columns are NULL-able / have defaults, so parts 01-08 needed no change.
+- **Fixed:** the reset step did not clear `file_annotations` (pins on images). After a re-import the attachment ids start at 1
+  again, so old test pins would have shown on the wrong legacy images. Reset now TRUNCATEs it (also in the reset patch).
+- Kept on purpose by the reset: brand library files, task templates, holidays (not project data).
+- Local test (throwaway MySQL 8.4, v0.74.0 build + 2 Dec dump): dry run OK; apply twice SUCCEEDED (~22 s), every count diff 0
+  except sales 1 (known), 7/7 checks OK; with 3 test pins + 1 brand file + 1 template before the run: pins 0, brand file 1,
+  template 1 after it.
+- Notes for the user: legacy tasks have no complexity (2812 tasks: cost / complexity reports show them without one);
+  1616 legacy projects are already ended, so **file expiry must stay in dry run** after the migration (else their copied
+  files expire at once); the Brand library will list ~617 brands from the old projects.
