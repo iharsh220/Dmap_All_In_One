@@ -8,6 +8,8 @@
   comes with the default and the old value is listed in migration_issues (`invalid_value`, `defaulted`).
 - Patch `2026-12-15_migration_list_013_017.sql`: old patches made 5 tables without their schema_migrations line (dry run "misses 5 migrations"). RUN by the user.
 - Fix: a failed part left its `migration_runs` row RUNNING, so the next run said "another migration part is RUNNING". Now only the DB lock means "running"; --apply marks left-over RUNNING rows ABORTED.
+- Files step: missing-file issues now go in batches of 500 (the per-row inserts were slow and died on a network drop, `EHOSTUNREACH`).
+- New `npm run migrate:legacy -- --free-lock`: a run that died on a network drop can leave its DB connection holding the run lock. This closes only that connection (same DB user, idle > 60 s); changes no data.
 - **Patch `2026-12-15_leave_values_from_old_dmap.sql`** (check: policy 1, same_day 1, migration 1). Run BEFORE the next --apply.
 
 ## 0.74.1 (2026-12-15): Old files not brought over -> "Upload again"

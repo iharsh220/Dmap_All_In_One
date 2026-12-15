@@ -26,6 +26,12 @@ Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me term
 
 **2026-12-15 decision: purani files copy NAHI karni.** `LEGACY_UPLOAD_DIR` / `--files` mat do. Sirf records aayenge; jo file nahi hai wo app me "File not available" dikhegi aur PMT / manager "Upload again" se daal sakte hai (v0.74.1). Report me `missing_file` issues aana normal hai.
 
+**Agar `PROBLEM: another migrate:legacy is running right now (it holds the DB lock)` aaye** aur koi run sach me nahi chal raha
+(pichla run network toot ne se ruk gaya, jaise `EHOSTUNREACH`): `npm run migrate:legacy -- --free-lock`.
+Ye sirf wahi atka connection band karta hai jo **isi DB user** ka ho, **idle (Sleep)** ho aur **60 s se zyada** idle ho; data kuch nahi badalta.
+Phir `-- --apply` dobara. phpMyAdmin ka `KILL` kaam nahi karega agar phpMyAdmin doosre DB user se login hai (#1095).
+Network drop se bachne ke liye migration **server ke terminal** par chalao, laptop se nahi.
+
 Go-live ke din bhi yahi: purana app band → `npm run migrate:legacy -- --apply` → app start. Test ke liye jitni baar chaho chala sakte ho (har baar naye app ka test data hat jayega).
 
 Neeche purana manual tareeka (phpMyAdmin) abhi bhi kaam karta hai, zaroorat ho to.

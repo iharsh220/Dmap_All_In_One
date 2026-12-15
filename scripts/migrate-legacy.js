@@ -12,6 +12,8 @@
  *                                                  4. runs 99_validate and writes a report
  *   options:  --files <folder>   the OLD API's "uploads" folder (or LEGACY_UPLOAD_DIR). Copied, never moved, to <UPLOAD_DIR>/legacy/
  *             --yes              do not ask "type YES" (for a scheduled / scripted run)
+ *   npm run migrate:legacy -- --free-lock        closes a STALE connection of this DB user that still holds the run lock
+ *                                                (left by a run that died on a network drop). Changes no data.
  *
  * Rules: the legacy DB is only read (SELECT). The tool connects as DB_USER (.env) and needs SELECT on LEGACY_DB_NAME.
  * Every run and step is logged (migration_runs per part, audit MIGRATION.*, a report in storage/migration-reports/).
@@ -36,6 +38,7 @@ const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
 const APPLY = args.includes('--apply');
 const YES = args.includes('--yes');
+const FREE_LOCK = args.includes('--free-lock');
 const FILES = opt('--files') || env.legacy.uploadDir || '';
 const NEW_DB = env.db.name;
 const OLD_DB = env.legacy.dbName;
@@ -145,7 +148,7 @@ async function preflight(conn) {
   if (!p.legacy_readable) problems.push(`cannot read the legacy DB ${OLD_DB} (${p.legacy_error}). Give DB_USER SELECT on it.`);
   // a run really in progress holds the DB lock; RUNNING rows without the lock are left over from a run that stopped
   // (2026-12-15: a failed part kept its row RUNNING and blocked the next run): --apply marks them ABORTED
-  if (p.new_db_now.running_now) problems.push('another migrate:legacy is running right now (it holds the DB lock). Wait for it to finish.');
+  if (p.new_db_now.running_now) problems.push('another migrate:legacy is running right now (it holds the DB lock). Wait for it to finish; if no run is going on (the last one died, e.g. EHOSTUNREACH): npm run migrate:legacy -- --free-lock');
   if (FILES && !p.files_folder_ok) problems.push(`files folder not found: ${path.resolve(FILES)}`);
   if (p.files_target_inside_folder) problems.push('the target folder is inside the legacy folder: pick the OLD "uploads" folder, not the new one.');
   p.problems = problems;
@@ -193,12 +196,15 @@ async function copyFiles(conn) {
   out.missing_examples = missing.slice(0, 20).map((r) => r.storage_key);
   if (missing.length) {
     const [[run]] = await conn.query(`SELECT id FROM \`${NEW_DB}\`.migration_runs ORDER BY id DESC LIMIT 1`);
-    for (const r of missing) {
+    // 500 rows per INSERT (2026-12-15: one INSERT per file took minutes from a laptop over the internet)
+    const msg = FILES ? 'File not found in the copied legacy folder' : 'Old file not brought over: the PMT / manager can use "Upload again" in the app';
+    const seen = new Set();
+    const list = missing.filter((r) => { const k = `${r.legacy_table || 'attachments'}:${r.legacy_id || r.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
+    for (let i = 0; i < list.length; i += 500) {
+      const part = list.slice(i, i + 500);
       await conn.query(`INSERT INTO \`${NEW_DB}\`.migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
-        SELECT ?, ?, ?, 'missing_file', 'warning', 'document_path', ?, ?, 'pending'
-         WHERE NOT EXISTS (SELECT 1 FROM \`${NEW_DB}\`.migration_issues x WHERE x.legacy_table = ? AND x.legacy_id = ? AND x.issue_type = 'missing_file')`,
-      [run.id, r.legacy_table || 'attachments', r.legacy_id || r.id, String(r.storage_key).slice(0, 500),
-        FILES ? 'File not found in the copied legacy folder' : 'Legacy files not copied yet (run with --files)', r.legacy_table || 'attachments', r.legacy_id || r.id]);
+        VALUES ${part.map(() => "(?, ?, ?, 'missing_file', 'warning', 'document_path', ?, ?, 'pending')").join(', ')}`,
+      part.flatMap((r) => [run.id, r.legacy_table || 'attachments', r.legacy_id || r.id, String(r.storage_key).slice(0, 500), msg]));
     }
   }
   return out;
@@ -236,10 +242,45 @@ function writeReport() {
   return `${base}.md`;
 }
 
+/*
+ * --free-lock: a run that died on a network drop (EHOSTUNREACH) can leave its DB connection alive on the server,
+ * still holding the lock. This closes ONLY that connection, and only when it is safe:
+ * it belongs to the same DB user as this tool, it is idle (Sleep), and has been idle for over 60 s.
+ */
+async function freeLock(conn) {
+  const [[l]] = await conn.query("SELECT IS_USED_LOCK('dmap_migrate_legacy') AS id, CONNECTION_ID() AS me, SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS who");
+  if (l.id === null) { log('[free-lock] the lock is free. Nothing to do: run  npm run migrate:legacy -- --apply'); return; }
+  const id = Number(l.id);
+  if (id === Number(l.me)) { log('[free-lock] the lock is held by this connection. Nothing to do.'); return; }
+  const [rows] = await conn.query('SELECT USER AS user, COMMAND AS cmd, TIME AS secs FROM information_schema.PROCESSLIST WHERE ID = ?', [id]);
+  if (!rows.length) {
+    log(`[free-lock] connection ${id} holds the lock but is not visible to this DB user. Ask hosting support to close connection ${id}, or wait for the server timeout.`);
+    process.exitCode = 1; return;
+  }
+  const p = rows[0];
+  log(`[free-lock] lock held by connection ${id}: same user=${p.user === l.who ? 'yes' : 'no'}, state=${p.cmd} for ${p.secs} s`);
+  if (p.user !== l.who) { log('[free-lock] NOT closed: it belongs to another DB user.'); process.exitCode = 1; return; }
+  if (p.cmd !== 'Sleep' || Number(p.secs) <= 60) {
+    log('[free-lock] NOT closed: it is still working (or idle under 60 s). A migration may really be running; wait and try again.');
+    process.exitCode = 1; return;
+  }
+  try {
+    await conn.query(`KILL ${id}`);
+  } catch (e) {
+    log(`[free-lock] FAILED to close connection ${id}: ${e.code || e.message}. Ask hosting support to close it, or wait for the server timeout.`);
+    process.exitCode = 1; return;
+  }
+  const [[after]] = await conn.query("SELECT IS_USED_LOCK('dmap_migrate_legacy') AS id");
+  log(after.id === null ? `[free-lock] closed stale connection ${id}. The lock is free now: run  npm run migrate:legacy -- --apply`
+    : `[free-lock] closed ${id}, but the lock is still held by connection ${after.id}. Run --free-lock again.`);
+}
+
 async function main() {
-  log(`DMap legacy migration (item 59): ${APPLY ? 'APPLY = full fresh load' : 'DRY RUN (nothing changes; add -- --apply to run it)'}`);
+  if (FREE_LOCK) log('DMap legacy migration (item 59): FREE LOCK (closes only a stale, idle connection of this DB user)');
+  else log(`DMap legacy migration (item 59): ${APPLY ? 'APPLY = full fresh load' : 'DRY RUN (nothing changes; add -- --apply to run it)'}`);
   const conn = await mysql.createConnection({ host: env.db.host, port: env.db.port, user: env.db.user, password: env.db.password,
     database: NEW_DB, timezone: 'Z', dateStrings: true, multipleStatements: false, connectTimeout: 20000 });
+  if (FREE_LOCK) { try { await freeLock(conn); } finally { await conn.end().catch(() => {}); } return; }
   let lock = false;
   try {
     await conn.query("SET SESSION time_zone = '+00:00'");
