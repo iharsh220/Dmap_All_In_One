@@ -101,17 +101,22 @@ async function uploadLimits(tenantId) {
 }
 
 // ------------------------------------------------------------------ upload
-async function upload(user, target, file, b = {}) {
+// the content checks every upload goes through (also the brand library, item 87): returns { ext, checksum }
+async function checkFile(user, file, ids = {}) {
   if (!file) throw E.badRequest('Invalid upload', ['file is required (multipart field "file")']);
   const ext = path.extname(file.originalname || '').slice(1).toLowerCase();
-  const ids = { workRequestId: target.workRequestId ? Number(target.workRequestId) : undefined, taskId: target.taskId ? Number(target.taskId) : undefined };
   const allowed = (await settings.get(user.tenantId, 'upload.allowed_extensions', [])).map((x) => String(x).toLowerCase());
   if (!ext || !allowed.includes(ext)) throw await blocked(422, `File type .${ext || '?'} is not allowed`, 'extension', file, ids);
   if (!file.size) throw await blocked(422, 'The file is empty', 'empty', file, ids);
   const b0 = await head(file.path);
   if (EXECUTABLE(b0)) throw await blocked(422, 'Executable files are not allowed', 'executable', file, ids);
   if (SNIFF[ext] && !SNIFF[ext](b0)) throw await blocked(422, `The file content is not a real .${ext}`, 'content_mismatch', file, ids);
-  const checksum = await sha256(file.path);
+  return { ext, checksum: await sha256(file.path) };
+}
+
+async function upload(user, target, file, b = {}) {
+  const ids = { workRequestId: target.workRequestId ? Number(target.workRequestId) : undefined, taskId: target.taskId ? Number(target.taskId) : undefined };
+  const { ext, checksum } = await checkFile(user, file, ids);
 
   let finalPath = null;
   try {
@@ -192,7 +197,9 @@ async function list(user, target, q = {}) {
                               WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
   const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
   const items = await require('./fileExpiry.service').decorate(a.wr, rows); // item 60: expired / expires_at
+  const pins = await require('./annotation.service').countsFor(items.map((r) => Number(r.id)), a.creative); // item 84
   return { items: items.map((r) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+    pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
 
@@ -212,34 +219,45 @@ async function download(user, publicId, res, { inline = false } = {}) {
   if (att.expired_at) { // item 60
     throw new AppError(410, 'FILE_EXPIRED', 'This file has expired (it was deleted some time after the project ended). Use "Request file" to ask the manager for it.');
   }
-  const root = path.resolve(env.uploadDir);
-  const file = path.resolve(root, att.storage_key);
-  if (!file.startsWith(root + path.sep)) {
-    throw new AppError(400, 'BAD_PATH', 'Invalid file path', {
-      securityEvent: { code: 'SECURITY.PATH_TRAVERSAL', resourceType: 'attachment', resourceId: att.id, details: { storage_key: att.storage_key } } });
-  }
+  const file = storedPath(att.storage_key, 'attachment', att.id);
+  await sendFile(res, { file, row: att, inline, resourceType: 'attachment', log: {
+    roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id } });
+}
+
+// streams one stored file (row: original_name, mime_type, checksum_sha256, id); also used by the brand library (item 87)
+async function sendFile(res, { file, row, inline, resourceType, log }) {
   let stat;
   try { stat = await fsp.stat(file); } catch (_) {
-    await audit.logError(new Error(`attachment ${att.id} missing on storage`), { level: 'warn', source: 'api' });
+    await audit.logError(new Error(`${resourceType} ${row.id} missing on storage`), { level: 'warn', source: 'api' });
     throw E.notFound('File (missing on storage)');
   }
-  const ext = path.extname(att.original_name).slice(1).toLowerCase();
+  const ext = path.extname(row.original_name).slice(1).toLowerCase();
   const preview = inline && Boolean(PREVIEW[ext]);
   if (inline && !preview) throw new AppError(415, 'NO_PREVIEW', 'This type of file cannot be previewed. Download it instead.');
-  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType: 'attachment', resourceId: String(att.id), accessType: preview ? 'view' : 'download', // preview = 'view' (no new enum value)
-    roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id });
+  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType, resourceId: String(row.id), accessType: preview ? 'view' : 'download', ...log }); // preview = 'view' (no new enum value)
   res.status(200);
-  res.setHeader('Content-Type', preview ? PREVIEW[ext] : NEVER_INLINE.has(ext) ? 'application/octet-stream' : (att.mime_type || 'application/octet-stream'));
+  res.setHeader('Content-Type', preview ? PREVIEW[ext] : NEVER_INLINE.has(ext) ? 'application/octet-stream' : (row.mime_type || 'application/octet-stream'));
   res.setHeader('Content-Length', String(stat.size));
-  res.setHeader('Content-Disposition', `${preview ? 'inline' : 'attachment'}; filename="${att.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(att.original_name)}`);
+  res.setHeader('Content-Disposition', `${preview ? 'inline' : 'attachment'}; filename="${row.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (att.checksum_sha256) res.setHeader('X-Checksum-SHA256', att.checksum_sha256);
+  if (row.checksum_sha256) res.setHeader('X-Checksum-SHA256', row.checksum_sha256);
   await new Promise((resolve, reject) => {
     const s = fs.createReadStream(file);
     s.on('error', reject); res.on('finish', resolve); res.on('close', resolve);
     s.pipe(res);
   });
+}
+
+// absolute path of a storage key; refuses a key that leaves UPLOAD_DIR
+function storedPath(key, resourceType, id) {
+  const root = path.resolve(env.uploadDir);
+  const file = path.resolve(root, key);
+  if (!file.startsWith(root + path.sep)) {
+    throw new AppError(400, 'BAD_PATH', 'Invalid file path', {
+      securityEvent: { code: 'SECURITY.PATH_TRAVERSAL', resourceType, resourceId: id, details: { storage_key: key } } });
+  }
+  return file;
 }
 
 // ------------------------------------------------------------------ write
@@ -281,4 +299,4 @@ async function remove(user, publicId, b = {}) {
   });
 }
 
-module.exports = { PREVIEW, load, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF };
+module.exports = { PREVIEW, MIME, load, upload, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF, checkFile, sendFile, storedPath, safeName, unlinkQuiet };

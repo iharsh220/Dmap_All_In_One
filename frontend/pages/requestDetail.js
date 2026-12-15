@@ -65,7 +65,9 @@ export default async function requestDetail({ el, params, title }) {
     h('div.card-head', h('h2', 'Details')),
     h('div.card-body.stack',
       h('dl.kv',
-        kv('Kind of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand),
+        kv('Kind of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && can('attachment.view') // item 87: the brand's logos, fonts, guidelines
+          ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
+          : wr.brand),
         kv('Requested by', wr.requester_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
         kv('How planned', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         kv('Needed by', wr.due_date ? fmtDate(wr.due_date) : null), kv('Raised on', fmtDate(wr.requested_at || wr.created_at)),

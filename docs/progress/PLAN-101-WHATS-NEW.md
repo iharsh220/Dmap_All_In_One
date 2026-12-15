@@ -1,6 +1,6 @@
 # PLAN-101: "What's new" on screen after an update, per role
 
-Status: ✅ DONE v0.72.0 (2026-12-15). Patch `2026-12-15_whats_new.sql` TO RUN by the user (before the restart).
+Status: ✅ DONE v0.72.0 (2026-12-15). Patch `2026-12-15_whats_new.sql` RUN by the user 2026-12-15; pushed.
 
 ## Built
 - Notes: `backend/src/config/releaseNotes.js` (per release, per role: pmt / manager / artist / admin). ADD A BLOCK FOR EVERY RELEASE.

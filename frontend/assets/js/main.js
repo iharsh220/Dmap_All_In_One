@@ -31,6 +31,8 @@ route('/tasks/:id/:version/changes/:changeId', page('changeDetail')); // item 96
 route('/changes/:changeId', page('changeDetail')); // short / old link -> swaps to the full URL
 route('/task-templates', page('taskTemplates')); // item 98
 route('/whats-new', page('whatsNew')); // item 101
+route('/brands', page('brands')); // item 87
+route('/brands/:brand', page('brands'));
 route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));

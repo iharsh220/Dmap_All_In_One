@@ -15,6 +15,16 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.74.0', date: '2026-12-15', title: 'Comments on the image + Brand library',
+    items: [
+      { for: ['pmt'], title: 'Point at the exact spot', text: 'Open an image (eye button on a file) and press "Add a pin". Click where the change is needed and write it, e.g. "make the logo bigger". The team sees the number on the image.' },
+      { for: ['manager', 'admin'], title: 'Pins on images', text: 'In an image preview: "Add a pin", click on the spot, write the comment. Tick "Only the creative team sees it" for internal notes. Mark pins done when fixed. Files show how many pins are open.' },
+      { for: ['artist'], title: 'See exactly what to change', text: 'Numbered pins on an image show what to change and where. Open the image, read the pins, and mark them done when fixed.' },
+      { for: ['pmt', 'manager', 'admin'], title: 'Brand library', text: 'Keep the logos, fonts and guidelines of each brand in one place, never deleted. Side menu > Brand library, or "Brand library" next to the brand on a project.', link: '/brands' },
+      { for: ['artist'], title: 'Brand library', text: 'Find the logos, fonts and guidelines of a brand in one place: side menu > Brand library.', link: '/brands' },
+    ],
+  },
+  {
     version: '0.73.0', date: '2026-12-15', title: 'Compare versions',
     items: [
       { for: ['pmt'], title: 'Before and after, side by side', text: 'When a task comes back after your changes, open it and press "Compare versions" (Deliveries). See the old and new work next to each other, or drag the slider over two images.' },

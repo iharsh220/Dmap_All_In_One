@@ -28,7 +28,8 @@ const PMT_EMAIL_EVENTS = [
   'ATTACHMENT.SHARED_WITH_PMT',                    // the manager shared files with the PMT
   'WORK_REQUEST.COMPLETED', 'WORK_REQUEST.CANCELLED', 'WORK_REQUEST.FILES_EXPIRING',
   'WORK_REQUEST.MANAGER_CHANGED']; // item 99: the admin handed the project to a new manager
-const BELL_ONLY_EVENTS = ['TASK.ACCEPTED']; // artist accepted the task: the manager sees it in the bell, no email (item 94)
+// artist accepted the task: the manager sees it in the bell, no email (item 94); a pin on an image: bell only (item 84)
+const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED'];
 const settings = require('../services/settings.service');
 const listSetting = async (tenantId, key, fallback) => {
   const v = await settings.get(tenantId, key, null);

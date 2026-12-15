@@ -22,13 +22,15 @@ const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboa
 const fieldForce = { path: '/field', area: 'field', icon: 'flag', label: 'Field force', sideOnly: true, section: 'Insights', perm: 'field_activity.manage' };
 // item 98: the team's task templates (managers / Creative Leads: who may add tasks)
 const templates = { path: '/task-templates', area: 'templates', icon: 'copy', label: 'Task templates', sideOnly: true, perm: 'task.create' };
+// item 87: logos, fonts, guidelines per brand (everyone who may see files)
+const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand library', sideOnly: true, perm: 'attachment.view' };
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
-  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, myFeedback, { ...adminDash, soon: true }],
-  artist: [home, tasks, requests(), team, profile, adminDash],
-  manager: [home, requests(), tasks, templates, team, reports, profile, adminDash],
-  admin: [home, requests(), tasks, templates, team, reports, profile, adminDash],
+  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
+  artist: [home, tasks, requests(), brands, team, profile, adminDash],
+  manager: [home, requests(), tasks, templates, brands, team, reports, profile, adminDash],
+  admin: [home, requests(), tasks, templates, brands, team, reports, profile, adminDash],
   viewer: [home, requests(), tasks, team, profile],
 };
 
@@ -157,6 +159,7 @@ function openMenu(wrap) {
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
     items.includes(templates) ? h('a', { href: href('/task-templates'), role: 'menuitem' }, icon('copy'), 'Task templates') : null,
+    items.includes(brands) ? h('a', { href: href('/brands'), role: 'menuitem' }, icon('folder'), 'Brand library') : null,
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.includes(myFeedback) ? h('a', { href: href('/feedback'), role: 'menuitem' }, icon('star'), 'My feedback') : null,
     items.some((it) => it.area === 'admin') ? h('a.menu-switch', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,

@@ -3784,6 +3784,126 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [hw.id]);
     }
 
+    console.log('\n-- item 84: comments pinned on an image');
+    {
+      const IMG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(300)]);
+      const DOC = Buffer.from('%PDF-1.4\n% test file\n');
+      const [{ id: PMID }] = await q("SELECT id FROM users WHERE email LIKE 'pinmgr@%' LIMIT 1");
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email LIKE 'pinartist@%' LIMIT 1");
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Pin on image test', brand: 'Acme Pharma' } });
+      const iw = x.body;
+      await call('POST', `/work-requests/${iw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${iw.id}/tasks`, { token: T.pm, body: { title: 'Pin image task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      const it = x.body;
+      const img = (await upload(`/tasks/${it.id}/attachments`, T.pa, 'layout.png', IMG)).body;
+      const doc = (await upload(`/tasks/${it.id}/attachments`, T.pa, 'notes.pdf', DOC)).body;
+      x = await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pm });
+      ok('item 84: an image without pins: manager may add (also internal ones)', x.status === 200 && x.body.image === true && x.body.items.length === 0
+        && x.body.canAdd === true && x.body.canInternal === true, x.body);
+      x = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pm, body: { x: 25.5, y: 40, body: 'Make the logo bigger' } });
+      const p1 = x.body;
+      const [n1] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'ANNOTATION.CREATED' AND recipient_user_id = ?", [PA]);
+      const [n1p] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'ANNOTATION.CREATED' AND recipient_user_id = ?", [U.pmt]);
+      ok('item 84: manager pins #1 at 25.5 % / 40 %; the artist who uploaded it is told; the PMT is not (file not shared)',
+        x.status === 201 && p1.pinNo === 1 && n1.n === 1 && n1p.n === 0, { b: x.body, n1, n1p });
+      x = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pm, body: { x: 80, y: 10, body: 'Internal: check the colour code', visibility: 'internal' } });
+      const p2 = x.body;
+      ok('item 84: internal pin #2', x.status === 201 && p2.pinNo === 2 && p2.visibility === 'internal', x.body);
+      const bad1 = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pm, body: { x: 120, y: 10, body: 'Off the image' } });
+      const bad2 = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pm, body: { x: 10, y: 10, body: '  ' } });
+      const bad3 = await call('POST', `/attachments/${doc.publicId}/annotations`, { token: T.pm, body: { x: 10, y: 10, body: 'On a PDF' } });
+      const lpdf = await call('GET', `/attachments/${doc.publicId}/annotations`, { token: T.pm });
+      ok('item 84: x outside 0-100, an empty text and a pin on a PDF -> 400; a PDF says image: false', bad1.status === 400 && bad2.status === 400
+        && bad3.status === 400 && lpdf.body.image === false, [bad1.status, bad2.status, bad3.status, lpdf.body]);
+      x = await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pmt });
+      ok('item 84: the PMT cannot see the pins of a file not shared with them (404)', x.status === 404, x.status);
+      await call('POST', `/attachments/${img.publicId}/share`, { token: T.pm });
+      x = await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pmt });
+      ok('item 84: after sharing the PMT sees pin #1 only (not the internal one), may add but not internal', x.status === 200
+        && x.body.items.map((p) => p.pinNo).join() === '1' && x.body.items[0].x === 25.5 && x.body.canAdd === true && x.body.canInternal === false, x.body);
+      x = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pmt, body: { x: 50, y: 50, body: 'Secret', visibility: 'internal' } });
+      const y = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pmt, body: { x: 50, y: 60, body: 'Please use the new tagline here' } });
+      const p3 = y.body;
+      const [n3] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'ANNOTATION.CREATED' AND body = 'Please use the new tagline here' AND recipient_user_id IN (?, ?)", [PA, PMID]);
+      ok('item 84: PMT internal pin -> 403; PMT pin #3 rings the bell of the artist and the manager', x.status === 403 && y.status === 201 && p3.pinNo === 3 && n3.n === 2, [x.status, y.body, n3]);
+      x = await call('POST', `/attachments/${img.publicId}/annotations`, { token: T.pa, body: { x: 5, y: 95, body: 'Done, logo is bigger now' } });
+      const p4 = x.body;
+      const pl = (await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pmt })).body;
+      const ml = (await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pm })).body;
+      const [pn] = await q("SELECT title FROM notifications WHERE event_code = 'ANNOTATION.CREATED' AND recipient_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
+      ok('item 84: the PMT sees the artist\'s pin as "Creative team" (no artist name), the manager sees the name', p4.pinNo === 4
+        && (pl.items.find((p) => p.pinNo === 4) || {}).author.name === 'Creative team' && (ml.items.find((p) => p.pinNo === 4) || {}).author.name === 'pinartist'
+        && pn && /^The creative team pinned/.test(pn.title), { pl: pl.items.map((p) => p.author), pn });
+      x = await call('POST', `/annotations/${p1.publicId}/resolve`, { token: T.pa });
+      const again = await call('POST', `/annotations/${p1.publicId}/resolve`, { token: T.pa });
+      const rl = (await call('GET', `/attachments/${img.publicId}/annotations`, { token: T.pmt })).body;
+      ok('item 84: the artist marks pin #1 done; twice -> 409; the PMT sees it done', x.status === 200 && again.status === 409
+        && (rl.items.find((p) => p.pinNo === 1) || {}).resolved === true, [x.status, again.status]);
+      x = await call('POST', `/annotations/${p1.publicId}/reopen`, { token: T.pmt });
+      ok('item 84: the PMT opens it again', x.status === 200 && x.body.resolved === false, x.body);
+      x = await call('POST', `/annotations/${p2.publicId}/resolve`, { token: T.pmt });
+      ok('item 84: the PMT cannot touch an internal pin (404)', x.status === 404, x.status);
+      x = await call('DELETE', `/annotations/${p1.publicId}`, { token: T.pmt });
+      const del = await call('DELETE', `/annotations/${p3.publicId}`, { token: T.pmt });
+      ok('item 84: the PMT cannot remove the manager\'s pin (403), removes their own', x.status === 403 && del.status === 200
+        && (pl.items.find((p) => p.pinNo === 3) || {}).canDelete === true && (pl.items.find((p) => p.pinNo === 1) || {}).canDelete === false, [x.status, del.status]);
+      const mf = (await call('GET', `/tasks/${it.id}/attachments`, { token: T.pm })).body.items.find((f) => f.public_id === img.publicId) || {};
+      const pf = (await call('GET', `/tasks/${it.id}/attachments`, { token: T.pmt })).body.items.find((f) => f.public_id === img.publicId) || {};
+      ok('item 84: the file lists count the pins each side can see (manager 3, PMT 2)', mf.pins === 3 && mf.openPins === 3 && pf.pins === 2, { m: [mf.pins, mf.openPins], p: pf.pins });
+      const ev = await q("SELECT event_code, COUNT(*) n FROM audit_logs WHERE event_code LIKE 'ANNOTATION.%' GROUP BY event_code");
+      const evn = Object.fromEntries(ev.map((e) => [e.event_code, Number(e.n)]));
+      ok('item 84: every step logged (created 4, resolved 1, reopened 1, deleted 1); a pin is bell only (no email)', evn['ANNOTATION.CREATED'] === 4
+        && evn['ANNOTATION.RESOLVED'] === 1 && evn['ANNOTATION.REOPENED'] === 1 && evn['ANNOTATION.DELETED'] === 1
+        && require('../../backend/src/worker/notifications').BELL_ONLY_EVENTS.includes('ANNOTATION.CREATED'), evn);
+
+      console.log('\n-- item 87: brand asset library');
+      x = await call('GET', '/brands', { token: T.pmt });
+      const ac = (x.body.items || []).find((b) => b.brand === 'Acme Pharma') || {};
+      ok('item 87: brands list: the brands of my projects (no files yet); the PMT may add', x.status === 200 && ac.projects >= 1 && ac.assets === 0 && x.body.canUpload === true, x.body);
+      x = await upload('/brands/assets', T.pa, 'logo.png', IMG, { brand: 'Acme Pharma', category: 'logo', title: 'Logo' });
+      const al = await call('GET', '/brands', { token: T.pa });
+      ok('item 87: an artist sees the library but cannot add (403)', x.status === 403 && al.status === 200 && al.body.canUpload === false, [x.status, al.body.canUpload]);
+      x = await upload('/brands/assets', T.pmt, 'acme-logo.png', IMG, { brand: 'acme pharma ', category: 'logo', title: 'Main logo' });
+      const a1 = x.body;
+      const [row] = await q('SELECT storage_key, checksum_sha256, brand FROM brand_assets WHERE public_id = ?', [a1.publicId]);
+      ok('item 87: PMT adds the logo; same spelling as the project brand; stored under brands/ with sha256', x.status === 201 && a1.brand === 'Acme Pharma'
+        && /^t1\/brands\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.png$/.test(row.storage_key) && row.checksum_sha256 === sha(IMG), { b: x.body, row });
+      const b1 = await upload('/brands/assets', T.pmt, 'x.png', IMG, { brand: 'Acme Pharma', category: 'poster', title: 'x' });
+      const b2 = await upload('/brands/assets', T.pmt, 'fake.png', Buffer.from('not a png'), { brand: 'Acme Pharma', category: 'logo' });
+      const b3 = await upload('/brands/assets', T.pmt, 'x.png', IMG, { category: 'logo' });
+      ok('item 87: a bad category / no brand -> 400; a fake image -> 422 (same checks as project files)', b1.status === 400 && b2.status === 422 && b3.status === 400, [b1.status, b2.status, b3.status]);
+      x = await upload('/brands/assets', T.pm, 'brand-guide.pdf', DOC, { brand: 'Acme Pharma', category: 'guideline', title: 'Brand guide 2026', description: 'Colours and fonts' });
+      const a2 = x.body;
+      x = await call('GET', `/brands/assets?brand=${encodeURIComponent('ACME PHARMA')}`, { token: T.pa });
+      ok('item 87: the artist opens the brand (any case): logo first, then the guide; cannot change them', x.status === 200 && x.body.items.length === 2
+        && x.body.items[0].title === 'Main logo' && x.body.items[1].category === 'guideline' && x.body.items.every((i) => i.canEdit === false), x.body);
+      const dl = await fetch(`${base}/brand-assets/${a1.publicId}/download`, { headers: { Authorization: `Bearer ${T.pa}` } });
+      const got = Buffer.from(await dl.arrayBuffer());
+      const pv = await fetch(`${base}/brand-assets/${a1.publicId}/download?inline=1`, { headers: { Authorization: `Bearer ${T.pa}` } });
+      await pv.arrayBuffer();
+      const [dla] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.ATTACHMENT_DOWNLOADED' AND resource_type = 'brand_asset' AND resource_id = ?",
+        [String((await q('SELECT id FROM brand_assets WHERE public_id = ?', [a1.publicId]))[0].id)]);
+      ok('item 87: download (same bytes) + preview (inline image), both logged', dl.status === 200 && got.equals(IMG) && /^attachment;/.test(dl.headers.get('content-disposition'))
+        && pv.status === 200 && /^inline;/.test(pv.headers.get('content-disposition')) && dla.n === 2, { s: dl.status, p: pv.status, dla });
+      x = await call('PATCH', `/brand-assets/${a1.publicId}`, { token: T.pa, body: { title: 'Hacked' } });
+      const y2 = await call('PATCH', `/brand-assets/${a1.publicId}`, { token: T.pm, body: { title: 'Main logo (colour)' } });
+      const y3 = await call('PATCH', `/brand-assets/${a1.publicId}`, { token: T.pm, body: { title: 'Main logo (colour)' } });
+      ok('item 87: the artist cannot rename (403); the manager can; nothing changed -> 409', x.status === 403 && y2.status === 200 && y3.status === 409, [x.status, y2.status, y3.status]);
+      x = await call('DELETE', `/brand-assets/${a2.publicId}`, { token: T.pmt2 });
+      const y4 = await call('DELETE', `/brand-assets/${a1.publicId}`, { token: T.pmt, body: { reason: 'Old logo' } });
+      const left = (await call('GET', '/brands/assets?brand=Acme%20Pharma', { token: T.pmt })).body;
+      ok('item 87: another PMT cannot remove the manager\'s file (403); the PMT removes their own; one file left', x.status === 403 && y4.status === 200
+        && left.items.length === 1 && left.items[0].title === 'Brand guide 2026', [x.status, y4.status, left.items.length]);
+      x = await call('GET', '/brands?q=acme', { token: T.pmt2 });
+      const ev2 = await q("SELECT event_code, COUNT(*) n FROM audit_logs WHERE event_code LIKE 'BRAND_ASSET.%' GROUP BY event_code");
+      const e2 = Object.fromEntries(ev2.map((e) => [e.event_code, Number(e.n)]));
+      ok('item 87: search finds the brand with 1 file; logged (2 added, 1 changed, 1 removed)', x.status === 200
+        && (x.body.items.find((b) => b.brand === 'Acme Pharma') || {}).assets === 1 && e2['BRAND_ASSET.UPLOADED'] === 2 && e2['BRAND_ASSET.UPDATED'] === 1
+        && e2['BRAND_ASSET.REMOVED'] === 1, { items: x.body.items, e2 });
+      await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [iw.id]);
+      await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [iw.id]);
+    }
+
     console.log('\n-- logout');
     r = await call('POST', '/auth/logout', { token: T.pmt });
     r = await call('GET', '/auth/me', { token: T.pmt });

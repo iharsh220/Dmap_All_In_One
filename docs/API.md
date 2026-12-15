@@ -250,3 +250,22 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 |---|---|---|
 | GET | /me/whats-new | `{ current, seen, popup, unseen: [release], releases: [release] }`; release = `{ version, date, title, items: [{ title, text, link }] }`, only the items for my role(s). First time: last 3 releases. |
 | POST | /me/whats-new/seen | `{ version }` "Got it": kept on the user (never goes back); logged WHATS_NEW.SEEN. 400 when not x.y.z. |
+
+## Pins on images (item 84)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /attachments/:publicId/annotations | `{ image, items: [{ publicId, pinNo, x, y, body, visibility, author: { id, name, side }, createdAt, resolved, resolvedAt, resolvedBy, canDelete }], canAdd, canInternal }`. Same view rules as the file; internal pins only for the creative side; the PMT sees an artist as "Creative team". Not an image -> `image: false`. |
+| POST | /attachments/:publicId/annotations | `{ x, y, body, visibility? }` x / y = 0-100 (% of the image), body max 1000, visibility `all_parties` (default) / `internal` (creative side). Needs comment.create on the task / project. Images only (400). 201 `{ publicId, pinNo, visibility }`. Bell: ANNOTATION.CREATED (no email). |
+| POST | /annotations/:pinId/resolve, /annotations/:pinId/reopen | Mark done / open again (comment.create). 409 when already so. |
+| DELETE | /annotations/:pinId | The author, or a comment moderator (403 otherwise). Soft delete. |
+File lists (`GET /tasks/:id/attachments`, `/work-requests/:id/attachments`) add `pins` and `openPins` per file (the pins the caller can see).
+
+## Brand library (item 87)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /brands?q= | `{ items: [{ brand, assets, projects, lastAt }], canUpload }`: brands of the projects I can see + every brand with files; brands with files first. |
+| GET | /brands/assets?brand= | `{ brand, items: [{ public_id, category, title, description, original_name, mime_type, size_bytes, uploaded_at, uploaded_by_name, downloadPath, canEdit }], canUpload, categories }` (brand matched without case). |
+| POST | /brands/assets | multipart: `file` + `brand`, `category` (logo, font, guideline, template, image, other), `title?` (file name when empty), `description?`. PMT + managers / leads only (403 before any byte is received). Same checks as project files (413 / 422). |
+| PATCH | /brand-assets/:publicId | `{ title?, category?, description? }` uploader, manager / lead or admin. 409 when nothing changed. |
+| DELETE | /brand-assets/:publicId | `{ reason? }` uploader, manager / lead or admin. Soft delete. |
+| GET | /brand-assets/:publicId/download | `?inline=1` = preview (images, PDF, video, audio). Logged in data_access_logs (resource brand_asset). Never expires. |

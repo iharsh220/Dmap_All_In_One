@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.74.0 (2026-12-15): Comments pinned on an image (item 84) + Brand library (item 87)
+- **Pins on images (item 84):** in the preview of an image file (PNG, JPG, GIF, WEBP) of a project / task: **Add a pin** -> click the spot -> write the comment. Numbered pins on the image, the list beside it (under it on a phone). **Mark done / Open again**; **Remove** for the person who added it (or a comment moderator). Pins stay in place at any screen size (x / y in % of the image).
+  - Who: everyone who may see the file sees its pins; everyone who may comment may add. The creative team can tick **Only the creative team sees it** (internal, never shown to the PMT side). The PMT sees an artist's pin as "Creative team".
+  - Bell (no email) for the file's uploader, earlier pin authors and the other parties of the task; the PMT side only when the file is visible to them and the pin is not internal. File rows show "2 open pins" / "3 pins done".
+  - Logged: ANNOTATION.CREATED / RESOLVED / REOPENED / DELETED.
+- **Brand library (item 87):** side menu (phone: avatar menu) > **Brand library** (`/brands`): every brand of the projects you can see + every brand that has files; search. A brand page (`/brands/<name>`) shows its files grouped: Logos, Fonts, Guidelines, Templates, Images, Other, with picture thumbnails, preview and download. The project page links "Brand library" next to the brand.
+  - Add files: PMT + managers / leads (same upload checks as project files: size, type, real content, no programs). Change details / remove: the person who added it, a manager / lead, or the admin. Artists see and download.
+  - Brand = the same text as the project's brand (case does not matter). Not project files, so **file expiry (item 60) never deletes them**. Stored under `t{tenant}/brands/`. Remove = soft delete.
+  - Logged: BRAND_ASSET.UPLOADED / UPDATED / REMOVED; downloads and previews in data_access_logs (resource brand_asset).
+- API: `GET|POST /attachments/:publicId/annotations`, `POST /annotations/:pinId/resolve|reopen`, `DELETE /annotations/:pinId`; `GET /brands?q=`, `GET /brands/assets?brand=`, `POST /brands/assets` (multipart), `PATCH|DELETE /brand-assets/:publicId`, `GET /brand-assets/:publicId/download[?inline=1]`. File lists add `pins`, `openPins`.
+- **Patch `2026-12-15_annotations_brand_assets.sql`** (2 new tables + 7 event codes; check: tables_added 2, events 7, migration 1). Migration 023. Run the patch BEFORE restarting the server.
+
 ## 0.73.0 (2026-12-15): Compare two versions (item 83)
 - Task page > Deliveries: **Compare versions** (when two or more versions delivered something). Change page: **Compare with earlier**.
 - Pick any two versions (R1, R2 ...; and the file when a version has several). **Side by side** for images, PDFs and videos; **Slider** for two images: one on top of the other, drag the line (or the bar below) to see what changed. Phone: one above the other.

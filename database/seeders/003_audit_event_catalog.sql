@@ -249,6 +249,13 @@ INSERT INTO audit_event_types (code, category, description, severity, log_table,
  ('MIGRATION.ROLLED_BACK',         'MIGRATION', 'Legacy import run rolled back',               'warning', 'audit_logs', 0, 0),
  ('MIGRATION.LEGACY_EVENT',        'MIGRATION', 'Historical event imported from legacy *_history', 'info', 'audit_logs', 0, 0),
  ('WORK_REQUEST.MANAGER_CHANGED', 'WORK_REQUEST', 'Project handed to a new manager: the PMT is told (item 99)', 'info', 'audit_logs', 0, 1),
- ('WHATS_NEW.SEEN', 'USER', 'The person closed the What\'s new window (item 101)', 'info', 'audit_logs', 0, 0)
+ ('WHATS_NEW.SEEN', 'USER', 'The person closed the What\'s new window (item 101)', 'info', 'audit_logs', 0, 0),
+ ('ANNOTATION.CREATED',  'ATTACHMENT', 'Comment pinned on an image (item 84)',          'info',   'audit_logs', 0, 1),
+ ('ANNOTATION.RESOLVED', 'ATTACHMENT', 'Image pin marked done (item 84)',               'info',   'audit_logs', 0, 0),
+ ('ANNOTATION.REOPENED', 'ATTACHMENT', 'Image pin opened again (item 84)',              'info',   'audit_logs', 0, 0),
+ ('ANNOTATION.DELETED',  'ATTACHMENT', 'Image pin removed (item 84)',                   'notice', 'audit_logs', 0, 0),
+ ('BRAND_ASSET.UPLOADED', 'MASTER_DATA', 'File added to the brand library (item 87)',   'info',   'audit_logs', 0, 0),
+ ('BRAND_ASSET.UPDATED',  'MASTER_DATA', 'Brand library file details changed (item 87)', 'info', 'audit_logs', 0, 0),
+ ('BRAND_ASSET.REMOVED',  'MASTER_DATA', 'File removed from the brand library (item 87)', 'notice', 'audit_logs', 0, 0)
 ON DUPLICATE KEY UPDATE category = VALUES(category), description = VALUES(description),
   severity = VALUES(severity), log_table = VALUES(log_table), is_sensitive = VALUES(is_sensitive), notify = VALUES(notify);

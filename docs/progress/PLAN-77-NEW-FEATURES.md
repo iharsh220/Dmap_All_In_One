@@ -63,6 +63,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Old and new output side by side when reviewing.
 
 ## 84. Comments on the image (annotation)
+**State: ✅ DONE v0.74.0 (2026-12-15):** pins in the image preview (Add a pin, mark done, remove own; internal pins for the creative team); bell only; pin counts on file rows; table file_annotations (migration 023, patch `2026-12-15_annotations_brand_assets.sql`).
 - Click on the image to pin a comment ("make the logo bigger").
 
 ## 85. Project tracking timeline for the PMT
@@ -74,6 +75,7 @@ User: "client ne kya feedback diya vo usko khud ko dikhna chahiye, and sare proj
 - Copy an old project into a new request (same brand, same type).
 
 ## 87. Brand asset library
+**State: ✅ DONE v0.74.0 (2026-12-15):** Brand library page (`/brands`, `/brands/<name>`): files per brand grouped by kind, thumbnails, preview / download; PMT + managers add; never expires; link on the project page; table brand_assets (same patch as item 84).
 - Logos, fonts, guidelines per brand in one place (not affected by file expiry, item 60).
 
 ## 88. Holiday calendar
