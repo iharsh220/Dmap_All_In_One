@@ -3692,6 +3692,46 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [nr] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_route IS NOT NULL AND http_route NOT LIKE '/api/%'");
     ok('every logged route template starts with /api/', nr.n === 0, nr);
 
+    console.log('\n-- item 101: What\'s new per role');
+    {
+      const cur = require('../../package.json').version;
+      const [{ id: PMID }] = await q("SELECT id FROM users WHERE email LIKE 'pinmgr@%' LIMIT 1");
+      const clearSettings = () => require('../../backend/src/services/settings.service').clear();
+      const titles = (b) => (b.unseen || []).flatMap((r) => r.items.map((i) => i.title));
+      const all = (b) => (b.releases || []).flatMap((r) => r.items.map((i) => i.title));
+      const a = (await call('GET', '/me/whats-new', { token: T.pmt })).body;
+      const m = (await call('GET', '/me/whats-new', { token: T.pm })).body;
+      const r = (await call('GET', '/me/whats-new', { token: T.art })).body;
+      const ad = (await call('GET', '/me/whats-new', { token: T.admin })).body;
+      ok('item 101: first time: popup with at most the last 3 releases that have something for the person', a.popup === true && a.seen === null
+        && a.unseen.length >= 1 && a.unseen.length <= 3 && a.current === cur && a.unseen.every((x) => x.items.length), { n: a.unseen.length, cur: a.current });
+      ok('item 101: per role: the PMT does not see manager things, the manager sees Task templates, the admin sees Handover',
+        !all(a).includes('Task templates page') && all(a).includes('Project tracker') && all(m).includes('Task templates page')
+        && !all(m).includes('Handover page') && all(ad).includes('Handover page') && !all(r).includes('Task templates page'), { pmt: all(a), mgr: all(m), art: all(r) });
+      ok('item 101: plain words only (no API / DB / endpoint text)', [...all(a), ...all(m), ...all(r), ...all(ad)].length > 0
+        && ![a, m, r, ad].some((b) => JSON.stringify(b.releases).match(/\bAPI\b|endpoint|\/api\/|transition|patch|SQL/i)), null);
+      let x = await call('POST', '/me/whats-new/seen', { token: T.pmt, body: { version: a.unseen[0].version } });
+      const a2 = (await call('GET', '/me/whats-new', { token: T.pmt })).body;
+      const [row] = await q("SELECT whats_new_seen FROM users WHERE id = ?", [U.pmt]);
+      ok('item 101: "Got it" -> kept on the user (every device), no popup any more, logged WHATS_NEW.SEEN', x.status === 200 && a2.popup === false
+        && a2.unseen.length === 0 && row.whats_new_seen === a.unseen[0].version && a2.releases.length === a.releases.length
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'WHATS_NEW.SEEN' AND entity_id = ?", [U.pmt]))[0].n === 1, { s: x.status, a2: a2.popup, row });
+      x = await call('POST', '/me/whats-new/seen', { token: T.pmt, body: { version: '0.1.0' } });
+      const y = await call('POST', '/me/whats-new/seen', { token: T.pmt, body: { version: 'abc' } });
+      ok('item 101: never goes back to an older version; a bad version -> 400', x.status === 200 && x.body.changed === false && y.status === 400, [x.body, y.status]);
+      await root.query("UPDATE users SET whats_new_seen = '0.69.0' WHERE id = ?", [PMID]);
+      const m2 = (await call('GET', '/me/whats-new', { token: T.pm })).body;
+      ok('item 101: after an update only the releases newer than the last seen one come', m2.popup === true && m2.unseen.length >= 1
+        && m2.unseen.every((rel) => Number(rel.version.split('.')[1]) > 69), m2.unseen.map((rel) => rel.version));
+      await root.query("INSERT INTO tenant_settings (tenant_id, setting_key, setting_value) VALUES (1, 'whats_new.popup', 'false') ON DUPLICATE KEY UPDATE setting_value = 'false'");
+      clearSettings();
+      const off = (await call('GET', '/me/whats-new', { token: T.pm })).body;
+      ok('item 101: setting whats_new.popup = false -> no window (the list stays)', off.popup === false && off.releases.length > 0, off.popup);
+      await root.query("DELETE FROM tenant_settings WHERE setting_key = 'whats_new.popup'");
+      clearSettings();
+      await root.query('UPDATE users SET whats_new_seen = NULL WHERE id IN (?, ?)', [U.pmt, PMID]);
+    }
+
     console.log('\n-- item 99: admin handover screen (overview, preview, run)');
     {
       const OLD = await mk('holead', 'CREATIVE_LEAD', 'division', handling);

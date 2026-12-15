@@ -163,6 +163,7 @@ function openMenu(wrap) {
     items.includes(fieldForce) ? h('a', { href: href('/field'), role: 'menuitem' }, icon('flag'), 'Field force') : null,
     h('a', { href: href('/profile#comments'), role: 'menuitem' }, icon('message'), 'Comments',
       session.summary && session.summary.unreadComments ? h('span.menu-count', session.summary.unreadComments > 99 ? '99+' : String(session.summary.unreadComments)) : null),
+    h('a', { href: href('/whats-new'), role: 'menuitem' }, icon('sparkles'), 'What\'s new'), // item 101
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

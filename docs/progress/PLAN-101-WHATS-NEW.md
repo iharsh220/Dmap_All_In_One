@@ -1,6 +1,13 @@
 # PLAN-101: "What's new" on screen after an update, per role
 
-Status: ⬜ TO DO (asked 2026-12-15). Build when the user says so.
+Status: ✅ DONE v0.72.0 (2026-12-15). Patch `2026-12-15_whats_new.sql` TO RUN by the user (before the restart).
+
+## Built
+- Notes: `backend/src/config/releaseNotes.js` (per release, per role: pmt / manager / artist / admin). ADD A BLOCK FOR EVERY RELEASE.
+- Service `whatsNew.service.js` (`GET /me/whats-new`, `POST /me/whats-new/seen`), column users.whats_new_seen (migration 022).
+- Window `frontend/components/whatsNew.js` (after the app frame first shows; waits for other windows), page `/whats-new`, avatar menu link.
+- Back-fill: last 3 releases with something for the person (user did not pick; default from this plan).
+- Not changed: the Dashboard's own "What's new" page (legacy copy, reads CHANGELOG).
 
 ## What the user asked
 "whats new bhi aana chahiye, jab new update aaye tab dikhega screen par. PMT ko unke hisab se new feature, manager ko unke hisab se

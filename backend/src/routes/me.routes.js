@@ -14,6 +14,9 @@ router.get('/search', h((req) => search.search(req.user, req.query)));
 router.get('/me/comments', h((req) => commentFeed.feed(req.user, req.query)));
 router.post('/me/comments/read', h((req) => commentFeed.markAll(req.user))); // item 58: mark all as read
 router.get('/me/summary', h((req) => pins.summary(req.user)));
+// item 101: What's new for my role (popup once per release + the full list)
+router.get('/me/whats-new', h((req) => require('../services/whatsNew.service').get(req.user)));
+router.post('/me/whats-new/seen', h((req) => require('../services/whatsNew.service').seen(req.user, req.body || {})));
 // polled by the app every ~30 s (D-035); not written to api_request_logs (see apiLogger)
 router.get('/me/updates', h((req) => pins.updates(req.user, req.query)));
 router.get('/pins', h((req) => pins.list(req.user)));

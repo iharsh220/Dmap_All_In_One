@@ -1,0 +1,63 @@
+'use strict';
+/*
+ * Item 101 (user 2026-12-15): "What's new" in feature words, per role ("not API ke taraf se, new feature ke taraf se").
+ * Newest release first. Each item says what a person can now DO and where to find it; `for` = who sees it:
+ *   pmt     = PMT (requester side)
+ *   manager = Manager + Creative Lead
+ *   artist  = creative team member
+ *   admin   = Super Admin
+ * `link` (optional) = an app path for the "Show me" button. Keep it short and plain; no API / database words.
+ * HOW TO ADD A RELEASE: put a new block at the top with the package.json version; the popup shows it once to each
+ * person whose role has at least one item in it.
+ */
+const ALL = ['pmt', 'manager', 'artist', 'admin'];
+const MGR = ['manager', 'admin'];
+
+module.exports = [
+  {
+    version: '0.72.0', date: '2026-12-15', title: 'What\'s new, for you',
+    items: [
+      { for: ALL, title: 'This window', text: 'After every D-Map update you see here what is new for you. Find it again any time: your name (top right) > What\'s new.', link: '/whats-new' },
+    ],
+  },
+  {
+    version: '0.71.0', date: '2026-12-15', title: 'Hand over a person\'s work',
+    items: [
+      { for: ['admin'], title: 'Handover page', text: 'When a manager or lead leaves or moves, give all their open projects, tasks and changes to someone else in one step. Dashboard > Setup > Handover. People who left but still hold work are listed at the top.' },
+      { for: ['pmt'], title: 'Told when your manager changes', text: 'If your project gets a new manager, you get a mail with their name.' },
+    ],
+  },
+  {
+    version: '0.70.0', date: '2026-12-15', title: 'Task templates made easy',
+    items: [
+      { for: MGR, title: 'Task templates page', text: 'Keep ready sets of tasks for your team: make, edit, delete and search them. Menu > Task templates.', link: '/task-templates' },
+      { for: MGR, title: 'Pick a template, assign, done', text: 'Add task > From a template shows your templates as cards with search. Untick what you do not need and pick who does each task, right there.' },
+    ],
+  },
+  {
+    version: '0.69.0', date: '2026-12-15', title: 'More work on a completed project',
+    items: [
+      { for: MGR, title: 'Reopen a completed project', text: 'On a completed project use "Reopen project" (with a reason) or simply "Add task". The project is In progress again and completes by itself when the new work is approved.' },
+      { for: ['pmt'], title: 'Reopened by the team', text: 'If the creative team reopens your completed project for more work, you get a mail. Feedback is asked only once per project.' },
+    ],
+  },
+  {
+    version: '0.68.0', date: '2026-12-15', title: 'Less scrolling',
+    items: [
+      { for: ALL, title: 'Open and close sections', text: 'On project, task and change pages, tap a card\'s title (or its arrow) to close or open it. Closed cards show a short summary, e.g. "Comments · 3 · 1 new". Your choice is remembered; "Open all / Close all" is at the top.' },
+    ],
+  },
+  {
+    version: '0.67.0', date: '2026-12-14', title: 'Creative Lead = Manager',
+    items: [
+      { for: MGR, title: 'Creative Leads have the manager\'s rights', text: 'A Creative Lead can now do everything a manager can: accept, reject, cancel, hand over, templates and reports.' },
+    ],
+  },
+  {
+    version: '0.66.0', date: '2026-12-14', title: 'Where is my project',
+    items: [
+      { for: ['pmt'], title: 'Project tracker', text: 'At the top of every project: Request > Accepted > In work > Review > Delivered, with real dates, the expected delivery and a warning when it is late.' },
+      { for: ['manager', 'artist', 'admin'], title: 'Project tracker', text: 'Each project page shows its steps with dates and the expected delivery. Tap "Where is my project" to open it.' },
+    ],
+  },
+];

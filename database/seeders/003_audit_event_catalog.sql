@@ -247,6 +247,8 @@ INSERT INTO audit_event_types (code, category, description, severity, log_table,
  ('MIGRATION.RUN_FINISHED',        'MIGRATION', 'Legacy import run finished',                  'notice',  'audit_logs', 0, 0),
  ('MIGRATION.RUN_FAILED',          'MIGRATION', 'Legacy import run failed',                    'warning', 'audit_logs', 0, 0),
  ('MIGRATION.ROLLED_BACK',         'MIGRATION', 'Legacy import run rolled back',               'warning', 'audit_logs', 0, 0),
- ('MIGRATION.LEGACY_EVENT',        'MIGRATION', 'Historical event imported from legacy *_history', 'info', 'audit_logs', 0, 0)
+ ('MIGRATION.LEGACY_EVENT',        'MIGRATION', 'Historical event imported from legacy *_history', 'info', 'audit_logs', 0, 0),
+ ('WORK_REQUEST.MANAGER_CHANGED', 'WORK_REQUEST', 'Project handed to a new manager: the PMT is told (item 99)', 'info', 'audit_logs', 0, 1),
+ ('WHATS_NEW.SEEN', 'USER', 'The person closed the What\'s new window (item 101)', 'info', 'audit_logs', 0, 0)
 ON DUPLICATE KEY UPDATE category = VALUES(category), description = VALUES(description),
   severity = VALUES(severity), log_table = VALUES(log_table), is_sensitive = VALUES(is_sensitive), notify = VALUES(notify);

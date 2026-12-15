@@ -7,6 +7,7 @@ import { session, loadSession, refreshSummary } from './core/session.js';
 import { errorBox, setTitle, pageLoader, toast } from './core/ui.js';
 import { shell, resetShell, goLive } from '../../components/shell.js';
 import { promptFeedbackDue } from '../../components/feedback.js';
+import { promptWhatsNew } from '../../components/whatsNew.js';
 
 // item 63 + user 2026-12-14: a completed project without client feedback opens the (locked) form on any page,
 // right after the approval that completed it (every action refreshes the summary)
@@ -29,6 +30,7 @@ route('/tasks/:id', page('taskDetail'));
 route('/tasks/:id/:version/changes/:changeId', page('changeDetail')); // item 96: one change
 route('/changes/:changeId', page('changeDetail')); // short / old link -> swaps to the full URL
 route('/task-templates', page('taskTemplates')); // item 98
+route('/whats-new', page('whatsNew')); // item 101
 route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));
@@ -72,7 +74,7 @@ onRender(async (cur) => {
   if (r && r.bare) { resetShell(); clear(app); const el = h('div.page-enter'); app.append(el); return runPage(r, cur.params, el, my); }
 
   const f = shell();
-  if (!app.contains(f.root)) { clear(app).append(f.root); refreshSummary(); goLive(); }
+  if (!app.contains(f.root)) { clear(app).append(f.root); refreshSummary(); goLive(); setTimeout(promptWhatsNew, 1200); } // item 101
   f.setActive(cur.path);
   clear(f.content);
   const el = h('div.page-enter');

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.72.0 (2026-12-15): "What's new" for each role (item 101)
+- After an update, a **What's new** window opens once (after sign-in / first page) with the new things **for that person's role**: PMT, Manager + Creative Lead, creative team, Super Admin. Plain feature words with "Show me" links, no technical text.
+- "Got it" is kept on the user (every device). The first time: the last 3 releases that have something for the person (default chosen; easy to change, `BACKFILL` in whatsNew.service.js).
+- Full list any time: your name (top right) > **What's new** (`/whats-new`).
+- The window waits while another window (e.g. the feedback form) is open. Tenant setting `whats_new.popup = false` turns it off.
+- Release notes are written by hand per release in `backend/src/config/releaseNotes.js` (who sees each line). Logged WHATS_NEW.SEEN.
+- **Patch `2026-12-15_whats_new.sql`** (users.whats_new_seen + 2 event codes; check: has_column 1, events 2, migration 1). Migration 022. Run the patch BEFORE restarting the server.
+- DB 52/52, API 1049/1049 (7 new); patch tested twice on MySQL 8.4.
+
 ## 0.71.0 (2026-12-15): Handover screen for the Super Admin (item 99)
 - Dashboard > Setup > **Handover** (Super Admin only). User: "manager change hua, inactive kiya ... admin karega".
 - **Needs a handover**: inactive people, or people without a manager / lead role on the team, who still hold open work (projects they manage, tasks they are responsible for, open changes), per team with counts. **Everyone with open work** (search) for planned moves. **Past handovers** (cancel a left-over draft).

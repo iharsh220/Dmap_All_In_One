@@ -244,3 +244,9 @@ Activities, doctors, field users, uploads (`/field/...`) and the field-app login
 
 ## Background jobs + emails
 Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **docs/WORKERS.md**.
+
+## What's new (item 101)
+| Method | Path | Notes |
+|---|---|---|
+| GET | /me/whats-new | `{ current, seen, popup, unseen: [release], releases: [release] }`; release = `{ version, date, title, items: [{ title, text, link }] }`, only the items for my role(s). First time: last 3 releases. |
+| POST | /me/whats-new/seen | `{ version }` "Got it": kept on the user (never goes back); logged WHATS_NEW.SEEN. 400 when not x.y.z. |
