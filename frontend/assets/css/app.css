@@ -1304,6 +1304,11 @@ a.chain-step:hover { border-color: var(--change); }
 /* user 2026-12-15: an artist sees every task of the project, but opens only their own */
 .mchip.c-grey { background: var(--bg-soft, #f1f3f5); color: var(--text-muted, #6b7280); display: inline-flex; align-items: center; gap: 4px; }
 .mchip.c-grey .svg-icon { width: 12px; height: 12px; }
+/* user 2026-12-15: "Not your task" must stand out */
+.mchip.c-locked { background: #fff4e5; color: #b45309; border: 1px solid #f59e0b; font-weight: 700; font-size: 12.5px; padding: 3px 10px;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mchip.c-locked .svg-icon { width: 13px; height: 13px; stroke-width: 2.5; }
+.item-card.locked, .item-card.k-task.locked, .item-card.k-change.locked, .pj-card .item-card.locked { box-shadow: inset 4px 0 0 #f59e0b !important; }
 .item-card.locked { cursor: default; background: var(--bg-soft, #fafbfc); }
 .item-card.locked:active { background: var(--bg-soft, #fafbfc); }
 .item-card.locked .t .nm { color: var(--text-muted, #6b7280); }

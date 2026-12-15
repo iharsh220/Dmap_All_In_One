@@ -295,7 +295,7 @@ async function forwardMany(wr, waiting, reload) {
 
 const openTask = (id) => () => go(String(id).startsWith('/') ? id : `/tasks/${id}`); // a full path (a change page, item 96) or a task id
 // user 2026-12-15: an artist sees every task of the project, but opens only their own
-const lockedTag = () => h('span.mchip.c-grey', { title: 'Only the person working on this task (and the managers) can open it' }, icon('lock'), ' Not your task');
+const lockedTag = () => h('span.mchip.c-locked', { title: 'Only the person working on this task (and the managers) can open it' }, icon('lock'), ' Not your task');
 function rowShell(cls, id, kids, locked = false) {
   if (locked) return h(`div.item-card.${cls}.locked`, { 'aria-disabled': 'true' }, ...kids);
   const open = openTask(id);

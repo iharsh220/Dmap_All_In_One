@@ -2,7 +2,7 @@
 
 ## 0.75.0 (2026-12-15): artists see the projects of their tasks (item 102)
 - User: "artist logo ko bhi projects dikhne chahiye jiske task usko assigned hai ... click vo hi karenge jo unke honge".
-- Artist: Projects shows only projects with a task they are / were assigned to (any division; before: every project of the division). The project page lists every task and change; only their own open, others are greyed with "Not your task" (and still 403). Output tab: project files + own tasks' files.
+- Artist: Projects shows only projects with a task they are / were assigned to (any division; before: every project of the division). The project page lists every task and change; only their own open, others are greyed with a highlighted amber "Not your task" tag + amber left bar (and still 403). Output tab: project files + own tasks' files.
 - Same rule in search, pins, dashboard counts, brand list. Other roles unchanged. No DB change, no patch.
 
 ## Unreleased (2026-12-15): deploy port 1010
