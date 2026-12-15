@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.71.0 (2026-12-15): Handover screen for the Super Admin (item 99)
+- Dashboard > Setup > **Handover** (Super Admin only). User: "manager change hua, inactive kiya ... admin karega".
+- **Needs a handover**: inactive people, or people without a manager / lead role on the team, who still hold open work (projects they manage, tasks they are responsible for, open changes), per team with counts. **Everyone with open work** (search) for planned moves. **Past handovers** (cancel a left-over draft).
+- **Hand over**: pick the new person (managers / leads of that team, or others of the team who get the Manager / Creative Lead role first), reason, "remove the old person's access to this team" (on by default). The dialog shows exactly what moves, then one click moves it all (existing handover: status_history + ACCESS.HANDOVER_* logs).
+- Mails: the new person gets one mail with the list; each PMT of a moved project is told who the manager is now (`WORK_REQUEST.MANAGER_CHANGED`, added to the PMT mail list).
+- In a team handover, tasks and changes follow the task's team (a task given to another team stays with that team's manager).
+- API: `GET /admin/handovers/overview`, `GET /admin/handovers/preview?fromUserId=&divisionId=`, `POST /admin/handovers/run` `{ fromUserId, toUserId, divisionId, reason, revokeSourceAccess?, grantRole? }`. No DB change, no patch.
+- Fix: Dashboard > Holidays page lost its own layout (its <style> was inside <body>, which the Dashboard frame replaces); moved to <head>, same for Handover.
+- API 1042/1042 (9 new). Chrome 1366 + 390: manager has no Handover page; admin hands over manager -> lead, and lead -> artist with "give the Manager role"; no errors, no overflow.
+
 ## 0.70.0 (2026-12-15): Task templates page + easier "From a template" (item 98)
 - New page **Task templates** (side menu; phone: avatar menu) for managers / Creative Leads (who may add tasks). PMT and artists do not see it.
 - Cards: name, team, tasks inside (type, complexity, qty, deadline in working days), used N times, made by, last change. Search by name or task title, filter by team (when more than one).

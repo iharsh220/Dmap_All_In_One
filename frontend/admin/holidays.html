@@ -12,6 +12,17 @@
     <link href="../admin/dmap-theme.css" rel="stylesheet">
     <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
     <script src="../admin/admin-app.js" defer></script>
+<style>
+.dm-hol { display: grid; gap: 16px; max-width: 760px; }
+.dm-hol-add, .dm-hol .dm-card { padding: 16px; }
+.dm-hol-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.dm-hol-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; flex: 1 1 180px; }
+.dm-hol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.dm-hol-year { width: auto; }
+.dm-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dm-mini td { padding: 8px 0; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
+.dm-mini td.num { text-align: right; }
+</style>
 </head>
 <body>
 <noscript>The D-Map admin panel needs JavaScript.</noscript>
@@ -63,16 +74,6 @@ document.addEventListener('DOMContentLoaded', function () {
     load();
 });
 </script>
-<style>
-.dm-hol { display: grid; gap: 16px; max-width: 760px; }
-.dm-hol-add, .dm-hol .dm-card { padding: 16px; }
-.dm-hol-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-.dm-hol-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; flex: 1 1 180px; }
-.dm-hol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.dm-hol-year { width: auto; }
-.dm-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
-.dm-mini td { padding: 8px 0; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
-.dm-mini td.num { text-align: right; }
-</style>
+
 </body>
 </html>

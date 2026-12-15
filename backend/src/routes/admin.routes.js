@@ -51,6 +51,10 @@ router.get('/reference/:type', h((req) => master.reference(req.user, req.params.
 
 // --- handover -------------------------------------------------------------
 router.get('/admin/handovers', h((req) => handover.list(req.user, req.query)));
+// item 99: the Dashboard > Setup > Handover page
+router.get('/admin/handovers/overview', h((req) => handover.overview(req.user)));
+router.get('/admin/handovers/preview', h((req) => handover.preview(req.user, req.query)));
+router.post('/admin/handovers/run', h((req) => handover.run(req.user, body(req))));
 router.post('/admin/handovers', created((req) => handover.draft(req.user, body(req))));
 router.get('/admin/handovers/:id', h((req) => handover.get(req.user, Number(req.params.id))));
 router.post('/admin/handovers/:id/complete', h((req) => handover.complete(req.user, Number(req.params.id))));

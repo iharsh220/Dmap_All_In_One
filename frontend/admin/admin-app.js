@@ -243,7 +243,8 @@
         // Master data: Super Admin (everything) and managers (their own department); the API checks it too
         { section: 'Setup', items: [
             { page: 'master-data', label: 'Master data', icon: 'diagram-3', editorsOnly: true },
-            { page: 'holidays', label: 'Holidays', icon: 'calendar-event', adminOnly: true } // item 88
+            { page: 'holidays', label: 'Holidays', icon: 'calendar-event', adminOnly: true }, // item 88
+            { page: 'handover', label: 'Handover', icon: 'arrow-left-right', adminOnly: true } // item 99: a manager / lead leaves -> their open work to someone else
         ] },
         // Manage pages (and Raw data above) are for the super admin only (their APIs are role-checked too)
         { section: 'Manage', adminOnly: true, items: [

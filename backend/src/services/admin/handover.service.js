@@ -36,20 +36,23 @@ function scopeSql(h) {
 }
 
 // every pending item of h.from_user_id inside the scope
+// item 99: in a division scope, tasks and changes follow the TASK's team (a task given to another team = that team's work)
 async function collect(t, h) {
   const s = scopeSql(h);
+  const ts = h.scope_type === 'division' ? { sql: 'tk.handling_division_id = ?', p: [h.scope_id] } : s;
   const base = [h.from_user_id, h.tenant_id, ...s.p];
+  const tbase = [h.from_user_id, h.tenant_id, ...ts.p];
   const wrm = await select(`SELECT m.id AS source_row_id, m.work_request_id FROM work_request_managers m
                               JOIN work_requests wr ON wr.id = m.work_request_id
                              WHERE m.manager_user_id = ? AND m.released_at IS NULL AND wr.tenant_id = ? AND ${s.sql} AND ${WR_OPEN}
                              ORDER BY m.id`, base, t);
   const tasks = await select(`SELECT tk.id AS task_id, tk.work_request_id FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-                               WHERE tk.responsible_manager_id = ? AND tk.tenant_id = ? AND ${s.sql} AND ${TASK_OPEN}
-                               ORDER BY tk.id`, base, t);
+                               WHERE tk.responsible_manager_id = ? AND tk.tenant_id = ? AND ${ts.sql} AND ${TASK_OPEN}
+                               ORDER BY tk.id`, tbase, t);
   const crs = await select(`SELECT cr.id AS change_request_id, cr.task_id, cr.work_request_id FROM change_requests cr
                               JOIN tasks tk ON tk.id = cr.task_id JOIN work_requests wr ON wr.id = cr.work_request_id
-                             WHERE tk.responsible_manager_id = ? AND cr.tenant_id = ? AND ${s.sql}
-                               AND cr.status IN ('OPEN','ACCEPTED','IN_PROGRESS') AND cr.deleted_at IS NULL ORDER BY cr.id`, base, t);
+                             WHERE tk.responsible_manager_id = ? AND cr.tenant_id = ? AND ${ts.sql}
+                               AND cr.status IN ('OPEN','ACCEPTED','IN_PROGRESS') AND cr.deleted_at IS NULL ORDER BY cr.id`, tbase, t);
   return [
     ...wrm.map((r) => ({ item_type: 'work_request_manager', work_request_id: r.work_request_id, source_row_id: r.source_row_id })),
     ...tasks.map((r) => ({ item_type: 'task_responsibility', work_request_id: r.work_request_id, task_id: r.task_id })),
@@ -200,9 +203,12 @@ async function complete(actor, id) {
     await audit.logEvent('ACCESS.HANDOVER_COMPLETED', { ...actorFields(g), entityType: 'handover', entityId: h.id, entityPublicId: h.public_id,
       reason: h.reason, divisionId: h.scope_type === 'division' ? h.scope_id : null,
       after: { status: 'COMPLETED', items_transferred: pending.length, items_skipped: skipped, grants_revoked: revoked } }, t);
+    const moved = await movedList(t, h.id);
     await notify.toUsers(t, { tenantId: h.tenant_id, actorId: actor.id, userIds: [h.to_user_id, h.from_user_id],
       eventCode: 'ACCESS.HANDOVER_COMPLETED', entityType: 'handover', entityId: h.id, version: 1,
-      title: `Handover completed: ${pending.length} item(s) moved to the new manager`, linkPath: '/work-requests?mine=true' });
+      title: `Handover completed: ${pending.length} item(s) moved to the new manager`, linkPath: '/work-requests?mine=true',
+      body: moved.text || null });
+    await tellRequesters(t, actor, h, moved.projects);
     return { id: h.id, status: 'COMPLETED', itemsTransferred: pending.length, itemsSkipped: skipped, grantsRevoked: revoked };
   });
 }
@@ -248,4 +254,158 @@ async function get(actor, id) {
   return { ...h, items };
 }
 
-module.exports = { draft, complete, cancel, list, get, collect };
+
+/*
+ * Item 99 (user 2026-12-14): "manager change hua, inactive kiya ... admin karega". The Dashboard > Setup > Handover page:
+ *   overview -> who still holds open work (inactive people first), who can take it over, past handovers
+ *   preview  -> the exact list that would move (nothing is written)
+ *   run      -> optional role for the new person on that team, then draft + complete in one go (a failed complete cancels the draft)
+ */
+const MGR_ROLES = ['MANAGER', 'CREATIVE_LEAD'];
+
+// the moved projects / tasks / changes as a short text for the mail (+ the projects for the PMT mails)
+async function movedList(t, handoverId) {
+  const rows = await select(`SELECT i.item_type, wr.id AS wr_id, wr.request_no, wr.title, wr.requester_user_id, tk.task_no, tk.title AS task_title, cr.change_no
+                               FROM handover_items i LEFT JOIN work_requests wr ON wr.id = i.work_request_id
+                               LEFT JOIN tasks tk ON tk.id = i.task_id LEFT JOIN change_requests cr ON cr.id = i.change_request_id
+                              WHERE i.handover_id = ? AND i.status = 'TRANSFERRED' ORDER BY i.id`, [handoverId], t);
+  const projects = new Map();
+  for (const r of rows) if (r.wr_id && !projects.has(r.wr_id)) projects.set(r.wr_id, { id: r.wr_id, request_no: r.request_no, title: r.title, requester_user_id: r.requester_user_id });
+  const line = (r) => (r.item_type === 'work_request_manager' ? `Project ${r.request_no} ${r.title}`
+    : r.item_type === 'task_responsibility' ? `Task ${r.task_no} ${r.task_title} (${r.request_no})` : `Change ${r.change_no || ''} on ${r.task_no} (${r.request_no})`);
+  const lines = rows.slice(0, 40).map((r) => `- ${line(r)}`);
+  if (rows.length > 40) lines.push(`- ... and ${rows.length - 40} more`);
+  return { text: lines.join('\n'), projects: [...projects.values()] };
+}
+
+// the PMT of each moved project: "your project now has a new manager" (one per project)
+async function tellRequesters(t, actor, h, projects) {
+  if (!projects.length) return;
+  const to = await one('SELECT name FROM users WHERE id = ?', [h.to_user_id], t);
+  for (const p of projects) {
+    if (!p.requester_user_id || Number(p.requester_user_id) === Number(h.to_user_id)) continue;
+    await notify.toUsers(t, { tenantId: h.tenant_id, actorId: actor.id, userIds: [p.requester_user_id], eventCode: 'WORK_REQUEST.MANAGER_CHANGED',
+      entityType: 'work_request', entityId: p.id, version: h.id, workRequest: { id: p.id },
+      title: `${p.request_no}: your project's manager is now ${to ? to.name : 'a new manager'}`.slice(0, 250), linkPath: `/work-requests/${p.id}` });
+  }
+}
+
+// GET /admin/handovers/overview
+async function overview(actor) {
+  await rbac.requireTenantScope(actor, 'handover.manage');
+  const tid = actor.tenantId;
+  const [projects, tasks, changes] = await Promise.all([
+    select(`SELECT m.manager_user_id AS uid, wr.handling_division_id AS div_id, COUNT(DISTINCT m.work_request_id) AS n
+              FROM work_request_managers m JOIN work_requests wr ON wr.id = m.work_request_id
+             WHERE m.released_at IS NULL AND wr.tenant_id = ? AND ${WR_OPEN} GROUP BY m.manager_user_id, wr.handling_division_id`, [tid]),
+    select(`SELECT tk.responsible_manager_id AS uid, tk.handling_division_id AS div_id, COUNT(*) AS n
+              FROM tasks tk WHERE tk.tenant_id = ? AND tk.responsible_manager_id IS NOT NULL AND ${TASK_OPEN}
+             GROUP BY tk.responsible_manager_id, tk.handling_division_id`, [tid]),
+    select(`SELECT tk.responsible_manager_id AS uid, tk.handling_division_id AS div_id, COUNT(*) AS n
+              FROM change_requests cr JOIN tasks tk ON tk.id = cr.task_id
+             WHERE cr.tenant_id = ? AND tk.responsible_manager_id IS NOT NULL AND cr.status IN ('OPEN','ACCEPTED','IN_PROGRESS') AND cr.deleted_at IS NULL
+             GROUP BY tk.responsible_manager_id, tk.handling_division_id`, [tid]),
+  ]);
+  const key = (r) => `${r.uid}:${r.div_id}`;
+  const map = new Map();
+  const add = (rows, f) => rows.forEach((r) => {
+    if (!r.div_id) return;
+    const k = key(r);
+    if (!map.has(k)) map.set(k, { user_id: Number(r.uid), division_id: Number(r.div_id), projects: 0, tasks: 0, changes: 0 });
+    map.get(k)[f] += Number(r.n);
+  });
+  add(projects, 'projects'); add(tasks, 'tasks'); add(changes, 'changes');
+  const holders = [...map.values()];
+  const uids = [...new Set(holders.map((x) => x.user_id))];
+  const users = uids.length ? await select(`SELECT id, name, email, status, deleted_at FROM users WHERE tenant_id = ? AND id IN (${uids.map(() => '?').join(',')})`, [tid, ...uids]) : [];
+  const divisions = await select("SELECT id, name, department_id, status FROM divisions WHERE tenant_id = ? ORDER BY name", [tid]);
+  const dname = new Map(divisions.map((d) => [Number(d.id), d.name]));
+  // the grants that make someone a manager of a team (+ every active grant per team: possible successors who need the role first)
+  const grants = await select(`SELECT g.user_id, r.code AS role_code, g.scope_type, g.scope_id, u.name, u.email
+                                 FROM user_role_scopes g JOIN roles r ON r.id = g.role_id JOIN users u ON u.id = g.user_id
+                                WHERE g.tenant_id = ? AND ${access.ACTIVE} AND u.status = 'active' AND u.deleted_at IS NULL
+                                  AND g.scope_type IN ('division','department','tenant') ORDER BY u.name`, [tid]);
+  const grantsOf = (uid) => grants.filter((g) => Number(g.user_id) === Number(uid) && MGR_ROLES.includes(g.role_code));
+  const items = holders.map((x) => {
+    const u = users.find((y) => Number(y.id) === x.user_id) || {};
+    const active = u.status === 'active' && !u.deleted_at;
+    const stillManager = grantsOf(x.user_id).some((g) => g.scope_type === 'tenant' || (g.scope_type === 'division' && Number(g.scope_id) === x.division_id));
+    return { ...x, name: u.name || `User #${x.user_id}`, email: u.email || null, active, still_manager: stillManager,
+      division_name: dname.get(x.division_id) || `Team #${x.division_id}`, needs_handover: !active || !stillManager };
+  }).sort((a, b) => Number(b.needs_handover) - Number(a.needs_handover) || a.name.localeCompare(b.name) || a.division_name.localeCompare(b.division_name));
+  // per team: who can take over now (manager / lead of that team, or wider), and others of the team (get the role first)
+  const teams = divisions.filter((d) => d.status === 'active').map((d) => {
+    const covers = (g) => g.scope_type === 'tenant' || (g.scope_type === 'division' && Number(g.scope_id) === Number(d.id))
+      || (g.scope_type === 'department' && Number(g.scope_id) === Number(d.department_id));
+    const managers = new Map(); const others = new Map();
+    for (const g of grants) {
+      if (MGR_ROLES.includes(g.role_code) && covers(g)) managers.set(Number(g.user_id), { id: Number(g.user_id), name: g.name, email: g.email, role: g.role_code });
+    }
+    for (const g of grants) {
+      if (g.scope_type === 'division' && Number(g.scope_id) === Number(d.id) && !managers.has(Number(g.user_id))) {
+        others.set(Number(g.user_id), { id: Number(g.user_id), name: g.name, email: g.email, role: g.role_code });
+      }
+    }
+    return { id: Number(d.id), name: d.name, managers: [...managers.values()], others: [...others.values()].filter((o) => !['PMT', 'VIEWER'].includes(o.role)) };
+  });
+  const history = (await list(actor, { limit: 50 })).items;
+  return { items, teams, history };
+}
+
+// GET /admin/handovers/preview?fromUserId=&divisionId= : what would move (nothing is written)
+async function preview(actor, q = {}) {
+  await rbac.requireTenantScope(actor, 'handover.manage');
+  const v = checker('handover');
+  v.int(q.fromUserId, 'fromUserId', { required: true }).int(q.divisionId, 'divisionId', { required: true }).done();
+  const h = { tenant_id: actor.tenantId, from_user_id: Number(q.fromUserId), scope_type: 'division', scope_id: Number(q.divisionId) };
+  const items = await collect(undefined, h);
+  const wrIds = [...new Set(items.map((i) => i.work_request_id).filter(Boolean))];
+  const tIds = [...new Set(items.map((i) => i.task_id).filter(Boolean))];
+  const cIds = [...new Set(items.map((i) => i.change_request_id).filter(Boolean))];
+  const inList = (a) => a.map(() => '?').join(',');
+  const wrs = wrIds.length ? await select(`SELECT id, public_id, request_no, title, status FROM work_requests WHERE id IN (${inList(wrIds)})`, wrIds) : [];
+  const tks = tIds.length ? await select(`SELECT id, public_id, task_no, title, status FROM tasks WHERE id IN (${inList(tIds)})`, tIds) : [];
+  const crs = cIds.length ? await select(`SELECT id, change_no, status FROM change_requests WHERE id IN (${inList(cIds)})`, cIds) : [];
+  const by = (rows) => new Map(rows.map((r) => [Number(r.id), r]));
+  const W = by(wrs); const T = by(tks); const C = by(crs);
+  return {
+    items: items.map((i) => {
+      const w = W.get(Number(i.work_request_id)) || {}; const tk = T.get(Number(i.task_id)) || {}; const c = C.get(Number(i.change_request_id)) || {};
+      return { item_type: i.item_type, request_no: w.request_no, request_title: w.title, request_status: w.status, request_public_id: w.public_id,
+        task_no: tk.task_no || null, task_title: tk.title || null, task_status: tk.status || null, change_no: c.change_no || null, change_status: c.status || null };
+    }),
+    counts: { projects: items.filter((i) => i.item_type === 'work_request_manager').length, tasks: items.filter((i) => i.item_type === 'task_responsibility').length,
+      changes: items.filter((i) => i.item_type === 'change_request').length },
+  };
+}
+
+// POST /admin/handovers/run { fromUserId, toUserId, divisionId, reason, revokeSourceAccess?, grantRole? }
+async function run(actor, b = {}) {
+  await rbac.requireTenantScope(actor, 'handover.manage', { resourceType: 'handover' });
+  const v = checker('handover');
+  v.int(b.fromUserId, 'fromUserId', { required: true }).int(b.toUserId, 'toUserId', { required: true })
+    .int(b.divisionId, 'divisionId', { required: true }).str(b.reason, 'reason', { required: true, max: 500 });
+  if (b.grantRole) v.oneOf(String(b.grantRole).toUpperCase(), 'grantRole', MGR_ROLES);
+  v.done();
+  let granted = null;
+  if (b.grantRole) {
+    const h = { tenant_id: actor.tenantId, to_user_id: Number(b.toUserId), scope_type: 'division', scope_id: Number(b.divisionId) };
+    const covered = await tx((t) => successorCovers(t, h));
+    if (!covered) {
+      const g = await rbac.requireTenantScope(actor, 'access.grant', { resourceType: 'user', resourceId: Number(b.toUserId) });
+      granted = await tx((t) => access.grantInTx(t, actor, g, Number(b.toUserId), { role: String(b.grantRole).toUpperCase(), scopeType: 'division',
+        scopeId: Number(b.divisionId), reason: `Handover: ${String(b.reason).trim()}`.slice(0, 255) }));
+    }
+  }
+  const d = await draft(actor, { fromUserId: Number(b.fromUserId), toUserId: Number(b.toUserId), scopeType: 'division', scopeId: Number(b.divisionId),
+    reason: b.reason, revokeSourceAccess: b.revokeSourceAccess !== false });
+  try {
+    const r = await complete(actor, d.id);
+    return { ...r, publicId: d.publicId, roleGranted: Boolean(granted) };
+  } catch (e) {
+    await cancel(actor, d.id, { reason: `Not completed: ${String(e.message || 'error').slice(0, 200)}` }).catch(() => {});
+    throw e;
+  }
+}
+
+module.exports = { draft, complete, cancel, list, get, collect, overview, preview, run };

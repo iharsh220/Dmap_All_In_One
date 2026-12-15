@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Handover · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+    <style>
+.ho { display: grid; gap: 16px; max-width: 1100px; }
+.ho .dm-card-head { flex-wrap: wrap; }
+.ho-q { min-width: 220px; }
+.ho-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.ho-row { display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 1fr) minmax(140px, 1fr) auto auto; gap: 12px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ho-row:last-child { border-bottom: 0; }
+.ho-hrow { grid-template-columns: minmax(200px, 2fr) minmax(110px, 1fr) auto minmax(90px, auto) auto; }
+.ho-who { display: flex; flex-direction: column; min-width: 0; }
+.ho-who b, .ho-who .ho-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ho-sub { display: block; font-size: 12px; color: var(--text-3); }
+.ho-team { color: var(--text-2); }
+.ho-n { color: var(--text-2); }
+.ho-act { text-align: right; }
+.ho-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid var(--border); color: var(--text-2); background: var(--surface-2); white-space: nowrap; }
+.ho-tag.is-red { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft, var(--surface-2)); }
+.ho-tag.is-amber { color: var(--warning); border-color: var(--warning-border); background: var(--warning-soft, var(--surface-2)); }
+.ho-tag.is-green { color: var(--success); border-color: var(--success-border); background: var(--success-soft, var(--surface-2)); }
+.ho-ok { display: flex; gap: 8px; align-items: center; color: var(--success); font-weight: 600; font-size: 13.5px; }
+.ho-muted { margin: 0; color: var(--text-3); font-size: 13px; }
+.ho-form { display: grid; gap: 14px; }
+.ho-from { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.ho-from b { margin-right: 6px; }
+.ho-check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.ho-check input { width: 16px; height: 16px; }
+.ho-prev { border: 1px solid var(--border); border-radius: 10px; }
+.ho-prev-head { display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.ho-prev-list { max-height: 240px; overflow-y: auto; }
+.ho-it { display: flex; gap: 10px; align-items: flex-start; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ho-it:last-child { border-bottom: 0; }
+.ho-it i { color: var(--brand); margin-top: 2px; }
+@media (max-width: 760px) {
+  .ho-row, .ho-hrow { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .ho-who { grid-column: 1 / -1; }
+  .ho-act { grid-column: 1 / -1; text-align: left; }
+  .ho-from { grid-template-columns: 1fr; }
+  .ho-q { width: 100%; }
+}
+</style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// Item 99 (user 2026-12-14): "manager change hua, inactive kiya ... admin karega". When a manager / Creative Lead leaves
+// (or moves), the Super Admin gives their open work on a team to someone else in one step: projects they manage, tasks
+// they are responsible for, open changes. The new person gets one mail with the list, each PMT is told who the manager is now.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const esc = D.esc;
+    const API = D.apiBase + 'admin/handovers';
+    let body;
+    try { body = D.shell({ page: 'handover', title: 'Handover', icon: 'arrow-left-right', subtitle: 'A manager or lead leaves or moves: give their open work to someone else' }); } catch (e) { return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'ho';
+    wrap.innerHTML = `
+<div class="dm-card"><div class="dm-card-head"><div><h3 class="dm-card-title">Needs a handover</h3>
+  <p class="dm-card-sub">Inactive people, or people without a manager / lead role on the team, who still hold open work. Mails and "waiting for me" keep going to them until it is handed over.</p></div></div>
+  <div class="dm-card-body" data-need><span class="dm-skel" style="width:60%"></span></div></div>
+<div class="dm-card"><div class="dm-card-head"><div><h3 class="dm-card-title">Everyone with open work</h3>
+  <p class="dm-card-sub">Someone leaves next week or moves to another team? Hand over their work here too.</p></div>
+  <label class="dm-search ho-q"><i class="bi bi-search"></i><input type="search" placeholder="Search name or team…" aria-label="Search people" data-q></label></div>
+  <div class="dm-card-body" data-all></div></div>
+<div class="dm-card"><div class="dm-card-head"><div><h3 class="dm-card-title">Past handovers</h3><p class="dm-card-sub">Newest first</p></div></div>
+  <div class="dm-card-body" data-hist></div></div>`;
+    body.appendChild(wrap);
+    const needEl = wrap.querySelector('[data-need]'); const allEl = wrap.querySelector('[data-all]'); const histEl = wrap.querySelector('[data-hist]');
+    const qEl = wrap.querySelector('[data-q]');
+    let data = { items: [], teams: [], history: [] };
+
+    const plural = (n, w) => `${n} ${w}${Number(n) === 1 ? '' : 's'}`;
+    const counts = x => [x.projects ? plural(x.projects, 'project') : null, x.tasks ? plural(x.tasks, 'task') : null, x.changes ? plural(x.changes, 'change') : null].filter(Boolean).join(' · ') || 'nothing open';
+    const why = x => (!x.active ? '<span class="ho-tag is-red">Inactive</span>' : !x.still_manager ? '<span class="ho-tag is-amber">No manager role on this team</span>' : '<span class="ho-tag">Active</span>');
+    const row = (x, i) => `<div class="ho-row">
+  <div class="ho-who"><b>${esc(x.name)}</b><span class="ho-sub">${esc(x.email || '')}</span></div>
+  <div class="ho-team"><i class="bi bi-people"></i> ${esc(x.division_name)}</div>
+  <div class="ho-n">${esc(counts(x))}</div>
+  <div class="ho-st">${why(x)}</div>
+  <div class="ho-act"><button class="dm-btn ${x.needs_handover ? 'dm-btn-primary' : ''} dm-btn-sm" data-i="${i}"><i class="bi bi-arrow-left-right"></i> Hand over</button></div>
+</div>`;
+
+    function paint() {
+        const need = data.items.map((x, i) => [x, i]).filter(([x]) => x.needs_handover);
+        needEl.innerHTML = need.length ? `<div class="ho-list">${need.map(([x, i]) => row(x, i)).join('')}</div>`
+            : '<div class="ho-ok"><i class="bi bi-check-circle"></i> Nothing waiting: every open project and task has an active manager.</div>';
+        const q = qEl.value.trim().toLowerCase();
+        const all = data.items.map((x, i) => [x, i]).filter(([x]) => !x.needs_handover && (!q || `${x.name} ${x.email} ${x.division_name}`.toLowerCase().includes(q)));
+        allEl.innerHTML = all.length ? `<div class="ho-list">${all.map(([x, i]) => row(x, i)).join('')}</div>` : `<p class="ho-muted">${q ? 'No one matches.' : 'No one else holds open work.'}</p>`;
+        histEl.innerHTML = data.history.length ? `<div class="ho-list">${data.history.map(h => `<div class="ho-row ho-hrow">
+  <div class="ho-who"><b>${esc(h.from_name)} → ${esc(h.to_name)}</b><span class="ho-sub">${esc(h.reason || '')}</span></div>
+  <div class="ho-n">${h.status === 'COMPLETED' ? esc(plural(h.items_transferred || 0, 'item') + ' moved') : esc(plural(h.items_total || 0, 'item'))}</div>
+  <div class="ho-st"><span class="ho-tag ${h.status === 'COMPLETED' ? 'is-green' : h.status === 'CANCELLED' ? '' : 'is-amber'}">${esc(h.status.charAt(0) + h.status.slice(1).toLowerCase())}</span></div>
+  <div class="ho-n">${esc(D.fmt && D.fmt.date ? D.fmt.date(h.completed_at || h.cancelled_at || h.created_at) : String(h.completed_at || h.created_at).slice(0, 10))}</div>
+  <div class="ho-act">${h.status === 'DRAFT' ? `<button class="dm-btn dm-btn-ghost dm-btn-sm" data-cancel="${h.id}"><i class="bi bi-x-lg"></i> Cancel draft</button>` : ''}</div>
+</div>`).join('')}</div>` : '<p class="ho-muted">No handovers yet.</p>';
+    }
+    async function load() {
+        try { data = await D.api(API + '/overview'); paint(); }
+        catch (e) { needEl.innerHTML = `<div class="dm-callout tone-danger"><i class="bi bi-exclamation-triangle"></i><div>${esc(e.message)}</div></div>`; }
+    }
+
+    async function openHandover(x) {
+        const team = data.teams.find(t => t.id === x.division_id) || { managers: [], others: [] };
+        const managers = team.managers.filter(m => m.id !== x.user_id); const others = team.others.filter(m => m.id !== x.user_id);
+        const roleName = r => (r === 'CREATIVE_LEAD' ? 'Creative Lead' : r === 'MANAGER' ? 'Manager' : r.charAt(0) + r.slice(1).toLowerCase().replace(/_/g, ' '));
+        const box = document.createElement('div');
+        box.className = 'ho-form';
+        box.innerHTML = `
+<div class="ho-from"><div><span class="ho-sub">From</span><b>${esc(x.name)}</b> ${why(x)}</div><div><span class="ho-sub">Team</span><b>${esc(x.division_name)}</b></div></div>
+<div class="dm-field"><label for="ho-to">Give the work to <span class="req">*</span></label>
+  <select class="dm-select" id="ho-to"><option value="">Choose…</option>
+    ${managers.length ? `<optgroup label="Managers / leads of ${esc(x.division_name)}">${managers.map(m => `<option value="${m.id}" data-k="mgr">${esc(m.name)} · ${esc(roleName(m.role))}</option>`).join('')}</optgroup>` : ''}
+    ${others.length ? `<optgroup label="Others in ${esc(x.division_name)} (get a role first)">${others.map(m => `<option value="${m.id}" data-k="other">${esc(m.name)} · ${esc(roleName(m.role))}</option>`).join('')}</optgroup>` : ''}
+  </select>
+  ${!managers.length && !others.length ? '<span class="ho-sub">No one else on this team yet: the new person first needs a D-Map login with this team.</span>' : ''}</div>
+<div class="dm-field" data-role hidden><label for="ho-role">Role on ${esc(x.division_name)} <span class="req">*</span></label>
+  <select class="dm-select" id="ho-role"><option value="MANAGER">Manager</option><option value="CREATIVE_LEAD">Creative Lead</option></select>
+  <span class="ho-sub">This person has no manager / lead role on the team yet: it is given first.</span></div>
+<div class="dm-field"><label for="ho-why">Reason <span class="req">*</span></label>
+  <input class="dm-input" id="ho-why" maxlength="500" placeholder="e.g. Left the company on 15 Dec" value="${x.active ? '' : 'Left the company'}"></div>
+<label class="ho-check"><input type="checkbox" id="ho-revoke" checked> Remove ${esc(x.name)}'s access to ${esc(x.division_name)}</label>
+<div class="ho-prev"><div class="ho-prev-head"><b>What moves</b><span class="ho-sub" data-pc>Loading…</span></div><div class="ho-prev-list" data-pl></div></div>`;
+        const toSel = box.querySelector('#ho-to'); const roleBox = box.querySelector('[data-role]');
+        toSel.addEventListener('change', () => { const o = toSel.selectedOptions[0]; roleBox.hidden = !(o && o.dataset.k === 'other'); });
+        const dlg = D.modal({ title: 'Hand over open work', subtitle: `${x.name} · ${x.division_name}`, icon: 'arrow-left-right', body: box,
+            actions: [{ label: 'Cancel' }, { id: 'go', label: 'Hand over', variant: 'primary', onClick: async (d, btn) => {
+                const to = Number(toSel.value); const reason = box.querySelector('#ho-why').value.trim();
+                if (!to) { D.toast('Choose who gets the work', 'warning'); toSel.focus(); return; }
+                if (!reason) { D.toast('Write a reason', 'warning'); box.querySelector('#ho-why').focus(); return; }
+                const other = toSel.selectedOptions[0].dataset.k === 'other';
+                btn.disabled = true;
+                try {
+                    const r = await D.api(API + '/run', { method: 'POST', body: { fromUserId: x.user_id, toUserId: to, divisionId: x.division_id, reason,
+                        revokeSourceAccess: box.querySelector('#ho-revoke').checked, grantRole: other ? box.querySelector('#ho-role').value : undefined } });
+                    D.toast(`Done: ${plural(r.itemsTransferred, 'item')} moved to ${toSel.selectedOptions[0].textContent.split(' · ')[0]}${r.roleGranted ? ' (role given)' : ''}`, 'success', 6000);
+                    d.close(); load();
+                } catch (e) { D.toast(e.message, 'danger', 7000); btn.disabled = false; }
+            } }] });
+        try {
+            const p = await D.api(API + `/preview?fromUserId=${x.user_id}&divisionId=${x.division_id}`);
+            const c = p.counts;
+            box.querySelector('[data-pc]').textContent = [c.projects ? plural(c.projects, 'project') : null, c.tasks ? plural(c.tasks, 'task') : null, c.changes ? plural(c.changes, 'change') : null].filter(Boolean).join(' · ') || 'Nothing open any more';
+            const kind = i => (i.item_type === 'work_request_manager' ? ['folder2-open', `${i.request_no} · ${i.request_title}`, 'Project manager']
+                : i.item_type === 'task_responsibility' ? ['check2-square', `${i.task_no} · ${i.task_title}`, `Task of ${i.request_no}`]
+                : ['arrow-repeat', `${i.change_no || 'Change'} on ${i.task_no}`, `Change of ${i.request_no}`]);
+            box.querySelector('[data-pl]').innerHTML = p.items.map(i => { const [ic, t, s] = kind(i);
+                return `<div class="ho-it"><i class="bi bi-${ic}"></i><div><b>${esc(t)}</b><span class="ho-sub">${esc(s)}</span></div></div>`; }).join('');
+            dlg.buttons.go.innerHTML = `<i class="bi bi-arrow-left-right"></i> Hand over ${esc(plural(p.items.length, 'item'))}`;
+            if (!p.items.length) dlg.buttons.go.disabled = true;
+        } catch (e) { box.querySelector('[data-pc]').textContent = e.message; }
+    }
+
+    wrap.addEventListener('click', async ev => {
+        const b = ev.target.closest('button[data-i]');
+        if (b) { openHandover(data.items[Number(b.dataset.i)]); return; }
+        const c = ev.target.closest('button[data-cancel]');
+        if (c && await D.confirm({ title: 'Cancel this draft?', message: 'Nothing has moved yet. The draft is closed.', tone: 'danger', confirmLabel: 'Cancel draft' })) {
+            try { await D.api(API + '/' + c.dataset.cancel + '/cancel', { method: 'POST', body: { reason: 'Cancelled on the Handover page' } }); D.toast('Draft cancelled'); load(); }
+            catch (e) { D.toast(e.message, 'danger'); }
+        }
+    });
+    qEl.addEventListener('input', paint);
+    load();
+});
+</script>
+
+</body>
+</html>

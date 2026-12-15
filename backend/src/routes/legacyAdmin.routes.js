@@ -20,7 +20,7 @@ const legacy = require('../services/legacyAdmin');
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
 ['overview', 'powerbi', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays', 'first-time-right'].forEach((p) => { PAGES[p] = `${p}.html`; });
+  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays', 'first-time-right', 'handover'].forEach((p) => { PAGES[p] = `${p}.html`; });
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;

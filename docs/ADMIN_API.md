@@ -82,6 +82,11 @@ Permissions are checked live on every request, so a grant or revoke takes effect
    - Both managers get a notification (plus an outbox row for mail). Event: `ACCESS.HANDOVER_COMPLETED`.
 5. `POST /admin/handovers/:id/cancel` `{ reason* }` works on a DRAFT only. Event: `ACCESS.HANDOVER_CANCELLED`.
 6. `GET /admin/handovers?status=&userId=` lists handovers.
+7. Item 99 (Dashboard > Setup > Handover page):
+   - `GET /admin/handovers/overview`: `items` (per person + team: projects / tasks / changes still open, `active`, `still_manager`, `needs_handover`), `teams` (per team: `managers` who can take over now, `others` of the team who would get a role first), `history` (last 50).
+   - `GET /admin/handovers/preview?fromUserId=&divisionId=`: what would move (nothing is written), with request / task / change numbers.
+   - `POST /admin/handovers/run` `{ fromUserId*, toUserId*, divisionId*, reason*, revokeSourceAccess (default true), grantRole? (MANAGER | CREATIVE_LEAD) }`: gives the role first when the new person has none on that team (`ACCESS.GRANTED`), then draft + complete in one go (a failed complete cancels the draft). The PMT of every moved project gets `WORK_REQUEST.MANAGER_CHANGED`; the new person's mail lists the moved items.
+   - Division scope: tasks and changes follow the task's team (`tasks.handling_division_id`).
 
 History is never rewritten. Who did a past action stays the old manager. Visibility follows the scope, so the successor sees all past records of the division from the moment of the grant.
 

@@ -26,7 +26,8 @@ const PMT_EMAIL_EVENTS = [
   'REVIEW.MANAGER_APPROVED',                       // work (task or change) is ready for the PMT's review
   'CHANGE_REQUEST.REJECTED',                       // the manager did not take the asked change
   'ATTACHMENT.SHARED_WITH_PMT',                    // the manager shared files with the PMT
-  'WORK_REQUEST.COMPLETED', 'WORK_REQUEST.CANCELLED', 'WORK_REQUEST.FILES_EXPIRING'];
+  'WORK_REQUEST.COMPLETED', 'WORK_REQUEST.CANCELLED', 'WORK_REQUEST.FILES_EXPIRING',
+  'WORK_REQUEST.MANAGER_CHANGED']; // item 99: the admin handed the project to a new manager
 const BELL_ONLY_EVENTS = ['TASK.ACCEPTED']; // artist accepted the task: the manager sees it in the bell, no email (item 94)
 const settings = require('../services/settings.service');
 const listSetting = async (tenantId, key, fallback) => {

@@ -1,6 +1,13 @@
 # PLAN-99: Manager handover screen for the admin
 
-Status: ⬜ TO DO (asked 2026-12-14). Build when the user says so.
+Status: ✅ DONE v0.71.0 (2026-12-15). No DB change, no patch.
+
+## Built
+- Page `frontend/admin/handover.html` (Dashboard > Setup > Handover, Super Admin only); served via legacyAdmin PAGES.
+- Backend `services/admin/handover.service.js`: `overview`, `preview`, `run` (+ `movedList` mail text, `tellRequesters` PMT mails); division scope: tasks / changes by the task's team.
+- Not built: a prompt when the admin makes someone inactive (there is no Users screen in the Dashboard yet; people are made inactive elsewhere). The "Needs a handover" list shows them instead.
+- The new person must already have a D-Map login with that team (any role); a brand-new person is added first.
+- Tests: 9 API tests.
 
 ## What the user asked
 "mera manager change hua aur usko inactive kiya, dusra manager aayega usko project dikhenge? ... han vaisa karte hai, admin karega,

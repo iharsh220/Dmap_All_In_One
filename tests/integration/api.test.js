@@ -3692,6 +3692,58 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [nr] = await q("SELECT COUNT(*) n FROM api_request_logs WHERE http_route IS NOT NULL AND http_route NOT LIKE '/api/%'");
     ok('every logged route template starts with /api/', nr.n === 0, nr);
 
+    console.log('\n-- item 99: admin handover screen (overview, preview, run)');
+    {
+      const OLD = await mk('holead', 'CREATIVE_LEAD', 'division', handling);
+      const NEW = await mk('honew', 'ARTIST', 'division', handling);
+      const ot = (await login('holead')).body.token;
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Handover screen test' } });
+      const hw = x.body;
+      await call('POST', `/work-requests/${hw.id}/transitions/accept`, { token: ot, body: { rowVersion: 1 } });
+      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: ot, body: { title: 'Handover screen task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art } });
+      const ht = x.body;
+      await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [OLD]); // the lead left
+      x = await call('GET', '/admin/handovers/overview', { token: T.admin });
+      const row = (x.body.items || []).find((i) => i.user_id === OLD && i.division_id === handling) || {};
+      const team = (x.body.teams || []).find((d) => d.id === handling) || {};
+      ok('item 99: overview: the inactive lead still holds work -> needs a handover (project + task counted)', x.status === 200 && row.needs_handover === true
+        && row.active === false && row.projects >= 1 && row.tasks >= 1, row);
+      ok('item 99: overview: per team who can take over now (managers) and others of the team (need the role first)',
+        (team.managers || []).length >= 1 && !(team.managers || []).some((m) => m.id === NEW) && (team.others || []).some((m) => m.id === NEW), { m: team.managers, o: team.others });
+      x = await call('GET', `/admin/handovers/preview?fromUserId=${OLD}&divisionId=${handling}`, { token: T.admin });
+      ok('item 99: preview lists the project + task (nothing written)', x.status === 200 && x.body.counts.projects === 1 && x.body.counts.tasks === 1
+        && x.body.items.some((i) => i.request_no === hw.requestNo || i.request_title === 'Handover screen test')
+        && (await q("SELECT COUNT(*) n FROM handovers WHERE from_user_id = ?", [OLD]))[0].n === 0, x.body);
+      x = await call('POST', '/admin/handovers/run', { token: T.admin, body: { fromUserId: OLD, toUserId: NEW, divisionId: handling, reason: 'Lead left' } });
+      ok('item 99: run to someone without a manager role (and no role asked) -> 422, no draft left', x.status === 422 && x.body.error.code === 'SUCCESSOR_NO_ACCESS'
+        && (await q("SELECT COUNT(*) n FROM handovers WHERE from_user_id = ? AND status = 'DRAFT'", [OLD]))[0].n === 0, x.body);
+      x = await call('POST', '/admin/handovers/run', { token: T.admin, body: { fromUserId: OLD, toUserId: NEW, divisionId: handling } });
+      ok('item 99: run without a reason -> 400', x.status === 400, x.body);
+      x = await call('GET', '/admin/handovers/overview', { token: T.pm });
+      const y = await call('POST', '/admin/handovers/run', { token: T.art, body: { fromUserId: OLD, toUserId: NEW, divisionId: handling, reason: 'x' } });
+      ok('item 99: a manager / an artist cannot use the handover screen (403)', x.status === 403 && y.status === 403, [x.status, y.status]);
+      x = await call('POST', '/admin/handovers/run', { token: T.admin, body: { fromUserId: OLD, toUserId: NEW, divisionId: handling, reason: 'Lead left the company', grantRole: 'MANAGER' } });
+      const [tk] = await q('SELECT responsible_manager_id FROM tasks WHERE id = ?', [ht.id]);
+      const [wm] = await q('SELECT COUNT(*) n FROM work_request_managers WHERE work_request_id = ? AND manager_user_id = ? AND released_at IS NULL', [hw.id, NEW]);
+      const [gr] = await q(`SELECT COUNT(*) n FROM user_role_scopes g JOIN roles r ON r.id = g.role_id WHERE g.user_id = ? AND r.code = 'MANAGER'
+                              AND g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL`, [NEW, handling]);
+      const [og] = await q('SELECT COUNT(*) n FROM user_role_scopes WHERE user_id = ? AND scope_type = \'division\' AND scope_id = ? AND revoked_at IS NULL', [OLD, handling]);
+      ok('item 99: run with "give the Manager role": role given, project + task moved, the old lead\'s access to the team removed',
+        x.status === 200 && x.body.status === 'COMPLETED' && x.body.roleGranted === true && x.body.itemsTransferred === 2
+        && tk.responsible_manager_id === NEW && wm.n === 1 && gr.n === 1 && og.n === 0, { b: x.body, tk, wm, gr, og });
+      const [sn] = await q("SELECT body FROM notifications WHERE event_code = 'ACCESS.HANDOVER_COMPLETED' AND recipient_user_id = ? ORDER BY id DESC LIMIT 1", [NEW]);
+      const [pn] = await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'WORK_REQUEST.MANAGER_CHANGED' AND recipient_user_id = ? AND work_request_id = ?", [U.pmt, hw.id]);
+      ok('item 99: the new manager gets the list (project + task) and the PMT is told who the manager is now', sn && /Project .*Handover screen test/.test(sn.body || '')
+        && /Task .*Handover screen task/.test(sn.body || '') && pn.n === 1, { sn, pn });
+      const nt = (await login('honew')).body.token;
+      x = await call('GET', `/tasks/${ht.id}`, { token: nt });
+      const ov = (await call('GET', '/admin/handovers/overview', { token: T.admin })).body;
+      ok('item 99: the new manager opens the task; the lead has no open work left; the handover is in the history', x.status === 200
+        && !ov.items.some((i) => i.user_id === OLD) && ov.history.some((h) => h.from_user_id === OLD && h.status === 'COMPLETED'), { s: x.status });
+      await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [hw.id]);
+      await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [hw.id]);
+    }
+
     console.log('\n-- logout');
     r = await call('POST', '/auth/logout', { token: T.pmt });
     r = await call('GET', '/auth/me', { token: T.pmt });
