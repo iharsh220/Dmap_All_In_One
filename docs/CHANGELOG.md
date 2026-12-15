@@ -7,6 +7,7 @@
 - Safety net in 08_others: any other leave value the new lists do not know (also empty values) no longer stops the run: the row
   comes with the default and the old value is listed in migration_issues (`invalid_value`, `defaulted`).
 - Patch `2026-12-15_migration_list_013_017.sql`: old patches made 5 tables without their schema_migrations line (dry run "misses 5 migrations"). RUN by the user.
+- Fix: a failed part left its `migration_runs` row RUNNING, so the next run said "another migration part is RUNNING". Now only the DB lock means "running"; --apply marks left-over RUNNING rows ABORTED.
 - **Patch `2026-12-15_leave_values_from_old_dmap.sql`** (check: policy 1, same_day 1, migration 1). Run BEFORE the next --apply.
 
 ## 0.74.1 (2026-12-15): Old files not brought over -> "Upload again"

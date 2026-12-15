@@ -82,3 +82,4 @@ changes 1922, history 23824, feedback 595, leaves 764, work_reports 365 (legacy 
 - Fix v0.74.2: migration 024 + patch adds both values; 08 keeps them; unknown / empty leave values are defaulted + listed in
   migration_issues instead of stopping the run. Tested on the 2 Dec dump with Policy / Same-day / empty / unknown values injected.
 - The user tests the trial data now; the final run happens later on production (mail allow-list during the trial).
+- Next apply said "another migration part is RUNNING" (row left RUNNING by the failed part). Fixed in the script: only the DB lock blocks; --apply marks left-over RUNNING rows ABORTED (tested: SUCCEEDED, all checks OK).

@@ -128,7 +128,8 @@ async function preflight(conn) {
       (SELECT COUNT(*) FROM \`${NEW_DB}\`.tasks) AS tasks, (SELECT COUNT(*) FROM \`${NEW_DB}\`.attachments) AS file_rows, (SELECT COUNT(*) FROM \`${NEW_DB}\`.comments) AS comments,
       (SELECT COUNT(*) FROM \`${NEW_DB}\`.leaves) AS leaves, (SELECT COUNT(*) FROM \`${NEW_DB}\`.users) AS users_kept,
       (SELECT COUNT(*) FROM \`${NEW_DB}\`.divisions) AS divisions_kept,
-      (SELECT COUNT(*) FROM \`${NEW_DB}\`.migration_runs WHERE status = 'RUNNING' AND started_at > UTC_TIMESTAMP() - INTERVAL 2 HOUR) AS running_now`);
+      (SELECT COUNT(*) FROM \`${NEW_DB}\`.migration_runs WHERE status = 'RUNNING') AS running_rows,
+      (IS_USED_LOCK('dmap_migrate_legacy') IS NOT NULL) AS running_now`);
   p.new_db_now = Object.fromEntries(Object.entries(n).map(([k, v]) => [k, Number(v)]));
   // 5. legacy files folder
   if (FILES) {
@@ -142,7 +143,9 @@ async function preflight(conn) {
   const problems = [];
   if (p.migrations_missing.length) problems.push(`the new DB misses ${p.migrations_missing.length} migration(s): ${p.migrations_missing.join(', ')}. Run the DB patches first.`);
   if (!p.legacy_readable) problems.push(`cannot read the legacy DB ${OLD_DB} (${p.legacy_error}). Give DB_USER SELECT on it.`);
-  if (p.new_db_now.running_now) problems.push('another migration part is RUNNING (started less than 2 hours ago). Wait for it or check migration_runs.');
+  // a run really in progress holds the DB lock; RUNNING rows without the lock are left over from a run that stopped
+  // (2026-12-15: a failed part kept its row RUNNING and blocked the next run): --apply marks them ABORTED
+  if (p.new_db_now.running_now) problems.push('another migrate:legacy is running right now (it holds the DB lock). Wait for it to finish.');
   if (FILES && !p.files_folder_ok) problems.push(`files folder not found: ${path.resolve(FILES)}`);
   if (p.files_target_inside_folder) problems.push('the target folder is inside the legacy folder: pick the OLD "uploads" folder, not the new one.');
   p.problems = problems;
@@ -256,6 +259,9 @@ async function main() {
     if (!Number(l.got)) throw new Error('another migrate:legacy is running right now');
     lock = true;
     const runId = crypto.randomUUID();
+    const [ab] = await conn.query(`UPDATE \`${NEW_DB}\`.migration_runs SET status = 'ABORTED', finished_at = UTC_TIMESTAMP(3) WHERE status = 'RUNNING'`);
+    await conn.query(`UPDATE \`${NEW_DB}\`.migration_steps SET status = 'FAILED', finished_at = UTC_TIMESTAMP(3) WHERE status = 'RUNNING'`);
+    if (ab.affectedRows) log(`[start] ${ab.affectedRows} part(s) left RUNNING by an earlier run that stopped: marked ABORTED`);
 
     // 0. clear the work data (same as the reset patch), plus the issue list of earlier runs
     let s = Date.now();
