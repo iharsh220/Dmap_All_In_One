@@ -20,17 +20,19 @@ const myFeedback = { path: '/feedback', area: 'feedback', icon: 'star', label: '
 const adminDash = { path: '/admin', area: 'admin', icon: 'grid', label: 'Dashboard', sideOnly: true, section: 'Insights' };
 // item 54: field force (HO staff with field_activity.manage), added to any role that has the right
 const fieldForce = { path: '/field', area: 'field', icon: 'flag', label: 'Field force', sideOnly: true, section: 'Insights', perm: 'field_activity.manage' };
+// item 98: the team's task templates (managers / Creative Leads: who may add tasks)
+const templates = { path: '/task-templates', area: 'templates', icon: 'copy', label: 'Task templates', sideOnly: true, perm: 'task.create' };
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
   pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, team, profile, myFeedback, { ...adminDash, soon: true }],
   artist: [home, tasks, requests(), team, profile, adminDash],
-  manager: [home, requests(), tasks, team, reports, profile, adminDash],
-  admin: [home, requests(), tasks, team, reports, profile, adminDash],
+  manager: [home, requests(), tasks, templates, team, reports, profile, adminDash],
+  admin: [home, requests(), tasks, templates, team, reports, profile, adminDash],
   viewer: [home, requests(), tasks, team, profile],
 };
 
-const navItems = () => [...(NAV[kind()] || NAV.viewer), ...(can(fieldForce.perm) ? [fieldForce] : [])];
+const navItems = () => [...(NAV[kind()] || NAV.viewer), fieldForce].filter((it) => !it.perm || can(it.perm));
 
 let frame = null;
 let off = () => {};
@@ -154,6 +156,7 @@ function openMenu(wrap) {
     h('div.who', h('b', me.name), h('span.small.muted', me.email), h('div.small.light', roles)),
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
+    items.includes(templates) ? h('a', { href: href('/task-templates'), role: 'menuitem' }, icon('copy'), 'Task templates') : null,
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,
     items.includes(myFeedback) ? h('a', { href: href('/feedback'), role: 'menuitem' }, icon('star'), 'My feedback') : null,
     items.some((it) => it.area === 'admin') ? h('a.menu-switch', { href: href('/admin'), role: 'menuitem' }, icon('grid'), 'Dashboard', kind() === 'pmt' ? h('span.soon-tag', 'Soon') : null) : null,

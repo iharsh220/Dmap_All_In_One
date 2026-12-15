@@ -1944,6 +1944,52 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 78: manager removes it -> not offered any more, the tasks made from it stay, logged', x.status === 200 && !gone
         && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 2
         && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.REMOVED'"))[0].n === 1, x.body);
+      // item 98: the Task templates page (templates kept without a project)
+      {
+        x = await call('GET', '/task-templates', { token: T.pm });
+        ok('item 98: the manager lists the templates of their team (+ the teams for the form)', x.status === 200 && x.body.teams.some((d) => d.id === handling)
+          && x.body.items.every((t) => x.body.teams.some((d) => d.id === t.division_id)), x.body);
+        const kit = [{ title: 'Banner', taskTypeId: tt.id, complexity: 'medium', quantity: 2, deadlineDays: 3 }, { title: 'Mailer', taskTypeId: tt.id }];
+        x = await call('POST', '/task-templates', { token: T.pm, body: { divisionId: handling, name: 'Page kit', description: 'Made on the page', items: kit } });
+        const pk = x.body;
+        ok('item 98: a template made without a project -> 201, logged TASK_TEMPLATE.SAVED (no project)', x.status === 201 && pk.tasks === 2
+          && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.SAVED' AND entity_id = ? AND work_request_id IS NULL", [pk.id]))[0].n === 1, x.body);
+        x = await call('POST', '/task-templates', { token: T.pm, body: { divisionId: handling, name: 'Bad kit', items: [{ title: 'X', taskTypeId: 999999 }] } });
+        ok('item 98: a task type that is not the team\'s -> 400', x.status === 400, x.body);
+        const a = await call('GET', '/task-templates?q=page', { token: T.pm });
+        const b = await call('GET', '/task-templates?q=zzz-none', { token: T.pm });
+        ok('item 98: search by name', a.body.items.some((t) => t.public_id === pk.publicId) && !b.body.items.length, { a: a.body.items.length, b: b.body.items.length });
+        x = await call('GET', `/task-templates/${pk.publicId}`, { token: T.pm });
+        ok('item 98: one template with its tasks in order', x.status === 200 && x.body.tasks.map((t) => t.title).join() === 'Banner,Mailer' && x.body.division_id === handling, x.body);
+        x = await call('PUT', `/task-templates/${pk.publicId}`, { token: T.pm, body: { name: 'Page kit v2', description: '', items: [kit[1], kit[0], { title: 'Poster', taskTypeId: tt.id, complexity: 'high' }] } });
+        const ed = (await call('GET', `/task-templates/${pk.publicId}`, { token: T.pm })).body;
+        ok('item 98: edit: new name, tasks re-ordered + one added, logged as updated', x.status === 200 && ed.name === 'Page kit v2' && ed.description === null
+          && ed.tasks.map((t) => t.title).join() === 'Mailer,Banner,Poster'
+          && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.SAVED' AND entity_id = ? AND JSON_EXTRACT(after_data, '$.updated') = true", [pk.id]))[0].n === 1, { x: x.body, ed });
+        const k2 = (await call('POST', '/task-templates', { token: T.pm, body: { divisionId: handling, name: 'Kit two', items: [kit[0]] } })).body;
+        x = await call('PUT', `/task-templates/${pk.publicId}`, { token: T.pm, body: { name: 'Kit two', items: kit } });
+        ok('item 98: edit to a name the team already has -> 409', x.status === 409 && x.body.error.code === 'TEMPLATE_NAME_TAKEN', x.body);
+        x = await call('GET', `/work-requests/${pa.id}/task-templates`, { token: T.pm });
+        ok('item 98: a template made on the page is offered on the project (From a template)', x.body.items.some((t) => t.public_id === pk.publicId), x.body.items.map((t) => t.name));
+        x = await call('GET', `/task-templates/task-types?divisionId=${handling}`, { token: T.pm });
+        ok('item 98: the team\'s task types for the form', x.status === 200 && x.body.items.some((t) => t.id === tt.id), x.body);
+        // another team's manager: not their template
+        const oth = (await call('GET', '/task-templates', { token: T.other })).body;
+        const od = (oth.teams || []).map((d) => d.id).find((d) => d !== handling);
+        const r1 = await call('GET', `/task-templates/${pk.publicId}`, { token: T.other });
+        const r2 = await call('PUT', `/task-templates/${pk.publicId}`, { token: T.other, body: { name: 'Hijack', items: kit } });
+        const r3 = await call('DELETE', `/task-templates/${pk.publicId}`, { token: T.other });
+        ok('item 98: another team\'s manager does not see, edit or delete it (403)', !(oth.items || []).some((t) => t.public_id === pk.publicId)
+          && r1.status === 403 && r2.status === 403 && r3.status === 403, { s: [r1.status, r2.status, r3.status] });
+        const r4 = od ? await call('POST', '/task-templates', { token: T.pm, body: { divisionId: od, name: 'Not my team', items: kit } }) : { status: 403 };
+        const r5 = od ? await call('GET', `/task-templates/task-types?divisionId=${od}`, { token: T.pm }) : { status: 403 };
+        ok('item 98: a manager cannot make a template for another team (403)', r4.status === 403 && r5.status === 403, { od, s: [r4.status, r5.status] });
+        const p1 = await call('GET', '/task-templates', { token: T.pmt });
+        const p2 = await call('GET', '/task-templates', { token: T.art });
+        const p3 = await call('POST', '/task-templates', { token: T.art, body: { divisionId: handling, name: 'Artist kit', items: kit } });
+        ok('item 98: the PMT and the artist have no Task templates page (403)', p1.status === 403 && p2.status === 403 && p3.status === 403, [p1.status, p2.status, p3.status]);
+        await root.query('UPDATE task_templates SET deleted_at = UTC_TIMESTAMP(3) WHERE public_id IN (?, ?)', [pk.publicId, k2.publicId || '']);
+      }
       // tidy up: the two test projects are cancelled so later counts stay as they were
       for (const w of [pa, pb]) await root.query("UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?", [w.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id IN (?, ?)', [pa.id, pb.id]);

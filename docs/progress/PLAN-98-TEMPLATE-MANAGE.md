@@ -1,6 +1,13 @@
 # PLAN-98: Task templates: own list page (make, edit, delete) + better "From a template" picker
 
-Status: ⬜ TO DO (asked + decided 2026-12-14). Build when the user says so.
+Status: ✅ DONE v0.70.0 (2026-12-15). No DB change, no patch.
+
+## Built
+- Page `/task-templates` (`frontend/pages/taskTemplates.js`), shared cards / editor / picker in `frontend/components/templates.js`.
+- Nav item "Task templates" (manager + admin menus, shown only with task.create; phone: avatar menu).
+- Picker: step 1 cards + search + Manage templates link; step 2 rows + "Give every task to"; one template = step 2 directly.
+- Backend in `taskTemplate.service.js`: `listAll`, `getOne`, `typesOf`, `create`, `update`; `save` + `create` + `update` share `write()`.
+- Tests: 12 API tests (manager, other team, PMT, artist, search, edit, 409, task types).
 
 ## What the user asked (2026-12-14)
 "template list alag se dedo, jidhr delete kar sake templates edit bhi kar sake. means manager template bana ke rakh denge

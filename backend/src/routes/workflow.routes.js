@@ -35,6 +35,12 @@ router.get('/work-requests/:id/task-templates', h((req) => tpls().list(req.user,
 router.post('/work-requests/:id/task-templates', h(async (req, res) => { res.status(201); return tpls().save(req.user, req.params.id, req.body || {}); }));
 router.post('/work-requests/:id/tasks/from-template', h(async (req, res) => { res.status(201); return tpls().use(req.user, req.params.id, req.body || {}); }));
 router.delete('/task-templates/:templateId', h((req) => tpls().remove(req.user, req.params.templateId)));
+// item 98: the Task templates page (templates kept without a project)
+router.get('/task-templates', h((req) => tpls().listAll(req.user, req.query)));
+router.get('/task-templates/task-types', h((req) => tpls().typesOf(req.user, req.query.divisionId)));
+router.get('/task-templates/:templateId', h((req) => tpls().getOne(req.user, req.params.templateId)));
+router.post('/task-templates', h(async (req, res) => { res.status(201); return tpls().create(req.user, req.body || {}); }));
+router.put('/task-templates/:templateId', h((req) => tpls().update(req.user, req.params.templateId, req.body || {})));
 
 // --- tasks ---------------------------------------------------------------
 router.get('/tasks', h((req) => tasks.list(req.user, req.query)));

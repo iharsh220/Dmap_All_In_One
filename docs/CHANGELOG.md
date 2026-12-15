@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.70.0 (2026-12-15): Task templates page + easier "From a template" (item 98)
+- New page **Task templates** (side menu; phone: avatar menu) for managers / Creative Leads (who may add tasks). PMT and artists do not see it.
+- Cards: name, team, tasks inside (type, complexity, qty, deadline in working days), used N times, made by, last change. Search by name or task title, filter by team (when more than one).
+- **New template** without a project (team, name, description, tasks: add / remove / move up-down, max 30), **Edit** (team stays), **Delete** (confirm; tasks already made stay). Logged TASK_TEMPLATE.SAVED (with `updated`) / REMOVED.
+- Project > Add task > **From a template**: step 1 = the team's templates as cards with a search box (+ "Manage templates" link, delete there too); step 2 = the tasks to change / untick + **Who will do it** per task and a "Give every task to" shortcut; "All templates" goes back. Only one template: opens step 2 straight away.
+- API: `GET /task-templates?q=&divisionId=`, `GET /task-templates/:id`, `GET /task-templates/task-types?divisionId=`, `POST /task-templates`, `PUT /task-templates/:id`. No DB change, no patch.
+- API 1033/1033 (12 new). Chrome 1366 + 390.
+
 ## 0.69.0 (2026-12-15): Manager / lead reopens a completed project, or adds a task to it (item 97)
 - Completed project: the team's manager / Creative Lead gets **Reopen project** (reason required) and **Add task** (also From a template).
 - Adding a task to a completed project reopens it first (In progress again); the dialog says so.

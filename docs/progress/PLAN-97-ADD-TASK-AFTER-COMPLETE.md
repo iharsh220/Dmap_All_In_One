@@ -20,6 +20,9 @@ Status: ✅ DONE v0.69.0 (2026-12-15). Patch `2026-12-15_manager_reopen.sql` TO 
 5. Tracker (item 85): "Delivered" goes back to "now" while reopened.
 6. Tests (manager + lead yes, PMT / artist / other team no), Chrome 1366 + 390, docs, patch tested twice on MySQL 8.4.
 
+## Decided by the user (2026-12-15, after a check on WR-2026-000004)
+- Only the project's OWN team (manager / lead) reopens or adds tasks. A team that only got a task through "Others" cannot (option A). They can still save a template from their own task.
+
 ## Decided by the user (2026-12-14)
 - Manager / lead reopens -> **the PMT gets a mail** (one mail, with who + why). "yes manager ke reopen ka mail jana chahiye"
 - Completed again after a reopen -> **no client feedback asked again** (the first feedback stays). "dobara complete par feedback nai mangna chahiye"

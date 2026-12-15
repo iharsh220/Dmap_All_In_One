@@ -110,6 +110,11 @@ The answer to every transition is `{ from, to, transition, rowVersion, ... }`. S
 | POST | /work-requests/:id/task-templates | `{ name, description?, items: [{ title, taskTypeId, complexity?, quantity?, deadlineDays?, description? }], templateId? }` (templateId = replace). 409 TEMPLATE_NAME_TAKEN. |
 | POST | /work-requests/:id/tasks/from-template | `{ templateId, tasks: [{ title, taskTypeId, complexity, quantity?, deadline?, assigneeUserId?, description? }] }`: all checked first, then each made like "Add task". |
 | DELETE | /task-templates/:id | Hides the template (tasks made from it stay). |
+| GET | /task-templates | Item 98: templates of my teams (task.create grants; tenant scope = every creative team). `?q=` name, `?divisionId=`. Returns `{ items: [{ ..., division_name, used_count, created_by_name, updated_by_name, tasks: [] }], teams: [{ id, name }] }`. 403 without task.create. |
+| GET | /task-templates/task-types?divisionId= | The task types a template of that team may use. 403 if not my team. |
+| GET | /task-templates/:id | One template with its tasks (id or public_id). |
+| POST | /task-templates | `{ divisionId, name, description?, items: [...] }` a template without a project (divisionId may be left out when I have one team). 409 TEMPLATE_NAME_TAKEN. |
+| PUT | /task-templates/:id | `{ name, description?, items }` replaces name / description / tasks; the team stays. Logged TASK_TEMPLATE.SAVED (`updated: true`). |
 
 ## Manager reopen (item 97, v0.69.0)
 `POST /work-requests/:id/transitions/manager_reopen` `{ rowVersion, reason }`: COMPLETED -> IN_PROGRESS (task.create on the project's team, reason required, PMT mailed). `POST /work-requests/:id/tasks` and `/tasks/from-template` on a COMPLETED project reopen it first (optional `reopenReason`).

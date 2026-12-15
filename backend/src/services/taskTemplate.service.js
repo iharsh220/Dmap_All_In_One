@@ -60,9 +60,7 @@ async function list(user, wrId) {
                                FROM task_templates p LEFT JOIN users u ON u.id = p.created_by
                               WHERE p.tenant_id = ? AND p.division_id = ? AND p.status = 'active' AND p.deleted_at IS NULL ORDER BY p.name`,
   [user.tenantId, wr.handling_division_id]);
-  const items = tpls.length ? await select(`SELECT i.id, i.template_id, i.sort_order, i.title, i.task_type_id, tt.name AS task_type, i.complexity, i.quantity, i.deadline_days, i.description
-                                              FROM task_template_items i LEFT JOIN task_types tt ON tt.id = i.task_type_id
-                                             WHERE i.template_id IN (${tpls.map(() => '?').join(',')}) ORDER BY i.template_id, i.sort_order, i.id`, tpls.map((x) => x.id)) : [];
+  const items = await itemsOf(tpls.map((x) => x.id));
   const hol = await require('./holiday.service').set(user.tenantId);
   const today = lead.todayIndia();
   for (const x of items) x.suggested_deadline = x.deadline_days ? lead.addWorkingDays(today, Number(x.deadline_days), hol) : null;
@@ -90,6 +88,11 @@ function cleanItems(raw, errors) {
 async function save(user, wrId, b = {}) {
   const wr = await projectRow(user, wrId);
   const div = await saveTeamOf(user, wr, b.divisionId);
+  return write(user, div, b, b.templateId, wr.id);
+}
+
+// new or changed template of team `div` (existing = id of the template to replace). Same checks for every way in.
+async function write(user, div, b, existing, wrId) {
   const errors = [];
   const name = String(b.name || '').trim().slice(0, 120);
   if (!name) errors.push('name is required');
@@ -100,26 +103,93 @@ async function save(user, wrId, b = {}) {
     const ok = new Set(allowed.map((x) => Number(x.id)));
     const bad = items.filter((x) => !ok.has(Number(x.task_type_id)));
     if (bad.length) throw E.badRequest('Invalid task template', bad.map((x) => `${x.title}: not a task type of this team`));
-    let tpl = b.templateId ? await templateOf(user, b.templateId, t) : null;
+    let tpl = existing ? await templateOf(user, existing, t) : null;
     if (tpl && Number(tpl.division_id) !== Number(div)) throw E.badRequest('This template belongs to another team');
     const same = await one(`SELECT id FROM task_templates WHERE tenant_id = ? AND division_id = ? AND name = ? AND deleted_at IS NULL${tpl ? ' AND id <> ?' : ''}`,
       [user.tenantId, div, name, ...(tpl ? [tpl.id] : [])], t);
     if (same) throw E.conflict('A template with this name already exists for this team', 'TEMPLATE_NAME_TAKEN');
+    const description = b.description ? String(b.description).trim().slice(0, 500) || null : null;
     let id;
     if (tpl) {
       id = tpl.id;
-      await exec('UPDATE task_templates SET name = ?, description = ?, updated_by = ? WHERE id = ?', [name, b.description ? String(b.description).slice(0, 500) : null, user.id, id], t);
+      await exec('UPDATE task_templates SET name = ?, description = ?, updated_by = ? WHERE id = ?', [name, description, user.id, id], t);
       await exec('DELETE FROM task_template_items WHERE template_id = ?', [id], t);
     } else {
       tpl = { public_id: crypto.randomUUID() };
       id = await insert('task_templates', { tenant_id: user.tenantId, public_id: tpl.public_id, division_id: div, name,
-        description: b.description ? String(b.description).slice(0, 500) : null, created_by: user.id, updated_by: user.id }, t);
+        description, created_by: user.id, updated_by: user.id }, t);
     }
     for (const x of items) await insert('task_template_items', { template_id: id, ...x }, t);
     await audit.logEvent('TASK_TEMPLATE.SAVED', { entityType: 'task_template', entityId: id, entityPublicId: tpl.public_id, entityLabel: name,
-      divisionId: div, workRequestId: wr.id, after: { name, tasks: items.map((x) => x.title), updated: Boolean(b.templateId) } }, t);
+      divisionId: div, workRequestId: wrId || null, after: { name, tasks: items.map((x) => x.title), updated: Boolean(existing) } }, t);
     return { id, publicId: tpl.public_id, name, tasks: items.length };
   });
+}
+
+/*
+ * Item 98 (user 2026-12-14): a "Task templates" page. Managers / Creative Leads keep their team's templates ready
+ * without a project: list + search by name, create, edit, delete. Same rule as before: only the teams where the
+ * user may add tasks (task.create). No DB change.
+ */
+async function teamsOf(user) {
+  const ids = await rbac.visibleDivisions(user, 'task.create'); // 403 when the user may not add tasks anywhere
+  if (ids && !ids.length) return [];
+  return select(`SELECT id, name FROM divisions WHERE tenant_id = ? AND status = 'active'${ids ? ` AND id IN (${ids.map(() => '?').join(',')})` : " AND division_kind = 'creative'"} ORDER BY name`,
+    [user.tenantId, ...(ids || [])]);
+}
+async function itemsOf(tplIds, t) {
+  if (!tplIds.length) return [];
+  return select(`SELECT i.id, i.template_id, i.sort_order, i.title, i.task_type_id, tt.name AS task_type, i.complexity, i.quantity, i.deadline_days, i.description
+                   FROM task_template_items i LEFT JOIN task_types tt ON tt.id = i.task_type_id
+                  WHERE i.template_id IN (${tplIds.map(() => '?').join(',')}) ORDER BY i.template_id, i.sort_order, i.id`, tplIds, t);
+}
+const TPL_COLS = `p.id, p.public_id, p.division_id, d.name AS division_name, p.name, p.description, p.used_count, p.created_by, u.name AS created_by_name,
+                  p.updated_by, ub.name AS updated_by_name, p.created_at, p.updated_at`;
+const TPL_FROM = `task_templates p JOIN divisions d ON d.id = p.division_id LEFT JOIN users u ON u.id = p.created_by LEFT JOIN users ub ON ub.id = p.updated_by`;
+
+// GET /task-templates?q=&divisionId= : the templates of the user's teams (+ the teams, for the filter and the form)
+async function listAll(user, q = {}) {
+  const teams = await teamsOf(user);
+  let ids = teams.map((x) => Number(x.id));
+  if (Number(q.divisionId)) ids = ids.filter((x) => x === Number(q.divisionId));
+  if (!ids.length) return { items: [], teams };
+  const where = [`p.tenant_id = ?`, `p.status = 'active'`, `p.deleted_at IS NULL`, `p.division_id IN (${ids.map(() => '?').join(',')})`];
+  const args = [user.tenantId, ...ids];
+  const term = String(q.q || '').trim().slice(0, 100);
+  if (term) { where.push('p.name LIKE ?'); args.push(`%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
+  const tpls = await select(`SELECT ${TPL_COLS} FROM ${TPL_FROM} WHERE ${where.join(' AND ')} ORDER BY d.name, p.name LIMIT 500`, args);
+  const items = await itemsOf(tpls.map((x) => x.id));
+  return { items: tpls.map((p) => ({ ...p, tasks: items.filter((i) => Number(i.template_id) === Number(p.id)) })), teams };
+}
+// GET /task-templates/:id
+async function getOne(user, id) {
+  const tpl = await templateOf(user, id);
+  const row = await one(`SELECT ${TPL_COLS} FROM ${TPL_FROM} WHERE p.id = ?`, [tpl.id]);
+  return { ...row, tasks: await itemsOf([tpl.id]) };
+}
+// GET /task-templates/task-types?divisionId= : the task types a template of that team may use
+async function typesOf(user, divisionId) {
+  const div = Number(divisionId);
+  if (!div) throw E.badRequest('Invalid request', ['divisionId is required']);
+  await rbac.authorize(user, 'task.create', { tenant_id: user.tenantId, handling_division_id: div, requester_division_id: div }, { resourceType: 'division', resourceId: div });
+  const { items } = await tasks.divisionTaskTypes(user.tenantId, div);
+  return { items };
+}
+// POST /task-templates { divisionId, name, description, items } : a new template without a project
+async function create(user, b = {}) {
+  let div = Number(b.divisionId);
+  if (!div) {
+    const teams = await teamsOf(user);
+    if (teams.length !== 1) throw E.badRequest('Invalid task template', ['divisionId: choose the team']);
+    div = Number(teams[0].id);
+  }
+  await rbac.authorize(user, 'task.create', { tenant_id: user.tenantId, handling_division_id: div, requester_division_id: div }, { resourceType: 'division', resourceId: div });
+  return write(user, div, b, null, null);
+}
+// PUT /task-templates/:id { name, description, items } : change a template (its team stays)
+async function update(user, id, b = {}) {
+  const tpl = await templateOf(user, id);
+  return write(user, Number(tpl.division_id), b, tpl.id, null);
 }
 
 // DELETE /task-templates/:id (kept in the DB, hidden)
@@ -169,4 +239,4 @@ async function use(user, wrId, b = {}) {
   return { template: tpl.name, created: made.length, tasks: made };
 }
 
-module.exports = { list, save, remove, use };
+module.exports = { list, save, remove, use, listAll, getOne, typesOf, create, update };

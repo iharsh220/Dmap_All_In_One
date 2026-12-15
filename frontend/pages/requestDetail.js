@@ -15,6 +15,7 @@ import { timeline, activityFeed, timelineTableButton } from '../components/timel
 import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
 import { section, openCloseAll } from '../components/section.js';
+import { templatePicker, deleteTemplate, CX_OPTS } from '../components/templates.js';
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -468,7 +469,6 @@ async function newTaskSelf(wr, done) {
 }
 
 // ---- item 78 (2026-12-14): task templates --------------------------------------------------------------
-const CX_OPTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
 // Mon-Fri between two dates (a template keeps the deadline as "working days from the day it is used")
 function workingDaysBetween(from, to) {
   const a = new Date(`${String(from).slice(0, 10)}T00:00:00Z`); const b = new Date(`${String(to).slice(0, 10)}T00:00:00Z`);
@@ -478,36 +478,40 @@ function workingDaysBetween(from, to) {
   return n;
 }
 
+// item 98: step 1 = the team's templates as searchable cards, step 2 = the tasks (change, untick, assign) and add
 async function newTasksFromTemplate(wr, done) {
   let data; let types; let people;
   try {
     [data, types, people] = await Promise.all([get(`/work-requests/${wr.id}/task-templates`), get(`/work-requests/${wr.id}/task-types`),
       get(`/work-requests/${wr.id}/assignees`).catch(() => ({ items: [] }))]);
   } catch (e) { toastError(e); return; }
+  const manageHref = href('/task-templates');
   if (!data.items.length) {
-    modal({ title: 'Add tasks · From a template', body: h('div.empty', { style: { padding: '12px' } }, icon('copy'),
-      h('p', h('b', 'No templates for this team yet.')),
-      h('p.small.muted', 'Open a project whose tasks you use again and again, then press "Save as template" on its Tasks tab.')),
+    modal({ title: 'Add tasks · From a template', body: h('div.empty', { style: { padding: '12px' } }, h('div.ico', icon('copy')),
+      h('h3', 'No templates for this team yet'),
+      h('p', 'Make one on the Task templates page, or press "Save as template" on a project whose tasks you use again and again.'),
+      h('a.btn.btn-primary', { href: manageHref }, icon('plus'), 'Make a template')),
     actions: [{ label: 'Close' }] });
     return;
   }
   const typeOpts = (sel) => [h('option', { value: '' }, 'Choose…'), ...types.items.map((t) => h('option', { value: String(t.id), selected: Number(sel) === Number(t.id) }, t.name))];
   const whoOpts = () => [h('option', { value: '' }, 'Assign later'), ...people.items.map((p) => h('option', { value: String(p.id) }, `${p.is_me ? `${p.name} (you)` : p.name} · ${p.open_tasks} open`))];
-  const pickSel = h('select.select', data.items.map((t) => h('option', { value: String(t.id) }, `${t.name} · ${t.tasks.length} task${t.tasks.length === 1 ? '' : 's'}`)));
-  const info = h('div.small.muted.tpl-info');
-  const rowsEl = h('div.tpl-rows');
+  const body = h('div');
+  let tpl = null;
   let rows = [];
-  function paint() {
-    const tpl = data.items.find((t) => String(t.id) === pickSel.value) || data.items[0];
-    info.replaceChildren(...[tpl.description ? h('div', tpl.description) : null,
-      h('div', `Made by ${tpl.created_by_name || '—'} · used ${tpl.used_count} time${Number(tpl.used_count) === 1 ? '' : 's'}`),
-      h('button.btn.btn-ghost.btn-sm.tpl-del', { type: 'button', onclick: async () => {
-        if (!(await confirmBox('Remove this template?', `“${tpl.name}” will not be offered any more. Tasks made from it stay.`, { okLabel: 'Remove', kind: 'danger' }))) return;
-        try { await del(`/task-templates/${tpl.public_id}`); toast('Template removed'); data.items = data.items.filter((x) => x !== tpl);
-          if (!data.items.length) { m.close(); return; }
-          pickSel.replaceChildren(...data.items.map((t) => h('option', { value: String(t.id) }, `${t.name} · ${t.tasks.length} tasks`))); paint();
-        } catch (e) { toastError(e); }
-      } }, icon('trash'), ' Remove template')].filter(Boolean)); // no "null" text when there is no description
+  const step1 = () => {
+    tpl = null; rows = [];
+    m.el.querySelector('.modal-head h2').textContent = 'Add tasks · Choose a template';
+    addBtn.style.display = 'none'; // .btn sets display, so [hidden] alone is not enough
+    body.replaceChildren(templatePicker(data.items, { onPick: step2, manageHref,
+      onDelete: async (x) => { const ok = await deleteTemplate(x); if (ok) data.items = data.items.filter((y) => y !== x); if (ok && !data.items.length) m.close(); return ok; } }));
+    const s = body.querySelector('input[type=search]'); if (s) setTimeout(() => s.focus(), 30);
+  };
+  function step2(picked) {
+    tpl = picked;
+    m.el.querySelector('.modal-head h2').textContent = `Add tasks · ${tpl.name}`;
+    addBtn.style.display = '';
+    const allWho = h('select.select', { 'aria-label': 'Give every task to' }, whoOpts());
     rows = tpl.tasks.map((x) => {
       const on = h('input', { type: 'checkbox', checked: true, 'aria-label': `Add ${x.title}` });
       const title = h('input.input', { value: x.title, maxlength: '255', 'aria-label': 'Title' });
@@ -522,15 +526,20 @@ async function newTasksFromTemplate(wr, done) {
           h('div.tpl-wide', field('Title', title)), field('Task type', type), field('Complexity', cx),
           field('Quantity', qty), field('Deadline', dl), h('div.tpl-wide', field('Who will do it', who))));
       on.addEventListener('change', () => card.classList.toggle('off', !on.checked));
-      return { on, title, type, cx, qty, dl, who, description: x.description };
+      return { on, title, type, cx, qty, dl, who, card, description: x.description };
     });
-    rowsEl.replaceChildren(...rows.map((r) => r.on.closest('.tpl-row')));
+    allWho.addEventListener('change', () => { for (const r of rows) r.who.value = allWho.value; });
+    body.replaceChildren(h('div.stack',
+      h('div.tpl-step2-bar', h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: step1 }, h('span.tpl-rot-l', icon('chevronLeft')), 'All templates'),
+        h('span.grow'), h('a.small', { href: manageHref }, 'Manage templates')),
+      tpl.description ? h('p.small.muted', { style: { margin: 0 } }, tpl.description) : null,
+      people.items.length ? h('div.tpl-allwho', field('Give every task to (you can still change each one)', allWho)) : null,
+      h('p.small.muted', { style: { margin: 0 } }, 'Change anything for this project. Untick a task to leave it out. Deadlines are counted in working days from today (holidays skipped).'),
+      h('div.tpl-rows', rows.map((r) => r.card))));
   }
-  pickSel.addEventListener('change', paint);
-  const m = modal({ title: 'Add tasks · From a template', wide: true,
-    body: h('div.stack', field('Template', pickSel), info, h('p.small.muted', { style: { margin: 0 } }, 'Change anything for this project. Untick a task to leave it out. Deadlines are counted in working days from today (holidays skipped).'), rowsEl),
+  const m = modal({ title: 'Add tasks · Choose a template', wide: true, body,
     actions: [{ label: 'Cancel' }, { label: 'Add the tasks', kind: 'primary', onClick: async () => {
-      const tpl = data.items.find((t) => String(t.id) === pickSel.value) || data.items[0];
+      if (!tpl) return false;
       const chosen = rows.filter((r) => r.on.checked);
       if (!chosen.length) { toast('Tick at least one task', 'err'); return false; }
       const missing = chosen.filter((r) => !r.title.value.trim() || !r.type.value || !r.cx.value);
@@ -544,7 +553,8 @@ async function newTasksFromTemplate(wr, done) {
       await done();
       return true;
     } }] });
-  paint();
+  const addBtn = m.el.querySelector('.modal-foot .btn-primary');
+  if (data.items.length === 1) step2(data.items[0]); else step1();
 }
 
 // "Save as template": this project's own tasks (round 1 details) become a template of the team
