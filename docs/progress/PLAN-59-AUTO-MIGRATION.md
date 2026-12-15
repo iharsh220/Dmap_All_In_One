@@ -65,3 +65,10 @@ User: "phele schemas dekho and changes hai to vo batao ... migration start karna
 ## Decision 2026-12-15: no file copy
 User: "chodo migration nai karte (files) ... file nai mila to reupload de denge". The run goes WITHOUT `--files` /
 `LEGACY_UPLOAD_DIR`: records only. v0.74.1 shows such files as "File not available" with "Upload again" (PMT + manager).
+
+## Live dry run 2026-12-15 (user)
+NOT READY: "the new DB misses 5 migration(s): 013_user_pins ... 017_comment_reads". The 2026-12-07..10 patches created those
+tables but did not write their schema_migrations line. Fix: `database/patches/2026-12-15_migration_list_013_017.sql`
+(CREATE TABLE IF NOT EXISTS for the 5 + INSERT IGNORE of the 5 lines; check tables_there 5, migrations 5). Tested twice on
+MySQL 8.4 with the tables there and with one table missing. Legacy rows seen live: users 225, work_requests 2277, tasks 2930,
+changes 1922, history 23824, feedback 595, leaves 764, work_reports 365 (legacy DB name set in .env: ..._v2).
