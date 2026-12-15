@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Temporarily unavailable | D-Map</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5fc;color:#1b1240;font:16px/1.6 "Segoe UI",Arial,sans-serif;min-height:100vh;min-height:100svh;display:flex;flex-direction:column}
+header,footer,main{width:min(1060px,88%);margin:auto}
+header,footer{display:flex;align-items:center;gap:12px;padding:24px 0}
+header{font-size:23px;font-weight:700;letter-spacing:-1px}
+header b{display:grid;place-items:center;background:linear-gradient(145deg,#613eea,#37129b);color:white;width:40px;height:40px;border-radius:12px}
+header span{border-left:1px solid #ccc7df;padding-left:14px}
+header span,footer{font-size:14px;color:#58536c;font-weight:500;letter-spacing:0}
+main{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%;padding:40px 0}
+small{display:inline-flex;align-items:center;gap:9px;font-weight:600;color:#4a1fc4;background:#ebe5ff;padding:5px 14px;border-radius:24px}
+small:before{content:"";width:8px;height:8px;border-radius:50%;background:#6438eb}
+h1{font-size:clamp(38px,5vw,68px);line-height:1.06;letter-spacing:-.055em;margin:22px 0}
+p{max-width:390px;color:#514d64;font-size:18px;margin:0 0 30px}
+a{display:inline-flex;align-items:center;gap:10px;padding:13px 25px;border-radius:12px;color:white;background:#5b2be0;text-decoration:none;font-weight:600;box-shadow:0 6px 16px #37129b22}
+a:hover{background:#4a1fc4}
+a:focus-visible{outline:3px solid #291467;outline-offset:4px}
+footer{border-top:1px solid #dedbed}
+@media(max-width:720px){
+ main{display:flex;flex-direction:column-reverse;text-align:center;padding:16px 0 40px;gap:20px}
+ main>svg{width:min(80%,280px)}
+ header,footer{justify-content:center}
+ p{font-size:16px}
+}
+</style>
+</head>
+<body>
+<header><b aria-hidden="true">D</b> D-Map <span>Alembic DigiLabs</span></header>
+<main>
+<section>
+<small>Temporarily unavailable</small>
+<h1>We’ll be back<br>soon.</h1>
+<p>D-Map is taking a short break. Please try again in a few minutes.</p>
+<a href="/digilabs/dmap/v2.0/">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4v6h-6M21 10a9 9 0 1 0-2 8"/></svg>
+Try again</a>
+</section>
+<svg aria-hidden="true" width="100%" viewBox="0 0 480 400" fill="none">
+<defs>
+<linearGradient id="purple" x2=".8" y2="1"><stop stop-color="#946fff"/><stop offset="1" stop-color="#471ac5"/></linearGradient>
+<g id="server">
+<rect width="272" height="72" rx="20" fill="#c5b7f7"/>
+<rect width="272" height="65" rx="20" fill="white"/>
+<circle cx="34" cy="33" r="8" fill="#7448ed"/>
+<path d="M60 33h46m78 0h53" stroke="#ded6fa" stroke-width="10" stroke-linecap="round"/>
+</g>
+</defs>
+<circle cx="240" cy="200" r="186" fill="#ebe6fc"/>
+<circle cx="240" cy="200" r="164" stroke="#c8b8fb" stroke-dasharray="5 9" stroke-width="2"/>
+<ellipse cx="240" cy="344" rx="152" ry="14" fill="#dcd3fb"/>
+<g transform="rotate(-6 226 200)">
+<rect x="103" y="98" width="246" height="208" rx="22" fill="#5030ae"/>
+<use href="#server" x="90" y="240"/>
+<use href="#server" x="90" y="162"/>
+<use href="#server" x="90" y="84"/>
+</g>
+<circle cx="344" cy="266" r="80" fill="url(#purple)" stroke="#f6f5fc" stroke-width="9"/>
+<path d="M328 241v50m32-50v50" stroke="white" stroke-width="18" stroke-linecap="round"/>
+<path d="M385 51v32m-16-16h32M55 267v22m-11-11h22" stroke="#9876fa" stroke-width="6" stroke-linecap="round"/>
+<circle cx="86" cy="71" r="9" fill="#ffb94e"/>
+<circle cx="423" cy="155" r="6" fill="#ffb94e"/>
+</svg>
+</main>
+<footer>Alembic DigiLabs &middot; D-Map</footer>
+</body>
+</html>
