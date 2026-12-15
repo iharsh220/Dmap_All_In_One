@@ -476,7 +476,7 @@ fixNums(collection);
 const environment = {
   id: id(), name: 'DMap Local', _postman_variable_scope: 'environment',
   values: [
-    { key: 'baseUrl', value: 'http://localhost:1005/api', type: 'default', enabled: true },
+    { key: 'baseUrl', value: 'http://localhost:1010/api', type: 'default', enabled: true },
     { key: 'email', value: 'admin@alembic.co.in', type: 'default', enabled: true },
     { key: 'password', value: '', type: 'secret', enabled: true },
     { key: 'newPassword', value: '', type: 'secret', enabled: true },

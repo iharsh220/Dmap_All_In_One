@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (2026-12-15): deploy port 1010
+- User: deploy on port **1010** (1008 is already used on the server). Default `PORT` (env.js + `.env.example`) is now 1010 (was 3000); Postman `baseUrl` -> `http://localhost:1010/api`.
+- The real port still comes from `.env` `PORT` (set by the user; `.env` is never edited by the tool). Also check `FRONTEND_URL` / `APP_URL` if they carry a port, and the reverse proxy / firewall.
+- `migrate:legacy -- --free-lock` (see 0.74.2 notes) and the lock PROBLEM line now points to it.
+
 ## 0.74.2 (2026-12-15): legacy migration fixes from the live trial run
 - Live apply stopped at 08_others: `Data truncated for column 'leave_type'`. The old D-Map has 2 leave values the new app did not know:
   leave_type **Policy** (90) and inform status **Same-day Info** (494). Added to the new app (migration 024, Dashboard > Leaves

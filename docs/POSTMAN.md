@@ -8,7 +8,7 @@ Files (generated, do not edit by hand; run `npm run postman:build` after an API 
 ## Setup (once)
 1. Postman → **Import** → select both files.
 2. Top right: choose environment **DMap Local**.
-3. In the environment, fill `password` (type *secret*: it stays on your machine and is never in the files). Check `baseUrl` (`http://localhost:1005/api`) and `email`.
+3. In the environment, fill `password` (type *secret*: it stays on your machine and is never in the files). Check `baseUrl` (`http://localhost:1010/api`) and `email`.
 4. Start the API: `npm start`.
 
 ## Folder structure

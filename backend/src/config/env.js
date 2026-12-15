@@ -8,7 +8,7 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes)$/i.test
 
 const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
-  port: int(process.env.PORT, 3000),
+  port: int(process.env.PORT, 1010),
   appBasePath: process.env.APP_BASE_PATH || '/digilabs/dmap',
   apiBasePath: process.env.API_BASE_PATH || '/api',
   defaultTenantCode: process.env.DEFAULT_TENANT_CODE || 'alembic',
