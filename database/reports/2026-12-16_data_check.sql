@@ -59,7 +59,7 @@ SELECT 'P04' AS check_code, 'Wrong data' AS kind, 'All tasks cancelled but proje
 UNION ALL
 SELECT 'P05' AS check_code, 'Wrong data' AS kind, 'Project in work but has no task' AS problem, wr.request_no AS project_no, wr.title AS project, wr.status AS project_status,
        '' AS task_no, '' AS task_status, CONCAT('project is ', wr.status, ', 0 tasks') AS detail
-  FROM alembicdigilabs_Digi_dmap_revamp.work_requests wr WHERE wr.deleted_at IS NULL AND (wr.status IN ('MANAGER_ACCEPTED','IN_PROGRESS','ON_HOLD','COMPLETED') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap_revamp.tasks t2 WHERE t2.work_request_id = wr.id AND t2.deleted_at IS NULL))
+  FROM alembicdigilabs_Digi_dmap_revamp.work_requests wr WHERE wr.deleted_at IS NULL AND (wr.status IN ('IN_PROGRESS','ON_HOLD','COMPLETED') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap_revamp.tasks t2 WHERE t2.work_request_id = wr.id AND t2.deleted_at IS NULL))
 UNION ALL
 SELECT 'P06' AS check_code, 'Wrong data' AS kind, 'Completed date is before the request date' AS problem, wr.request_no AS project_no, wr.title AS project, wr.status AS project_status,
        '' AS task_no, '' AS task_status, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(wr.requested_at, wr.created_at), '%Y-%m-%d'), '-'), ', completed ', IFNULL(DATE_FORMAT(wr.completed_at, '%Y-%m-%d'), '-')) AS detail
@@ -176,7 +176,7 @@ SELECT 'P04' AS check_code, 'Wrong data' AS kind, 'All tasks cancelled but proje
 UNION ALL
 SELECT 'P05' AS check_code, 'Wrong data' AS kind, 'Project in work but has no task' AS problem, wr.request_no AS project_no, wr.title AS project, wr.status AS project_status,
        '' AS task_no, '' AS task_status, CONCAT('project is ', wr.status, ', 0 tasks') AS detail
-  FROM alembicdigilabs_Digi_dmap_revamp.work_requests wr WHERE wr.deleted_at IS NULL AND (wr.status IN ('MANAGER_ACCEPTED','IN_PROGRESS','ON_HOLD','COMPLETED') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap_revamp.tasks t2 WHERE t2.work_request_id = wr.id AND t2.deleted_at IS NULL))
+  FROM alembicdigilabs_Digi_dmap_revamp.work_requests wr WHERE wr.deleted_at IS NULL AND (wr.status IN ('IN_PROGRESS','ON_HOLD','COMPLETED') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap_revamp.tasks t2 WHERE t2.work_request_id = wr.id AND t2.deleted_at IS NULL))
 UNION ALL
 SELECT 'P06' AS check_code, 'Wrong data' AS kind, 'Completed date is before the request date' AS problem, wr.request_no AS project_no, wr.title AS project, wr.status AS project_status,
        '' AS task_no, '' AS task_status, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(wr.requested_at, wr.created_at), '%Y-%m-%d'), '-'), ', completed ', IFNULL(DATE_FORMAT(wr.completed_at, '%Y-%m-%d'), '-')) AS detail

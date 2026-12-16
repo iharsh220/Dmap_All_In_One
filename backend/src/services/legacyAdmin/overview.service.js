@@ -100,7 +100,9 @@ async function pageTotals(user, sc, from, to) {
     const revs = m.revByTask.get(t.id) || [];
     const r1 = revs[0] || { id: null, revision_no: 1 };
     const pages = m.pagesOf(t, r1, revs[1]);
-    if (t.lstatus === 'completed' && (!inTask || inTask.has(t.id)) && inDay(Mdl.day(t.end_date))) out.taskPages += pages;
+    // the task = V1: its end date is round 1's (tasks.end_date follows the current round), same as the Tasks grid
+    const v1End = Mdl.day(r1.end_date) || (revs.length > 1 ? null : Mdl.day(t.end_date));
+    if (t.lstatus === 'completed' && (!inTask || inTask.has(t.id)) && inDay(v1End)) out.taskPages += pages;
     // people: every artist on any round of the task (the same set as their "Tasks" count), created in range
     if (inDay(istDay(t.created_at))) new Set(revs.flatMap((r) => m.assignees(r.id).map((u) => u.id))).forEach((uid) => add(out.userTaskPages, uid, pages));
     revs.forEach((r, i) => {
@@ -130,7 +132,10 @@ async function data(user, q) {
 
   // legacy-shaped rows
   const W = `(SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL)`;
-  const T = `(SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL)`;
+  // v1_end = the task's (V1) end date, like the Tasks grid: round 1's end, else tasks.end_date while it has no change
+  const T = `(SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage,
+      COALESCE((SELECT r1.end_date FROM task_revisions r1 WHERE r1.task_id = t.id AND r1.revision_no = 1), IF(t.current_revision_no > 1, NULL, t.end_date)) AS v1_end
+    FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL)`;
   const C = `(SELECT r.id, r.task_id, r.opened_by, r.opened_at, r.end_date, t.id AS tid, ${M.changeStatus('r', 't')} AS lstatus
       FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1${and('change')})`;
   const open = "t.lstatus NOT IN ('completed','cancelled','rejected','draft')";
@@ -152,7 +157,7 @@ async function data(user, q) {
     select(`SELECT m.month,
         (SELECT COUNT(*) FROM ${W} wr WHERE DATE_FORMAT(DATE_ADD(wr.created_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month${and('wr')}) AS requests,
         (SELECT COUNT(*) FROM ${T} t WHERE DATE_FORMAT(DATE_ADD(t.created_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month${and('task')}) AS tasks_created,
-        (SELECT COUNT(*) FROM ${T} t WHERE t.lstatus = 'completed' AND DATE_FORMAT(t.end_date, '%Y-%m') = m.month${and('task')}) AS tasks_completed,
+        (SELECT COUNT(*) FROM ${T} t WHERE t.lstatus = 'completed' AND DATE_FORMAT(t.v1_end, '%Y-%m') = m.month${and('task')}) AS tasks_completed,
         (SELECT COUNT(*) FROM ${C} c WHERE DATE_FORMAT(DATE_ADD(c.opened_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month) AS changes
       FROM (SELECT DATE_FORMAT(DATE_SUB(${to ? `'${to}'` : TODAY}, INTERVAL n MONTH), '%Y-%m') AS month FROM
         (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6

@@ -11,6 +11,13 @@
   - Cancelled changes count 0 pages everywhere (like the Main report).
   - By design (not a mismatch): for a manager, a Projects row shows the whole project (also other teams' tasks), the Tasks grid only their team's tasks.
 - **Maintenance page (103.4):** design kept (already good on phone + laptop); now reloads itself every minute and opens D-Map when it is back.
+- **Old data fixed by the migration (user 2026-12-16: "Migration mein auto-fix"; the OLD database is never changed):** new part `database/legacy-migration/sql/09_data_fixes.sql` (runs after 08, logged per row in migration_issues "Data fix ..." + a status_history row `legacy_data_fix`):
+  P03 Completed project with a task still in review -> task COMPLETED (taken as approved: open round closed, open change resolved); P02 every task done -> project COMPLETED;
+  P05 In progress with no task -> back to Accepted; T04 never submitted but end date -> end date emptied; T06 start before the request -> start = request day (not when the task also ended before it);
+  R02 submitted / closed round without end date -> its submit day (never before its start). 2 Dec data: 20 + 1 + 26 + 2 + 1 + 4 rows; all 99_validate checks OK.
+- **Task dates on the Dashboard (user: "task ka start date end date"):** the Tasks grid showed the dates of the task's LATEST change (empty while a change was open: 28 start / 43 end dates looked missing). Now the task = V1 dates (round 1), like the Changes grid shows each change; Overview months + task pages use the same V1 end date.
+- **Result on the migrated 2 Dec data (start / end / work count of projects, tasks, changes):** 0 completed projects / tasks / changes without start or end date or with start after end; work count 0 only on 1 change (old change id 1466, the old D-Map saved 0: fill it in the old D-Map). Dashboard: 60 checks, admin 0 mismatches.
+- Old-DB report: P05 only In progress (Accepted without task is fine), checks fixed by the migration say "Nothing to do", new W01 / W02 (finished task / change with work count 0).
 - No DB change, no patch.
 
 ## 0.75.0 (2026-12-15): artists see the projects of their tasks (item 102)

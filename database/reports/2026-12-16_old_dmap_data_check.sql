@@ -7,27 +7,30 @@
 --   old_task_id    = tasks.id          (new app: TSK-LEG-<id>)
 --   old_change_id  = issue_assignments.id
 -- Task status words (as the migration reads them): done / in review / change asked / in work / cancelled.
--- Fix in the old D-Map screens first (keeps its history); only dates by hand (phpMyAdmin: table -> Search id -> Edit).
--- Take a backup (Export) of the old database before editing. Deleted projects / tasks are left out.
+-- User 2026-12-16: "Migration mein auto-fix": the old database is NOT changed. P02, P03, P05, T04, T06, R02 are fixed by the
+-- migration (part 09_data_fixes, logged in migration_issues as "Data fix ..."). Left for a person: T09 (only where a date was typed
+-- wrong; a late task is fine) and T01 / T02 / T07 / P04 if they ever show up. Deleted projects / tasks are left out.
 --
 -- Checks:
---   P02  All tasks done but project not Completed                -> Old D-Map: open the project and mark it Completed
---   P03  Project Completed but a task is still open              -> Finish (approve) or cancel the open task(s); or, if the project was completed by mistake, reopen it
+--   P02  All tasks done but project not Completed                -> Nothing to do: the migration fixes it (part 09_data_fixes): project set to Completed
+--   P03  Project Completed but a task is still open              -> Nothing to do: the migration fixes it (part 09_data_fixes): the open task is taken as approved
 --   P04  All tasks cancelled but project still open              -> Cancel the project (or add the real task)
---   P05  Project in work but has no task                         -> Work was done: add the task. No work: cancel the project
+--   P05  Project in work but has no task                         -> Nothing to do: the migration fixes it (part 09_data_fixes): back to Accepted (completed ones: add the task or leave)
 --   T01  Task start date is after its end date                   -> Correct start_date or end_date (table in detail)
 --   T02  Task done but no end date                               -> Fill end_date (the day it was submitted; table in detail)
---   T04  Task has an end date but was never submitted            -> Empty end_date (table in detail), or finish the work in old D-Map
---   T06  Task starts before the project was requested            -> Correct start_date (table in detail)
+--   T04  Task has an end date but was never submitted            -> Nothing to do: the migration fixes it (part 09_data_fixes): end date emptied
+--   T06  Task starts before the project was requested            -> Nothing to do: the migration fixes it (part 09_data_fixes): start date = request day
 --   T07  Task done with an end date in the future                -> Correct end_date (table in detail)
 --   T09  Task started after its deadline (late or wrong date)    -> Only if a date was typed wrong: correct start_date or deadline (table in detail; a late task is fine)
---   R02  Change round closed but no end date                     -> Fill issue_assignments.end_date
+--   W01  Task finished but work count is 0                       -> Fill tasks.task_count (pages / items made in V1)
+--   W02  Change finished but work count is 0                     -> Fill issue_assignments.task_count of that change
+--   R02  Change round closed but no end date                     -> Nothing to do: the migration fixes it (part 09_data_fixes): end date = its submit day
 
 -- ===================== QUERY A: how many of each problem =====================
 SELECT x.check_code, x.problem, COUNT(*) AS rows_found, COUNT(DISTINCT x.old_project_id) AS projects, MIN(x.what_to_do) AS what_to_do
   FROM (
 SELECT 'P02' AS check_code, 'All tasks done but project not Completed' AS problem, w.id AS old_project_id, w.project_name AS project, w.status AS project_status,
-       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', every task done') AS detail, 'Old D-Map: open the project and mark it Completed' AS what_to_do
+       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', every task done') AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): project set to Completed' AS what_to_do
   FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status NOT IN ('completed','cancelled','rejected') AND EXISTS (SELECT 1 FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -97,7 +100,7 @@ SELECT 'P03' AS check_code, 'Project Completed but a task is still open' AS prob
     FROM alembicdigilabs_Digi_dmap.tasks t
     LEFT JOIN alembicdigilabs_Digi_dmap.issue_assignments li ON li.id = (SELECT i2.id FROM alembicdigilabs_Digi_dmap.issue_assignments i2 WHERE i2.task_id = t.id AND i2.is_deleted = 0
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
-   WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state NOT IN ('cancelled','done'))) AS detail, 'Finish (approve) or cancel the open task(s); or, if the project was completed by mistake, reopen it' AS what_to_do
+   WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state NOT IN ('cancelled','done'))) AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): the open task is taken as approved' AS what_to_do
   FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status = 'completed' AND EXISTS (SELECT 1 FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -171,8 +174,8 @@ SELECT 'P04' AS check_code, 'All tasks cancelled but project still open' AS prob
    WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state <> 'cancelled'))
 UNION ALL
 SELECT 'P05' AS check_code, 'Project in work but has no task' AS problem, w.id AS old_project_id, w.project_name AS project, w.status AS project_status,
-       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', 0 tasks') AS detail, 'Work was done: add the task. No work: cancel the project' AS what_to_do
-  FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status IN ('accepted','assigned','in_progress','completed') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.tasks t WHERE t.work_request_id = w.id AND t.is_deleted = 0))
+       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', 0 tasks') AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): back to Accepted (completed ones: add the task or leave)' AS what_to_do
+  FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status IN ('assigned','in_progress','completed') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.tasks t WHERE t.work_request_id = w.id AND t.is_deleted = 0))
 UNION ALL
 SELECT 'T01', 'Task start date is after its end date', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ', end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Correct start_date or end_date (table in detail)'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
@@ -224,7 +227,7 @@ SELECT 'T02', 'Task done but no end date', w.id, w.project_name, w.status, tk.id
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.state = 'done' AND tk.e_end IS NULL)
 UNION ALL
-SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Empty end_date (table in detail), or finish the work in old D-Map'
+SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Nothing to do: the migration fixes it (part 09_data_fixes): end date emptied'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -249,7 +252,7 @@ SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_na
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.e_end IS NOT NULL AND tk.state = 'in work')
 UNION ALL
-SELECT 'T06', 'Task starts before the project was requested', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(w.requested_at, w.created_at), '%Y-%m-%d'), '-'), ', start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Correct start_date (table in detail)'
+SELECT 'T06', 'Task starts before the project was requested', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(w.requested_at, w.created_at), '%Y-%m-%d'), '-'), ', start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Nothing to do: the migration fixes it (part 09_data_fixes): start date = request day'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -325,7 +328,7 @@ SELECT 'T09', 'Task started after its deadline (late or wrong date)', w.id, w.pr
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.e_deadline IS NOT NULL AND tk.e_start IS NOT NULL AND tk.e_deadline < tk.e_start)
 UNION ALL
 SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.status, t.id, t.task_name, t.status, i.id,
-       CONCAT('change ', i.version, ' is ', i.status, IF(i.review_stage IS NULL, '', CONCAT(' / ', i.review_stage))), 'Fill issue_assignments.end_date of this change (the day it was submitted)'
+       CONCAT('change ', i.version, ' is ', i.status, IF(i.review_stage IS NULL, '', CONCAT(' / ', i.review_stage))), 'Nothing to do: the migration fixes it (part 09_data_fixes): end date = its submit day'
   FROM alembicdigilabs_Digi_dmap.issue_assignments i JOIN alembicdigilabs_Digi_dmap.tasks t ON t.id = i.task_id AND t.is_deleted = 0 JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
  WHERE i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected') AND i.end_date IS NULL AND (
      (i.status = 'completed' AND COALESCE(i.review_stage, 'not_started') IN ('final_approved','not_started'))
@@ -333,10 +336,24 @@ SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.sta
              AND (i3.created_at > i.created_at OR (i3.created_at = i.created_at AND i3.id > i.id))))
 UNION ALL
 SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.status, t.id, t.task_name, t.status, NULL,
-       'V1 (the task itself) was followed by a change but has no end date', 'Fill tasks.end_date (the day V1 was submitted)'
+       'V1 (the task itself) was followed by a change but has no end date', 'Nothing to do: the migration fixes it (part 09_data_fixes): end date = its submit day'
   FROM alembicdigilabs_Digi_dmap.tasks t JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
  WHERE t.is_deleted = 0 AND t.status <> 'cancelled' AND t.end_date IS NULL
    AND EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE i.task_id = t.id AND i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected'))
+UNION ALL
+SELECT 'W01', 'Task finished but work count is 0', w.id, w.project_name, w.status, t.id, t.task_name, t.status, NULL,
+       CONCAT('task_count = ', COALESCE(t.task_count, 'empty')), 'Fill tasks.task_count (how many pages / items the artist made in V1)'
+  FROM alembicdigilabs_Digi_dmap.tasks t JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
+ WHERE t.is_deleted = 0 AND t.status <> 'cancelled' AND COALESCE(t.task_count, 0) = 0
+   AND (t.status = 'completed' OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE i.task_id = t.id AND i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected')))
+UNION ALL
+SELECT 'W02', 'Change finished but work count is 0', w.id, w.project_name, w.status, t.id, t.task_name, t.status, i.id,
+       CONCAT('change ', i.version, ' task_count = ', COALESCE(i.task_count, 'empty')), 'Fill issue_assignments.task_count of this change (how many pages / items were changed)'
+  FROM alembicdigilabs_Digi_dmap.issue_assignments i JOIN alembicdigilabs_Digi_dmap.tasks t ON t.id = i.task_id AND t.is_deleted = 0 JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
+ WHERE i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected') AND COALESCE(i.task_count, 0) = 0 AND (
+     (i.status = 'completed' AND COALESCE(i.review_stage, 'not_started') IN ('final_approved','not_started'))
+  OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i3 WHERE i3.task_id = i.task_id AND i3.is_deleted = 0 AND i3.status NOT IN ('cancelled','rejected')
+             AND (i3.created_at > i.created_at OR (i3.created_at = i.created_at AND i3.id > i.id))))
 ) x
  GROUP BY x.check_code, x.problem
  ORDER BY x.check_code;
@@ -344,7 +361,7 @@ SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.sta
 -- ===================== QUERY B: the full list =====================
 SELECT x.* FROM (
 SELECT 'P02' AS check_code, 'All tasks done but project not Completed' AS problem, w.id AS old_project_id, w.project_name AS project, w.status AS project_status,
-       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', every task done') AS detail, 'Old D-Map: open the project and mark it Completed' AS what_to_do
+       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', every task done') AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): project set to Completed' AS what_to_do
   FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status NOT IN ('completed','cancelled','rejected') AND EXISTS (SELECT 1 FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -414,7 +431,7 @@ SELECT 'P03' AS check_code, 'Project Completed but a task is still open' AS prob
     FROM alembicdigilabs_Digi_dmap.tasks t
     LEFT JOIN alembicdigilabs_Digi_dmap.issue_assignments li ON li.id = (SELECT i2.id FROM alembicdigilabs_Digi_dmap.issue_assignments i2 WHERE i2.task_id = t.id AND i2.is_deleted = 0
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
-   WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state NOT IN ('cancelled','done'))) AS detail, 'Finish (approve) or cancel the open task(s); or, if the project was completed by mistake, reopen it' AS what_to_do
+   WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state NOT IN ('cancelled','done'))) AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): the open task is taken as approved' AS what_to_do
   FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status = 'completed' AND EXISTS (SELECT 1 FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -488,8 +505,8 @@ SELECT 'P04' AS check_code, 'All tasks cancelled but project still open' AS prob
    WHERE t.is_deleted = 0) tk WHERE tk.work_request_id = w.id AND tk.state <> 'cancelled'))
 UNION ALL
 SELECT 'P05' AS check_code, 'Project in work but has no task' AS problem, w.id AS old_project_id, w.project_name AS project, w.status AS project_status,
-       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', 0 tasks') AS detail, 'Work was done: add the task. No work: cancel the project' AS what_to_do
-  FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status IN ('accepted','assigned','in_progress','completed') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.tasks t WHERE t.work_request_id = w.id AND t.is_deleted = 0))
+       NULL AS old_task_id, '' AS task, '' AS task_status, NULL AS old_change_id, CONCAT('project is ', w.status, ', 0 tasks') AS detail, 'Nothing to do: the migration fixes it (part 09_data_fixes): back to Accepted (completed ones: add the task or leave)' AS what_to_do
+  FROM alembicdigilabs_Digi_dmap.work_requests w WHERE w.is_deleted = 0 AND (w.status IN ('assigned','in_progress','completed') AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.tasks t WHERE t.work_request_id = w.id AND t.is_deleted = 0))
 UNION ALL
 SELECT 'T01', 'Task start date is after its end date', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ', end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Correct start_date or end_date (table in detail)'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
@@ -541,7 +558,7 @@ SELECT 'T02', 'Task done but no end date', w.id, w.project_name, w.status, tk.id
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.state = 'done' AND tk.e_end IS NULL)
 UNION ALL
-SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Empty end_date (table in detail), or finish the work in old D-Map'
+SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('end ', IFNULL(DATE_FORMAT(tk.e_end, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Nothing to do: the migration fixes it (part 09_data_fixes): end date emptied'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -566,7 +583,7 @@ SELECT 'T04', 'Task has an end date but was never submitted', w.id, w.project_na
       AND i2.status NOT IN ('cancelled','rejected') ORDER BY i2.created_at DESC, i2.id DESC LIMIT 1)
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.e_end IS NOT NULL AND tk.state = 'in work')
 UNION ALL
-SELECT 'T06', 'Task starts before the project was requested', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(w.requested_at, w.created_at), '%Y-%m-%d'), '-'), ', start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Correct start_date (table in detail)'
+SELECT 'T06', 'Task starts before the project was requested', w.id, w.project_name, w.status, tk.id, tk.task_name, CONCAT(tk.status, IF(tk.review_stage IS NULL OR tk.review_stage = 'not_started', '', CONCAT(' / ', tk.review_stage)), IF(tk.li_status IS NULL, '', CONCAT(' (latest change ', tk.li_version, ': ', tk.li_status, ')'))), NULL, CONCAT('requested ', IFNULL(DATE_FORMAT(COALESCE(w.requested_at, w.created_at), '%Y-%m-%d'), '-'), ', start ', IFNULL(DATE_FORMAT(tk.e_start, '%Y-%m-%d'), '-'), ' | fix in ', tk.fix_in), 'Nothing to do: the migration fixes it (part 09_data_fixes): start date = request day'
   FROM (SELECT t.id, t.task_name, t.work_request_id, t.status, t.review_stage, t.start_date, t.end_date, t.deadline,
          li.status AS li_status, li.review_stage AS li_stage, li.version AS li_version, li.id AS li_id,
          -- a task with changes takes its dates from its latest change (migration 04_changes)
@@ -642,7 +659,7 @@ SELECT 'T09', 'Task started after its deadline (late or wrong date)', w.id, w.pr
    WHERE t.is_deleted = 0) tk JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = tk.work_request_id AND w.is_deleted = 0 WHERE (tk.e_deadline IS NOT NULL AND tk.e_start IS NOT NULL AND tk.e_deadline < tk.e_start)
 UNION ALL
 SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.status, t.id, t.task_name, t.status, i.id,
-       CONCAT('change ', i.version, ' is ', i.status, IF(i.review_stage IS NULL, '', CONCAT(' / ', i.review_stage))), 'Fill issue_assignments.end_date of this change (the day it was submitted)'
+       CONCAT('change ', i.version, ' is ', i.status, IF(i.review_stage IS NULL, '', CONCAT(' / ', i.review_stage))), 'Nothing to do: the migration fixes it (part 09_data_fixes): end date = its submit day'
   FROM alembicdigilabs_Digi_dmap.issue_assignments i JOIN alembicdigilabs_Digi_dmap.tasks t ON t.id = i.task_id AND t.is_deleted = 0 JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
  WHERE i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected') AND i.end_date IS NULL AND (
      (i.status = 'completed' AND COALESCE(i.review_stage, 'not_started') IN ('final_approved','not_started'))
@@ -650,9 +667,23 @@ SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.sta
              AND (i3.created_at > i.created_at OR (i3.created_at = i.created_at AND i3.id > i.id))))
 UNION ALL
 SELECT 'R02', 'Change round closed but no end date', w.id, w.project_name, w.status, t.id, t.task_name, t.status, NULL,
-       'V1 (the task itself) was followed by a change but has no end date', 'Fill tasks.end_date (the day V1 was submitted)'
+       'V1 (the task itself) was followed by a change but has no end date', 'Nothing to do: the migration fixes it (part 09_data_fixes): end date = its submit day'
   FROM alembicdigilabs_Digi_dmap.tasks t JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
  WHERE t.is_deleted = 0 AND t.status <> 'cancelled' AND t.end_date IS NULL
    AND EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE i.task_id = t.id AND i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected'))
+UNION ALL
+SELECT 'W01', 'Task finished but work count is 0', w.id, w.project_name, w.status, t.id, t.task_name, t.status, NULL,
+       CONCAT('task_count = ', COALESCE(t.task_count, 'empty')), 'Fill tasks.task_count (how many pages / items the artist made in V1)'
+  FROM alembicdigilabs_Digi_dmap.tasks t JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
+ WHERE t.is_deleted = 0 AND t.status <> 'cancelled' AND COALESCE(t.task_count, 0) = 0
+   AND (t.status = 'completed' OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE i.task_id = t.id AND i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected')))
+UNION ALL
+SELECT 'W02', 'Change finished but work count is 0', w.id, w.project_name, w.status, t.id, t.task_name, t.status, i.id,
+       CONCAT('change ', i.version, ' task_count = ', COALESCE(i.task_count, 'empty')), 'Fill issue_assignments.task_count of this change (how many pages / items were changed)'
+  FROM alembicdigilabs_Digi_dmap.issue_assignments i JOIN alembicdigilabs_Digi_dmap.tasks t ON t.id = i.task_id AND t.is_deleted = 0 JOIN alembicdigilabs_Digi_dmap.work_requests w ON w.id = t.work_request_id AND w.is_deleted = 0
+ WHERE i.is_deleted = 0 AND i.status NOT IN ('cancelled','rejected') AND COALESCE(i.task_count, 0) = 0 AND (
+     (i.status = 'completed' AND COALESCE(i.review_stage, 'not_started') IN ('final_approved','not_started'))
+  OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i3 WHERE i3.task_id = i.task_id AND i3.is_deleted = 0 AND i3.status NOT IN ('cancelled','rejected')
+             AND (i3.created_at > i.created_at OR (i3.created_at = i.created_at AND i3.id > i.id))))
 ) x
  ORDER BY x.old_project_id, x.check_code, x.old_task_id;

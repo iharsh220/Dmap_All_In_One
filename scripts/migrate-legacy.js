@@ -7,7 +7,7 @@
  *                                                  1. clears the work data of the new DB (same list as the reset patch:
  *                                                     projects, tasks, files rows, comments, leaves, reports, logs, sessions ...;
  *                                                     users, roles, master data and settings are KEPT)
- *                                                  2. runs parts 01-08 (database/legacy-migration/sql) in order
+ *                                                  2. runs parts 01-09 (database/legacy-migration/sql) in order
  *                                                  3. copies the legacy files (if a folder is given) and checks every file record
  *                                                  4. runs 99_validate and writes a report
  *   options:  --files <folder>   the OLD API's "uploads" folder (or LEGACY_UPLOAD_DIR). Copied, never moved, to <UPLOAD_DIR>/legacy/
@@ -30,7 +30,7 @@ const { split } = require('./lib/sql');
 const ROOT = path.join(__dirname, '..');
 const SQL_DIR = path.join(ROOT, 'database/legacy-migration/sql');
 const RESET_FILE = path.join(ROOT, 'database/patches/2026-12-10_reset_test_data.sql');
-const PARTS = ['01_setup_and_users', '02_work_requests', '03_tasks', '04_changes', '05_reviews', '06_files', '07_history', '08_others'];
+const PARTS = ['01_setup_and_users', '02_work_requests', '03_tasks', '04_changes', '05_reviews', '06_files', '07_history', '08_others', '09_data_fixes'];
 const DEF_NEW = 'alembicdigilabs_Digi_dmap_revamp';
 const DEF_OLD = 'alembicdigilabs_Digi_dmap';
 

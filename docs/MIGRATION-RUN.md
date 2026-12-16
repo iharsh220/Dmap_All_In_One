@@ -75,7 +75,8 @@ Har file ke liye:
 | 6 | 06_files.sql | file records (files khud nahi) | 8053 files |
 | 7 | 07_history.sql | purani history (timeline + audit log) | 33423 events (1-2 min lagega) |
 | 8 | 08_others.sql | feedback, leaves, work reports, weekly, activity, master data, reminder emails | 410 / 697 / 4 / 4 / 1 / 1 / 17114 |
-| 9 | 99_validate.sql | **sirf check**, kuch nahi badalta | neeche dekho |
+| 9 | 09_data_fixes.sql | purana galat data theek (item 103, user 2026-12-16): Completed project ke open task -> Completed (P03), sab task done -> project Completed (P02), bina task ke In progress -> Accepted (P05), galat dates (T04 / T06 / R02). Har fix migration_issues mein "Data fix ..." | 2 Dec: P03 18, P02 1, P05 26, T04 2, T06 2, R02 2 |
+| 10 | 99_validate.sql | **sirf check**, kuch nahi badalta | neeche dekho |
 
 Live ke counts thode zyada ho sakte hai, kyunki 2 Dec ke baad naya data aaya hai.
 Agar phpMyAdmin "timeout" bole (badi file, 07), to wahi file dobara Import karo: jo ho chuka hai wo skip hoga.

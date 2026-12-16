@@ -162,7 +162,10 @@ async function tasks(user, q) {
     const x = tats(i.st);
     const requester = m.U.get(w.requester_user_id);
     const pms = m.managersOf(w.id);
-    const end = day(t.end_date);
+    // 103 (user 2026-12-16 "task ka start date end date"): the task = its first version (V1). tasks.start_date / end_date follow
+    // the CURRENT round, so a task with a change showed the change's dates (empty while the change is open). V1 dates come from round 1.
+    const v1Start = day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
+    const end = day(i.r1.end_date) || (i.changes.length ? null : day(t.end_date));
     const fy = fyOf(end);
     const rate = m.rateOf(t, fy) || {};
     const pages = i.pages;
@@ -179,7 +182,7 @@ async function tasks(user, q) {
       project_manager: m.join(pms.map((u) => u.name)), project_manager_vertical: m.join(pms.map((u) => m.divNames(u))),
       task_manager: i.tm ? i.tm.name : 'N/A', task_manager_vertical: i.tm ? m.divNames(i.tm) || 'N/A' : 'N/A',
       assigned_creative_user: m.join(i.art.map((u) => u.name)) || 'N/A', cu_vertical: m.join(i.art.map((u) => m.divNames(u))) || 'N/A',
-      task_start_date: day(t.start_date), task_end_date: end, task_deadline: day(t.deadline),
+      task_start_date: v1Start, task_end_date: end, task_deadline: day(i.r1.deadline) || day(t.deadline),
       task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concept, task_no_of_concepts: i.mt.concepts,
       task_no_of_resize: i.mt.resizes, task_no_of_ai_page: i.mt.ai, video_duration: i.mt.video, task_no_of_products_shot: i.mt.products,
       task_no_of_words_written: i.mt.words, task_no_of_responsive_screen: i.mt.responsive, task_resize_work: i.mt.resize, task_ai: i.mt.ai > 0 ? 1 : 0, task_shoot_setup: i.mt.shoot,
