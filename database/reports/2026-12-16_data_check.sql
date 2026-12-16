@@ -21,12 +21,12 @@
 --   T01  Wrong data    Task start date is after its end date
 --   T02  Wrong data    Task Completed but no end date
 --   T03  Missing info  Task Completed but no completed time
---   T04  Wrong data    Task has an end date but is not finished
+--   T04  Wrong data    Task has an end date but was never submitted
 --   T05  Missing info  Task worked on but no start date
 --   T06  Wrong data    Task starts before the project was requested
 --   T07  Wrong data    Task Completed with an end date in the future
 --   T08  Missing info  Task end date and completed time differ by more than 1 day
---   T09  Wrong data    Task deadline is before its start date
+--   T09  Wrong data    Task started after its deadline (late or wrong date)
 --   T10  Wrong data    Task says assigned / in work but nobody is assigned
 --   T11  Missing info  Task Cancelled but no cancelled date
 --   T12  Missing info  Task has no history (logs)
@@ -97,9 +97,9 @@ SELECT 'T03', 'Missing info', 'Task Completed but no completed time', wr.request
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.status = 'COMPLETED' AND t.completed_at IS NULL)
 UNION ALL
-SELECT 'T04', 'Wrong data', 'Task has an end date but is not finished', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status, ', end ', IFNULL(DATE_FORMAT(t.end_date, '%Y-%m-%d'), '-'))
+SELECT 'T04', 'Wrong data', 'Task has an end date but was never submitted', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status, ', end ', IFNULL(DATE_FORMAT(t.end_date, '%Y-%m-%d'), '-'))
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
- WHERE t.deleted_at IS NULL AND (t.end_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED'))
+ WHERE t.deleted_at IS NULL AND (t.end_date IS NOT NULL AND t.status IN ('UNASSIGNED','ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','ON_HOLD'))
 UNION ALL
 SELECT 'T05', 'Missing info', 'Task worked on but no start date', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status)
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
@@ -117,7 +117,7 @@ SELECT 'T08', 'Missing info', 'Task end date and completed time differ by more t
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.status = 'COMPLETED' AND t.end_date IS NOT NULL AND t.completed_at IS NOT NULL AND ABS(DATEDIFF(DATE(t.completed_at), t.end_date)) > 1)
 UNION ALL
-SELECT 'T09', 'Wrong data', 'Task deadline is before its start date', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('start ', IFNULL(DATE_FORMAT(t.start_date, '%Y-%m-%d'), '-'), ', deadline ', IFNULL(DATE_FORMAT(t.deadline, '%Y-%m-%d'), '-'))
+SELECT 'T09', 'Wrong data', 'Task started after its deadline (late or wrong date)', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('start ', IFNULL(DATE_FORMAT(t.start_date, '%Y-%m-%d'), '-'), ', deadline ', IFNULL(DATE_FORMAT(t.deadline, '%Y-%m-%d'), '-'))
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.deadline IS NOT NULL AND t.start_date IS NOT NULL AND t.deadline < t.start_date)
 UNION ALL
@@ -214,9 +214,9 @@ SELECT 'T03', 'Missing info', 'Task Completed but no completed time', wr.request
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.status = 'COMPLETED' AND t.completed_at IS NULL)
 UNION ALL
-SELECT 'T04', 'Wrong data', 'Task has an end date but is not finished', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status, ', end ', IFNULL(DATE_FORMAT(t.end_date, '%Y-%m-%d'), '-'))
+SELECT 'T04', 'Wrong data', 'Task has an end date but was never submitted', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status, ', end ', IFNULL(DATE_FORMAT(t.end_date, '%Y-%m-%d'), '-'))
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
- WHERE t.deleted_at IS NULL AND (t.end_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED'))
+ WHERE t.deleted_at IS NULL AND (t.end_date IS NOT NULL AND t.status IN ('UNASSIGNED','ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','ON_HOLD'))
 UNION ALL
 SELECT 'T05', 'Missing info', 'Task worked on but no start date', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('status ', t.status)
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
@@ -234,7 +234,7 @@ SELECT 'T08', 'Missing info', 'Task end date and completed time differ by more t
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.status = 'COMPLETED' AND t.end_date IS NOT NULL AND t.completed_at IS NOT NULL AND ABS(DATEDIFF(DATE(t.completed_at), t.end_date)) > 1)
 UNION ALL
-SELECT 'T09', 'Wrong data', 'Task deadline is before its start date', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('start ', IFNULL(DATE_FORMAT(t.start_date, '%Y-%m-%d'), '-'), ', deadline ', IFNULL(DATE_FORMAT(t.deadline, '%Y-%m-%d'), '-'))
+SELECT 'T09', 'Wrong data', 'Task started after its deadline (late or wrong date)', wr.request_no, wr.title, wr.status, t.task_no, t.status, CONCAT('start ', IFNULL(DATE_FORMAT(t.start_date, '%Y-%m-%d'), '-'), ', deadline ', IFNULL(DATE_FORMAT(t.deadline, '%Y-%m-%d'), '-'))
   FROM alembicdigilabs_Digi_dmap_revamp.tasks t JOIN alembicdigilabs_Digi_dmap_revamp.work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
  WHERE t.deleted_at IS NULL AND (t.deadline IS NOT NULL AND t.start_date IS NOT NULL AND t.deadline < t.start_date)
 UNION ALL
