@@ -35,4 +35,6 @@ curl -i https://alembicdigilabs.in/digilabs/dmap/v2.0/
 
 During downtime expect HTTP 503, Cache-Control no-store, Retry-After 120 and the D-Map HTML. After recovery repeat the request and verify the usual app or login redirect. No config change is needed on recovery.
 
+The page reloads itself every 60 s (meta refresh, no script), so people land back in D-Map once it is up.
+
 To roll back, remove both include lines and repeat the configuration test and reload.

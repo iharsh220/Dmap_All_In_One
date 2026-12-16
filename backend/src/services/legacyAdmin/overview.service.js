@@ -14,6 +14,7 @@ const M = require('./legacyMap');
 const { jobRoleId, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES } = require('./common.service');
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TODAY = 'DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))'; // today in IST (the grids + browser use IST days)
 const ids = (list) => (list && list.length ? list.map(Number).filter(Number.isInteger).join(',') : '0');
 const num = (v) => Number(v || 0);
 const round1 = (v) => (v === null || v === undefined ? null : Math.round(Number(v) * 10) / 10);
@@ -73,6 +74,45 @@ function scopeSql(s) {
   };
 }
 
+/*
+ * 103.3: pages with the SAME rule as the Tasks / Changes grids and the Main report (model.pagesOf: the count typed
+ * on submit, else tasks.quantity / change_requests.quantity).
+ *   KPI Task pages   = completed tasks in scope, by the task end date (= Tasks grid "completed pages")
+ *   KPI Change pages = completed changes in scope (not cancelled), by the change end date
+ *   People table     = pages of the tasks / changes assigned to the person (same rows as their Tasks / Changes counts)
+ */
+async function pageTotals(user, sc, from, to) {
+  const Mdl = require('./model'); // lazy: model.js requires this file
+  const m = await Mdl.load(user, {}, true);
+  const tn = Number(user.tenantId);
+  const [tIds, cIds] = sc ? await Promise.all([
+    select(`SELECT t.id FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL AND ${sc.task}`),
+    select(`SELECT r.id FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1 AND ${sc.change}`),
+  ]) : [null, null];
+  const inTask = tIds ? new Set(tIds.map((x) => x.id)) : null;
+  const inChange = cIds ? new Set(cIds.map((x) => x.id)) : null;
+  const inDay = (d) => !(from && (!d || d < from)) && !(to && (!d || d > to));
+  const istDay = (v) => (v ? Mdl.ist(Mdl.ms(v)).slice(0, 10) : null);
+  const add = (map, id, n) => map.set(id, (map.get(id) || 0) + n);
+  const out = { taskPages: 0, changePages: 0, userTaskPages: new Map(), userChangePages: new Map() };
+  const all = []; m.allTasksByWr.forEach((l) => all.push(...l));
+  for (const t of all) {
+    const revs = m.revByTask.get(t.id) || [];
+    const r1 = revs[0] || { id: null, revision_no: 1 };
+    const pages = m.pagesOf(t, r1, revs[1]);
+    if (t.lstatus === 'completed' && (!inTask || inTask.has(t.id)) && inDay(Mdl.day(t.end_date))) out.taskPages += pages;
+    // people: every artist on any round of the task (the same set as their "Tasks" count), created in range
+    if (inDay(istDay(t.created_at))) new Set(revs.flatMap((r) => m.assignees(r.id).map((u) => u.id))).forEach((uid) => add(out.userTaskPages, uid, pages));
+    revs.forEach((r, i) => {
+      if (r.revision_no < 2 || r.status === 'cancelled') return;
+      const p = m.pagesOf(t, r, revs[i + 1]);
+      if (r.lstatus === 'completed' && (!inChange || inChange.has(r.id)) && inDay(Mdl.day(r.end_date))) out.changePages += p;
+      if (inDay(istDay(r.opened_at))) new Set(m.assignees(r.id).map((u) => u.id)).forEach((uid) => add(out.userChangePages, uid, p));
+    });
+  }
+  return out;
+}
+
 const counts = (col, list) => list.map((s) => `SUM(${col} = '${s}') AS \`s_${s}\``).join(', ');
 const countsFrom = (row, list) => Object.fromEntries(list.map((s) => [s, num(row[`s_${s}`])]));
 
@@ -82,11 +122,11 @@ async function data(user, q) {
   const and = (k) => (sc ? ` AND ${sc[k]}` : '');
   const from = DATE.test(q.from || '') ? q.from : null;
   const to = DATE.test(q.to || '') ? q.to : null;
-  const range = (c) => `${from ? ` AND ${c} >= '${from}'` : ''}${to ? ` AND ${c} < DATE_ADD('${to}', INTERVAL 1 DAY)` : ''}`;
+  // 103.3: created / opened times are UTC in the DB; the grids show IST days, so ranges and months count by the IST day.
+  // end_date columns are plain DATEs (no shift).
+  const istOf = (c) => (/end_date$/.test(c) ? c : `DATE_ADD(${c}, INTERVAL 330 MINUTE)`);
+  const range = (c) => `${from ? ` AND ${istOf(c)} >= '${from}'` : ''}${to ? ` AND ${istOf(c)} < DATE_ADD('${to}', INTERVAL 1 DAY)` : ''}`;
   const tn = Number(user.tenantId);
-  const pageDivs = s.divisionId ? [s.divisionId] : s.own.map((d) => d.id);
-  const pageDivSql = pageDivs.length ? `AND EXISTS (SELECT 1 FROM task_assignments ta JOIN division_members dm ON dm.user_id = ta.assignee_user_id AND dm.valid_to IS NULL
-      WHERE ta.task_id = t.id AND ${M.ASSIGNED} AND dm.division_id IN (${ids(pageDivs)}))` : 'AND 1 = 0';
 
   // legacy-shaped rows
   const W = `(SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL)`;
@@ -95,26 +135,26 @@ async function data(user, q) {
       FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1${and('change')})`;
   const open = "t.lstatus NOT IN ('completed','cancelled','rejected','draft')";
 
-  const [wrRow, taskRow, chRow, pagesRow, clientRow, fbRow, monthly, byVertical, byTaskType, workload, topClients, peopleRows] = await Promise.all([
+  const [wrRow, taskRow, chRow, pg, clientRow, fbRow, monthly, byVertical, byTaskType, workload, topClients, peopleRows] = await Promise.all([
     select(`SELECT COUNT(*) AS total, ${counts('wr.lstatus', WORK_REQUEST_STATUSES)} FROM ${W} wr WHERE 1 = 1${range('wr.created_at')}${and('wr')}`),
     select(`SELECT COUNT(*) AS total, ${counts('t.lstatus', TASK_STATUSES)},
-        SUM(${open} AND t.deadline < CURDATE()) AS overdue,
-        SUM(${open} AND t.deadline BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 7 DAY)) AS due_7_days,
+        SUM(${open} AND t.deadline < ${TODAY}) AS overdue,
+        SUM(${open} AND t.deadline BETWEEN ${TODAY} AND DATE_ADD(${TODAY}, INTERVAL 7 DAY)) AS due_7_days,
         SUM(t.lstatus = 'completed' AND t.lstage = 'final_approved') AS final_approved
       FROM ${T} t WHERE 1 = 1${range('t.created_at')}${and('task')}`),
     select(`SELECT COUNT(*) AS total, ${counts('c.lstatus', ISSUE_STATUSES)}, COUNT(DISTINCT c.task_id) AS tasks_with_changes
       FROM ${C} c WHERE 1 = 1${range('c.opened_at')}`),
-    select(`SELECT SUM(t.quantity) AS pages FROM ${T} t WHERE t.lstatus = 'completed' ${pageDivSql}${range('t.end_date')}${and('task')}`),
+    pageTotals(user, sc, from, to),
     select(`SELECT COUNT(DISTINCT wr.requester_user_id) AS clients, COUNT(DISTINCT wr.request_type_id) AS verticals FROM ${W} wr WHERE 1 = 1${range('wr.created_at')}${and('wr')}`),
     select(`SELECT COUNT(*) AS total, AVG(f.rating_functionality) AS functionality, AVG(f.rating_timeliness) AS timeliness, AVG(f.rating_communication) AS communication,
         SUM(f.recommendation_score >= 9) AS promoters, SUM(f.recommendation_score <= 6) AS detractors, COUNT(f.recommendation_score) AS scored
       FROM task_feedback f WHERE f.tenant_id = ${tn} AND f.deleted_at IS NULL${range('f.created_at')}${and('feedback')}`),
     select(`SELECT m.month,
-        (SELECT COUNT(*) FROM ${W} wr WHERE DATE_FORMAT(wr.created_at, '%Y-%m') = m.month${and('wr')}) AS requests,
-        (SELECT COUNT(*) FROM ${T} t WHERE DATE_FORMAT(t.created_at, '%Y-%m') = m.month${and('task')}) AS tasks_created,
+        (SELECT COUNT(*) FROM ${W} wr WHERE DATE_FORMAT(DATE_ADD(wr.created_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month${and('wr')}) AS requests,
+        (SELECT COUNT(*) FROM ${T} t WHERE DATE_FORMAT(DATE_ADD(t.created_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month${and('task')}) AS tasks_created,
         (SELECT COUNT(*) FROM ${T} t WHERE t.lstatus = 'completed' AND DATE_FORMAT(t.end_date, '%Y-%m') = m.month${and('task')}) AS tasks_completed,
-        (SELECT COUNT(*) FROM ${C} c WHERE DATE_FORMAT(c.opened_at, '%Y-%m') = m.month) AS changes
-      FROM (SELECT DATE_FORMAT(DATE_SUB(${to ? `'${to}'` : 'CURDATE()'}, INTERVAL n MONTH), '%Y-%m') AS month FROM
+        (SELECT COUNT(*) FROM ${C} c WHERE DATE_FORMAT(DATE_ADD(c.opened_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month) AS changes
+      FROM (SELECT DATE_FORMAT(DATE_SUB(${to ? `'${to}'` : TODAY}, INTERVAL n MONTH), '%Y-%m') AS month FROM
         (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6
          UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10 UNION ALL SELECT 11) k) m ORDER BY m.month`),
     select(`SELECT COALESCE(rt.name, 'Unassigned') AS name, COUNT(*) AS requests, SUM(wr.lstatus = 'completed') AS completed,
@@ -125,7 +165,7 @@ async function data(user, q) {
       FROM ${T} t LEFT JOIN task_types tt ON tt.id = t.task_type_id WHERE 1 = 1${range('t.created_at')}${and('task')}
       GROUP BY name ORDER BY tasks DESC LIMIT 10`),
     select(`SELECT u.name, (SELECT jr.title FROM job_roles jr WHERE jr.id = u.job_role_id) AS role,
-        SUM(${open}) AS open_tasks, SUM(${open} AND t.deadline < CURDATE()) AS overdue, SUM(t.lstatus = 'completed') AS completed
+        SUM(${open}) AS open_tasks, SUM(${open} AND t.deadline < ${TODAY}) AS overdue, SUM(t.lstatus = 'completed') AS completed
       FROM (SELECT DISTINCT ta.task_id, ta.assignee_user_id FROM task_assignments ta WHERE ${M.ASSIGNED}) ta
       JOIN ${T} t ON t.id = ta.task_id JOIN users u ON u.id = ta.assignee_user_id
       WHERE 1 = 1${range('t.created_at')}${s.people ? ` AND ta.assignee_user_id IN (${ids(s.people)})` : ''}
@@ -139,7 +179,7 @@ async function data(user, q) {
           WHERE dm.user_id = u.id AND dm.valid_to IS NULL) AS divisions,
         COALESCE(p.projects, 0) AS projects, COALESCE(rq.requested, 0) AS requested, COALESCE(mg.managed, 0) AS managed,
         COALESCE(tk.tasks, 0) AS tasks, COALESCE(tk.completed, 0) AS tasks_completed, COALESCE(tk.open_tasks, 0) AS open_tasks,
-        COALESCE(tk.overdue, 0) AS overdue, COALESCE(tk.work_pages, 0) AS work_pages,
+        COALESCE(tk.overdue, 0) AS overdue,
         COALESCE(ch.changes, 0) AS changes, COALESCE(ch.completed, 0) AS changes_completed, COALESCE(ch.open_changes, 0) AS open_changes
       FROM users u
       LEFT JOIN (SELECT x.uid, COUNT(DISTINCT x.wid) AS projects FROM (
@@ -151,7 +191,7 @@ async function data(user, q) {
       LEFT JOIN (SELECT m.manager_user_id AS uid, COUNT(DISTINCT wr.id) AS managed FROM work_request_managers m JOIN ${W} wr ON wr.id = m.work_request_id
           WHERE 1 = 1${range('wr.created_at')} GROUP BY uid) mg ON mg.uid = u.id
       LEFT JOIN (SELECT ta.assignee_user_id AS uid, COUNT(*) AS tasks, SUM(t.lstatus = 'completed') AS completed, SUM(${open}) AS open_tasks,
-          SUM(${open} AND t.deadline < CURDATE()) AS overdue, SUM(t.quantity) AS work_pages
+          SUM(${open} AND t.deadline < ${TODAY}) AS overdue
           FROM (SELECT DISTINCT ta.task_id, ta.assignee_user_id FROM task_assignments ta WHERE ${M.ASSIGNED}) ta JOIN ${T} t ON t.id = ta.task_id
           WHERE 1 = 1${range('t.created_at')} GROUP BY uid) tk ON tk.uid = u.id
       LEFT JOIN (SELECT ta.assignee_user_id AS uid, COUNT(DISTINCT c.id) AS changes, COUNT(DISTINCT IF(c.lstatus = 'completed', c.id, NULL)) AS completed,
@@ -178,9 +218,9 @@ async function data(user, q) {
       tasks: {
         total: num(taskRow[0].total), status_counts: countsFrom(taskRow[0], TASK_STATUSES), overdue: num(taskRow[0].overdue),
         due_7_days: num(taskRow[0].due_7_days), final_approved: num(taskRow[0].final_approved),
-        work_pages: num(pagesRow[0].pages), completed_work_pages: num(pagesRow[0].pages),
+        work_pages: pg.taskPages, completed_work_pages: pg.taskPages,
       },
-      changes: { total: num(chRow[0].total), status_counts: countsFrom(chRow[0], ISSUE_STATUSES), tasks_with_changes: num(chRow[0].tasks_with_changes), change_pages: 0, completed_change_pages: 0 },
+      changes: { total: num(chRow[0].total), status_counts: countsFrom(chRow[0], ISSUE_STATUSES), tasks_with_changes: num(chRow[0].tasks_with_changes), change_pages: pg.changePages, completed_change_pages: pg.changePages },
       clients: { total: num(clientRow[0].clients), verticals: num(clientRow[0].verticals) },
       feedback: {
         total: num(fb.total), functionality: round1(fb.functionality), timeliness: round1(fb.timeliness), communication: round1(fb.communication),
@@ -194,8 +234,8 @@ async function data(user, q) {
       people: peopleRows.map((r) => ({
         id: r.id, name: r.name, role: r.role, job_role_id: num(r.jrid), active: r.status === 'active', divisions: r.divisions,
         projects: num(r.projects), requested: num(r.requested), managed: num(r.managed),
-        tasks: num(r.tasks), tasks_completed: num(r.tasks_completed), open_tasks: num(r.open_tasks), overdue: num(r.overdue), work_pages: num(r.work_pages),
-        changes: num(r.changes), changes_completed: num(r.changes_completed), open_changes: num(r.open_changes), change_pages: 0,
+        tasks: num(r.tasks), tasks_completed: num(r.tasks_completed), open_tasks: num(r.open_tasks), overdue: num(r.overdue), work_pages: pg.userTaskPages.get(r.id) || 0,
+        changes: num(r.changes), changes_completed: num(r.changes_completed), open_changes: num(r.open_changes), change_pages: pg.userChangePages.get(r.id) || 0,
       })),
     },
   };

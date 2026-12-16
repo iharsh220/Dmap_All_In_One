@@ -10,7 +10,6 @@
  * Who sees what: Super Admin everything; a manager the projects that came to them and the tasks of their team
  * (the same scope as every Dashboard grid, model.js). Excel layout: later (user 2026-12-14), the grid export works.
  */
-const { select } = require('../../utils/db');
 const audit = require('../audit.service');
 const G = require('./grid');
 const Mdl = require('./model');
@@ -26,8 +25,7 @@ async function data(user, q) {
   // Super Admin, Creative Manager, Creative Lead (same rule as the Dashboard "editors" pages)
   if (![1, 2, 3].includes(jr)) throw E.forbidden('Only managers and the admin can open this report', { code: 'SECURITY.SCOPE_VIOLATION', area: 'legacy_admin.main_report' });
   const m = await Mdl.load(user, q, isAdmin);
-  const crs = await select(`SELECT revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ? AND deleted_at IS NULL`, [user.tenantId]);
-  const crBy = new Map(crs.map((c) => [c.revision_id, c]));
+  const crBy = m.crBy;
   const changeIds = new Set(m.changes.map((r) => r.id));
   const rows = [];
   for (const t of m.tasks) {
@@ -38,9 +36,8 @@ async function data(user, q) {
       const first = r.revision_no === 1;
       if (!first && !changeIds.has(r.id)) return; // a change outside this user's scope
       if (r.status === 'cancelled' && !first) return;
-      const st = m.steps(t, r, revs[i + 1]);
       const cr = crBy.get(r.id);
-      const pages = st.pages != null ? st.pages : Number(first ? t.quantity : cr && cr.quantity) || 0;
+      const pages = m.pagesOf(t, r, revs[i + 1]);
       const start = day(r.start_date) || (first ? day(t.start_date) : null);
       const end = day(r.end_date) || (first ? day(t.end_date) : null);
       const art = m.assignees(r.id);

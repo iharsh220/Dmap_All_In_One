@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.76.0 (2026-12-16): phone layout, Dashboard numbers match, old-data report (item 103)
+- User: "mobile ui ... responsive chahiye", "data ... konse konse projects hai jisme gadbad hai", "admin pannel ... ek bhi data me missmatch na ho", "deploy ... error page".
+- **Phone (103.1):** Dashboard tables turn into cards at phone width (each cell with its column name), a "Sort by" picker, full-width search, bigger buttons / filters / pager (40 px). App: more space above the bottom bar, the Dashboard button is icon only on small phones. Fix: New request page showed the word "null".
+- **Old-data report (103.2):** `database/reports/2026-12-16_data_check.sql`, READ ONLY (2 SELECTs: counts per check, then the full list with project / task numbers). 28 checks: wrong data (dates in the wrong order, completed project with open tasks, all tasks done but project open, ...) and missing info (no end date, no logs, ...). No fix; the user fixes the projects.
+- **Dashboard numbers (103.3)**, checked on the migrated 2 Dec data (60 checks, admin + a manager; every Overview number vs the grids vs the DB):
+  - Overview "Task pages" was 0 for an admin with no division (it only counted the viewer's own divisions) -> now = completed task pages in view (= Tasks grid), 10,767 on the 2 Dec data.
+  - "Change pages" was always 0 (Overview, people table, Changes / Tasks / Projects grids) while the Main report showed 6,454 -> one pages rule everywhere (`model.pagesOf`: the count typed on submit, else the old task / change count). Change costs now use those pages too.
+  - Overview months and date ranges counted by the UTC day; the grids show the IST day (1 project moved between May and June) -> IST everywhere; "overdue" / "due in 7 days" use today in IST.
+  - Cancelled changes count 0 pages everywhere (like the Main report).
+  - By design (not a mismatch): for a manager, a Projects row shows the whole project (also other teams' tasks), the Tasks grid only their team's tasks.
+- **Maintenance page (103.4):** design kept (already good on phone + laptop); now reloads itself every minute and opens D-Map when it is back.
+- No DB change, no patch.
+
 ## 0.75.0 (2026-12-15): artists see the projects of their tasks (item 102)
 - User: "artist logo ko bhi projects dikhne chahiye jiske task usko assigned hai ... click vo hi karenge jo unke honge".
 - Artist: Projects shows only projects with a task they are / were assigned to (any division; before: every project of the division). The project page lists every task and change; only their own open, others are greyed with a highlighted amber "Not your task" tag + amber left bar (and still 403). Output tab: project files + own tasks' files.

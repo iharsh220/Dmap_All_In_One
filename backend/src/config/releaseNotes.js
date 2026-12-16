@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.76.0', date: '2026-12-16', title: 'Better on the phone, exact numbers',
+    items: [
+      { for: ALL, title: 'Easier on the phone', text: 'Pages fit the phone screen better, with bigger buttons. On the Dashboard, tables show as cards you can read without scrolling sideways, with a "Sort by" box at the top.' },
+      { for: MGR, title: 'Dashboard numbers match', text: 'Task pages and change pages on the Overview now match the Tasks, Changes and Main report pages. Months and dates count by the India date.' },
+    ],
+  },
+  {
     version: '0.75.0', date: '2026-12-15', title: 'Your projects',
     items: [
       { for: ['artist'], title: 'See the whole project', text: 'Requests now shows the projects you have a task in. Open one to see all its tasks and changes and who is on them. Your own tasks open as before; other people\'s tasks show "Not your task".', link: '/work-requests' },

@@ -40,9 +40,9 @@ function taskInfo(m, t) {
   const mt = metricRow(m.metricBy.get(r1.id) || {});
   const changes = revs.filter((r) => r.revision_no > 1);
   const allSteps = revs.map((r, i) => m.steps(t, r, revs[i + 1]));
-  // first version's own pages (saved with the submit since 2026-12-09); older data: tasks.quantity
-  const pages = st.pages != null ? st.pages : Number(t.quantity) || 0;
-  const chPages = changes.map((r) => { const idx = revs.indexOf(r); const p = m.steps(t, r, revs[idx + 1]).pages; return p == null ? 0 : p; });
+  // pages: one rule for every page (model.pagesOf: submit count, else tasks / change_requests quantity)
+  const pages = m.pagesOf(t, r1, revs[1]);
+  const chPages = changes.filter((r) => r.status !== 'cancelled').map((r) => { const idx = revs.indexOf(r); return m.pagesOf(t, r, revs[idx + 1]); });
   return { revs, r1, st, art, tm, mt, changes, pages, changePages: chPages.reduce((a, b) => a + b, 0), clientChanges: allSteps.reduce((s, x) => s + x.clientChanges, 0), cmChanges: allSteps.reduce((s, x) => s + x.cmChanges, 0) };
 }
 const tats = (st) => ({
@@ -170,7 +170,7 @@ async function tasks(user, q) {
     const concept = n2(i.mt.concepts * Number(rate.concept_charge || 0));
     const ai = n2(i.mt.ai * Number(rate.ai_charges || 0));
     const resize = n2(i.mt.resizes * Number(rate.resize_page_rate || 0));
-    const changeCost = n2(i.changes.reduce((s2, r) => { const idx = i.revs.indexOf(r); const p = m.steps(t, r, i.revs[idx + 1]).pages || 0; const cm = metricRow(m.metricBy.get(r.id) || {});
+    const changeCost = n2(i.changes.reduce((s2, r) => { const idx = i.revs.indexOf(r); const p = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, i.revs[idx + 1]); const cm = metricRow(m.metricBy.get(r.id) || {});
       return s2 + p * Number(rate.changes_rate || 0) + cm.concepts * Number(rate.concept_charge || 0) + cm.ai * Number(rate.ai_charges || 0) + cm.resizes * Number(rate.resize_page_rate || 0); }, 0));
     return {
       task_status: t.lstatus, work_request_id: t.work_request_id, task_id: t.id,
@@ -234,7 +234,7 @@ async function changes(user, q) {
     const concept = n2(mt.concepts * Number(rate.concept_charge || 0));
     const ai = n2(mt.ai * Number(rate.ai_charges || 0));
     const resize = n2(mt.resizes * Number(rate.resize_page_rate || 0));
-    const chPages = st.pages || 0;
+    const chPages = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, revs[revs.indexOf(r) + 1]);
     const issueCost = n2(chPages * Number(rate.changes_rate || 0));
     return {
       issue_status: r.lstatus, work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
@@ -243,7 +243,7 @@ async function changes(user, q) {
       task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? m.divNames(tm) || 'N/A' : 'N/A',
       assigned_creative_user: m.join(art.map((u) => u.name)) || 'N/A', cu_vertical: m.join(art.map((u) => m.divNames(u))) || 'N/A',
       issue_start_date: day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
-      task_no_of_work_pages: Number(t.quantity) || 0, issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concept, issue_no_of_concepts: mt.concepts,
+      task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concept, issue_no_of_concepts: mt.concepts,
       issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.video, issue_no_of_products_shot: mt.products,
       issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
       issue_request_timestamp: ist(st.requested), issue_request_response_timestamp: ist(st.accepted), issue_request_to_response_tat: tat(x.reqResp),

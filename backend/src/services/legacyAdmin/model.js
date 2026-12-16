@@ -43,7 +43,7 @@ async function scopeIds(user, q, isAdmin) {
 async function load(user, q, isAdmin) {
   const tn = Number(user.tenantId);
   const scope = await scopeIds(user, q, isAdmin);
-  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates] = await Promise.all([
+  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs] = await Promise.all([
     select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL`),
     select(`SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
     select(`SELECT r.*, ${M.changeStatus('r', 't')} AS lstatus FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} ORDER BY r.task_id, r.revision_no`),
@@ -69,6 +69,7 @@ async function load(user, q, isAdmin) {
       WHERE tenant_id = ${tn} AND channel = 'email' AND event_code IN ('WORK_REQUEST.ACCEPT_REMINDER','TASK.ACCEPT_REMINDER','PMT.REVIEW_PENDING_REMINDER')
       GROUP BY event_code, work_request_id, task_id`),
     select(`SELECT * FROM rate_cards WHERE tenant_id = ${tn}`),
+    select(`SELECT revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
   ]);
 
   const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
@@ -108,6 +109,16 @@ async function load(user, q, isAdmin) {
       clientChanges: h.filter((x) => x.code === 'pmt_request_changes').length, cmChanges: h.filter((x) => x.code === 'manager_reject').length,
     };
   }
+  // 103.3: ONE pages rule for every Dashboard page: the count typed on submit (status_history, since 2026-12-09);
+  // older / migrated rows: tasks.quantity (round 1) or change_requests.quantity (a change), both = legacy task_count
+  const crBy = new Map(crs.map((c) => [c.revision_id, c]));
+  const pagesOf = (task, rev, nextRev) => {
+    const p = steps(task, rev, nextRev).pages;
+    if (p != null) return p;
+    if (rev.revision_no === 1) return Number(task.quantity) || 0;
+    const cr = crBy.get(rev.id);
+    return (cr && Number(cr.quantity)) || 0;
+  };
   const assignees = (revId) => (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist').map((a) => U.get(a.assignee_user_id)).filter(Boolean);
   const managersOf = (wrId) => (mgrByWr.get(wrId) || []).filter((m) => !m.released_at).map((m) => U.get(m.manager_user_id)).filter(Boolean);
   // task manager: delegated manager on the task, else the responsible manager
@@ -124,7 +135,7 @@ async function load(user, q, isAdmin) {
     scope, wrs: scope ? wrs.filter((w) => scope.wr.has(w.id)) : wrs, tasks: scope ? tasks.filter((t) => scope.task.has(t.id)) : tasks,
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
-    name, divNames, join, steps, assignees, managersOf, taskManager, rateOf, remind,
+    name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
   };
 }
 

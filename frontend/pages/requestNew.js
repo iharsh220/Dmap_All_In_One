@@ -254,11 +254,11 @@ export default async function requestNew({ el, params = {}, title }) {
   });
 
   check();
-  el.append(h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : src ? 'Repeat a project' : 'New Work Request'),
+  el.append(...[h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : src ? 'Repeat a project' : 'New Work Request'),
     h('p', editing ? 'Change what is needed. The creative manager sees the new details.' : 'Fill in the details. The creative team gets it right away.'))),
   src ? h('div.repeat-box', { style: { maxWidth: '860px' } }, icon('copy'), h('div', h('b', `Copied from ${src.request_no} · ${src.title}`),
     h('div.small', 'Name, description, brand, type of work, where published and audience are filled in. Choose how planned it is and the date; change anything that is new. Files are not copied: add them again if needed.'))) : null,
-  h('div', { style: { maxWidth: '860px' } }, form));
+  h('div', { style: { maxWidth: '860px' } }, form)].filter(Boolean)); // a null child would show as the text "null"
   setTimeout(() => name.focus(), 50);
 }
 

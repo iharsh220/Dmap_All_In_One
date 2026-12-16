@@ -1125,6 +1125,7 @@ ${cfg.statusBar ? '<div class="dm-card dm-statusbar" data-status></div>' : ''}
   <div class="dm-toolbar">
     <div class="dm-search"><i class="bi bi-search"></i><input type="search" placeholder="${esc(cfg.searchPlaceholder || 'Search…')}" aria-label="Search"><button class="dm-clear" type="button" aria-label="Clear search"><i class="bi bi-x-lg"></i></button></div>
     <div class="dm-toolbar-spacer"></div>
+    <label class="dm-msort" data-msort hidden><i class="bi bi-sort-down"></i><select aria-label="Sort by"></select></label>
     <button class="dm-btn" data-act="filters"><i class="bi bi-funnel"></i><span>Filters</span><span class="dm-badge" data-filter-count hidden></span></button>
     <button class="dm-btn" data-act="columns"><i class="bi bi-layout-three-columns"></i><span>Columns</span></button>
     <button class="dm-icon-btn is-bordered" data-act="density" title="Toggle row density" aria-label="Toggle row density"><i class="bi bi-arrows-collapse"></i></button>
@@ -1491,7 +1492,29 @@ ${cfg.statusBar ? '<div class="dm-card dm-statusbar" data-status></div>' : ''}
         }
     };
 
+    // user 2026-12-16 (phone): rows show as cards and the head row is hidden, so sorting is a picker in the toolbar
+    Grid.prototype.renderSortPicker = function (cols) {
+        const box = this.mount.querySelector('[data-msort]');
+        if (!box) return;
+        const sel = box.querySelector('select');
+        const sort = this.state.sort;
+        const opts = cols.filter(c => c.sortable !== false);
+        box.hidden = !opts.length;
+        sel.innerHTML = '<option value="">Sort: default</option>' + opts.map(c => ['asc', 'desc'].map(d =>
+            `<option value="${esc(c.key)}|${d}"${sort && sort.key === c.key && sort.dir === d ? ' selected' : ''}>${esc(c.title)} ${d === 'asc' ? '↑' : '↓'}</option>`).join('')).join('');
+        if (!sel._wired) {
+            sel._wired = true;
+            sel.addEventListener('change', () => {
+                const [key, dir] = sel.value.split('|');
+                this.state.sort = key ? { key, dir } : (this.cfg.defaultSort || null);
+                this.state.page = 1;
+                this.load();
+            });
+        }
+    };
+
     Grid.prototype.renderHead = function (cols) {
+        this.renderSortPicker(cols);
         const sort = this.state.sort;
         this.el.thead.innerHTML = `<tr>${cols.map(col => {
             const sorted = sort && sort.key === col.key;
@@ -1539,7 +1562,7 @@ ${cfg.statusBar ? '<div class="dm-card dm-statusbar" data-status></div>' : ''}
         const html = this.rows.map((row, i) => {
             const cells = cols.map(col => {
                 const numeric = NUMERIC_TYPES.includes(col.type) && col.type !== 'id';
-                return `<td class="${numeric ? 't-num' : ''}">${cellHtml(col, this.value(col, row), row)}</td>`;
+                return `<td class="${numeric ? 't-num' : ''}" data-label="${esc(col.title)}">${cellHtml(col, this.value(col, row), row)}</td>`;
             }).join('');
             const acts = !actions ? (this.hasActions() ? '<td class="t-actions"></td>' : '') : `<td class="t-actions"><span class="dm-row-actions">${actions.map((a, ai) => (a.visible && !a.visible(row) ? '' : `<button type="button" class="dm-icon-btn${a.tone === 'danger' ? ' is-danger' : ''}" data-row-act="${ai}" title="${esc(a.label)}" aria-label="${esc(a.label)}"><i class="bi bi-${esc(a.icon)}"></i></button>`)).join('')}</span></td>`;
             return `<tr data-i="${i}" tabindex="0">${cells}${acts}</tr>`;

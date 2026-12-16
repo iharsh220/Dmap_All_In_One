@@ -520,3 +520,14 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
   .app .brand, .app .side-user { justify-content: center; padding-left: 0; padding-right: 0; }
   .app .side-foot { flex-direction: column; padding: 10px 0 0; }
 }
+
+/* ===== user 2026-12-16: phone polish ===== */
+@media (max-width: 768px) {
+  /* the round + button must not cover the last card */
+  .content { padding-bottom: calc(var(--bottomnav) + 96px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 420px) {
+  /* small phones: the Dashboard button is only its icon, so the page title has room */
+  .top-dash { width: 38px; padding: 0; justify-content: center; }
+  .top-dash span { display: none; }
+}

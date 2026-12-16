@@ -778,3 +778,52 @@ body.dm-collapsed .dm-ns-text { display: none; }
     body.dm-collapsed .dm-nav-switch { justify-content: flex-start; padding: 10px 12px; }
     body.dm-collapsed .dm-ns-text { display: flex; }
 }
+
+/* ===== user 2026-12-16: phone layout ("mobile ui proper ... responsive chahiye") =====
+   Tables become one card per row (label : value), the toolbar stacks, everything is big enough to tap. */
+.dm-msort { display: none; }
+@media (max-width: 640px) {
+    .dm-toolbar { padding: 12px; gap: 8px; }
+    .dm-search { flex: 1 1 100%; max-width: none; }
+    .dm-search input { height: 42px; font-size: 15px; }
+    .dm-toolbar-spacer { display: none; }
+    .dm-toolbar .dm-btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+    .dm-toolbar .dm-icon-btn.is-bordered { width: 40px; height: 40px; }
+    .dm-toolbar [data-act="density"] { display: none; }
+    .dm-msort:not([hidden]) { box-sizing: border-box; max-width: 100%; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 6px; flex: 1 1 100%; height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-2); }
+    .dm-msort select { flex: 1; min-width: 0; width: 100%; max-width: 100%; text-overflow: ellipsis; height: 38px; border: 0; background: transparent; font: inherit; font-size: 14px; color: var(--text-1); outline: none; }
+    .dm-quick { padding: 10px 12px; }
+    .dm-quick-label { flex: 1 1 100%; }
+    .dm-quick > button, .dm-quick > label, .dm-quick > input, .dm-quick > div { min-height: 36px; }
+    .dm-quick input[type="text"], .dm-quick input[type="search"] { flex: 1 1 100%; width: 100%; height: 38px; }
+
+    /* rows as cards */
+    .dm-table-wrap { overflow: visible; max-height: none; min-height: 0; padding: 4px 0 8px; background: var(--surface-2); }
+    .dm-table, .dm-table tbody, .dm-table tr, .dm-table td { display: block; width: auto; min-width: 0; }
+    .dm-table { width: 100%; font-size: 14px; }
+    .dm-table thead { display: none; }
+    .dm-table tbody tr { margin: 10px 12px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 2px rgba(16, 19, 31, .04); }
+    .dm-table tbody tr:hover td, .dm-table tbody tr.is-selected td { background: transparent; }
+    .dm-table tbody tr.is-selected { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+    .dm-table th, .dm-table td, .dm-grid.is-compact .dm-table td { height: auto; padding: 7px 0; white-space: normal; border-bottom: 1px dashed var(--border); background: transparent;
+        position: static !important; box-shadow: none !important; display: flex; align-items: baseline; justify-content: space-between; gap: 14px; text-align: right; overflow-wrap: anywhere; }
+    .dm-table td::before { content: attr(data-label); flex: 0 0 42%; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--text-3); overflow-wrap: normal; }
+    .dm-table td:first-child { font-weight: 650; }
+    .dm-table td:last-child, .dm-table td.t-actions { border-bottom: 0; }
+    .dm-table td.t-num { text-align: right; }
+    .dm-table td.t-actions { justify-content: flex-end; width: auto; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--border); }
+    .dm-table td.t-actions::before, .dm-table td:not([data-label])::before { content: none; }
+    .dm-table td.t-actions .dm-icon-btn { width: 40px; height: 40px; font-size: 17px; }
+    .dm-table td.t-actions:empty { display: none; }
+    .dm-table .dm-skel { width: 55% !important; }
+
+    /* pager */
+    .dm-pager { justify-content: space-between; padding: 12px; font-size: 13.5px; }
+    .dm-pager select { height: 38px; }
+    .dm-pages { width: 100%; justify-content: center; }
+    .dm-page-btn { min-width: 40px; height: 40px; font-size: 14px; }
+
+    /* small text / taps elsewhere */
+    .dm-tag { font-size: 11.5px; }
+    .dm-ptable-tools .dm-search { flex: 1 1 100%; }
+}
