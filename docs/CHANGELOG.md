@@ -1,5 +1,10 @@
 # Changelog
 
+## Tests only (2026-12-16): E2E tests in the browser (item 104)
+- No change in the app (still 0.76.0). New: `tests/e2e/`, `playwright.config.js`, npm scripts `test:e2e:copy`, `test:e2e`, `test:e2e:report`, dev dependency `@playwright/test`.
+- 282 tests on a local copy of the migrated data: 223 passed, 59 failed. Of the 111 document cases: 88 passed, 19 failed, 4 to check by hand.
+- Findings: `docs/progress/BUGS-104.md` (B-01 to B-44), nothing fixed yet. Filled document: `docs/DMap_UAT_Test_Results_2026-12-16.docx`. Details: `docs/progress/PLAN-104-E2E.md`.
+
 ## 0.76.0 (2026-12-16): phone layout, Dashboard numbers match, old-data report (item 103)
 - User: "mobile ui ... responsive chahiye", "data ... konse konse projects hai jisme gadbad hai", "admin pannel ... ek bhi data me missmatch na ho", "deploy ... error page".
 - **Phone (103.1):** Dashboard tables turn into cards at phone width (each cell with its column name), a "Sort by" picker, full-width search, bigger buttons / filters / pager (40 px). App: more space above the bottom bar, the Dashboard button is icon only on small phones. Fix: New request page showed the word "null".

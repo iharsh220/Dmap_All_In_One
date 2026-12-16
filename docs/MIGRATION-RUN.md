@@ -24,6 +24,8 @@ Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me term
 
 **2026-12-15 (v0.74.0) schema check DONE:** naye schema par local test OK (counts diff 0, sirf sales 1; 7/7 checks). Reset ab image pins bhi saaf karta hai; brand library, task templates, holidays rehte hai. **Migration ke baad file expiry dry run me hi rakho** (1616 purane projects already khatam hai, ON karte hi unki files expire ho jayegi).
 
+**2026-12-16 live apply (v0.76.0) SUCCEEDED, 79.1 s:** counts diff 0 (sirf sales 1 + deferrals -1, dono known), 7/7 checks, 09_data_fixes: P03 20, P02 2, P05 29, T06 1, R02 2. 8735 issues, jisme 8571 missing files (decision ke hisaab se).
+
 **2026-12-15 decision: purani files copy NAHI karni.** `LEGACY_UPLOAD_DIR` / `--files` mat do. Sirf records aayenge; jo file nahi hai wo app me "File not available" dikhegi aur PMT / manager "Upload again" se daal sakte hai (v0.74.1). Report me `missing_file` issues aana normal hai.
 
 **Agar `PROBLEM: another migrate:legacy is running right now (it holds the DB lock)` aaye** aur koi run sach me nahi chal raha

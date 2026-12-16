@@ -12,6 +12,9 @@
     "test:db": "node tests/integration/database.test.js",
     "test:api": "node tests/integration/api.test.js",
     "test": "npm run test:db && npm run test:api",
+    "test:e2e:copy": "node tests/e2e/support/copy-db.js",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report storage/e2e/report",
     "start": "node backend/src/server.js",
     "dev": "node --watch backend/src/server.js",
     "worker": "node backend/src/worker/index.js",
@@ -22,6 +25,7 @@
     "migrate:legacy": "node scripts/migrate-legacy.js"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "mysql-memory-server": "^1.18.0"
   },
   "dependencies": {
