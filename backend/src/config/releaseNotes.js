@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.79.1', date: '2026-12-17', title: 'Uploads: 100 MB and Cancel',
+    items: [
+      { for: ALL, title: 'Files up to 100 MB', text: 'A file over 100 MB is refused as soon as you choose it, with a message.' },
+      { for: ALL, title: 'Cancel an upload', text: 'While files load, each one has a "Cancel" button, and "Cancel all" when there are more.' },
+      { for: ['manager', 'artist', 'admin'], title: 'No "Say no" on a task', text: 'If a task should go to someone else, the manager uses "Give to someone else". If it is not needed, "Cancel task".' },
+    ],
+  },
+  {
     version: '0.79.0', date: '2026-12-17', title: 'One status everywhere',
     items: [
       { for: ALL, title: 'The same 9 statuses everywhere', text: 'Projects, tasks and changes show: Acceptance pending, More details needed, Accepted, Upcoming, In progress, Under review, Completed, Cancelled or On hold.' },
