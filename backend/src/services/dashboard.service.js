@@ -17,6 +17,8 @@ const audit = require('./audit.service');
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE.test(String(s || '')) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const ymd = (d) => d.toISOString().slice(0, 10);
+const IST_TODAY = 'DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)';
+const ROUND = require('./deadline.service').ROUND_SQL('tk'); // item 105: the deadline of the task or change it is in now
 const CLOSED_TASK = "('COMPLETED','CANCELLED')";
 const CLOSED_WR = "('COMPLETED','REJECTED','CANCELLED')";
 
@@ -65,7 +67,7 @@ async function overview(actor, q = {}) {
     run(`SELECT wr.status k, COUNT(*) n FROM work_requests wr WHERE ${cat(wr, wrWin)} GROUP BY wr.status`, [wr, wrWin]),
     run(`SELECT COUNT(*) n, SUM(wr.due_date < UTC_DATE()) overdue FROM work_requests wr WHERE ${wr.sql} AND wr.status NOT IN ${CLOSED_WR} AND wr.status <> 'DRAFT'`, [wr]),
     run(`SELECT tk.status k, COUNT(*) n, SUM(tk.quantity) q FROM tasks tk WHERE ${cat(tk, tkWin)} GROUP BY tk.status`, [tk, tkWin]),
-    run(`SELECT COUNT(*) n, SUM(tk.deadline < UTC_DATE()) overdue, SUM(tk.status = 'UNASSIGNED') unassigned FROM tasks tk WHERE ${tk.sql} AND tk.status NOT IN ${CLOSED_TASK}`, [tk]),
+    run(`SELECT COUNT(*) n, SUM(${ROUND} < ${IST_TODAY}) overdue, SUM(tk.status = 'UNASSIGNED') unassigned FROM tasks tk WHERE ${tk.sql} AND tk.status NOT IN ${CLOSED_TASK}`, [tk]),
     run(`SELECT COUNT(*) n, SUM(tk.quantity) q, SUM(tk.deadline IS NOT NULL AND DATE(tk.completed_at) <= tk.deadline) on_time, SUM(tk.deadline IS NOT NULL) with_deadline
            FROM tasks tk WHERE ${tk.sql} AND tk.status = 'COMPLETED'${inWin('tk.completed_at').sql}`, [tk, inWin('tk.completed_at')]),
     run(`SELECT cr.status k, COUNT(*) n FROM change_requests cr JOIN tasks tk ON tk.id = cr.task_id WHERE cr.deleted_at IS NULL AND ${cat(tk, inWin('cr.created_at'))} GROUP BY cr.status`, [tk, inWin('cr.created_at')]),
@@ -89,7 +91,7 @@ async function overview(actor, q = {}) {
     // people: current artist assignments on tasks in scope + what they finished in the window
     run(`SELECT u.id, u.name,
             SUM(tk.status NOT IN ${CLOSED_TASK}) open_tasks,
-            SUM(tk.status NOT IN ${CLOSED_TASK} AND tk.deadline < UTC_DATE()) overdue,
+            SUM(tk.status NOT IN ${CLOSED_TASK} AND ${ROUND} < ${IST_TODAY}) overdue,
             SUM(tk.status = 'COMPLETED' AND tk.completed_at >= ? AND tk.completed_at < ?) completed,
             SUM(CASE WHEN tk.status = 'COMPLETED' AND tk.completed_at >= ? AND tk.completed_at < ? THEN tk.quantity ELSE 0 END) quantity
           FROM (SELECT DISTINCT task_id, assignee_user_id FROM task_assignments WHERE assignment_role = 'artist' AND status IN ('PENDING','ACCEPTED','COMPLETED')) ta

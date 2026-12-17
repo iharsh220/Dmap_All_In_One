@@ -13,7 +13,7 @@ export default async function adminPanel({ el, title }) {
   title('Dashboard');
   if (kind() === 'pmt') {
     el.append(h('div.page-head', h('div.grow', h('h1', 'Dashboard'))),
-      empty({ icon: 'grid', title: 'Coming soon', text: 'The dashboard for PMT is on its way. Your projects and reviews are on My work and Projects.',
+      empty({ icon: 'grid', title: 'Coming soon', text: 'The Dashboard for requesters comes later. See your projects in My work and Projects.',
         action: h('a.btn.btn-primary', { href: href('/') }, 'Go to My work') }));
     return;
   }

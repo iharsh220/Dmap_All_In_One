@@ -17,6 +17,8 @@
 In Playwright this is 282 tests (some cases have more than one): 223 passed, 59 failed. The failed tests are the findings in the bug list.
 To check by hand: COM-05, SRC-06, MIG-01, MIG-05.
 
+**With D-Map V03 (0.77.0):** 283 tests, 248 passed, 34 failed, 1 skipped. See `BUGS-104.md`. The Word document still shows the 0.76.0 run.
+
 ## Files
 - `docs/DMap_UAT_Test_Results_2026-12-16.docx`: the filled document. Sign-off is empty.
 - `docs/progress/BUGS-104.md`: 44 bugs and gaps (B-01 to B-44).

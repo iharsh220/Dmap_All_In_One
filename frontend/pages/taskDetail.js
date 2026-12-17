@@ -2,12 +2,12 @@
 // review decisions under each, files, comments and the timeline.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, put, download } from '../assets/js/core/api.js';
-import { href, showPublicId } from '../assets/js/core/router.js';
+import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
-import { filesPanel } from '../components/files.js';
+import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline, timelineTableButton } from '../components/timeline.js';
@@ -21,26 +21,32 @@ import { changeChain } from '../components/changeChain.js';
 import { compareButton } from '../components/compare.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
-const ORIGIN = { initial: 'First version', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Rework', change_request: 'Change round' };
+const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
 
 export default async function taskDetail({ el, params, title }) {
   const t = await get(`/tasks/${encodeURIComponent(params.id)}`);
   showPublicId('/tasks', params.id, t.public_id); // the URL shows the UUID
   title(t.task_no || 'Task');
-  const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status));
+  // item 105 (U4, U15): after a change was asked this page is version 1: only its data, its own dates, no buttons
+  const cur = (t.changes || []).find((c) => c.current);
+  const old = Boolean(cur && cur.public_id);
+  if (old && ['#qc', '#raw-file'].includes(location.hash)) { go(changePath(t.public_id, cur) + location.hash, { replace: true }); return; }
+  const r1 = t.revisions[0] || {};
+  const dates = old ? r1.dates : t.dates;
+  const state = old ? 'COMPLETED' : t.status;
+  const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status) && (!old || Number(a.revision_id) === Number(r1.id)));
   const isAssignee = Boolean(active && Number(active.assignee_user_id) === Number(session.me.id));
-  const doneBy = !active ? [...t.assignments].reverse().find((a) => a.status === 'COMPLETED') : null; // completed task: who did it
-  const due = dueInfo(t.deadline, CLOSED.includes(t.status));
+  const doneBy = !active ? [...t.assignments].reverse().find((a) => a.status === 'COMPLETED' && (!old || Number(a.revision_id) === Number(r1.id))) : null; // completed task: who did it
+  const due = old ? null : dueInfo(t.deadline, CLOSED.includes(t.status));
 
   el.append(h('div.detail-head',
     h('div.grow',
       h('div.crumb', h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
       h('h1', t.title),
-      h('div.row', statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version R${t.current_revision_no}`),
-        t.kind === 'change' ? h('span.badge.plain.b-change', `Change ${t.current_revision_no - 1}`) : null,
-        complexityBadge(t.complexity, { withLabel: true }) || (kind() !== 'pmt' ? h('span.cx.cx-none', 'Complexity: not set') : null),
-        can('task.create') && kind() !== 'pmt' && !t.view_only && !['CANCELLED'].includes(t.status)
-          ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => editComplexity(t) }, 'Change') : null,
+      h('div.row', old ? h('span.badge.b-gray', 'Earlier version') : statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version ${old ? 1 : t.current_revision_no}`),
+        complexityBadge(t.complexity, { withLabel: true }) || (kind() !== 'pmt' ? h('span.cx.cx-none', 'Difficulty: not set') : null),
+        can('task.create') && kind() !== 'pmt' && !t.view_only && !old && !['CANCELLED'].includes(t.status)
+          ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => editComplexity(t) }, 'Change level') : null,
         due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     pinButton('tasks', t, null)));
 
@@ -52,58 +58,51 @@ export default async function taskDetail({ el, params, title }) {
         path: changePath(t.public_id, c), current: Boolean(c.current), reason: c.reason }))];
     el.append(changeChain(chain, { onMore: () => { changesList.showAll(); changesList.el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
   }
-  // a change (work sent back): the orange box on top says who asked, when, what to change and the files (user 2026-12-08)
-  const cur = (t.changes || []).find((c) => c.current);
-  if (t.kind === 'change' && cur) el.append(changeBox(cur, (t.changes || []).length, { link: cur.public_id ? changePath(t.public_id, cur) : null }));
+  if (old) el.append(latestBox(t, cur));
 
-  if (t.delegated) { // item 26: handled by another division's manager for this project
-    el.append(h('div.dlg-box', icon('users'), h('div', h('b', `With the ${t.handling_division || 'other'} team${t.task_manager_name ? ` · task manager ${t.task_manager_name}` : ''}`),
-      h('div.small', `Given by the project team (${t.project_division || 'project'}). The task manager assigns their artist; either manager may approve the work. It can be given back.`))));
+  if (t.delegated && !old) { // item 26: handled by another division's manager for this project
+    el.append(h('div.dlg-box', icon('users'), h('div', h('b', `With sister vertical: ${t.handling_division || ''}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`),
+      h('div.small', `Sent by ${t.project_division || 'the project team'}. Their manager chooses who does it and the deadline. Both managers can approve the work.`))));
   }
   if (t.my_part === 'former') { // user 2026-12-08: the artist who did it before keeps read access
-    el.append(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to another artist'),
-      h('div.small', 'You worked on this before, so you can still see everything here (brief, files, rounds, comments). Only the artist who has it now can submit.'))));
+    el.append(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to someone else'),
+      h('div.small', 'You worked on this before, so you can still see everything. Only the person who has it now can submit work.'))));
   }
-  if (t.view_only) {
+  if (old) { /* the buttons are on the latest version */ } else if (t.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
   // item 73: waits for linked work -> it can be accepted, not started
-  if (t.waiting && !['COMPLETED', 'CANCELLED'].includes(t.status)) {
+  if (!old && t.waiting && !['COMPLETED', 'CANCELLED'].includes(t.status)) {
     const open = (t.waits_for || []).filter((l) => !l.done);
-    el.append(h('div.warn-box.wf-wait', icon('alert'), h('div', h('b', 'Waiting for linked work'),
-      h('div.small', `${open.map((l) => `${l.task_no} ${l.title}${l.division ? ` (${l.division})` : ''}`).join(', ')}. You can start when ${open.length > 1 ? 'they are' : 'it is'} approved; the team is told by email.`))));
+    el.append(h('div.warn-box.wf-wait', icon('alert'), h('div', h('b', 'Other work must be ready first'),
+      h('div.small', `${open.map((l) => `${l.task_no} ${l.title}${l.division ? ` (${l.division})` : ''}`).join(', ')}. You can start when ${open.length > 1 ? 'they are' : 'it is'} approved. D-Map tells you.`))));
   }
-  if (t.dates) el.append(datesCard(t.dates, t.status)); // item 30
+  if (dates) el.append(datesCard(dates, state, 'Dates of the task')); // item 30
   if (location.hash === '#changes' && changesList) setTimeout(() => { changesList.showAll(); changesList.el.scrollIntoView({ block: 'start' }); }, 50); // "…" on a change page
-  const raw = rawFileCard(t, { onDone: () => refreshPage() }); // item 49
-  if (raw) el.append(raw);
-  if (kind() !== 'pmt' && t.status === 'COMPLETED') { // item 47: QC questions (internal)
-    const qc = await qcCard(t, { onDone: () => refreshPage() });
-    if (qc) { el.append(qc); if (location.hash === '#qc') qc.scrollIntoView({ block: 'start' }); }
-  }
+  if (!old) await extraCards(el, t);
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : 'Not assigned')), kv('Deadline', t.deadline ? fmtDate(t.deadline) : null),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : null),
       kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));
 
-  const deliveries = deliveriesCard(t.revisions, t.submissions, t.decisions, 'Deliveries', { compare: compareButton(t.id, t.revisions, t.submissions) }); // item 83
+  const deliveries = deliveriesCard(old ? [r1] : t.revisions.filter((r) => !(t.changes || []).some((c) => c.status === 'CANCELLED' && Number(c.revision_id) === Number(r.id))), t.submissions, t.decisions, 'Deliveries', { taskId: t.id, compare: compareButton(t.id, t.revisions, t.submissions) }); // item 83
 
   // item 100: the work (deliveries + changes) stays open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null; let fSec = null;
   const comments = commentsPanel(`/tasks/${t.id}`, { peek: !toComment,
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
-  section(details, { key: 'task.details', hint: [t.task_type, t.deadline ? `deadline ${fmtDate(t.deadline)}` : ''].filter(Boolean).join(' · ') });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only && !old, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  section(details, { key: 'task.details', hint: [t.task_type, dates && dates.planned.deadline ? `deadline ${fmtDate(dates.planned.deadline)}` : ''].filter(Boolean).join(' · ') });
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body',
     (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el));
   cSec = section(commentsCard, { key: 'task.comments', open: toComment, onOpen: () => comments.markRead() });
   if (toComment) cSec.open();
-  const links = linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }); // item 73
+  const links = linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !old && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }); // item 73
   if (links) section(links, { key: 'task.links', hint: String((t.waits_for || []).length || '') });
   fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'task.files', open: location.hash === '#files' });
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))),
@@ -119,25 +118,51 @@ export default async function taskDetail({ el, params, title }) {
   if (delBtn) el.append(h('div.danger-zone', delBtn));
 }
 
+// item 105 (U15): an old version only shows data and sends the user to the latest one
+export function latestBox(t, cur) {
+  const n = cur.revision_no - 1;
+  return h('div.latest-box', icon('info'), h('div.grow', h('b', 'This is an old version. You can only read it.'),
+    h('div.small', t.status === 'COMPLETED' ? `The work ended with Change ${n}.` : `The work goes on in Change ${n}. The buttons are there.`)),
+  h('a.btn.btn-primary', { href: href(changePath(t.public_id, cur)) }, 'Go to the latest version', icon('chevronRight')));
+}
+
+// raw file (item 49) + QC questions (item 47): on the page of the latest version
+export async function extraCards(el, t) {
+  const raw = rawFileCard(t, { onDone: () => refreshPage() });
+  if (raw) { el.append(raw); if (location.hash === '#raw-file') setTimeout(() => raw.scrollIntoView({ block: 'start' }), 50); }
+  if (kind() !== 'pmt' && t.status === 'COMPLETED') {
+    const qc = await qcCard(t, { onDone: () => refreshPage() });
+    if (qc) { el.append(qc); if (location.hash === '#qc') setTimeout(() => qc.scrollIntoView({ block: 'start' }), 50); }
+  }
+}
+
 // deliveries grouped per version (newest first); also used by the change page (item 96)
-export function deliveriesCard(revisions, submissions, decisions, title = 'Deliveries', { compare = null } = {}) { // item 83: compare = a head button
+export function deliveriesCard(revisions, submissions, decisions, title = 'Deliveries', { compare = null, taskId = null } = {}) { // item 83: compare = a head button
+  const spots = new Map(); // submission id -> where its files go (item 105: check the work right here)
   const byRev = [...revisions].reverse().map((r) => {
     const subs = submissions.filter((s) => s.revision_id === r.id).reverse();
     return h('div.version',
-      h('div.vh', h('span.vl', `R${r.revision_no}`), h('span.muted', ORIGIN[r.origin] || r.origin), h('div', { style: { flex: '1' } }),
-        h('span.badge', { class: r.status === 'open' ? 'b-blue' : r.status === 'completed' ? 'b-green' : 'b-gray' }, r.status)),
+      h('div.vh', h('span.vl', `Version ${r.revision_no}`), h('span.muted', ORIGIN[r.origin] || r.origin), h('div', { style: { flex: '1' } }),
+        h('span.badge', { class: r.status === 'open' ? 'b-blue' : r.status === 'completed' ? 'b-green' : 'b-gray' }, { open: 'In work', completed: 'Done', cancelled: 'Cancelled' }[r.status] || r.status)),
       subs.length ? subs.map((s) => {
         const ds = decisions.filter((d) => d.submission_id === s.id);
+        const spot = h('div.files.dl-files'); spots.set(Number(s.id), spot);
         return h('div', { style: { marginTop: '10px', paddingTop: '10px', borderTop: '1px dashed var(--border)' } },
-          h('div.row', h('b', s.version_label), h('span.small.muted', `${s.submitted_by_name || ''} · ${fmtDateTime(s.submitted_at)}`)),
+          h('div.row', h('b', { title: s.version_label }, `Delivery ${s.submission_no || ''}`.trim()), h('span.small.muted', `${s.submitted_by_name || ''} · ${fmtDateTime(s.submitted_at)}`)),
           s.comments ? h('div.prose', { style: { marginTop: '4px' } }, s.comments) : null,
           s.link ? h('div', { style: { marginTop: '4px' } }, safeLink(s.link)) : null,
-          (s.metrics || []).length ? h('div.met-chips', s.metrics.map((m) => h('span.met', m.type === 'boolean' ? (m.value ? `✓ ${m.label}` : null) : [h('b', String(m.value)), ` ${m.label}`])).filter((x) => x.textContent)) : null,
+          spot,
+          (s.metrics || []).length || s.quantity != null ? h('div.met-chips', s.quantity != null ? h('span.met', h('b', String(s.quantity)), ' pages / items') : null, (s.metrics || []).map((m) => h('span.met', m.type === 'boolean' ? (m.value ? `✓ ${m.label}` : null) : [h('b', String(m.value)), ` ${m.label}`])).filter((x) => x.textContent)) : null,
+          (s.corrections || []).map((c) => h('div.small.corr', icon('edit'), ` ${c.field_label}: ${c.old_value === null ? 'empty' : c.old_value} → `, h('b', String(c.new_value)), ` · corrected by ${c.corrected_by_name} · ${fmtDateTime(c.corrected_at)}${c.reason ? ` · “${c.reason}”` : ''}`)), // item 105 (U22)
           ds.map((d) => h('div.small', { style: { marginTop: '6px', display: 'flex', gap: '6px', alignItems: 'baseline', flexWrap: 'wrap' } },
-            h('span.badge', { class: d.decision === 'approved' ? 'b-green' : 'b-orange' }, `${d.stage === 'pmt' ? 'PMT' : 'Manager'} ${d.decision.replace(/_/g, ' ')}`),
+            h('span.badge', { class: d.decision === 'approved' ? 'b-green' : 'b-orange' }, `${d.stage === 'pmt' ? 'Requester' : 'Manager'}: ${{ approved: 'approved', rejected: 'sent back', changes_requested: 'asked for changes' }[d.decision] || d.decision}`),
             h('span.muted', `${d.reviewer_name || ''} · ${fmtDateTime(d.decided_at)}`), d.reason ? h('span', `“${d.reason}”`) : null)));
       }) : h('p.small.light', { style: { marginTop: '8px' } }, 'Nothing delivered yet.'));
   });
+  if (taskId && spots.size) {
+    get(`/tasks/${taskId}/attachments`).then(({ items }) => items.filter((f) => f.purpose === 'submission' && spots.has(Number(f.submission_id)))
+      .forEach((f) => spots.get(Number(f.submission_id)).append(fileRow(f)))).catch(() => {}); // the Files box shows the same files
+  }
   return h('div.card', h('div.card-head', h('h2', title), compare), h('div.card-body', byRev.length ? byRev : h('p.muted', 'No versions yet.')));
 }
 
@@ -164,7 +189,7 @@ function changesCard(t) {
   return { el, showAll };
 }
 
-const CR_FROM = { pmt_review: 'PMT asked for changes', post_completion: 'PMT reopened it after approving: new changes', manager_initiated: 'Manager asked for changes' };
+const CR_FROM = { pmt_review: 'The requester asked for changes', post_completion: 'The requester asked for changes after approving', manager_initiated: 'The manager asked for changes' };
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 export function changeBox(c, total, { link } = {}) {
@@ -176,7 +201,7 @@ export function changeBox(c, total, { link } = {}) {
       h('span.cb-status', CR_STATUS[c.status] || c.status)),
     link ? h('a.cb-open', { href: href(link) }, 'Open this change', icon('chevronRight')) : null,
     h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,
-      c.deadline ? h('span', ' · new deadline ', h('b', fmtDate(c.deadline))) : null,
+      c.deadline ? h('span', ' · deadline ', h('b', fmtDate(c.deadline))) : null,
       c.start_date ? h('span', ' · started ', h('b', fmtDate(c.start_date))) : null,
       c.end_date ? h('span', ' · submitted ', h('b', fmtDate(c.end_date))) : null),
     h('div.cb-reason', c.reason),
@@ -195,23 +220,25 @@ export function safeLink(url) {
 }
 
 // item 30 (user 2026-12-08): planned dates next to what really happened (system times, never typed)
-export function datesCard(d, status) {
+export function datesCard(d, status, name = 'Dates') {
   const p = d.planned || {}; const a = d.actual || {};
   const tag = d.days_late ? h('span.badge.b-orange', `${d.days_late} day${d.days_late > 1 ? 's' : ''} late`)
     : d.overdue_days ? h('span.badge.b-red', `Overdue ${d.overdue_days} day${d.overdue_days > 1 ? 's' : ''}`)
       : d.on_time ? h('span.badge.b-green', 'On time') : status !== 'CANCELLED' && p.deadline ? h('span.badge.b-blue', 'On track') : null;
   const cell = (k, v, when) => h('div.dt-cell', h('span.small.muted', k), h('b', v ? (when ? fmtDateTime(v) : fmtDate(v)) : '—'));
-  const card = h('div.card.dates-card', h('div.card-head', h('h2', 'Dates'), tag), h('div.card-body',
+  const card = h('div.card.dates-card', h('div.card-head', h('h2', name), tag), h('div.card-body',
     h('div.dt-grid',
-      h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), cell('Deadline', p.deadline)),
+      h('div.dt-col', h('div.label', 'Planned'), cell('Start', p.start), p.deadline || !p.tat_days ? cell('Deadline', p.deadline) : h('div.dt-cell', h('span.small.muted', 'Deadline'), h('b', `${p.tat_days} working day${p.tat_days > 1 ? 's' : ''} after the work before it`)),
+        p.expected_deadline ? cell('Wanted by (project manager)', p.expected_deadline) : null,
+        p.deadline_moves ? cell('First deadline', p.first_deadline) : null, p.deadline_moves ? h('div.dt-cell', h('span.small.muted', 'Deadline moved'), h('b', `${p.deadline_moves} time${p.deadline_moves > 1 ? 's' : ''}`)) : null),
       h('div.dt-col', h('div.label', 'Actual'), cell('Start date', a.start_date), cell('End date (submitted)', a.end_date),
-        cell('Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
+        a.manager_accepted_at ? cell('Manager accepted', a.manager_accepted_at, true) : null, cell(a.manager_accepted_at ? 'Artist accepted' : 'Accepted', a.accepted_at, true), cell('Started', a.started_at, true),
         cell('First delivered', a.first_delivered_at, true), cell('Approved', a.approved_at, true))),
     // user 2026-12-10: each manager approval (every submitted version that was approved)
     (a.manager_approvals || []).length ? h('div.dt-approvals', h('div.label', `Manager approvals (${a.manager_approvals.length})`),
       ...a.manager_approvals.map((m) => h('div.small', h('b', m.version || 'Version'), ' · submitted ', m.submitted_at ? fmtDateTime(m.submitted_at) : '—',
         ' · approved ', h('b', fmtDateTime(m.approved_at))))) : null,
-    d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late (item 45)`) : null));
+    d.held_days ? h('p.small.muted', { style: { margin: '8px 0 0' } }, `On hold ${d.held_days} day${d.held_days > 1 ? 's' : ''}: not counted as late`) : null));
   // item 100: closed by default, the head still says the deadline + on time / late
   return section(card, { key: 'task.dates', hint: p.deadline ? `deadline ${fmtDate(p.deadline)}` : '' }).el;
 }
@@ -224,6 +251,6 @@ function editComplexity(t) {
     actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', onClick: async () => {
       if (!cx.value()) { toast('Choose a level', 'err'); return false; }
       try { await put(`/tasks/${t.id}/complexity`, { complexity: cx.value(), reason: reason.value.trim() || undefined }); } catch (e) { toastError(e); return false; }
-      toast('Complexity saved'); refreshPage(); return true;
+      toast('Difficulty saved'); refreshPage(); return true;
     } }] });
 }

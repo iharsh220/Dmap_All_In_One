@@ -10,6 +10,9 @@ const { select, exec } = require('../utils/db');
 // --- work requests ------------------------------------------------------
 router.get('/work-requests', h((req) => wrs.list(req.user, req.query)));
 router.post('/work-requests', h(async (req, res) => { res.status(201); return wrs.create(req.user, req.body || {}); }));
+// item 105 (T1): a manager starts a project for a requester; the search of the form
+router.post('/work-requests/for-requester', h(async (req, res) => { res.status(201); return wrs.createFor(req.user, req.body || {}); }));
+router.get('/me/requesters', h((req) => require('../services/requester.service').search(req.user, req.query)));
 router.get('/work-requests/:id', h((req) => wrs.get(req.user, req.params.id)));
 router.put('/work-requests/:id', h((req) => wrs.update(req.user, req.params.id, req.body || {})));
 // soft delete only (deleted_at), reason in the body or ?reason= (user 2026-12-08)
@@ -48,6 +51,7 @@ router.get('/tasks/:id', h((req) => tasks.get(req.user, req.params.id)));
 router.get('/changes/:changeId', h((req) => require('../services/change.service').get(req.user, req.params.changeId))); // item 96: one change
 router.get('/tasks/:id/submit-form', h((req) => tasks.submitForm(req.user, req.params.id)));
 router.put('/tasks/:id/links', h((req) => require('../services/links.service').update(req.user, req.params.id, req.body || {}))); // item 73
+router.put('/tasks/:id/deadline', h((req) => require('../services/deadline.service').change(req.user, req.params.id, req.body || {}))); // item 105
 router.delete('/tasks/:id', h((req) => tasks.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user, req.params.id, req.params.code,
   { ...(req.body || {}), idempotencyKey: req.get('Idempotency-Key') || undefined })));
@@ -58,6 +62,9 @@ router.post('/tasks/:id/qc', h((req) => qc.answer(req.user, req.params.id, req.b
 router.put('/tasks/:id/complexity', h((req) => tasks.setComplexity(req.user, req.params.id, req.body || {}))); // item 46
 // item 49: raw file (side request, the task does not move)
 router.post('/tasks/:id/raw-file/answer', h((req) => rawFiles.answer(req.user, req.params.id, req.body || {})));
+router.get('/me/raw-files', h((req) => rawFiles.waiting(req.user))); // item 105 (U19)
+router.post('/tasks/:id/raw-file/opened', h((req) => rawFiles.opened(req.user, req.params.id)));
+router.post('/tasks/:id/qc/later', h((req) => qc.later(req.user, req.params.id))); // item 105 (U18)
 router.post('/tasks/:id/raw-file/share', h((req) => rawFiles.share(req.user, req.params.id, req.body || {})));
 
 // --- state machine (for the UI: badges, buttons) -------------------------

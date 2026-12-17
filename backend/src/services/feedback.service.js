@@ -64,6 +64,8 @@ async function give(user, wrId, b = {}) {
     await audit.logEvent('FEEDBACK.SUBMITTED', { entityType: 'work_request', entityId: wr.id, entityLabel: `${wr.request_no} ${wr.title}`.slice(0, 255),
       workRequestId: wr.id, taskId: last.id, divisionId: wr.handling_division_id, roleCode: grant.role_code,
       after: { feedback_id: id, quality: r.quality, timeliness: r.time, communication: r.comm, recommendation: r.nps } }, t);
+    await require('./notify.service').tell(t, { user, workRequest: wr, to: ['manager'], eventCode: 'FEEDBACK.SUBMITTED', version: `fb${id}`,
+      title: `The requester rated the project: ${wr.request_no} ${wr.title}`, linkPath: `/work-requests/${wr.public_id}#feedback` });
     return { id, workRequestId: wr.id, taskId: last.id };
   });
 }

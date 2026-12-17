@@ -85,10 +85,16 @@ const test = base.test.extend({
   as: async ({ browser }, use, info) => {
     const open = []; const writes = [];
     await use(async (who, opt = {}) => {
-      const t = await tokenOf(who); if (!opt.keepFeedback) await clearFeedback(who); const { keepFeedback, ...ctx } = opt; void keepFeedback;
+      const t = await tokenOf(who); if (!opt.keepFeedback) await clearFeedback(who);
+      for (const x of ((await api(t, 'GET', '/qc/pending')).body || {}).items || []) if (x.role === 'cm' && !x.snoozed) await api(t, 'POST', `/tasks/${x.task_id}/qc/later`); const { keepFeedback, ...ctx } = opt; void keepFeedback;
       const c = await browser.newContext({ baseURL: 'http://127.0.0.1:4010/digilabs/dmap/', viewport: { width: 1366, height: 850 }, locale: 'en-IN', timezoneId: 'Asia/Kolkata', ...ctx });
       await noFonts(c); await c.addInitScript((x) => { if (!sessionStorage.getItem('e2e')) { localStorage.setItem('accessToken', x); sessionStorage.setItem('e2e', '1'); } }, t);
       const p = await c.newPage(); p.setDefaultTimeout(12000);
+      // item 105 (C7): the quality questions open as a window for a manager. A real user presses "Later" and goes on
+      const qc = p.locator('.modal-backdrop', { hasText: 'A few questions about this work' });
+      await p.addLocatorHandler(qc, async () => { await qc.getByRole('button', { name: 'Later', exact: true }).click(); });
+      const urgent = p.locator('.modal-backdrop', { hasText: 'Urgent: nobody is doing' });
+      await p.addLocatorHandler(urgent, async () => { await urgent.getByRole('button', { name: 'Later', exact: true }).click(); });
       // the dashboard pages read who is signed in from what the app saved at sign-in: open the app first, as a real user does
       const go = p.goto.bind(p); let seeded = false;
       p.goto = async (u, o) => { if (!seeded && /datatable\/admin/.test(u)) { await go('profile'); await p.waitForFunction(() => !!localStorage.getItem('userData')); } seeded = true; return go(u, o); };
@@ -113,9 +119,15 @@ const test = base.test.extend({
 // ---------------------------------------------------------------- screen helpers
 const btn = (p, name, exact = true) => p.getByRole('button', { name, exact });
 const modal = (p) => p.locator('.modal').last();
+// item 105: the task type is a list with a search box; a person is a row with a radio button (choose the date first: the list is loaded again for it)
+async function pickType(root, name) { const i = root.getByRole('combobox', { name: 'Task type' }); await i.click(); if (name) await i.fill(name); await root.getByRole('option').first().click(); }
+async function pickWho(root, userId) { const r = root.locator(`.pd label.person:has(input[value="${userId}"])`); await r.waitFor(); await root.page().waitForTimeout(350); await r.click(); }
+const LINK = 'https://example.com/e2e-work';
 const toast = (p, re) => expect(p.locator('#toasts')).toContainText(re);
 const fld = (root, label) => root.getByLabel(label, { exact: false }).first();
 async function openWr(p, w) { await p.goto(`work-requests/${w}`); await p.locator('.detail-head h1').waitFor(); }
+// the newest version of a task: the buttons are only there (item 105, U15)
+async function openLatest(p, t) { await openTask(p, t); const l = p.locator('.latest-box a'); await p.waitForTimeout(400); if (await l.count()) { await l.first().click(); await p.waitForURL(/\/changes\//); await p.locator('.detail-head h1').waitFor(); } }
 async function openTask(p, t) { await p.goto(`tasks/${t}`); await p.locator('.detail-head h1').waitFor(); }
 // click a button that writes, wait for the server's answer
 async function write(p, loc, re = /./, method) {
@@ -160,4 +172,4 @@ async function refused(wrId, fn, { status, code, log } = {}) {
   if (log !== false && r.status === 403) expect.soft(seen, `the refused attempt (${r.status} ${r.code}) is in the security log`).toBeGreaterThan(0);
   return r;
 }
-module.exports = { freshMonday, test, expect, q, one, api, ctrl, mails, mailsOf, tokenOf, clearFeedback, loadPeople, btn, modal, toast, fld, openWr, openTask, write, wrRow, taskRow, tracked, snapshot, refused, ist, workday, OUT, API, sha };
+module.exports = { openLatest, pickType, pickWho, LINK, freshMonday, test, expect, q, one, api, ctrl, mails, mailsOf, tokenOf, clearFeedback, loadPeople, btn, modal, toast, fld, openWr, openTask, write, wrRow, taskRow, tracked, snapshot, refused, ist, workday, OUT, API, sha };

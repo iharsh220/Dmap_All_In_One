@@ -99,7 +99,7 @@ async function share(user, taskId, body = {}) {
       await exec(`UPDATE attachments SET shared_with_pmt = 1, shared_with_pmt_at = UTC_TIMESTAMP(3), shared_by = ? WHERE id IN (${files.map(() => '?').join(',')})`,
         [user.id, ...files.map((f) => f.id)], t);
     }
-    await exec(`UPDATE raw_file_requests SET status = 'SHARED', shared_by = ?, shared_at = UTC_TIMESTAMP(3), link = ?, note = ?, row_version = row_version + 1
+    await exec(`UPDATE raw_file_requests SET status = 'SHARED', shared_by = ?, shared_at = UTC_TIMESTAMP(3), seen_at = NULL, link = ?, note = ?, row_version = row_version + 1
                  WHERE id = ?`, [user.id, link || null, note || null, row.id], t);
     const shared = { files: files.map((f) => f.original_name), link: Boolean(link), note: Boolean(note) };
     await audit.logEvent('RAW_FILE.SHARED', ev(user, a.task, a.wr, { action: 'share', before: { status: row.status }, after: { status: 'SHARED', ...shared } }), t);
@@ -111,13 +111,36 @@ async function share(user, taskId, body = {}) {
   });
 }
 
+// item 105 (U19): raw files sent to me that I have not opened yet (My work of the requester)
+async function waiting(user) {
+  const mine = [user.id, ...(await require('./rbac.service').coveredRequesters(user))];
+  const items = await select(`SELECT t.id, t.public_id, t.task_no, t.title, t.current_revision_no, wr.request_no, wr.title AS request_title, r.shared_at,
+             (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id
+        FROM raw_file_requests r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = r.work_request_id AND wr.deleted_at IS NULL
+       WHERE r.tenant_id = ? AND r.status = 'SHARED' AND r.seen_at IS NULL AND wr.requester_user_id IN (${mine.map(() => '?').join(',')}) ORDER BY r.shared_at LIMIT 50`, [user.tenantId, ...mine]);
+  return { items, total: items.length };
+}
+async function opened(user, taskId) {
+  return tx(async (t) => {
+    const { a, row } = await lockFor(user, taskId, 'attachment.view', t);
+    if (a.creative && a.side !== 'admin') throw E.forbidden('Only the requester opens this.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'raw_file.answer', resourceType: 'task', resourceId: a.task.id });
+    await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr);
+    if (row.status !== 'SHARED' || row.seen_at) return { opened: Boolean(row.seen_at) };
+    await exec('UPDATE raw_file_requests SET seen_at = UTC_TIMESTAMP(3) WHERE id = ?', [row.id], t);
+    await audit.logEvent('RAW_FILE.OPENED', ev(user, a.task, a.wr, { action: 'open' }), t);
+    await require('./notify.service').tell(t, { user, workRequest: a.wr, task: a.task, to: ['manager', 'artist'], eventCode: 'RAW_FILE.OPENED', version: `o${row.id}`,
+      title: `The requester has the raw file: ${a.task.task_no} ${a.task.title}` });
+    return { opened: true };
+  });
+}
+
 // for GET /tasks/:id: what this user sees (names hidden from the PMT)
 async function forTask(task, { creative, hideNames }, t) {
-  const r = await one(`SELECT r.status, r.offered_at, r.answered_at, r.shared_at, r.link, r.note, ob.name AS offered_by_name, sb.name AS shared_by_name, ab.name AS answered_by_name
+  const r = await one(`SELECT r.status, r.offered_at, r.answered_at, r.shared_at, r.seen_at, r.link, r.note, ob.name AS offered_by_name, sb.name AS shared_by_name, ab.name AS answered_by_name
                          FROM raw_file_requests r LEFT JOIN users ob ON ob.id = r.offered_by LEFT JOIN users sb ON sb.id = r.shared_by
                          LEFT JOIN users ab ON ab.id = r.answered_by WHERE r.task_id = ?`, [task.id], t);
   if (!r) return null;
-  const out = { status: r.status, offered_at: r.offered_at, answered_at: r.answered_at, shared_at: r.shared_at,
+  const out = { status: r.status, offered_at: r.offered_at, answered_at: r.answered_at, shared_at: r.shared_at, seen_at: r.seen_at,
     answered_by_name: r.answered_by_name, offered_by_name: hideNames ? 'Creative team' : r.offered_by_name,
     shared_by_name: r.shared_by_name ? (hideNames ? 'Creative team' : r.shared_by_name) : null,
     link: r.status === 'SHARED' ? r.link : null, note: r.status === 'SHARED' ? r.note : null };
@@ -133,4 +156,4 @@ async function assertUploadOpen(taskId, t) {
   }
 }
 
-module.exports = { offer, answer, share, forTask, assertUploadOpen, workerOf };
+module.exports = { offer, answer, share, forTask, assertUploadOpen, workerOf, waiting, opened };

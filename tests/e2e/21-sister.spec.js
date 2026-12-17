@@ -1,6 +1,6 @@
 'use strict';
 // C. Sister vertical: a task given to another division of the same department
-const { test, expect, q, one, api, btn, modal, write, openWr, openTask, wrRow, taskRow, tracked, refused, workday, ist } = require('./support/fx');
+const { LINK, test, expect, q, one, api, btn, modal, write, openWr, openTask, wrRow, taskRow, tracked, refused, workday, ist } = require('./support/fx');
 const F = require('./support/flow');
 const delegate = async (id, to, divisionId, by = 'mgr', o = {}) => api(by, 'POST', `/tasks/${id}/transitions/delegate`, { rowVersion: (await taskRow(id)).row_version, managerUserId: to, divisionId, ...o });
 const step = async (who, id, code, body = {}) => api(who, 'POST', `/tasks/${id}/transitions/${code}`, { rowVersion: (await taskRow(id)).row_version, ...body });
@@ -14,7 +14,7 @@ async function given({ wr, to = 'vMgr', div = 'Video' } = {}) {
 }
 async function working(state, o) {
   const P = await require('./support/fx').loadPeople(); const { wr, task } = await given(o); const S = ['ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REVIEW', 'PMT_REVIEW', 'COMPLETED'].indexOf(state);
-  F.ok(await step('vMgr', task.id, 'assign', { assigneeUserId: P.vArt.id, taskTypeId: await typeOf('vMgr', wr.id, task.id) }), 'assign');
+  F.ok(await step('vMgr', task.id, 'assign', { assigneeUserId: P.vArt.id, taskTypeId: await typeOf('vMgr', wr.id, task.id), deadline: workday(7) }), 'assign');
   if (S >= 1) F.ok(await step('vArt', task.id, 'artist_accept', { startDate: workday(0) }), 'accept');
   if (S >= 2 && (await taskRow(task.id)).status === 'ARTIST_ACCEPTED') F.ok(await step('vArt', task.id, 'start'), 'start');
   if (S >= 3) F.ok(await step('vArt', task.id, 'submit', await F.submitBody(task.id, 'vArt')), 'submit');
@@ -22,7 +22,7 @@ async function working(state, o) {
   return { wr: await wrRow(wr.id), task: await taskRow(task.id) };
 }
 test('SIS-01 Give an existing task to another team, then the full flow on the screens', async ({ as, P }) => {
-  const w = await F.accepted(); const t = await F.newTask(w); const m = await as('mgr'); await openTask(m, t.public_id); await btn(m, 'Give to another team').click(); const d = modal(m);
+  const w = await F.accepted(); const t = await F.newTask(w); const m = await as('mgr'); await openTask(m, t.public_id); await btn(m, 'Send to sister vertical').click(); const d = modal(m);
   await d.locator('label.person', { hasText: P.vMgr.name }).first().click(); if (await d.locator('textarea').count()) await d.locator('textarea').first().fill('Video part'); const r = await write(m, d.locator('.modal-foot .btn-primary'), /delegate/);
   expect(await taskRow(t.id)).toMatchObject({ status: 'UNASSIGNED', handling_division_id: P.div.Video, responsible_manager_id: P.vMgr.id }); expect(await active(t.id), 'the first artist is taken off').toBeFalsy(); const { h } = await tracked(r.corr, { who: 'mgr' });
   expect(JSON.stringify(h[0].metadata), 'the history says to whom').toContain(P.vMgr.name); expect.soft((await q('SELECT id FROM notifications WHERE correlation_id = ? AND recipient_user_id = ?', [r.corr, P.vMgr.id])).length).toBe(1);
@@ -35,11 +35,11 @@ test('SIS-02 Sister manager assigns, artist works, sister manager approves, PMT 
   const r = await one('SELECT * FROM review_decisions WHERE task_id = ? AND stage = "manager"', [task.id]); expect(r.reviewer_user_id).toBe(P.vMgr.id);
 });
 test('SIS-03 Project manager approves the sister team\'s work (one approval is enough)', async ({ as, P }) => {
-  const { task } = await working('MANAGER_REVIEW'); const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Approve').click(); const r = await write(m, modal(m).locator('.modal-foot .btn').last(), /manager_approve/); expect((await taskRow(task.id)).status).toBe('PMT_REVIEW'); await tracked(r.corr, { who: 'mgr', to: 'PMT_REVIEW' });
+  const { task } = await working('MANAGER_REVIEW'); const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Check and approve').click(); const r = await write(m, modal(m).locator('.modal-foot .btn').last(), /manager_approve/); expect((await taskRow(task.id)).status).toBe('PMT_REVIEW'); await tracked(r.corr, { who: 'mgr', to: 'PMT_REVIEW' });
   expect.soft((await q('SELECT id FROM notifications WHERE task_id = ? AND recipient_user_id = ? AND correlation_id = ?', [task.id, P.vMgr.id, r.corr])).length, 'the sister manager is told that the other manager approved').toBeGreaterThan(0);
 });
 test('SIS-04 Project manager cannot assign, hold or accept a change once the task is given', async ({ as, P }) => {
-  const { wr, task } = await given(); const m = await as('mgr'); await openTask(m, task.public_id); for (const b of ['Assign', 'Put on hold']) await expect(btn(m, b)).toHaveCount(0);
+  const { wr, task } = await given(); const m = await as('mgr'); await openTask(m, task.public_id); for (const b of ['Choose person and deadline', 'Put on hold']) await expect(btn(m, b)).toHaveCount(0);
   await refused(wr.id, () => step('mgr', task.id, 'assign', { assigneeUserId: P.art.id, taskTypeId: 1 }), { status: 403 }); await refused(wr.id, () => step('mgr', task.id, 'hold', { reason: 'x' }), { status: 403 });
   await refused(wr.id, () => step('vMgr', task.id, 'assign', { assigneeUserId: P.art.id, taskTypeId: task.task_type_id || 1 })); // artist of the wrong division
 });
@@ -47,7 +47,7 @@ test('SIS-05 Sister manager cannot touch the other tasks or the project', async 
   const { wr } = await given(); const own = await F.newTask(await wrRow(wr.id)); const v = await as('vMgr'); await openWr(v, wr.public_id); for (const b of ['Add task', 'Put project on hold', 'Delete project']) await expect.soft(btn(v, b), `sister manager: no "${b}" button`).toHaveCount(0, { timeout: 2000 });
   for (const [c, b] of [['reassign', { assigneeUserId: 1, reason: 'x' }], ['cancel', { reason: 'x' }], ['hold', { reason: 'x' }]]) await refused(wr.id, () => step('vMgr', own.id, c, b), { status: 403 });
   for (const c of ['hold', 'cancel']) await refused(wr.id, async () => api('vMgr', 'POST', `/work-requests/${wr.id}/transitions/${c}`, { rowVersion: (await wrRow(wr.id)).row_version, reason: 'x' }), { status: 403 });
-  await refused(wr.id, () => api('vMgr', 'POST', `/work-requests/${wr.id}/tasks`, { title: 'mine', taskTypeId: 1, complexity: 'low' }), { status: 403 }); await refused(wr.id, () => api('vMgr', 'DELETE', `/tasks/${own.id}`, { reason: 'x' }), { status: 403 });
+  await refused(wr.id, () => api('vMgr', 'POST', `/work-requests/${wr.id}/tasks`, { title: 'mine', taskTypeId: 1, complexity: 'low', assigneeUserId: 1, deadline: workday(5) }), { status: 403 }); await refused(wr.id, () => api('vMgr', 'DELETE', `/tasks/${own.id}`, { reason: 'x' }), { status: 403 });
 });
 test('SIS-06 PMT and artists cannot give a task to another team', async ({ P }) => {
   const { wr, task } = await F.taskIn('ASSIGNED'); for (const w of ['pmt', 'art', 'vMgr']) await refused(wr.id, () => delegate(task.id, P.vMgr.id, P.div.Video, w), { status: 403 });
@@ -59,7 +59,7 @@ test('SIS-07 Wrong targets are refused', async ({ P }) => {
 test('SIS-08 Give to a manager who is on leave: the screen warns', async ({ as, P }) => {
   const { wr, task } = await F.taskIn('ASSIGNED'); const [{ insertId }] = [await q('INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, days_count, reason, created_by) VALUES (1, ?, ?, ?, \'Full day\', 1, "E2E", ?)', [P.vMgr.id, ist(), workday(1), P.vMgr.id])];
   try { const i = (await api('mgr', 'GET', `/work-requests/${wr.id}/task-managers`)).body.items.find((x) => x.id === P.vMgr.id); expect(i.on_leave, 'the list marks the manager as on leave').toBeTruthy();
-    const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Give to another team').click(); await expect(modal(m).locator('label.person', { hasText: P.vMgr.name }).first()).toContainText(/leave/i); } finally { await q('DELETE FROM leaves WHERE id = ?', [insertId]); }
+    const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Send to sister vertical').click(); await expect(modal(m).locator('label.person', { hasText: P.vMgr.name }).first()).toContainText(/leave/i); } finally { await q('DELETE FROM leaves WHERE id = ?', [insertId]); }
 });
 test('SIS-09 Give back with an artist already working', async ({ P }) => {
   const { wr, task } = await working('ASSIGNED'); const r = await step('vMgr', task.id, 'give_back', { reason: 'Not our work' }); expect(r.status).toBe(200); expect(await taskRow(task.id)).toMatchObject({ status: 'UNASSIGNED', handling_division_id: P.div.Graphic, responsible_manager_id: P.mgr.id });
@@ -77,11 +77,11 @@ test('SIS-12 Project manager moves the task directly from Video to Shoot', async
   expect.soft((await q('SELECT id FROM notifications WHERE task_id = ? AND recipient_user_id = ? ORDER BY id', [task.id, P.vMgr.id])).length, 'the Video manager is told that the task left (2 notices: given, taken)').toBeGreaterThan(1); });
 test('SIS-13 Change request on a finished sister task goes to the sister manager', async ({ P }) => {
   const { wr, task } = await working('COMPLETED'); const r = await step('pmt', task.id, 'post_completion_change', { reason: 'New logo', deadline: workday(6), quantity: 1 }); expect(r.status).toBe(200); expect((await wrRow(wr.id)).status).toBe('IN_PROGRESS'); expect.soft((await q('SELECT id FROM notifications WHERE correlation_id = ? AND recipient_user_id = ?', [r.corr, P.vMgr.id])).length, 'the sister manager gets the bell').toBeGreaterThan(0);
-  await refused(wr.id, () => step('mgr', task.id, 'accept_change'), { status: 403 }); F.ok(await step('vMgr', task.id, 'accept_change'), 'accept'); F.ok(await step('vMgr', task.id, 'assign_change', { assigneeUserId: P.vArt2.id }), 'assign change'); expect((await active(task.id)).assignee_user_id).toBe(P.vArt2.id); expect((await taskRow(task.id)).current_revision_no).toBe(2);
+  await refused(wr.id, () => step('mgr', task.id, 'accept_change', { assigneeUserId: P.art.id, deadline: workday(9) }), { status: 403 }); F.ok(await step('vMgr', task.id, 'accept_change', { assigneeUserId: P.vArt2.id, deadline: workday(9) }), 'accept'); expect((await active(task.id)).assignee_user_id).toBe(P.vArt2.id); expect((await taskRow(task.id)).current_revision_no).toBe(2);
 });
-test('SIS-14 Give a CHANGE to another team after accepting it', async ({ P }) => { const { wr, task } = await F.taskIn('COMPLETED'); F.ok(await step('pmt', task.id, 'post_completion_change', { reason: 'Make a video of it', deadline: workday(9) }), 'change'); F.ok(await step('mgr', task.id, 'accept_change'), 'accept'); F.ok(await delegate(task.id, P.vMgr.id, P.div.Video), 'give'); expect(await taskRow(task.id)).toMatchObject({ status: 'CHANGE_ACCEPTED', handling_division_id: P.div.Video, current_revision_no: 2 }); F.ok(await step('vMgr', task.id, 'assign_change', { assigneeUserId: P.vArt.id }), 'assign'); expect((await wrRow(wr.id)).status).toBe('IN_PROGRESS'); });
+test('SIS-14 Send a new CHANGE to a sister vertical, their manager accepts it', async ({ P }) => { const { wr, task } = await F.taskIn('COMPLETED'); F.ok(await step('pmt', task.id, 'post_completion_change', { reason: 'Make a video of it', deadline: workday(9) }), 'change'); F.ok(await delegate(task.id, P.vMgr.id, P.div.Video, 'mgr', { expectedDeadline: workday(9) }), 'give'); expect(await taskRow(task.id)).toMatchObject({ status: 'CHANGES_REQUESTED', handling_division_id: P.div.Video, current_revision_no: 2 }); F.ok(await step('vMgr', task.id, 'accept_change', { assigneeUserId: P.vArt.id, deadline: workday(9) }), 'accept and give'); expect((await wrRow(wr.id)).status).toBe('IN_PROGRESS'); });
 test('SIS-15 Hold, resume and cancel the project while a sister task is open', async ({ P }) => {
-  const { wr, task } = await working('IN_PROGRESS'); const go = async (c, b) => api('mgr', 'POST', `/work-requests/${wr.id}/transitions/${c}`, { rowVersion: (await wrRow(wr.id)).row_version, ...b }); F.ok(await go('hold', { reason: 'Client asked to wait' }), 'hold'); expect((await taskRow(task.id)).status).toBe('ON_HOLD'); await refused(wr.id, () => step('vMgr', task.id, 'resume')); await refused(wr.id, () => step('vArt', task.id, 'submit', { comment: 'x', quantity: 1 }));
+  const { wr, task } = await working('IN_PROGRESS'); const go = async (c, b) => api('mgr', 'POST', `/work-requests/${wr.id}/transitions/${c}`, { rowVersion: (await wrRow(wr.id)).row_version, ...b }); F.ok(await go('hold', { reason: 'Client asked to wait' }), 'hold'); expect((await taskRow(task.id)).status).toBe('ON_HOLD'); await refused(wr.id, () => step('vMgr', task.id, 'resume')); await refused(wr.id, () => step('vArt', task.id, 'submit', { comment: 'x', quantity: 1, link: LINK }));
   F.ok(await go('resume'), 'resume'); expect((await taskRow(task.id)).status).toBe('IN_PROGRESS'); const r = await go('cancel', { reason: 'Project dropped' }); F.ok(r, 'cancel'); expect(await taskRow(task.id)).toMatchObject({ status: 'CANCELLED' });
   const told = async (u) => (await q('SELECT id FROM notifications WHERE correlation_id = ? AND recipient_user_id = ?', [r.corr, u])).length; expect.soft(await told(P.vMgr.id), 'sister manager told about the cancel').toBeGreaterThan(0); expect.soft(await told(P.vArt.id), 'sister artist told about the cancel').toBeGreaterThan(0);
 });

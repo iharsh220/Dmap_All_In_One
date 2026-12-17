@@ -13,7 +13,7 @@ const { E } = require('../utils/errors');
 const rbac = require('./rbac.service');
 const wrs = require('./workRequest.service');
 
-const SIDE_BY_ROLE = { PMT: 'pmt', ARTIST: 'artist', MANAGER: 'manager', CREATIVE_LEAD: 'manager',
+const SIDE_BY_ROLE = { PMT: 'pmt', ARTIST: 'artist', MANAGER: 'manager', CREATIVE_LEAD: 'manager', CREATIVE_HEAD: 'manager',
   TENANT_ADMIN: 'admin', PLATFORM_ADMIN: 'admin' };
 
 async function loadTarget(user, { workRequestId, taskId }, t) {

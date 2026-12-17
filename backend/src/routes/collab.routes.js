@@ -61,6 +61,7 @@ router.post('/work-requests/:id/attachments', receive(wrT),
 router.get('/tasks/:id/attachments', h((req) => files.list(req.user, taskT(req), req.query)));
 router.post('/tasks/:id/attachments', receive(taskT), created((req) => files.upload(req.user, taskT(req), req.file, body(req))));
 router.get('/attachments/:publicId/download', h((req, res) => files.download(req.user, req.params.publicId, res, { inline: req.query.inline === '1' })));
+router.post('/attachments/:publicId/view', h((req) => require('../services/fileView.service').issue(req.user, req.params.publicId))); // item 105 (U6)
 router.post('/attachments/:publicId/request-file', h((req) => require('../services/fileExpiry.service').requestFile(req.user, req.params.publicId, body(req)))); // item 60
 // old file not brought over from the legacy app: upload it again into the same record (user 2026-12-15)
 router.post('/attachments/:publicId/reupload', receiveIf((req) => files.load(req.user, req.params.publicId, 'attachment.upload')), h((req) => files.reupload(req.user, req.params.publicId, req.file)));

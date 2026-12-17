@@ -48,10 +48,28 @@ async function recipients(target, { workRequest, task }, t) {
   return [...ids].filter(Boolean).map(Number);
 }
 
-async function forTransition(t, { tenantId, actorId, target, eventCode, entityType, entityId, version,
-  workRequest, task, changeRequestId, title, linkPath }) {
-  const users = await recipients(target, { workRequest, task }, t);
-  return toUsers(t, { tenantId, actorId, userIds: users, eventCode, entityType, entityId, version, workRequest, task, changeRequestId, title, linkPath });
+// item 105 (T2, C12): the Creative Heads. They are told only about late work, "no" answers and work given to them
+async function heads(tenantId, t) {
+  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_HEAD'
+                              JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                             WHERE g.tenant_id = ? AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [tenantId], t);
+  return rows.map((r) => Number(r.user_id));
+}
+
+// item 105 (T4, C9): a small action that is not a step of the flow (a file, an edit, a rating ...) -> the bell of the people it concerns.
+// to = any of 'pmt' | 'manager' | 'artist'; version = what makes it new (the same version never rings twice)
+async function tell(t, { user, workRequest, task = null, to, eventCode, version, title, linkPath }) {
+  const ids = new Set();
+  for (const k of to) (await recipients(k, { workRequest, task }, t)).forEach((u) => ids.add(u));
+  return toUsers(t, { tenantId: workRequest.tenant_id, actorId: user ? user.id : null, userIds: [...ids], eventCode, entityType: task ? 'task' : 'work_request',
+    entityId: task ? task.id : workRequest.id, version, workRequest, task, title: String(title).slice(0, 255),
+    linkPath: linkPath || (task ? `/tasks/${task.public_id}` : `/work-requests/${workRequest.public_id}`) });
+}
+
+async function forTransition(t, { tenantId, actorId, target, alsoTell = [], eventCode, entityType, entityId, version,
+  workRequest, task, changeRequestId, title, body = null, linkPath }) {
+  const users = [...new Set([...await recipients(target, { workRequest, task }, t), ...alsoTell])];
+  return toUsers(t, { tenantId, actorId, userIds: users, eventCode, entityType, entityId, version, workRequest, task, changeRequestId, title, body, linkPath });
 }
 
 // Same as forTransition but for an explicit list of users (admin events such as a handover).
@@ -141,4 +159,4 @@ async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, e
   return users;
 }
 
-module.exports = { forTransition, toUsers, recipients, DIVISION_CC_EVENTS };
+module.exports = { tell, heads, forTransition, toUsers, recipients, DIVISION_CC_EVENTS };

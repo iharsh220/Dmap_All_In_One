@@ -26,7 +26,8 @@ async function data(user, q) {
   const m = await Mdl.load(user, q, jr === 1);
   const [dec, subs] = await Promise.all([
     select(`SELECT revision_id, SUM(stage = 'manager' AND decision = 'rejected') AS mr, SUM(stage = 'manager' AND decision = 'approved') AS ma,
-                   SUM(stage = 'pmt' AND decision = 'changes_requested') AS pc, SUM(stage = 'pmt' AND decision = 'approved') AS pa,
+                   SUM(stage = 'pmt' AND decision = 'changes_requested'
+                     AND NOT EXISTS (SELECT 1 FROM change_requests cx WHERE cx.id = review_decisions.change_request_id AND cx.status = 'CANCELLED')) AS pc, SUM(stage = 'pmt' AND decision = 'approved') AS pa,
                    MIN(CASE WHEN stage = 'manager' AND decision = 'approved' THEN decided_at END) AS approved_at
               FROM review_decisions WHERE tenant_id = ? GROUP BY revision_id`, [user.tenantId]),
     select(`SELECT s.revision_id, COUNT(*) AS n, SUBSTRING_INDEX(GROUP_CONCAT(s.submitted_by ORDER BY s.id DESC), ',', 1) AS last_by

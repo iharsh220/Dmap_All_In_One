@@ -2,7 +2,7 @@
 import { canPreview, openPreview } from './preview.js';
 import { kind } from '../assets/js/core/session.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
-import { api, get, post, download } from '../assets/js/core/api.js';
+import { api, get, post, download, uploadWithProgress } from '../assets/js/core/api.js';
 import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
 
 export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', multiple = true } = {}) {
@@ -19,16 +19,38 @@ export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', 
   return zone;
 }
 
+// item 105 (U17): a small window says which file is loading and how far it is
+let panel = null;
+function progressPanel(files) {
+  if (!panel) { panel = h('div.up-panel', { role: 'status', 'aria-live': 'polite', 'aria-label': 'Files are loading' }); document.body.append(panel); }
+  const head = h('div.up-head', h('span.spinner'), h('b', files.length > 1 ? `Uploading ${files.length} files…` : 'Uploading…'), h('span.small.muted', 'Please keep this page open'));
+  const rows = files.map((f) => { const bar = h('i'); const pct = h('span.up-pct', 'Waiting'); return { bar, pct, el: h('div.up-row', h('span.up-nm', f.name), pct, h('div.up-bar', bar)) }; });
+  const box = h('div.up-box', head, rows.map((r) => r.el));
+  panel.append(box);
+  return {
+    set: (i, n) => { rows[i].bar.style.width = `${n}%`; rows[i].pct.textContent = n >= 100 ? 'Saving…' : `${n}%`; },
+    ok: (i) => { rows[i].bar.style.width = '100%'; rows[i].pct.textContent = 'Done'; rows[i].el.classList.add('ok'); },
+    bad: (i, msg) => { rows[i].pct.textContent = 'Not uploaded'; rows[i].el.classList.add('bad'); rows[i].el.title = msg; },
+    end: () => { box.remove(); if (panel && !panel.childNodes.length) { panel.remove(); panel = null; } },
+  };
+}
+const leaveGuard = (e) => { e.preventDefault(); e.returnValue = ''; }; // closing the page now would lose the file
+
 // uploads one by one; returns the created rows. Failed files are reported, the rest continue.
-export async function uploadFiles(path, files, fields = {}) {
-  const done = [];
-  for (const f of files) {
-    const fd = new FormData();
-    for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
-    fd.append('file', f, f.name);
-    try { done.push(await api(path, { method: 'POST', body: fd })); } catch (e) { toast(`${f.name}: ${e.message}`, 'err'); }
-  }
-  if (done.length) toast(`${done.length} file${done.length > 1 ? 's' : ''} uploaded`);
+// each(file, row) = called for every file that arrived; quiet = no "n files uploaded" message
+export async function uploadFiles(path, files, fields = {}, { each, quiet = false } = {}) {
+  const done = []; const p = progressPanel(files);
+  window.addEventListener('beforeunload', leaveGuard);
+  try {
+    for (const [i, f] of files.entries()) {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
+      fd.append('file', f, f.name);
+      p.set(i, 0);
+      try { const row = await uploadWithProgress(path, fd, (n) => p.set(i, n)); done.push(row); p.ok(i); if (each) each(f, row); } catch (e) { p.bad(i, e.message); toast(`${f.name}: ${e.message}`, 'err'); }
+    }
+  } finally { window.removeEventListener('beforeunload', leaveGuard); p.end(); }
+  if (done.length && !quiet) toast(`${done.length} file${done.length > 1 ? 's' : ''} uploaded`);
   return done;
 }
 
@@ -67,7 +89,7 @@ function missingRow(f, { canReupload, onDone } = {}) {
     h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),
       h('div.small.light', h('span.mchip.c-orange', 'File not available'), ` ${PURPOSE[f.purpose] || f.purpose} · ${f.uploaded_by_name || ''} · ${fmtDate(f.uploaded_at)}`,
         canReupload ? null : h('span', ' · ask the manager to upload it again'))),
-    h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: not available`, title: 'Old file not brought over from the old D-Map' }, icon('download')),
+    h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: not available`, title: 'This old file did not come from the old D-Map' }, icon('download')),
     btn, input);
 }
 

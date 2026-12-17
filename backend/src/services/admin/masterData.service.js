@@ -190,7 +190,12 @@ async function setRequestTypeDivisions(actor, id, b = {}) {
 // active rows for dropdowns; no admin permission needed
 async function reference(actor, type) {
   // "How planned" earliest needed-by dates (user 2026-12-08)
-  if (type === 'lead-times') return require('../../utils/leadTime').table(undefined, await require('../holiday.service').set(actor.tenantId)); // item 88
+  if (type === 'lead-times') { // item 88; item 105 (U5): the holidays too, the calendar blocks them
+    const hol = require('../holiday.service');
+    const today = require('../../utils/leadTime').todayIndia();
+    return { ...require('../../utils/leadTime').table(undefined, await hol.set(actor.tenantId)),
+      holidays: (await hol.list(actor)).items.filter((x) => x.date >= today).map((x) => ({ date: x.date, name: x.name })) };
+  }
   // legacy "about project" checkboxes on the request form
   if (type === 'brief-options') {
     const rows = await select(`SELECT option_group, label FROM brief_options WHERE tenant_id = ? AND status = 'active'

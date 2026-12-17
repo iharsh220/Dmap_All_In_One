@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.77.0 (2026-12-16): D-Map V03 (item 105)
+**Before the new version starts: run `database/patches/2026-12-16_v03_flow.sql` (migration 025, new role, steps and notices).** Decisions: D-042.
+- **Giving work:** person + deadline in one window, required. Warnings for a past date, leave, holiday and too much work, with a better suggestion. Search in the task types. A linked task can have a number of working days instead of a date.
+- **Deadlines:** "Change deadline" with a required reason; expected and actual deadline for a sister vertical; the first deadline and every move stay visible.
+- **Changes:** no deadline from the requester; "Cancel this change" works until the artist starts, then D-Map asks: approve, ask for changes or put on hold. Buttons only on the newest version; older versions link to it.
+- **Sending work:** file or link required. Progress is shown for every upload. The approver sees the artist's numbers in the approve window and can correct them (new table `submission_corrections`).
+- **Requests:** "Send back for details" and "Send to sister vertical" are two buttons. Requesters cannot pick weekends or holidays.
+- **"Say no" by an artist:** red alert for the manager with suggested people.
+- **Files:** small previews and a short private cache, so a preview opens faster. Access check and log are unchanged. Raw files are listed on the requester's My work until opened.
+- **Quality questions:** pop-up for the manager after the work is done.
+- **Dashboard:** Excel download works without the internet; pipelines for tasks and changes; a click opens the filtered list.
+- **Managers can start a project** for a requester (`POST /work-requests/for-requester`, `GET /me/requesters`); an unknown requester is added and invited.
+- **New role `CREATIVE_HEAD`**. Bell notices for every action on related work.
+- **Simple English** for buttons, titles, hints, step names, notices and mail headings of the main D-Map. The hints "DH will be notified" and "Manager will be notified" on the request form were removed: D-Map never sent such a message.
+- **People who lose a task are told** (cancelled, sent to a sister vertical, given back). The sister manager hears about an approval (bell only). The requester gets a mail when a finished project is opened again.
+- E2E tests: the local copy applies the V03 patch to itself; button names and rules updated.
+
 ## Tests only (2026-12-16): E2E tests in the browser (item 104)
 - No change in the app (still 0.76.0). New: `tests/e2e/`, `playwright.config.js`, npm scripts `test:e2e:copy`, `test:e2e`, `test:e2e:report`, dev dependency `@playwright/test`.
 - 282 tests on a local copy of the migrated data: 223 passed, 59 failed. Of the 111 document cases: 88 passed, 19 failed, 4 to check by hand.

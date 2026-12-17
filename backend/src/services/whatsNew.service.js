@@ -14,7 +14,7 @@ const NOTES = require('../config/releaseNotes');
 
 const BACKFILL = 3;
 const ADMIN = ['PLATFORM_ADMIN', 'TENANT_ADMIN'];
-const MANAGER = ['MANAGER', 'CREATIVE_LEAD'];
+const MANAGER = ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD'];
 
 const cmp = (a, b) => {
   const x = String(a || '0').split('.').map(Number); const y = String(b || '0').split('.').map(Number);

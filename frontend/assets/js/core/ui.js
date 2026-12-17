@@ -24,6 +24,7 @@ export function modal({ title, body, actions = [], wide = false, onClose, locked
     if (onClose) onClose();
   };
   const onKey = (e) => {
+    if ([...document.querySelectorAll('.modal-backdrop')].pop() !== back) return; // only the window on top listens
     if (e.key === 'Escape' && !locked) close();
     if (e.key === 'Tab') { // keep focus inside
       const f = [...box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled);

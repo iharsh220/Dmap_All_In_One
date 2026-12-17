@@ -4,6 +4,7 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, post, download } from '../assets/js/core/api.js';
 import { toast, toastError, fmtDateTime } from '../assets/js/core/ui.js';
+import { refreshSummary } from '../assets/js/core/session.js';
 import { fileDrop, uploadFiles } from './files.js';
 
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -27,14 +28,16 @@ export function rawFileCard(t, { onDone } = {}) {
         pick ? h('input', { type: 'checkbox', checked: !f.shared_with_pmt, value: String(f.id), 'aria-label': `Send ${f.original_name}` }) : icon('file'),
         h('span.grow', h('span.raw-nm', f.original_name), h('span.small.muted', ` · ${size(Number(f.size_bytes || 0))}${f.shared_with_pmt ? ' · sent' : ''}`)),
         f.expired ? h('span.mchip.c-grey', 'File expired') // item 60
-          : h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: async () => { try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); } } }, icon('download'), ' Download'))));
+          : h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: async () => { try { await download(f.downloadPath, f.original_name); if (f.shared_with_pmt) seen(); } catch (e) { toastError(e); } } }, icon('download'), ' Download'))));
       if (!raw.length && !pick) filesBox.replaceChildren();
       return raw;
     } catch (e) { filesBox.replaceChildren(h('p.small.muted', e.message)); return []; }
   };
+  // item 105 (U19): the raw file leaves "My work" when the requester opened it
+  const seen = async () => { if (team || r.seen_at || t.view_only) return; r.seen_at = 'now'; try { await post(`/tasks/${t.id}/raw-file/opened`); refreshSummary(); } catch (_) { r.seen_at = null; } };
   const sharedBlock = () => h('div.stack',
     say('ok', 'Raw file sent', `${r.shared_by_name ? `By ${r.shared_by_name} · ` : ''}${fmtDateTime(r.shared_at)}`),
-    r.link ? h('div', h('div.label', 'Link'), safeLink(r.link)) : null,
+    r.link ? h('div', { onclick: (e) => { if (e.target.closest('a')) seen(); } }, h('div.label', 'Link'), safeLink(r.link)) : null,
     r.note ? h('div', h('div.label', 'Note'), h('div.prose', r.note)) : null,
     filesBox);
 
@@ -53,7 +56,10 @@ export function rawFileCard(t, { onDone } = {}) {
     if (r.status === 'OFFERED') body.append(say('info', 'Do you want the raw file?', 'The creative team can give you the source file of this work (PSD, AI, open files…).'), yesNo('Yes, send it', 'No, thanks'));
     else if (r.status === 'DECLINED') body.append(say('muted', 'You said you do not need the raw file', r.answered_at ? fmtDateTime(r.answered_at) : null), yesNo('I want it now'));
     else if (r.status === 'REQUESTED') body.append(say('warn', 'Raw file asked for', 'The creative team will send it here. You will get an email when it is ready.'));
-    else { body.append(sharedBlock()); loadFiles(false); }
+    else {
+      body.append(sharedBlock()); loadFiles(false);
+      if (!r.seen_at && !t.view_only) { const ok = h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: async () => { await seen(); ok.remove(); } }, icon('check'), ' I have it'); body.append(h('div.row', ok)); }
+    }
     return card;
   }
 

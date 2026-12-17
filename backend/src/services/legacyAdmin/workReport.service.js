@@ -15,7 +15,7 @@ const { E } = require('../../utils/errors');
 const audit = require('../audit.service');
 const reports = require('../workReport.service');
 const G = require('./grid');
-const { jobRoleId } = require('./common.service');
+const { jobRoleId, isHead } = require('./common.service');
 const { buildPivotWorkbook, addOverallSheet } = require('./workReportPivot');
 
 const OPERATIONAL = 'Operational';
@@ -58,6 +58,11 @@ async function taskTypesOf(user, divisionIds) {
 
 // the manager's team: self + everyone sharing one of their divisions
 async function team(user) {
+  if (await isHead(user)) { // item 105 (T2): every vertical
+    return select(`SELECT DISTINCT u.id, u.name FROM division_members dm JOIN divisions d ON d.id = dm.division_id AND d.division_kind = 'creative'
+                     JOIN users u ON u.id = dm.user_id AND u.deleted_at IS NULL WHERE d.tenant_id = ? AND dm.valid_to IS NULL
+                   UNION SELECT id, name FROM users WHERE id = ? ORDER BY name, id`, [user.tenantId, user.id]);
+  }
   return select(`SELECT DISTINCT u.id, u.name FROM division_members mine
                    JOIN division_members dm ON dm.division_id = mine.division_id AND dm.valid_to IS NULL
                    JOIN users u ON u.id = dm.user_id AND u.deleted_at IS NULL

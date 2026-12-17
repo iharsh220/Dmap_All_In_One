@@ -2,14 +2,14 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
-import { session, can, kind } from '../assets/js/core/session.js';
+import { canStartProject, newLabel, session, can, kind } from '../assets/js/core/session.js';
 import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
 import { itemList, statusBadge, turnPill } from '../components/list.js';
 import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
 
 // item 86 (user 2026-12-14): "Repeat" next to the pin in the projects list (whoever may raise requests)
-export const repeatAction = (r) => (can('work_request.create') && r.status !== 'DRAFT' && r.public_id
+export const repeatAction = (r) => (canStartProject() && r.status !== 'DRAFT' && r.public_id
   ? h('button.pin-btn.repeat-row', { type: 'button', title: `Repeat: new request like ${r.request_no || 'this one'}`, 'aria-label': `Repeat ${r.request_no || 'this project'}`,
     onclick: (e) => { e.preventDefault(); e.stopPropagation(); go(`/work-requests/new?repeat=${r.public_id}`); } }, icon('copy')) : null);
 
@@ -43,7 +43,7 @@ export default async function requests({ el, title }) {
   const tabs = [
     { id: 'turn', label: 'Waiting for me', count: s.myTurn.workRequests, turn: true },
     { id: 'all', label: 'All' },
-    can('work_request.create') ? { id: 'mine', label: 'Raised by me' } : null,
+    canStartProject() ? { id: 'mine', label: 'Raised by me' } : null,
     { id: 'pinned', label: 'Pinned', count: s.pinned },
   ].filter(Boolean);
   const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), status: q.get('status') || '', q: q.get('q') || '' };
@@ -55,16 +55,16 @@ export default async function requests({ el, title }) {
     empty: () => ({
       icon: state.view === 'pinned' ? 'pin' : 'inbox',
       title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? 'No request needs your action right now.' : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or clear the filters.',
-      action: can('work_request.create') ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null,
+      text: state.view === 'turn' ? 'Nothing to do here right now.' : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or remove the filters.',
+      action: canStartProject() ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null,
     }),
   });
   const reload = () => { setQuery({ view: state.view, status: state.status, q: state.q }); list.reload(); };
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', pmt ? 'Projects' : 'Requests'),
-      h('p', 'Items waiting for you are always on top. Tap the pin to keep what you are working on at the top.')),
-    can('work_request.create') ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null),
+      h('p', 'What waits for you is always on top. Press the pin to keep something at the top.')),
+    canStartProject() ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null),
     tabsBar(tabs, state.view, (id) => { state.view = id; reload(); }),
     toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload }),
     list.el);

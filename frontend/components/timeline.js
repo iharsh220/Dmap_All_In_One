@@ -1,16 +1,17 @@
 // Status history as a vertical timeline (newest first).
 import { h } from '../assets/js/core/dom.js';
 import { stateOf } from '../assets/js/core/session.js';
-import { fmtDateTime, modal } from '../assets/js/core/ui.js';
+import { fmtDate, fmtDateTime, modal } from '../assets/js/core/ui.js';
 
 const VERB = {
-  create: 'Raised', save_draft: 'Saved as draft', submit_draft: 'Sent', accept: 'Accepted', defer: 'Sent back for details', resubmit: 'Sent again',
-  reject: 'Rejected', transfer: 'Moved to another team', start: 'Started', complete: 'Completed', reopen: 'Reopened', cancel: 'Cancelled',
-  create_unassigned: 'Created', create_assign: 'Created and assigned', assign: 'Assigned', reassign: 'Artist changed', artist_accept: 'Accepted',
-  artist_decline: 'Declined', auto_start: 'Started automatically', submit: 'Submitted', manager_approve: 'Approved', manager_reject: 'Sent back for rework',
+  create: 'Started', save_draft: 'Saved as draft', submit_draft: 'Sent', accept: 'Accepted', defer: 'Sent back for details', resubmit: 'Sent again',
+  reject: 'Not accepted', transfer: 'Sent to a sister vertical', start: 'Started', complete: 'Completed', reopen: 'Reopened', cancel: 'Cancelled',
+  create_unassigned: 'Created', create_assign: 'Created and given', assign: 'Given', reassign: 'Given to someone else', artist_accept: 'Accepted',
+  artist_decline: 'Said no', auto_start: 'Started automatically', submit: 'Work sent', manager_approve: 'Approved', manager_reject: 'Sent back to fix',
   pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked', post_completion_change: 'Change requested', accept_change: 'Change accepted',
-  assign_change: 'Change assigned', withdraw_change: 'Change taken back', hold: 'Put on hold', resume: 'Resumed', keep_hold: 'Kept on hold',
-  delegate: 'Given to another team', give_back: 'Given back to the project team',
+  assign_change: 'Change given', withdraw_change: 'Change cancelled', hold: 'Put on hold', resume: 'Started again',
+  pmt_hold: 'Put on hold', pmt_resume: 'Started again', change_deadline: 'Deadline changed', change_expected_deadline: 'Wanted date changed', keep_hold: 'Kept on hold', // item 105
+  delegate: 'Sent to a sister vertical', give_back: 'Given back to the project team',
 };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
 
@@ -31,31 +32,34 @@ export function timeline(entity, history = []) {
     return h('li',
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
       h('div.tl-t', to.label),
-      h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''}${forWhom(x.on_behalf_of)} · ${fmtDateTime(x.occurred_at)}`),
-      handOver(x),
+      h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''}${x.raised_for ? ` for ${x.raised_for}` : ''}${forWhom(x.on_behalf_of)} · ${fmtDateTime(x.occurred_at)}`),
+      handOver(x), moved(x),
       x.reason ? h('div.tl-r', x.reason) : null);
   })), rows.length);
 }
 
-// leave cover (D-038): "Approved by Ravi for Priya (leave backup)"
+// leave cover (D-038): "Approved by Ravi for Priya (on leave)"
 function forWhom(v) {
   let o = v;
   if (typeof o === 'string') { try { o = JSON.parse(o); } catch (_) { o = null; } }
   if (!o) return '';
-  if (o.type === 'pmt_backup') return ` for ${o.name || 'a colleague'} (leave backup)`;
+  if (o.type === 'pmt_backup') return ` for ${o.name || 'a colleague'} (on leave)`;
   if (o.type === 'manager_leave') return ' for the manager (on leave)';
   return '';
 }
+
+// item 105 (U2): "12 Jun -> 20 Jun"
+const moved = (x) => (x.new_deadline ? h('div.tl-h', x.old_deadline ? `${fmtDate(x.old_deadline)} → ${fmtDate(x.new_deadline)}` : `New date: ${fmtDate(x.new_deadline)}`) : null);
 
 // who got the work, who had it, who did it first (user 2026-12-08): "Changes given to Rahul · first done by Aarti"
 function handOver(x) {
   const js = (v) => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (_) { return v; } } return v || null; };
   const to = js(x.given_to); const from = js(x.taken_from); const first = js(x.first_by);
   const dl = js(x.delegated_to); const back = js(x.back_to); const fromDiv = js(x.from_division);
-  if (dl && dl.name) return h('div.tl-h', [`To ${dl.name}`, dl.division ? `${dl.division} team` : null, fromDiv ? `from ${fromDiv}` : null].filter(Boolean).join(' · '));
+  if (dl && dl.name) return h('div.tl-h', [`To ${dl.name}`, dl.division || null, fromDiv ? `from ${fromDiv}` : null].filter(Boolean).join(' · '));
   if (x.transition_code === 'give_back') return h('div.tl-h', [fromDiv ? `From the ${fromDiv} team` : null, back && back.name ? `back to ${back.name}` : 'back to the project team'].filter(Boolean).join(' · '));
   if (!to || !to.name) return null;
-  const what = x.transition_code === 'assign_change' ? 'Changes given to' : x.transition_code === 'reassign' ? 'Moved to' : 'Given to';
+  const what = x.transition_code === 'assign_change' ? 'Changes given to' : x.transition_code === 'reassign' ? 'Now with' : 'Given to';
   const parts = [`${what} ${to.name}`];
   if (from && from.name && from.name !== to.name) parts.push(`from ${from.name}`);
   if (first && first.name && first.name !== to.name && (!from || first.name !== from.name)) parts.push(`first done by ${first.name}`);
@@ -75,7 +79,7 @@ export function activityFeed(items = []) {
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
       h('div.tl-t', about, ' ', to.label),
       h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''} · ${fmtDateTime(x.occurred_at)}`),
-      handOver(x),
+      handOver(x), moved(x),
       x.reason ? h('div.tl-r', x.reason) : null);
   })), items.length);
 }

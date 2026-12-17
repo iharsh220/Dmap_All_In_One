@@ -60,6 +60,27 @@ export const put = (p, body, o) => api(p, { ...o, method: 'PUT', body });
 export const del = (p, o) => api(p, { ...o, method: 'DELETE' });
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
+// item 105 (U17): one file with progress (0-100). fetch() cannot tell the progress of an upload, XMLHttpRequest can.
+export function uploadWithProgress(path, formData, onProgress = () => {}) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', API + path);
+    x.setRequestHeader('Accept', 'application/json');
+    if (token.get()) x.setRequestHeader('Authorization', `Bearer ${token.get()}`);
+    x.upload.addEventListener('progress', (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); });
+    x.addEventListener('load', () => {
+      let j = null; try { j = JSON.parse(x.responseText); } catch (_) { /* empty */ }
+      if (x.status >= 200 && x.status < 300) { resolve(j); return; }
+      const err = new ApiError(x.status, j);
+      if (x.status === 401) { token.clear(); onAuthLost(err); }
+      reject(err);
+    });
+    x.addEventListener('error', () => reject(new ApiError(0, null)));
+    x.addEventListener('abort', () => reject(new ApiError(0, null)));
+    x.send(formData);
+  });
+}
+
 // a file as a Blob (file preview); the token is a header, never in the URL
 export async function fetchBlob(path) {
   const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token.get()}` } });

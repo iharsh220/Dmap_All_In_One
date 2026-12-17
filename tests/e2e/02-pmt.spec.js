@@ -6,19 +6,19 @@ const PDF = path.join(os.tmpdir(), 'e2e-brief.pdf'); fs.writeFileSync(PDF, '%PDF
 
 async function fill(p, P, { title, brand = 'Azithral', prio = 'low', div = 'Graphic' } = {}) {
   const t = await F.typeFor(P.div[div]); await p.goto('work-requests/new'); await p.locator('#worktype').waitFor();
-  if (title) await p.getByLabel('Give your project a clear name').fill(title);
+  if (title) await p.getByLabel('Give your project a name').fill(title);
   await p.getByLabel(/Tell us about your project/).fill(F.DESC); await p.locator('#brand').fill(brand);
   await p.locator('#worktype').selectOption(String(t.id)); if (t.project_type_id) await p.locator('#projtype').selectOption(String(t.project_type_id));
   if (await p.locator('#team').isVisible()) await p.locator('#team').selectOption(String(P.div[div]));
   for (const g of await p.locator('.check-grid').all()) await g.locator('label').first().click();
   await p.locator(`input[name=prio][value=${prio}]`).locator('..').click(); return t;
 }
-const send = async (p) => { await p.locator('.form-foot button[type=submit]').click(); return write(p, btn(modal(p), 'Confirm'), /\/work-requests$/); };
+const send = async (p) => { await p.locator('.form-foot button[type=submit]').click(); return write(p, btn(modal(p), 'Send request'), /\/work-requests$/); };
 
 test('PMT-01 Raise a new request', async ({ as, P }) => {
-  const p = await as('pmt'); const title = F.uniq('raise'); let r; const t = await fill(p, P, { title }); const due = await p.locator('#due').inputValue();
+  const p = await as('pmt'); const title = F.uniq('raise'); let r; const t = await fill(p, P, { title }); const due = await p.locator('#due').getAttribute('data-value');
   await p.locator('input[type=file]').first().setInputFiles(PDF);
-  const ms = await mailsOf(async () => { r = await send(p); await expect(p.locator('.done-screen')).toContainText('Project Request Submitted!'); });
+  const ms = await mailsOf(async () => { r = await send(p); await expect(p.locator('.done-screen')).toContainText('Your request is sent'); });
   const w = await wrRow(r.body.id);
   expect(w).toMatchObject({ title, description: F.DESC, brand: 'Azithral', priority: 'low', status: 'REQUESTED', requester_user_id: P.pmt.id, request_type_id: t.id, due_date: due, handling_division_id: P.div.Graphic });
   expect(w.request_no).toMatch(/^WR-\d{4}-\d{6}$/); await tracked(r.corr, { who: 'pmt', to: 'REQUESTED' });
@@ -35,17 +35,19 @@ test('PMT-03 Required fields are checked', async ({ as, P }) => {
   const r = await api('pmt', 'POST', '/work-requests', { title: '', brand: '' }); expect(r.status).toBe(400); expect(await n(), 'server refuses it too').toBe(a);
 });
 test('PMT-04 Needed-by date rules', async ({ as, P }) => {
-  const p = await as('pmt'); await fill(p, P, { title: F.uniq('dates'), prio: 'low' }); const min = await p.locator('#due').getAttribute('min');
-  await p.locator('#due').fill(ist(-2)); await p.locator('#due').blur(); await toast(p, /earliest date/i); expect(await p.locator('#due').inputValue()).toBe(min);
+  const p = await as('pmt'); await fill(p, P, { title: F.uniq('dates'), prio: 'low' }); const min = await p.locator('#due').getAttribute('data-value'); await p.locator('#due').click();
+  const early = p.locator('.day-pop [data-day][aria-disabled=true]').first(); await early.click({ force: true }); expect(await p.locator('#due').getAttribute('data-value'), 'a grey day cannot be chosen').toBe(min);
   for (const [d, why] of [[ist(-1), 'past'], [ist(1), 'too close']]) { const r = await api('pmt', 'POST', '/work-requests', { title: F.uniq('x'), description: F.DESC, brand: 'Azithral', requestTypeId: (await F.typeFor(P.div.Graphic)).id,
     projectTypeId: (await F.typeFor(P.div.Graphic)).project_type_id, priority: 'low', dueDate: d, requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } }); expect(r.status, `${why} date refused by the server`).toBe(400); }
   let s = 15; while (new Date(`${ist(s)}T00:00:00Z`).getUTCDay() !== 0) s++;
-  await p.locator('#due').fill(ist(s)); await p.locator('#due').blur(); const r = await send(p); expect(r.status, 'a Sunday as needed-by date is refused').toBeGreaterThanOrEqual(400);
+  const day = p.locator(`.day-pop [data-day="${ist(s)}"]`); if (!(await day.count())) await p.getByRole('button', { name: 'Next month' }).click(); await expect(day, 'a Sunday is grey').toHaveAttribute('aria-disabled', 'true');
+  const t = await F.typeFor(P.div.Graphic); const r = await api('pmt', 'POST', '/work-requests', { title: F.uniq('sunday'), description: F.DESC, brand: 'Azithral', requestTypeId: t.id, projectTypeId: t.project_type_id, priority: 'low', dueDate: ist(s), requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } });
+  expect(r.status, 'a Sunday as needed-by date is refused by the server').toBe(400);
 });
 test('PMT-05 Edit a request before the manager accepts', async ({ as }) => {
   const w = await F.newWr(); const p = await as('pmt'); await openWr(p, w.public_id); await p.getByRole('link', { name: 'Edit', exact: true }).click(); const d = `${F.DESC} Please also add one QR code.`;
   await p.getByLabel(/Tell us about your project/).fill(d); await p.locator('input[name=prio][value=medium]').locator('..').click(); await p.locator('.form-foot button[type=submit]').click();
-  const r = await write(p, btn(modal(p), 'Confirm'), /work-requests\/\d+$/, 'PUT'); expect(r.status).toBe(200); const x = await wrRow(w.id); expect(x).toMatchObject({ description: d, priority: 'medium' }); expect(x.row_version).toBeGreaterThan(w.row_version);
+  const r = await write(p, btn(modal(p), 'Save'), /work-requests\/\d+$/, 'PUT'); expect(r.status).toBe(200); const x = await wrRow(w.id); expect(x).toMatchObject({ description: d, priority: 'medium' }); expect(x.row_version).toBeGreaterThan(w.row_version);
   const { row } = await tracked(r.corr, { who: 'pmt' }); expect(JSON.stringify([row.changed_fields, row.before_data, row.after_data])).toContain('description');
   await p.waitForURL(/work-requests\/[0-9a-f-]{36}$/); await p.getByRole('tab', { name: /Updates/ }).click(); await expect(p.locator('.pj-upd'), 'the edit is listed in Updates').toContainText(/edit|updated|changed/i);
   await F.wrDo(w.id, 'mgr', 'accept'); await p.reload(); await p.locator('.detail-head h1').waitFor(); await expect(p.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
@@ -53,10 +55,10 @@ test('PMT-05 Edit a request before the manager accepts', async ({ as }) => {
 });
 test('PMT-06 Request sent back (Deferred) and sent again', async ({ as, P }) => {
   const w = await F.newWr(); const m = await as('mgr'); await openWr(m, w.public_id); await btn(m, 'Send back for details').click(); await modal(m).locator('textarea').first().fill('Please add the pack size.'); let r;
-  const ms = await mailsOf(async () => { r = await write(m, btn(modal(m), 'Send'), /transitions\/defer/); }); expect((await wrRow(w.id)).status).toBe('DEFERRED'); await tracked(r.corr, { who: 'mgr', to: 'DEFERRED', reason: 'Please add the pack size.' });
+  const ms = await mailsOf(async () => { r = await write(m, btn(modal(m), 'Send back'), /transitions\/defer/); }); expect((await wrRow(w.id)).status).toBe('DEFERRED'); await tracked(r.corr, { who: 'mgr', to: 'DEFERRED', reason: 'Please add the pack size.' });
   expect(ms.some((x) => x.to.includes(P.pmt.email.toLowerCase())), 'mail to the PMT').toBe(true);
-  const p = await as('pmt'); await openWr(p, w.public_id); await expect(p.locator('.warn-box').first()).toContainText('Please add the pack size.'); await p.getByRole('link', { name: 'Edit & send again' }).click();
-  await p.getByLabel(/Tell us about your project/).fill(`${F.DESC} Pack size is ten tablets.`); await p.locator('.form-foot button[type=submit]').click(); r = await write(p, btn(modal(p), 'Confirm'), /resubmit/);
+  const p = await as('pmt'); await openWr(p, w.public_id); await expect(p.locator('.warn-box').first()).toContainText('Please add the pack size.'); await p.getByRole('link', { name: 'Change and send again' }).click();
+  await p.getByLabel(/Tell us about your project/).fill(`${F.DESC} Pack size is ten tablets.`); await p.locator('.form-foot button[type=submit]').click(); r = await write(p, btn(modal(p), 'Save'), /resubmit/);
   expect(await wrRow(w.id)).toMatchObject({ status: 'REQUESTED', description: `${F.DESC} Pack size is ten tablets.` }); await tracked(r.corr, { who: 'pmt', to: 'REQUESTED' });
   expect((await q('SELECT id FROM notifications WHERE correlation_id = ? AND recipient_user_id = ?', [r.corr, P.mgr.id])).length, 'the manager is told').toBeGreaterThan(0);
 });

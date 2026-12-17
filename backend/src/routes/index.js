@@ -14,6 +14,9 @@ router.use(require('./legacyAdmin.routes').pages);
 // item 54: legacy field-force app API (own sign-in, legacy response shape)
 router.use(require('./sales.routes').pub);
 
+// item 105: file preview by a short ticket (checked inside: file, user, session, time)
+router.get('/file-view', (req, res, next) => require('../services/fileView.service').open(req, res, next));
+
 // everything below needs a signed-in user
 router.use(authenticate);
 router.use(rateLimit({

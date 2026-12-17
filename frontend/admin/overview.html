@@ -38,6 +38,8 @@ document.addEventListener('DOMContentLoaded', function () {
 <div class="dm-grid-2" data-charts style="transition:opacity .15s">
   <section class="dm-card dm-col-8"><div class="dm-card-head"><div><h3 class="dm-card-title">Monthly activity</h3><p class="dm-card-sub">Last 12 months up to the end of the period</p></div><div data-trend-legend></div></div><div class="dm-card-body"><div data-trend></div></div></section>
   <section class="dm-card dm-col-4"><div class="dm-card-head"><div><h3 class="dm-card-title">Project pipeline</h3><p class="dm-card-sub">Work requests by status · click to open</p></div></div><div class="dm-card-body"><div data-pipeline></div></div></section>
+  <section class="dm-card dm-col-6"><div class="dm-card-head"><div><h3 class="dm-card-title">Task pipeline</h3><p class="dm-card-sub">Tasks by status · click to open</p></div></div><div class="dm-card-body"><div data-pipeline-tasks></div></div></section>
+  <section class="dm-card dm-col-6"><div class="dm-card-head"><div><h3 class="dm-card-title">Change pipeline</h3><p class="dm-card-sub">Changes by status · click to open</p></div></div><div class="dm-card-body"><div data-pipeline-changes></div></div></section>
   <section class="dm-card dm-col-12" data-people-card>
     <div class="dm-card-head"><div><h3 class="dm-card-title" data-people-title>People</h3><p class="dm-card-sub">Projects, tasks, changes and pages per person · click a row for their individual view</p></div>
       <div class="dm-ptable-tools"><label class="dm-search"><i class="bi bi-search"></i><input type="search" placeholder="Search people…" aria-label="Search people" data-people-search></label><span data-people-export></span></div></div>
@@ -383,10 +385,13 @@ document.addEventListener('DOMContentLoaded', function () {
         D.lineChart(q('[data-trend]'), { labels: d.monthly.map(m => monthLabel(m.month)), fullLabels: d.monthly.map(m => monthFull(m.month)), series }, { height: 270, label: 'Monthly requests, completed tasks and changes' });
 
         // pipeline: one bar per status (label carries identity)
-        const pipeline = Object.keys(wr.status_counts).filter(k => wr.status_counts[k] > 0)
-            .map(k => ({ label: D.statusLabel(k), value: wr.status_counts[k], parts: [{ name: D.statusLabel(k), value: wr.status_counts[k], slot: D.statusSlot(k) }], href: link('projectsdetails', 'work_request_created_at', { project_request_status: { type: 'exact', values: [k] } }), slot: D.statusSlot(k) }))
-            .sort((a, b) => a.slot - b.slot);
-        D.barList(q('[data-pipeline]'), pipeline);
+        // item 105 (U21): the same for tasks and changes; a click opens the list with this status, person, division and period
+        const pipe = (host, sc, page, dateCol, statusCol) => D.barList(q(host), Object.keys(sc).filter(k => sc[k] > 0)
+            .map(k => ({ label: D.statusLabel(k), value: sc[k], parts: [{ name: D.statusLabel(k), value: sc[k], slot: D.statusSlot(k) }], href: link(page, dateCol, { [statusCol]: { type: 'exact', values: [k] } }), slot: D.statusSlot(k) }))
+            .sort((a, b) => a.slot - b.slot));
+        pipe('[data-pipeline]', wr.status_counts, 'projectsdetails', 'work_request_created_at', 'project_request_status');
+        pipe('[data-pipeline-tasks]', t.status_counts, 'taskdetails', 'task_created_at', 'task_status');
+        pipe('[data-pipeline-changes]', ch.status_counts, 'issuedetails', 'issue_created_at', 'issue_status');
 
         renderPeople(d);
 

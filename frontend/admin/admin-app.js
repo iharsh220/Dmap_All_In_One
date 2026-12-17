@@ -900,39 +900,67 @@
     // ------------------------------------------------------------------
     // export (CSV / Excel of all filtered rows)
     // ------------------------------------------------------------------
-    let sheetJs = null;
-    function loadSheetJs() {
-        if (window.XLSX) return Promise.resolve();
-        if (!sheetJs) {
-            sheetJs = new Promise((resolve, reject) => {
+    // [DMAP-NEW] item 105 (U20): the .xlsx is written here and the zip helper comes from our own server.
+    // Before, the Excel library came from the internet (cdnjs): blocked networks got "Could not load the Excel exporter".
+    let zipLib = null;
+    function loadZip() {
+        if (window.JSZip) return Promise.resolve();
+        if (!zipLib) {
+            zipLib = new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+                s.src = '../admin/jszip.js';
                 s.onload = resolve;
-                s.onerror = () => { sheetJs = null; reject(new Error('Could not load the Excel exporter')); };
+                s.onerror = () => { zipLib = null; s.remove(); reject(new Error('The Excel file could not be made. Please try again or choose CSV.')); };
                 document.head.appendChild(s);
             });
         }
-        return sheetJs;
+        return zipLib;
     }
+    const xmlText = v => String(v).slice(0, 32767).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const colName = i => { let n = i + 1, s = ''; while (n) { s = String.fromCharCode(65 + (n - 1) % 26) + s; n = Math.floor((n - 1) / 26); } return s; };
+    /** Text stays text (a value like "=1+1" is never a formula), numbers are real numbers. Needs loadZip() first. */
+    D.xlsxBlob = function (header, rows) {
+        const cols = header.map((_, i) => colName(i));
+        const cell = (v, ref, head) => {
+            if (v === null || v === undefined || v === '') return '';
+            if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+            return `<c r="${ref}"${head ? ' s="1"' : ''} t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`;
+        };
+        const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+        const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+        const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+        const pkg = 'http://schemas.openxmlformats.org/package/2006';
+        const lastCol = cols[cols.length - 1];
+        const area = `A1:${lastCol}${rows.length + 1}`;
+        const sheet = [`${xml}<worksheet xmlns="${main}"><dimension ref="${area}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>`,
+            header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.min(40, Math.max(10, String(h).length + 2))}" customWidth="1"/>`).join(''), '</cols><sheetData>'];
+        [header].concat(rows).forEach((r, y) => sheet.push(`<row r="${y + 1}">${r.map((v, x) => cell(v, cols[x] + (y + 1), y === 0)).join('')}</row>`));
+        sheet.push(`</sheetData><autoFilter ref="${area}"/></worksheet>`);
+        const ms = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+        const zip = new window.JSZip();
+        zip.file('[Content_Types].xml', `${xml}<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ms}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ms}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ms}.styles+xml"/></Types>`);
+        zip.file('_rels/.rels', `${xml}<Relationships xmlns="${pkg}/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+        zip.file('xl/workbook.xml', `${xml}<workbook xmlns="${main}" xmlns:r="${rel}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Data!$A$1:$${lastCol}$${rows.length + 1}</definedName></definedNames></workbook>`);
+        zip.file('xl/_rels/workbook.xml.rels', `${xml}<Relationships xmlns="${pkg}/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`);
+        zip.file('xl/styles.xml', `${xml}<styleSheet xmlns="${main}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+        zip.file('xl/worksheets/sheet1.xml', sheet.join(''));
+        return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: `${ms}.sheet` });
+    };
+    const saveBlob = (blob, name) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    };
     D.download = function (filename, header, rows, type) {
         if (type === 'csv') {
             const csv = [header].concat(rows).map(r => r.map(v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
-            const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = filename + '.csv';
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+            saveBlob(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), filename + '.csv');
             return Promise.resolve();
         }
-        return loadSheetJs().then(() => {
-            const sheet = window.XLSX.utils.aoa_to_sheet([header].concat(rows));
-            sheet['!cols'] = header.map(h => ({ wch: Math.min(40, Math.max(10, String(h).length + 2)) }));
-            const book = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(book, sheet, 'Data');
-            window.XLSX.writeFile(book, filename + '.xlsx');
-        });
+        return loadZip().then(() => D.xlsxBlob(header, rows)).then(blob => saveBlob(blob, filename + '.xlsx'));
     };
 
     // ------------------------------------------------------------------
@@ -1774,12 +1802,7 @@ ${share !== null ? `<div class="dm-kpi-meter fg-${esc(k.tone || 'brand')}"><span
         try {
             if (type === 'xlsx' && this.cfg.exportEndpoint) {
                 const blob = await api(this.cfg.exportEndpoint + '?' + this.params(true), { responseType: 'blob' });
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = `${this.cfg.exportName || this.cfg.id}_${isoDay(new Date())}.xlsx`;
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                saveBlob(blob, `${this.cfg.exportName || this.cfg.id}_${isoDay(new Date())}.xlsx`);
                 return;
             }
             const res = await api(this.cfg.endpoint + '?' + this.params(true).toString());

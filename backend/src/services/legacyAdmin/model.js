@@ -102,7 +102,7 @@ async function load(user, q, isAdmin) {
     const cmResp = submitted ? first(['manager_approve', 'manager_reject'], submitted.t) : null;
     const shared = first(['manager_approve']);
     const clientResp = shared ? first(['pmt_approve', 'pmt_request_changes'], shared.t) : null;
-    const lastQty = [...h].reverse().find((x) => x.code === 'submit' && x.qty != null);
+    const lastQty = [...h].reverse().find((x) => ['submit', 'manager_approve'].includes(x.code) && x.qty != null); // item 105 (U22): the approver's corrected number wins
     return {
       pages: lastQty ? lastQty.qty : null,
       requested, accepted: accepted && accepted.t, submitted: submitted && submitted.t, cmResp: cmResp && cmResp.t, shared: shared && shared.t, clientResp: clientResp && clientResp.t,

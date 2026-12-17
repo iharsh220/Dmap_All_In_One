@@ -122,11 +122,31 @@ async function answer(user, id, body = {}) {
 }
 
 async function pending(user) {
-  const rows = await select(`SELECT q.task_id, q.respondent_role AS role, q.asked_at, t.task_no, t.title, wr.request_no, wr.title AS request_title
+  const rows = await select(`SELECT q.task_id, q.respondent_role AS role, q.asked_at, q.later_count, (q.later_at IS NOT NULL AND q.later_at > UTC_TIMESTAMP(3) - INTERVAL 60 MINUTE) AS snoozed, t.public_id AS task_public_id, t.task_no, t.title, wr.request_no, wr.title AS request_title
                                FROM qc_feedback q JOIN tasks t ON t.id = q.task_id AND t.deleted_at IS NULL
                                JOIN work_requests wr ON wr.id = q.work_request_id AND wr.deleted_at IS NULL
                               WHERE q.respondent_user_id = ? AND q.tenant_id = ? AND q.status = 'PENDING' ORDER BY q.asked_at LIMIT 100`, [user.id, user.tenantId]);
-  return { items: rows, total: rows.length };
+  return { items: rows.map((r) => ({ ...r, later_count: Number(r.later_count), snoozed: Boolean(Number(r.snoozed)) })), total: rows.length };
 }
 
-module.exports = { QUESTIONS, ask, forTask, answer, pending };
+// item 105 (U18, C7): the pop-up for the manager. "Later" closes it for an hour; every "Later" is counted and logged.
+async function popupCount(user) {
+  const r = await one(`SELECT COUNT(*) AS n FROM qc_feedback q JOIN tasks t ON t.id = q.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = q.work_request_id AND wr.deleted_at IS NULL
+      WHERE q.respondent_user_id = ? AND q.tenant_id = ? AND q.status = 'PENDING' AND q.respondent_role = 'cm' AND (q.later_at IS NULL OR q.later_at <= UTC_TIMESTAMP(3) - INTERVAL 60 MINUTE)`, [user.id, user.tenantId]);
+  return Number(r.n);
+}
+async function later(user, id) {
+  return tx(async (t) => {
+    const task = await loadTask(user, id, t);
+    const row = await one('SELECT id, status, later_count FROM qc_feedback WHERE task_id = ? AND respondent_user_id = ? FOR UPDATE', [task.id, user.id], t);
+    if (!row) throw E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
+    if (row.status !== 'PENDING') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
+    await exec('UPDATE qc_feedback SET later_count = later_count + 1, later_at = UTC_TIMESTAMP(3) WHERE id = ?', [row.id], t);
+    const n = Number(row.later_count) + 1;
+    await audit.logEvent('QC.LATER', { action: 'later', actorUserId: user.id, entityType: 'task', entityId: task.id, entityLabel: task.task_no, workRequestId: task.work_request_id, taskId: task.id,
+      divisionId: task.handling_division_id, after: { later_count: n } }, t);
+    return { laterCount: n };
+  });
+}
+
+module.exports = { QUESTIONS, ask, forTask, answer, pending, popupCount, later };

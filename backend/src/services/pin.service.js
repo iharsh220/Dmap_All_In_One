@@ -66,7 +66,7 @@ async function list(user) {
               FROM user_pins up JOIN work_requests wr ON wr.id = up.entity_id
              WHERE up.user_id = ? AND up.entity_type = 'work_request' AND wr.deleted_at IS NULL AND ${wf.sql}
              ORDER BY up.id DESC`, [user.id, ...wf.params]),
-    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.deadline, wr.request_no, up.created_at AS pinned_at
+    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, ${require('./deadline.service').ROUND_SQL('t')} AS deadline, wr.request_no, up.created_at AS pinned_at
               FROM user_pins up JOIN tasks t ON t.id = up.entity_id JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE up.user_id = ? AND up.entity_type = 'task' AND t.deleted_at IS NULL AND ${tf.sql}
              ORDER BY up.id DESC`, [user.id, ...tf.params]),
@@ -91,7 +91,8 @@ async function summary(user) {
   // item 58: unread comments on my work (badge on Profile / Comments)
   const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
   const feedbackDue = (await require('./feedback.service').dueFor(user).catch(() => [])).length; // item 63
-  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue };
+  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue,
+    qcDue: await require('./qc.service').popupCount(user).catch(() => 0), rawFiles: (await require('./rawFile.service').waiting(user).catch(() => ({ total: 0 }))).total }; // item 105
 }
 
 // live updates for the app (D-035): badge numbers + my in-app notifications newer than afterId.

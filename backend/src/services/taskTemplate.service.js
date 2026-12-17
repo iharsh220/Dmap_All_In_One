@@ -221,7 +221,11 @@ async function use(user, wrId, b = {}) {
     if (!String((x && x.title) || '').trim()) errors.push(`${n}: title is required`);
     if (!ok.has(Number(x && x.taskTypeId))) errors.push(`${n}: choose a task type of this team`);
     if (!CX.includes(String((x && x.complexity) || '').toLowerCase())) errors.push(`${n}: choose the complexity`);
-    if (x && x.deadline && !DATE.test(String(x.deadline))) errors.push(`${n}: deadline must be YYYY-MM-DD`);
+    // item 105 (C1): person + deadline for every task, also from a template
+    if (!Number(x && x.assigneeUserId)) errors.push(`${n}: choose who does it`);
+    if (!x || !x.deadline) errors.push(`${n}: choose a deadline`);
+    else if (!DATE.test(String(x.deadline)) || !require('./deadline.service').isDate(x.deadline)) errors.push(`${n}: deadline must be YYYY-MM-DD`);
+    else if (String(x.deadline) < lead.todayIndia()) errors.push(`${n}: the deadline is in the past`);
   });
   if (!['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status)) errors.push( // item 97: completed = reopens on the first task
     `Tasks can be added only after the request is accepted (now ${wr.status})`);

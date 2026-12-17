@@ -56,6 +56,9 @@ const id = (x) => '`' + x + '`';
   await from.query('COMMIT'); await from.end();
   await to.query('SET SESSION sql_mode=DEFAULT');
   for (const d of defs) await to.query(d);
+  // the source may still be on the version before D-Map V03: bring the COPY up to date with the same patch the live database gets
+  await runFile(to, path.join(ROOT, 'database/patches/2026-12-16_v03_flow.sql'), 'V03 patch (copy only)');
+  await to.query(`USE ${id(DB)}`);
   const [after] = await to.query('SHOW TRIGGERS');
   console.log(`tables ${Object.keys(counts).length}, rows ${Object.values(counts).reduce((a, b) => a + b, 0)}, count mismatches: ${bad.join(', ') || 'none'}, triggers ${after.length}/${defs.length}`);
   console.log('main:', ['users', 'work_requests', 'tasks', 'change_requests', 'task_revisions', 'attachments', 'status_history'].map((t) => `${t} ${counts[t]}`).join(', '));

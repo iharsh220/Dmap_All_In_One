@@ -88,6 +88,7 @@ async function pmtReviewReminder({ job, now }) {
 }
 
 // ---- item 34: deadline close / overdue --------------------------------------------------------
+const ROUND = require('../../services/deadline.service').ROUND_SQL('tk'); // item 105: the deadline of the task or change it is in now
 async function deadlineAlerts({ job, now }) {
   const tz = TZ(job); const today = localDate(now, tz);
   const st = runner();
@@ -103,12 +104,12 @@ async function deadlineAlerts({ job, now }) {
     const before = num(await settings.get(tn.id, 'notify.deadline_alert_days_before', 1), 1, 0);
     const ahead = addDays(today, before + (new Date(`${today}T00:00:00Z`).getUTCDay() === 6 ? 1 : 0));
 
-    const tasks = await select(`SELECT ${TASK_COLS}, DATE_FORMAT(tk.deadline, '%Y-%m-%d') AS deadline
+    const tasks = await select(`SELECT ${TASK_COLS}, DATE_FORMAT(${ROUND}, '%Y-%m-%d') AS deadline
                                   FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                  WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
-                                   AND tk.deadline IS NOT NULL AND tk.deadline <= ?
+                                   AND ${ROUND} IS NOT NULL AND ${ROUND} <= ?
                                    AND tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW')
-                                 ORDER BY tk.deadline, tk.id LIMIT 2000`, [tn.id, ahead]);
+                                 ORDER BY ${ROUND}, tk.id LIMIT 2000`, [tn.id, ahead]);
     // item 75 (user 2026-12-11): overdue work reaches the artist ONCE A WEEK (job artist_overdue_weekly);
     // the daily overdue alert stays for the managers. tenant_settings notify.artist_overdue_daily = true brings back the daily one.
     const artistDaily = on(await settings.get(tn.id, 'notify.artist_overdue_daily', false));
@@ -251,13 +252,13 @@ async function artistOverdueWeekly({ job, now }) {
     if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
     const rows = await select(`SELECT a.assignee_user_id AS uid, tk.id, tk.public_id, tk.task_no, tk.title, tk.status, tk.current_revision_no AS rev,
                                       wr.request_no, wr.title AS project,
-                                      DATE_FORMAT(IF(tk.current_revision_no > 1, COALESCE(r.deadline, tk.deadline), tk.deadline), '%Y-%m-%d') AS deadline
+                                      DATE_FORMAT(IF(tk.current_revision_no > 1, r.deadline, tk.deadline), '%Y-%m-%d') AS deadline
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                  JOIN task_assignments a ON a.task_id = tk.id AND a.status IN ('PENDING','ACCEPTED') AND a.assignment_role = 'artist'
                                  LEFT JOIN task_revisions r ON r.id = tk.current_revision_id
                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
                                   AND tk.status IN (${[...ARTIST_SIDE].map(() => '?').join(',')})
-                                  AND IF(tk.current_revision_no > 1, COALESCE(r.deadline, tk.deadline), tk.deadline) < ?
+                                  AND IF(tk.current_revision_no > 1, r.deadline, tk.deadline) < ?
                                 ORDER BY a.assignee_user_id, deadline, tk.id`, [tn.id, ...ARTIST_SIDE, today]);
     const by = new Map();
     rows.forEach((r) => { if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push(r); });
@@ -290,8 +291,8 @@ async function dailyDigest({ job, now }) {
                                       SUM(tk.status = 'MANAGER_REVIEW') AS review,
                                       SUM(tk.status IN ('CHANGES_REQUESTED','CHANGE_ACCEPTED')) AS changes,
                                       SUM(tk.status = 'UNASSIGNED') AS unassigned,
-                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND tk.deadline = ?) AS due_today,
-                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND tk.deadline < ?) AS overdue
+                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND ${ROUND} = ?) AS due_today,
+                                      SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND ${ROUND} < ?) AS overdue
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id AND wr.deleted_at IS NULL
                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL GROUP BY tk.handling_division_id`, [today, today, tn.id]);
     const reqs = await select(`SELECT handling_division_id AS dv, COUNT(*) AS n FROM work_requests
@@ -320,6 +321,17 @@ async function dailyDigest({ job, now }) {
       if (!lines.length) continue;
       await st.send('digest', { tenantId: tn.id, userIds: [uid], eventCode: 'DIGEST.DAILY', entityType: 'reminder', entityId: uid, version: `digest-${today}`,
         linkPath: '/', title: `Your team today: ${total ? plural(total, 'item') + ' waiting for you' : 'deadlines to watch'}`, body: [...lines, 'Open D-Map to act on them.'].join('\n') });
+    }
+    // item 105 (T2, C12): the Creative Head gets one message a day with the late work of every vertical, nothing when all is on time
+    const headIds = await notify.heads(tn.id);
+    const lateDivs = headIds.length ? (await select("SELECT id, name FROM divisions WHERE tenant_id = ? ORDER BY name", [tn.id]))
+      .map((d) => ({ name: d.name, n: (D.get(Number(d.id)) || {}).overdue || 0 })).filter((d) => d.n > 0) : [];
+    const lateAll = lateDivs.reduce((a, d) => a + d.n, 0);
+    if (lateAll) {
+      for (const uid of headIds) {
+        await st.send('head_late', { tenantId: tn.id, userIds: [uid], eventCode: 'DIGEST.DAILY', entityType: 'reminder', entityId: uid, version: `late-${today}`,
+          linkPath: '/tasks', title: `Late work: ${plural(lateAll, 'task')} in ${plural(lateDivs.length, 'vertical')}`, body: [...lateDivs.map((d) => `${d.name}: ${d.n} late`), 'Open D-Map to see them.'].join('\n') });
+      }
     }
   }
   return st.result({ today });

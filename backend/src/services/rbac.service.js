@@ -213,4 +213,13 @@ async function hidesArtists(user, t) {
   return user._hidesArtists;
 }
 
-module.exports = { authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+// item 105 (C16): which of these users are managers (their name may be shown to the PMT)
+async function managersAmong(ids, t) {
+  const list = [...new Set(ids.map(Number).filter(Boolean))];
+  if (!list.length) return new Set();
+  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+      WHERE r.code IN ('MANAGER','CREATIVE_HEAD') AND g.revoked_at IS NULL AND g.user_id IN (${list.map(() => '?').join(',')})`, list, t);
+  return new Set(rows.map((r) => Number(r.user_id)));
+}
+
+module.exports = { managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

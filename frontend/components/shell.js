@@ -2,7 +2,7 @@
 // notification bell and the profile menu. Menus follow the legacy app per role.
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, token } from '../assets/js/core/api.js';
-import { session, kind, can, refreshSummary } from '../assets/js/core/session.js';
+import { canStartProject, newLabel, roles, session, kind, can, refreshSummary } from '../assets/js/core/session.js';
 import { go, href } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
@@ -25,7 +25,7 @@ const templates = { path: '/task-templates', area: 'templates', icon: 'copy', la
 // item 87: logos, fonts, guidelines per brand (everyone who may see files)
 const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand library', sideOnly: true, perm: 'attachment.view' };
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
-const ROLE_LABEL = { pmt: 'PMT', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
+const ROLE_LABEL = { pmt: 'Requester', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
   pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
   artist: [home, tasks, requests(), brands, team, profile, adminDash],
@@ -63,15 +63,15 @@ export function shell() {
     const list = items.filter((it) => (it.section || 'Workspace') === sec && it.area !== 'admin');
     return list.length ? [h('div.nav-label', sec), h('ul.nav', list.map(navItem))] : null;
   }));
-  const roleLabel = ROLE_LABEL[kind()] || 'Member';
+  const roleLabel = kind() === 'manager' && roles().includes('CREATIVE_HEAD') ? 'Creative Head' : ROLE_LABEL[kind()] || 'Member';
   const toggleSide = () => {
     if (window.matchMedia('(max-width: 768px)').matches) return;
     const on = !root.classList.contains('collapsed');
     root.classList.toggle('collapsed', on);
     try { localStorage.setItem('dmap.sidebar', on ? 'collapsed' : 'open'); } catch (_) { /* ignore */ }
   };
-  const newBtn = can('work_request.create')
-    ? h('div.sidebar-cta', h('a.btn.btn-primary.btn-block', { href: href('/work-requests/new'), title: 'New request' }, icon('plus'), h('span', 'New request')))
+  const newBtn = canStartProject()
+    ? h('div.sidebar-cta', h('a.btn.btn-primary.btn-block', { href: href('/work-requests/new'), title: newLabel() }, icon('plus'), h('span', newLabel())))
     : null;
   const sidebar = h('nav.sidebar', { 'aria-label': 'Main' },
     h('a.brand', { href: href('/'), style: { textDecoration: 'none' } }, h('div.brand-mark', 'D'), h('span', 'D-Map', h('small', 'Digilabs'))),
@@ -104,7 +104,7 @@ export function shell() {
     bottomLinks.push({ a, it, c });
     return a;
   }));
-  const fab = can('work_request.create') ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': 'New request' }, icon('plus')) : null;
+  const fab = canStartProject() ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': newLabel() }, icon('plus')) : null;
 
   const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, content), bottom, fab);
 

@@ -67,7 +67,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
     // ---- start the app against this DB -----------------------------------
     Object.assign(process.env, { NODE_ENV: 'test', DOTENV_PATH: '/nonexistent/.env', DB_HOST: '127.0.0.1', DB_PORT: String(db.port),
-      DB_USER: db.username, DB_PASSWORD: '', DB_NAME: DBNAME, BCRYPT_ROUNDS: '4', LOGIN_RATE_LIMIT_PER_MIN: '1000', UPLOAD_DIR,
+      DB_USER: db.username, DB_PASSWORD: '', DB_NAME: DBNAME, BCRYPT_ROUNDS: '4', LOGIN_RATE_LIMIT_PER_MIN: '1000', API_RATE_LIMIT_PER_MIN: '3000', UPLOAD_DIR,
       MAIL_DELIVERY_ENABLED: 'true', MAIL_FROM: 'D-Map <dmap@alembic.co.in>', MAIL_ALLOWED_RECIPIENTS: '', FRONTEND_URL: 'https://dmap.test/digilabs/dmap' });
     sequelize = require('../../backend/src/config/database');
     await require('../../backend/src/services/audit.service').loadCatalog();
@@ -160,7 +160,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('access works after change', r.status === 200, r.body);
 
     console.log('\n-- work request');
-    const FAR = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10); // far enough for every "how planned"
+    const FAR = ((d) => { while ([0, 6].includes(d.getUTCDay())) d = new Date(+d + 86400000); return d.toISOString().slice(0, 10); })(new Date(Date.now() + 60 * 86400000)); // Mon-Fri (item 105, U5); // far enough for every "how planned"
     const wrBody = { title: 'Diwali campaign banner', description: 'Need 3 sizes', requestTypeId: rtd.request_type_id,
       requesterDivisionId: reqDiv.id, priority: 'high', dueDate: FAR };
     r = await call('POST', '/work-requests', { token: T.art, body: wrBody });
@@ -214,14 +214,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('request moved to IN_PROGRESS by system', w.status === 'IN_PROGRESS', w);
 
     r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Spare task', taskTypeId: tt.id, complexity: 'medium' } });
+    ok('V03 U1: a task without a person and a deadline -> 400, both named', r.status === 400 && /assigneeUserId/.test(JSON.stringify(r.body)) && /deadline/.test(JSON.stringify(r.body)), r.body);
+    r = await call('POST', `/work-requests/${wr.id}/tasks`, { token: T.mgr, body: { title: 'Spare task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, deadline: FAR } });
     const t2 = r.body;
-    ok('unassigned task -> UNASSIGNED', r.status === 201 && t2.status === 'UNASSIGNED', r.body);
     r = await call('POST', `/tasks/${t2.id}/transitions/hold`, { token: T.mgr, body: { rowVersion: 1 } });
     ok('hold without reason -> 400', r.status === 400, r.body);
     r = await call('POST', `/tasks/${t2.id}/transitions/hold`, { token: T.mgr, body: { rowVersion: 1, reason: 'Waiting for copy' } });
     ok('hold -> ON_HOLD', r.body && r.body.to === 'ON_HOLD', r.body);
     r = await call('POST', `/tasks/${t2.id}/transitions/resume`, { token: T.mgr, body: { rowVersion: 2 } });
-    ok('resume -> back to UNASSIGNED (status_before_hold)', r.body && r.body.to === 'UNASSIGNED', r.body);
+    ok('resume -> back to ASSIGNED (status_before_hold)', r.body && r.body.to === 'ASSIGNED', r.body);
     r = await call('POST', `/tasks/${t2.id}/transitions/cancel`, { token: T.mgr, body: { rowVersion: 3, reason: 'Not needed' } });
     ok('cancel -> CANCELLED', r.body && r.body.to === 'CANCELLED', r.body);
 
@@ -248,7 +249,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await act('pmt', 'pmt_approve'); ok('PMT cannot approve before manager (422 INVALID_TRANSITION)', r.status === 422, r.body);
     r = await act('mgr', 'manager_reject'); ok('manager reject without reason -> 400', r.status === 400, r.body);
     r = await act('mgr', 'manager_reject', { reason: 'Logo too small' }); ok('manager rejects -> MANAGER_REWORK', r.body.to === 'MANAGER_REWORK', r.body);
-    r = await act('art', 'submit', { comment: 'Bigger logo' }); ok('rework submit -> R1.S2', r.body.versionLabel === 'R1.S2', r.body);
+    r = await act('art', 'submit', { link: 'https://example.com/work', comment: 'Bigger logo' }); ok('rework submit -> R1.S2', r.body.versionLabel === 'R1.S2', r.body);
     {
       // flow rule (user 2026-12-08): PMT -> manager -> artist -> manager -> PMT
       const pv = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
@@ -319,12 +320,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && wt.changes_count === 1, { wc, cc: wt.changes_count });
       const cr0 = (td.body.changes || [])[0] || {};
       ok('task detail lists the change: who asked, reason, deadline, current round, files array',
-        cr0.current === true && cr0.reason === 'Change tagline' && cr0.requested_by_name && cr0.deadline === FAR && /^CR-/.test(cr0.change_no)
+        cr0.current === true && cr0.reason === 'Change tagline' && cr0.requested_by_name && cr0.deadline === null /* V03 C4: no deadline from the PMT */ && /^CR-/.test(cr0.change_no)
         && Array.isArray(cr0.files) && Array.isArray(cr0.types), cr0);
       const turn = await call('GET', '/tasks?kind=change&turn=mine', { token: T.mgr });
       ok('changeTurn counts the change waiting for the manager', turn.body.kinds.changeTurn >= 1 && turn.body.items.some((x) => x.id === task.id), turn.body.kinds);
     }
-    r = await act('mgr', 'accept_change'); ok('manager accepts change -> CHANGE_ACCEPTED', r.body.to === 'CHANGE_ACCEPTED', r.body);
+    r = await act('mgr', 'accept_change'); ok('V03 U1: accept a change without person + deadline -> 400', r.status === 400, r.body);
+    r = await act('mgr', 'accept_change', { assigneeUserId: U.art2 }); ok('V03 U1: accept a change without a deadline -> 400, nothing saved', r.status === 400
+      && (await q('SELECT status FROM tasks WHERE id = ?', [task.id]))[0].status === 'CHANGES_REQUESTED', r.body);
     {
       // picker (user 2026-12-08): who did this task before comes first, flags for leave / has it now
       const pk = await call('GET', `/work-requests/${wr.id}/assignees?taskId=${task.id}`, { token: T.mgr });
@@ -334,7 +337,13 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 92: the artist of the last round is marked is_last (the change picker selects them), only one',
         first.is_last === true && pk.body.items.filter((x) => x.is_last).length === 1, pk.body.items.map((x) => [x.name, x.is_last]));
     }
-    r = await act('mgr', 'assign_change', { assigneeUserId: U.art2 }); ok('change assigned to another artist -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
+    r = await act('mgr', 'accept_change', { assigneeUserId: U.art2, deadline: FAR }); ok('accept + person + deadline in one step -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
+    {
+      const [row] = await q("SELECT c.status, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS cd, DATE_FORMAT(r.deadline, '%Y-%m-%d') AS rd, c.accepted_at FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id WHERE c.task_id = ? ORDER BY c.id DESC LIMIT 1", [task.id]);
+      const codes = (await q("SELECT transition_code AS c FROM status_history WHERE entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 2", [task.id])).map((x) => x.c).join();
+      ok('V03 U1: the deadline is on the change, both steps are in the log, the PMT hears the delivery date', row.status === 'IN_PROGRESS' && row.cd === FAR && row.rd === FAR && row.accepted_at
+        && codes === 'assign_change,accept_change' && (await q("SELECT title FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.ACCEPTED' ORDER BY id DESC LIMIT 1", [U.pmt]))[0].title.includes('ready on'), { row, codes });
+    }
     {
       // user 2026-12-08: changes to another artist; the first artist keeps read access, is told, logs say who
       const old = T.art;
@@ -361,7 +370,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     }
     T.art = T.art2;
     r = await act('art', 'artist_accept'); ok('new artist accepts', r.body.to === 'ARTIST_ACCEPTED', r.body);
-    r = await act('art', 'start'); r = await act('art', 'submit', { comment: 'New tagline' });
+    r = await act('art', 'start'); r = await act('art', 'submit', { link: 'https://example.com/work', comment: 'New tagline' });
     ok('R2 first submission -> R2.S1 (same task id)', r.body.versionLabel === 'R2.S1', r.body);
     r = await act('mgr', 'manager_approve'); r = await act('pmt', 'pmt_approve');
     ok('PMT final approval -> COMPLETED', r.body.to === 'COMPLETED', r.body);
@@ -663,7 +672,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Handover test' } });
     const hwr = r.body;
     await call('POST', `/work-requests/${hwr.id}/transitions/accept`, { token: T.mgr, body: { rowVersion: 1 } });
-    r = await call('POST', `/work-requests/${hwr.id}/tasks`, { token: T.mgr, body: { title: 'Handover task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art } });
+    r = await call('POST', `/work-requests/${hwr.id}/tasks`, { token: T.mgr, body: { title: 'Handover task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art, deadline: FAR } });
     const htk = r.body;
     r = await call('POST', '/admin/handovers', { token: T.admin, body: { fromUserId: U.mgr, toUserId: U.art, scopeId: handling, reason: 'x' } });
     ok('successor without a manager role -> 422', r.status === 422 && r.body.error.code === 'SUCCESSOR_NO_ACCESS', r.body);
@@ -893,7 +902,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', '/work-requests', { token: T.pmt2, body: { ...wrBody, title: 'Auto start test' } });
     const awr = r.body;
     await call('POST', `/work-requests/${awr.id}/transitions/accept`, { token: tM2, body: { rowVersion: 1 } });
-    r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, startDate: '2026-01-05' } });
+    r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, deadline: FAR, startDate: '2026-01-05' } });
     const atk = r.body;
     r = await call('POST', `/tasks/${atk.id}/transitions/artist_accept`, { token: T.art3, body: { rowVersion: 1 } });
     ok('setup: task ARTIST_ACCEPTED with start date in the past', r.status === 200 && r.body.to === 'ARTIST_ACCEPTED', r.body);
@@ -1764,7 +1773,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const find = (res, id) => (res.body.items || []).find((i) => i.id === id) || {};
     r = await call('GET', '/work-requests', { token: T.pm });
     ok('manager list: the new request waiting for them is on top (my_turn)', r.status === 200 && r.body.items[0].id === pw.id && r.body.items[0].my_turn === true
-      && r.body.items[0].pinned === false && r.body.items[0].status_label === 'Requested' && r.body.total >= 2, r.body.items && r.body.items[0]);
+      && r.body.items[0].pinned === false && r.body.items[0].status_label === 'Waiting for manager' && r.body.total >= 2, r.body.items && r.body.items[0]);
     r = await call('GET', '/work-requests?turn=mine', { token: T.pm });
     ok('turn=mine: only items waiting for me', r.body.items.length >= 1 && r.body.items.every((i) => i.my_turn) && r.body.total === r.body.items.length, r.body);
     r = await call('GET', '/work-requests', { token: T.pmt });
@@ -1789,7 +1798,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('POST', `/work-requests/${pw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
     r = await call('GET', '/work-requests', { token: T.pm });
     ok('accepted request (tasks still to make) stays "my turn" for the manager', find(r, pw.id).my_turn === true, find(r, pw.id));
-    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Pin task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Pin task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
     const pt = r.body;
     r = await call('GET', '/tasks', { token: T.pa });
     ok('artist list: newly assigned task on top and waiting for them', r.status === 200 && r.body.items[0].id === pt.id && r.body.items[0].my_turn === true, r.body.items && r.body.items[0]);
@@ -1878,7 +1887,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('first /me/updates (no afterId): summary + latestId, no items (old news never pops up)', r.status === 200 && first.summary && first.summary.myTurn
       && first.latestId > 0 && Array.isArray(first.items) && first.items.length === 0, first);
     await root.query('UPDATE user_sessions SET last_seen_at = UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE WHERE user_id = ? AND revoked_at IS NULL', [PA]);
-    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Live popup task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+    r = await call('POST', `/work-requests/${pw.id}/tasks`, { token: T.pm, body: { title: 'Live popup task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
     ok('manager gives the artist a second task', r.status === 201 || r.status === 200, r.body);
     r = await call('GET', `/me/updates?afterId=${first.latestId}`, { token: T.pa });
     ok('/me/updates?afterId -> only the new in-app notification (newest first) + fresh counts', r.status === 200 && r.body.items.length >= 1
@@ -1954,21 +1963,21 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // use it on a second project: the manager leaves one out and picks an artist for another
       x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Launch kit B' } });
       const pb = x.body;
-      x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [{ title: 'Visual Aid', taskTypeId: tt.id, complexity: 'high' }] } });
+      x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [{ title: 'Visual Aid', taskTypeId: tt.id, complexity: 'high', assigneeUserId: PA, deadline: FAR }] } });
       ok('item 78: before the project is accepted -> 400, no task made', x.status === 400 && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 0, x.body);
       await call('POST', `/work-requests/${pb.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [
         { title: 'Visual Aid (12 pages)', taskTypeId: tt.id, complexity: 'high', quantity: 12, deadline: got.tasks[0].suggested_deadline, assigneeUserId: PA },
-        { title: 'LBL', taskTypeId: tt.id, complexity: '' }] } });
+        { title: 'LBL', taskTypeId: tt.id, complexity: '', deadline: FAR, assigneeUserId: PA }] } });
       ok('item 78: a task without complexity -> 400 and nothing is made (all checked first)', x.status === 400 && (await q('SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ?', [pb.id]))[0].n === 0, x.body);
       x = await call('POST', `/work-requests/${pb.id}/tasks/from-template`, { token: T.pm, body: { templateId: tp.publicId, tasks: [
         { title: 'Visual Aid (12 pages)', taskTypeId: tt.id, complexity: 'high', quantity: 12, deadline: got.tasks[0].suggested_deadline, assigneeUserId: PA },
-        { title: 'LBL', taskTypeId: tt.id, complexity: 'medium' }] } });
+        { title: 'LBL', taskTypeId: tt.id, complexity: 'medium', deadline: FAR, assigneeUserId: PA }] } });
       const made = await q('SELECT title, quantity, complexity, status, DATE_FORMAT(deadline, \'%Y-%m-%d\') AS dl FROM tasks WHERE work_request_id = ? ORDER BY id', [pb.id]);
       const [used] = await q('SELECT used_count FROM task_templates WHERE public_id = ?', [tp.publicId]);
       ok('item 78: from a template -> 2 tasks (one left out), edited title / qty / deadline, artist assigned, used once, logged TASK_TEMPLATE.USED',
         x.status === 201 && x.body.created === 2 && made.length === 2 && made[0].title === 'Visual Aid (12 pages)' && made[0].quantity === 12 && made[0].dl === got.tasks[0].suggested_deadline
-        && made[0].status !== made[1].status && used.used_count === 1
+        && made.every((m) => m.status === 'ASSIGNED') && used.used_count === 1
         && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'TASK_TEMPLATE.USED' AND work_request_id = ?", [pb.id]))[0].n === 1, { b: x.body, made });
       x = await call('DELETE', `/task-templates/${tp.publicId}`, { token: T.art });
       ok('item 78: an artist cannot remove a template (403)', x.status === 403, x.status);
@@ -2052,7 +2061,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const pg = await call('GET', `/work-requests/${lw.id}`, { token: T.pm });
       const row = pg.body.tasks.find((t) => t.id === wb.id);
       ok('item 73: project list shows "2 open of 2 links"', row.links_total === 2 && row.links_open === 2, row);
-      for (const tk of [fr, vd]) { await ta(tk, T.pa, 'artist_accept'); await ta(tk, T.pa, 'start'); await ta(tk, T.pa, 'submit', { comment: 'done' }); }
+      for (const tk of [fr, vd]) { await ta(tk, T.pa, 'artist_accept'); await ta(tk, T.pa, 'start'); await ta(tk, T.pa, 'submit', { link: 'https://example.com/work', comment: 'done' }); }
       await ta(fr, T.pm, 'manager_approve');
       const [n1] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'TASK.UNBLOCKED' AND task_id = ?", [wb.id]);
       d = await call('GET', `/tasks/${wb.id}`, { token: T.pm });
@@ -2075,7 +2084,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const tk = (await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
         let tv = 1;
         const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
-        await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'done' });
+        await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { link: 'https://example.com/work', comment: 'done' });
         await ta(T.pm, 'manager_approve'); return ta(T.pmt, 'pmt_approve');
       };
       await doneTask('Leaflet');
@@ -2103,7 +2112,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const n2 = (await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'WORK_REQUEST.REOPENED' AND work_request_id = ? AND recipient_user_id = ?", [rw.id, U.pmt]))[0].n;
       ok('item 97: "Add task" on a completed project -> task made, project In progress again, PMT told, logged', x.status === 201 && w.status === 'IN_PROGRESS'
         && hr2.n === 2 && n2 === n1 + 1 && (await wget(T.pm)).can_add_task === true, { s: x.status, b: x.body, st: w.status, hr2, n2 });
-      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pa, body: { title: 'Artist task', taskTypeId: tt.id, complexity: 'low' } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pa, body: { title: 'Artist task', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: FAR } });
       ok('item 97: an artist cannot add a task (403)', x.status === 403, x.status);
     }
 
@@ -2123,7 +2132,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const tk = x.body; let tv = 1;
       ok('setup: task created', x.status === 201 && tk.id, x.body);
       const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
-      await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'done' });
+      await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { link: 'https://example.com/work', comment: 'done' });
       await ta(T.pm, 'manager_approve'); x = await ta(T.pmt, 'pmt_approve');
       ok('setup: task completed', x.body.to === 'COMPLETED', x.body);
       const wst = async () => (await q('SELECT status FROM work_requests WHERE id = ?', [tw.id]))[0].status;
@@ -2278,7 +2287,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Move test' } });
       const mw = x.body;
       await call('POST', `/work-requests/${mw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${mw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${mw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const mt = x.body; let mv = 1;
       ok('setup: task for the move test', x.status === 201 && mt.id, x.body);
       const ma = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${mt.id}/transitions/${code}`, { token: tok, body: { rowVersion: mv, ...b } }); if (res.status === 200) mv = res.body.rowVersion; return res; };
@@ -2307,7 +2316,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Output pick test' } });
       const ow = x.body;
       await call('POST', `/work-requests/${ow.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Web page', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Web page', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const ot = x.body; let ov = 1;
       const oa = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${ot.id}/transitions/${code}`, { token: tok, body: { rowVersion: ov, ...b } }); if (res.status === 200) ov = res.body.rowVersion; return res; };
       await oa(T.pa, 'artist_accept'); await oa(T.pa, 'start');
@@ -2348,7 +2357,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const bw = x.body;
       await call('POST', `/work-requests/${bw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       const mkDone = async (title, link) => { // a task waiting for the manager, with a link and a note
-        const r0 = await call('POST', `/work-requests/${bw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+        const r0 = await call('POST', `/work-requests/${bw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
         let v = 1; const go = async (code, b = {}) => { const r = await call('POST', `/tasks/${r0.body.id}/transitions/${code}`, { token: T.pa, body: { rowVersion: v, ...b } }); if (r.status === 200) v = r.body.rowVersion; return r; };
         await go('artist_accept'); await go('start'); if (link) await go('submit', { comment: `${title} note`, link });
         return { id: r0.body.id, v };
@@ -2426,19 +2435,19 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const form = x.body;
       ok('submit form: the team\'s fields (quantity label + numbers + ticks)', x.status === 200 && form.quantity && form.quantity.label && Array.isArray(form.fields) && Array.isArray(form.checks) && form.checks.length >= 1, form);
       await fa('start');
-      x = await fa('submit', { comment: 'done', metrics: { not_a_metric: 3 } });
+      x = await fa('submit', { link: 'https://example.com/work', comment: 'done', metrics: { not_a_metric: 3 } });
       ok('submit with a number not asked for this team -> 400', x.status === 400, x.body);
       const ck = form.checks.find((c) => c.count && c.code) || form.checks[0];
       const metrics = {}; for (const f of form.fields) metrics[f.code] = 2;
       if (ck.code && ck.count) {
         // item 76: a ticked box needs its number, more than 0
-        const z = await fa('submit', { comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true, [ck.count.code]: 0 } });
-        const e = await fa('submit', { comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true } });
+        const z = await fa('submit', { link: 'https://example.com/work', comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true, [ck.count.code]: 0 } });
+        const e = await fa('submit', { link: 'https://example.com/work', comment: 'done', quantity: 3, metrics: { ...metrics, [ck.code]: true } });
         ok('item 76: ticked box with 0 or without its number -> 400 (names the field)', z.status === 400 && e.status === 400
           && JSON.stringify(z.body).includes(ck.count.label), { z: z.body, e: e.status });
       }
       if (ck.code) metrics[ck.code] = true; if (ck.count) metrics[ck.count.code] = 4;
-      x = await fa('submit', { comment: 'done', quantity: 3, metrics });
+      x = await fa('submit', { link: 'https://example.com/work', comment: 'done', quantity: 3, metrics });
       const [fq] = await q('SELECT quantity FROM tasks WHERE id = ?', [ft.id]);
       const [fm] = await q('SELECT COUNT(*) AS n FROM submission_metrics WHERE submission_id = ?', [x.body.submissionId]);
       ok('submit with quantity + the team\'s numbers: quantity on the task, numbers saved', x.status === 200 && fq.quantity === 3 && fm.n === Object.keys(metrics).length, { b: x.body, fq, fm, metrics });
@@ -2481,7 +2490,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('setup: PMT asks changes', x.status === 200, x.body);
         let cr = await dts("SELECT start_date AS s, end_date AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         ok('item 68: a new change has no dates yet', cr.s === null && cr.e === null, cr);
-        await go(T.pm, 'accept_change'); await go(T.pm, 'assign_change', { assigneeUserId: PA });
+        await go(T.pm, 'accept_change', { assigneeUserId: PA, deadline: FAR });
         await go(T.pa, 'artist_accept', { startDate: sd });
         let tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM task_revisions WHERE task_id = ? AND revision_no = 2");
@@ -2489,7 +2498,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         x = await go(T.pa, 'start');
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, end_date AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         ok('item 68: change start = day Start was pressed, no end yet', x.status === 200 && cr.s === today && cr.e === null, { b: x.body, cr });
-        x = await go(T.pa, 'submit', { comment: 'changed', quantity: 1, metrics });
+        x = await go(T.pa, 'submit', { link: 'https://example.com/work', comment: 'changed', quantity: 1, metrics });
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
         ok('item 68: change end = its submission day; the task keeps its own dates', x.status === 200 && cr.s === today && cr.e === today && tk.s === today && tk.e === today, { b: x.body, cr, tk });
@@ -2499,17 +2508,17 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         // the end is never before the start (a broken old row is put right on submit)
         await root.query("UPDATE task_revisions SET start_date = '2099-01-01' WHERE task_id = ? AND revision_no = 2", [ft.id]);
         await go(T.pm, 'manager_reject', { reason: 'again' });
-        await go(T.pa, 'submit', { comment: 'again', quantity: 1, metrics });
+        await go(T.pa, 'submit', { link: 'https://example.com/work', comment: 'again', quantity: 1, metrics });
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         ok('item 68: end never before start (start after the end is pulled back to the end)', cr.s === today && cr.e === today, cr);
         // user 2026-12-10: every manager approval is kept with its date and can be read back
         x = await go(T.pm, 'manager_approve');
-        const ma = ((await call('GET', `/tasks/${ft.id}`, { token: T.pm })).body.dates || {}).actual || {};
+        const ma = { manager_approvals: (await call('GET', `/tasks/${ft.id}`, { token: T.pm })).body.revisions.flatMap((r) => r.dates.actual.manager_approvals) }; // V03 U4: each round has its own
         const ap = ma.manager_approvals || [];
         const [an] = await q("SELECT COUNT(*) AS n FROM review_decisions WHERE task_id = ? AND stage = 'manager' AND decision = 'approved'", [ft.id]);
         ok('manager approvals: one per approved version with its date (R1 + R2.S2), same as the DB',
           x.status === 200 && ap.length === 2 && an.n === 2 && ap.every((a) => a.approved_at && a.submitted_at) && ap[1].version === 'R2.S2', { ap, an });
-        const pa = ((await call('GET', `/tasks/${ft.id}`, { token: T.pmt })).body.dates || {}).actual || {};
+        const pa = { manager_approvals: (await call('GET', `/tasks/${ft.id}`, { token: T.pmt })).body.revisions.flatMap((r) => r.dates.actual.manager_approvals) }; // V03 U4: each round has its own
         ok('manager approvals: the PMT also sees the approval dates', (pa.manager_approvals || []).length === 2, pa.manager_approvals);
         // item 72: the project page shows the change's approvals (accepted by the manager, manager approved)
         const pj = await call('GET', `/work-requests/${fw.id}`, { token: T.pmt });
@@ -2566,7 +2575,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           tk.s === today && tk.e === today && cr.s === today && cr.e === today && chk && chk.tasks_end_before_start_0 === 0 && chk.changes_end_before_start_0 === 0, { tk, cr, chk });
       }
       // item 31: end date never before start date, deadline never in the past
-      const mk2 = (b) => call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Date rule', taskTypeId: tt.id, complexity: 'medium', ...b } });
+      const mk2 = (b) => call('POST', `/work-requests/${fw.id}/tasks`, { token: T.pm, body: { title: 'Date rule', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, ...b } });
       x = await mk2({ deadline: '2020-01-01' });
       ok('item 31: task deadline in the past -> 400', x.status === 400 && /past/.test(JSON.stringify(x.body)), x.body);
       x = await mk2({ deadline: dl, startDate: dl, endDate: sd < dl ? sd : '2020-01-01' });
@@ -2587,7 +2596,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Delegation test' } });
       const dw = x.body;
       await call('POST', `/work-requests/${dw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Web banner', taskTypeId: tt.id, complexity: 'medium' } });
+      x = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Web banner', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const dt = x.body; let dv = 1;
       const da = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${dt.id}/transitions/${code}`, { token: tok, body: { rowVersion: dv, ...b } }); if (res.status === 200) dv = res.body.rowVersion; return res; };
       x = await call('GET', `/work-requests/${dw.id}/task-managers`, { token: T.pm });
@@ -2646,7 +2655,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 61: their manager must pick the type before the artist -> 400', y.status === 400 && /task type/i.test(y.body.error.message), y.body);
         const wt = await call('GET', `/work-requests/${dw.id}/task-types`, { token: T.wm, query: undefined });
         const wtt = (await call('GET', `/work-requests/${dw.id}/task-types?taskId=${ot.id}`, { token: T.wm })).body.items || [];
-        y = await call('POST', `/tasks/${ot.id}/transitions/assign`, { token: T.wm, body: { rowVersion: await rv(), assigneeUserId: WA, taskTypeId: wtt[0] && wtt[0].id, complexity: 'high' } });
+        y = await call('POST', `/tasks/${ot.id}/transitions/assign`, { token: T.wm, body: { rowVersion: await rv(), assigneeUserId: WA, deadline: FAR, taskTypeId: wtt[0] && wtt[0].id, complexity: 'high' } });
         const [o2] = await q('SELECT task_type_id, complexity, status FROM tasks WHERE id = ?', [ot.id]);
         ok('item 61: their manager picks type + complexity + artist in one step', wt.status !== 500 && y.status === 200 && o2.task_type_id === wtt[0].id && o2.complexity === 'high' && o2.status === 'ASSIGNED', { b: y.body, o2 });
         await call('DELETE', `/tasks/${ot.id}`, { token: T.pm, body: { reason: 'Test data' } });
@@ -2726,8 +2735,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('task manager gives it back: back with the project team, off the managers list', x.status === 200 && tk2.handling_division_id === handling && wmRow.n === 0, { b: x.body, tk2, wmRow });
       x = await da(T.pm, 'delegate', { managerUserId: WM });
       x = await da(T.wm, 'assign', { assigneeUserId: WA });
+      ok('V03 U11: the sister vertical has to set its own deadline -> 400 without one', x.status === 400 && /deadline/i.test(JSON.stringify(x.body)), x.body);
+      x = await da(T.wm, 'assign', { assigneeUserId: WA, deadline: FAR });
       ok('delegated again; task manager assigns their own artist -> ASSIGNED', x.status === 200 && x.body.to === 'ASSIGNED', x.body);
-      await da(T.wa, 'artist_accept'); await da(T.wa, 'start'); x = await da(T.wa, 'submit', { comment: 'web banner v1' });
+      await da(T.wa, 'artist_accept'); await da(T.wa, 'start'); x = await da(T.wa, 'submit', { link: 'https://example.com/work', comment: 'web banner v1' });
       ok('their artist works on it -> MANAGER_REVIEW', x.body.to === 'MANAGER_REVIEW', x.body);
       x = await call('GET', `/tasks/${dt.id}`, { token: T.wa });
       ok('artist of the other division opens the task', x.status === 200, x.status);
@@ -2747,6 +2758,436 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('audit has the delegate + give back rows', al.n === 3, al);
       await call('DELETE', `/tasks/${dt.id}`, { token: T.pm, body: { reason: 'Test data' } });
       await call('DELETE', `/work-requests/${dw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
+    console.log('\n-- item 105 (D-Map V03) step 1: person + deadline, move a deadline, cancel a change, requester hold, output needed, days for linked work');
+    {
+      const lead = require('../../backend/src/utils/leadTime');
+      const today = lead.todayIndia();
+      const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'V03 flow' } });
+      const vw = x.body;
+      await call('POST', `/work-requests/${vw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const mkT = async (title, extra = {}) => (await call('POST', `/work-requests/${vw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR, ...extra } }));
+      const ver = async (id) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [id]))[0].v;
+      const go = async (id, token, code, b = {}) => call('POST', `/tasks/${id}/transitions/${code}`, { token, body: { rowVersion: await ver(id), ...b } });
+      const st = async (id) => (await q("SELECT status, current_revision_no AS rev, current_submission_id AS sub, DATE_FORMAT(deadline, '%Y-%m-%d') AS dl, completed_at FROM tasks WHERE id = ?", [id]))[0];
+      const link = 'https://example.com/v03';
+      const LINK = { link, comment: 'ready' };
+      const deliver = async (id) => { await go(id, T.pa, 'artist_accept'); await go(id, T.pa, 'start'); await go(id, T.pa, 'submit', LINK); return go(id, T.pm, 'manager_approve'); };
+
+      x = await mkT('Bad day', { deadline: '2026-02-31' });
+      ok('V03: a date that does not exist (31 Feb) -> 400', x.status === 400, x.body);
+      const a = (await mkT('Poster A')).body;
+
+      // --- U2: move a deadline
+      const put = async (tok, b) => call('PUT', `/tasks/${a.id}/deadline`, { token: tok, body: { rowVersion: await ver(a.id), ...b } });
+      x = await put(T.pm, { deadline: plus(70) });
+      ok('U2: a new deadline without a reason -> 400', x.status === 400 && /reason/.test(JSON.stringify(x.body)), x.body);
+      x = await put(T.pm, { deadline: plus(-1), reason: 'x' });
+      ok('U3: a past deadline -> 400 and a better date is named', x.status === 400 && /Choose .* or later/.test(x.body.error.message), x.body);
+      x = await put(T.pa, { deadline: plus(70), reason: 'I want more time' });
+      ok('U2: an artist cannot move it (403)', x.status === 403, x.body);
+      x = await put(T.pmt, { deadline: plus(70), reason: 'Later please' });
+      ok('U2: the PMT cannot move it (403)', x.status === 403, x.body);
+      x = await call('PUT', `/tasks/${a.id}/deadline`, { token: T.pm, body: { rowVersion: 99, deadline: plus(70), reason: 'old page' } });
+      ok('U2: an old page -> 409', x.status === 409, x.body);
+      const sat = (() => { let d = plus(70); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 6) d = new Date(Date.parse(`${d}T00:00:00Z`) + 864e5).toISOString().slice(0, 10); return d; })();
+      x = await put(T.pm, { deadline: sat, reason: 'Client sends the text late' });
+      const codes = (x.body.warnings || []).map((w) => w.code);
+      ok('U2 + C13: the manager moves it to a Saturday -> saved, with warnings (weekend, later than needed)', x.status === 200 && codes.includes('NOT_A_WORKING_DAY') && codes.includes('LATER_THAN_NEEDED') && x.body.previous === FAR, x.body);
+      x = await put(T.pm, { deadline: plus(90), reason: 'One more time' });
+      const [rv] = await q("SELECT DATE_FORMAT(deadline, '%Y-%m-%d') AS d, DATE_FORMAT(first_deadline, '%Y-%m-%d') AS f, deadline_moves AS m FROM task_revisions WHERE task_id = ?", [a.id]);
+      ok('C3: newest deadline counts; the first one and the number of moves are kept', rv.d === plus(90) && rv.f === FAR && rv.m === 2 && (await st(a.id)).dl === plus(90), rv);
+      const [lg] = await q("SELECT COUNT(*) AS n, SUM(reason IS NOT NULL) AS r FROM audit_logs WHERE event_code = 'TASK.DEADLINE_CHANGED' AND task_id = ?", [a.id]);
+      const [h1] = await q("SELECT COUNT(*) AS n FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'change_deadline'", [a.id]);
+      ok('U2: both moves are in the log and in the history with the reason', lg.n === 2 && Number(lg.r) === 2 && h1.n === 2, { lg, h1 });
+      const told = await q("SELECT recipient_user_id AS u, title FROM notifications WHERE event_code = 'TASK.DEADLINE_CHANGED' AND task_id = ? ORDER BY id", [a.id]);
+      ok('U2: the artist is told with the reason, the PMT only the new delivery date', told.some((n) => n.u === PA && /Reason/.test(n.title)) && told.some((n) => n.u === U.pmt && /New delivery date/.test(n.title))
+        && !told.some((n) => n.u === U.pmt && /Reason|late/.test(n.title)), told);
+      const pv = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body; const mv = (await call('GET', `/tasks/${a.id}`, { token: T.pm })).body;
+      ok('C3: the manager sees first date + moves + reasons, the PMT only the date', mv.dates.planned.first_deadline === FAR && mv.dates.planned.deadline_moves === 2
+        && pv.dates.planned.first_deadline === null && pv.dates.planned.deadline_moves === 0 && pv.deadline === plus(90)
+        && pv.history.filter((i) => i.transition_code === 'change_deadline').every((i) => i.reason === null) && mv.history.filter((i) => i.transition_code === 'change_deadline').every((i) => i.reason), { p: pv.dates.planned, m: mv.dates.planned });
+      const act1 = (await call('GET', `/work-requests/${vw.id}/activity`, { token: T.pmt })).body.items.filter((i) => i.transition_code === 'change_deadline');
+      ok('C3: project updates: the PMT sees the new date without the reason', act1.length === 2 && act1.every((i) => i.reason === null && i.new_deadline), act1);
+
+      // --- U3: suggestions
+      await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, ?, ?, 'Full day')", [PA, plus(10), plus(12)]);
+      x = await call('GET', `/work-requests/${vw.id}/assignees?deadline=${plus(20)}`, { token: T.pm });
+      const me1 = x.body.items.find((p) => p.id === PA);
+      ok('U3: leave before the deadline is shown and that person is not suggested; others are', x.status === 200 && me1.leave_from === plus(10) && me1.leave_to === plus(12) && !me1.suggested && x.body.suggested.length >= 1 && !x.body.suggested.includes(PA), x.body);
+      x = await call('GET', `/work-requests/${vw.id}/assignees?deadline=${plus(5)}`, { token: T.pm });
+      ok('U3: no leave up to an earlier deadline', x.body.items.find((p) => p.id === PA).leave_from === null, x.body.items.find((p) => p.id === PA));
+      x = await call('GET', `/work-requests/${vw.id}/assignees?deadline=${plus(-3)}`, { token: T.pm });
+      ok('U3: past date -> the next working day is suggested', x.body.date.past === true && x.body.date.suggest === x.body.date.earliest && x.body.date.suggest >= today, x.body.date);
+
+      // --- U12: output needed
+      await go(a.id, T.pa, 'artist_accept'); await go(a.id, T.pa, 'start');
+      x = await go(a.id, T.pa, 'submit', { comment: 'only a note' });
+      ok('U12: a note alone -> 422 OUTPUT_NEEDED, no submission', x.status === 422 && x.body.error.code === 'OUTPUT_NEEDED' && (await st(a.id)).status === 'IN_PROGRESS', x.body);
+      x = await go(a.id, T.pa, 'submit', { link: 'javascript:alert(1)' }); const x2 = await go(a.id, T.pa, 'submit', { link: 'on the drive' });
+      ok('U12: a link that is not a web address -> 400', x.status === 400 && x2.status === 400, [x.body, x2.body]);
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(80)]);
+      const up = await upload(`/tasks/${a.id}/attachments`, T.pa, 'poster.png', png, { purpose: 'submission' });
+      const seenBy = async (tok) => ((await call('GET', `/tasks/${a.id}/attachments`, { token: tok })).body.items || []).some((f) => f.public_id === up.body.publicId);
+      ok('U12: a file added before the submit is seen only by the artist', up.status === 201 && (await seenBy(T.pa)) && !(await seenBy(T.pm)) && !(await seenBy(T.pmt)), up.body);
+      const other = await upload(`/tasks/${a.id}/attachments`, T.pm, 'mine.png', png, { purpose: 'submission' });
+      x = await go(a.id, T.pa, 'submit', { fileIds: [other.body.publicId] });
+      ok('U12: someone else\'s file does not count -> 400', x.status === 400, x.body);
+      x = await go(a.id, T.pa, 'submit', { fileIds: [up.body.publicId] });
+      const [af] = await q('SELECT submission_id AS s FROM attachments WHERE public_id = ?', [up.body.publicId]);
+      ok('U12: submit with the file -> the file is on the submission, the manager sees it', x.status === 200 && af.s === x.body.submissionId && (await seenBy(T.pm)), { b: x.body, af });
+      let bad = null; try { await root.query('UPDATE attachments SET submission_id = NULL WHERE public_id = ?', [up.body.publicId]); } catch (e) { bad = e.message; }
+      ok('U12: once set, the submission of a file is locked in the database', /immutable/.test(String(bad)), bad);
+
+      // --- U14: change asked in the review, cancelled, decided again
+      await go(a.id, T.pm, 'manager_approve');
+      const sub1 = (await st(a.id)).sub;
+      await go(a.id, T.pmt, 'pmt_request_changes', { reason: 'Other colour', deadline: plus(40) });
+      ok('C4: a deadline sent by the PMT for a change is not used', (await q('SELECT deadline FROM change_requests WHERE task_id = ?', [a.id]))[0].deadline === null);
+      const g1 = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body;
+      const pr = (await call('GET', `/work-requests/${vw.id}`, { token: T.pmt })).body;
+      ok('U13: the PMT sees that a new delivery date is coming; the change can be cancelled', g1.can_cancel_change === true && g1.deadline === null && pr.tracker.date_coming === true, { c: g1.can_cancel_change, d: g1.deadline, t: pr.tracker });
+      x = await go(a.id, T.pmt2, 'withdraw_change', { reason: 'not mine' });
+      ok('U14: a colleague cannot cancel it (403)', x.status === 403, x.body);
+      x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'Colour is fine' });
+      let s = await st(a.id);
+      ok('U14: change from the review cancelled -> back in the review with the same work', x.status === 200 && s.status === 'PMT_REVIEW' && s.rev === 1 && s.sub === sub1, { b: x.body, s });
+      x = await go(a.id, T.pmt, 'pmt_request_changes', { reason: 'Bigger logo after all' });
+      ok('U14: the PMT can ask again on the same work', x.status === 200 && x.body.revisionNo === 3, x.body);
+      x = await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      ok('U1: change accepted + given in one step', x.body.to === 'ASSIGNED', x.body);
+      const before = (await call('GET', `/tasks/${a.id}`, { token: T.pm })).body;
+      const r1 = before.revisions.find((r) => r.revision_no === 1); const r3 = before.revisions.find((r) => r.revision_no === 3);
+      ok('U4: each round has its own acceptance + deadline (the change is not accepted yet, the task is)', r1.dates.actual.accepted_at && r3.dates.actual.accepted_at === null
+        && r3.dates.planned.deadline === plus(30) && r1.dates.planned.deadline === plus(90) && before.deadline === plus(30), { r1: r1.dates, r3: r3.dates });
+      await go(a.id, T.pa, 'artist_accept');
+      x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'Stop, not needed' });
+      s = await st(a.id);
+      const [n2] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.CANCELLED' AND task_id = ?", [PA, a.id]);
+      ok('U14: cancelled even after the artist accepted (not started); the artist is told', x.status === 200 && s.status === 'PMT_REVIEW' && s.rev === 1 && n2.n === 1, { b: x.body, s, n2 });
+      x = await go(a.id, T.pmt, 'pmt_hold', { reason: 'Budget check' });
+      ok('C6: the PMT puts it on hold', x.status === 200 && x.body.to === 'ON_HOLD' && (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.held_by_requester === true, x.body);
+      x = await go(a.id, T.pmt, 'pmt_resume');
+      ok('C6: ... and resumes it: back in the review', x.status === 200 && x.body.to === 'PMT_REVIEW', x.body);
+      x = await go(a.id, T.pmt, 'pmt_approve');
+      const dn = await q('SELECT decision, decision_no AS n FROM review_decisions WHERE submission_id = ? AND stage = \'pmt\' ORDER BY id', [sub1]);
+      ok('U14: ... then approves: every decision on the same work is kept (1, 2, 3)', x.status === 200 && dn.map((d) => `${d.decision}${d.n}`).join() === 'changes_requested1,changes_requested2,approved3', dn);
+
+      // --- U14: change after completion
+      const doneAt = (await st(a.id)).completed_at;
+      await go(a.id, T.pmt, 'post_completion_change', { reason: 'New date on it' });
+      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'No need' });
+      s = await st(a.id);
+      ok('U14: cancelled after the manager gave it out -> completed again with the real completion time', x.status === 200 && s.status === 'COMPLETED' && Math.abs(new Date(s.completed_at) - new Date(doneAt)) < 2000, { s, doneAt });
+      x = await go(a.id, T.pmt, 'pmt_hold', { reason: 'Wait for legal' });
+      const p1 = (await q('SELECT status FROM work_requests WHERE id = ?', [vw.id]))[0].status;
+      x = await go(a.id, T.pm, 'resume');
+      ok('C6: a finished task on hold opens the project again; the manager may resume it too', p1 === 'IN_PROGRESS' && x.status === 200 && x.body.to === 'COMPLETED', { p1, b: x.body });
+      await go(a.id, T.pmt, 'post_completion_change', { reason: 'Final text' });
+      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      await go(a.id, T.pa, 'artist_accept'); await go(a.id, T.pa, 'start');
+      x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'Too late?' });
+      ok('C5: once the artist started, it cannot be cancelled -> 422 WORK_STARTED, button off', x.status === 422 && x.body.error.code === 'WORK_STARTED' && (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.can_cancel_change === false, x.body);
+
+      // hold of the creative team: the PMT cannot lift it
+      const b = (await mkT('Poster B')).body; await deliver(b.id);
+      await go(b.id, T.pm, 'hold', { reason: 'Printer is down' });
+      x = await go(b.id, T.pmt, 'pmt_resume');
+      ok('C6: the PMT cannot lift a hold of the creative team -> 422', x.status === 422 && x.body.error.code === 'NOT_YOUR_HOLD', x.body);
+
+      // --- U9: declined
+      const c = (await mkT('Poster C')).body;
+      await go(c.id, T.pa, 'artist_decline', { reason: 'On another job' });
+      const [dn1] = await q("SELECT title, body FROM notifications WHERE event_code = 'TASK.DECLINED' AND task_id = ? ORDER BY id LIMIT 1", [c.id]);
+      const row = (await call('GET', `/tasks?workRequestId=${vw.id}&limit=50`, { token: T.pm })).body.items.find((i) => i.id === c.id);
+      ok('U9: declined -> URGENT notice with the reason and people to ask; the list says who said no', /^URGENT/.test(dn1.title) && /On another job/.test(dn1.body) && /You can ask/.test(dn1.body) && row.declined && row.declined.reason === 'On another job', { dn1, row: row && row.declined });
+      x = await call('GET', `/work-requests/${vw.id}/assignees?taskId=${c.id}`, { token: T.pm });
+      ok('U9: who said no is marked and not suggested', x.body.items.find((p) => p.id === PA).said_no === true && !x.body.suggested.includes(PA), x.body.suggested);
+      ok('U9: the PMT does not see who declined', (await call('GET', `/tasks?workRequestId=${vw.id}&limit=50`, { token: T.pmt })).body.items.every((i) => !i.declined));
+
+      // --- T3: days for linked work
+      const d1 = (await mkT('Frames')).body;
+      x = await mkT('Framer alone', { deadline: undefined, tatDays: 3 });
+      ok('T3: days without linked work -> 400', x.status === 400, x.body);
+      x = await mkT('Framer', { deadline: undefined, tatDays: 3, waitsFor: [d1.id] }); const d2 = x.body;
+      const [t0] = await q('SELECT deadline, tat_days FROM task_revisions WHERE task_id = ?', [d2.id]);
+      ok('T3: linked work gets 3 working days, no date yet', x.status === 201 && t0.deadline === null && t0.tat_days === 3, { b: x.body, t0 });
+      await deliver(d1.id);
+      const want = lead.addWorkingDays(today, 3, await require('../../backend/src/services/holiday.service').set(1));
+      ok('T3: the work before it is approved -> the deadline is set (3 working days)', (await st(d2.id)).dl === want, { got: (await st(d2.id)).dl, want });
+
+      // --- B-03: deadline passed, the artist can still accept
+      const e = (await mkT('Old deadline')).body;
+      await root.query('UPDATE tasks SET deadline = ? WHERE id = ?', [plus(-5), e.id]);
+      const soon = lead.isWorkingDay(today, null) ? today : lead.addWorkingDays(today, 1, null);
+      x = await go(e.id, T.pa, 'artist_accept', { startDate: soon });
+      ok('U3: a task whose deadline is over can still be accepted', x.status === 200, x.body);
+      x = await go(e.id, T.pm, 'reassign', { assigneeUserId: U.art3, reason: 'Other person' });
+      ok('U3: giving it to someone else needs a new deadline when the old one is over -> 400', x.status === 400 && /past/.test(x.body.error.message), x.body);
+      x = await go(e.id, T.pm, 'reassign', { assigneeUserId: U.art3, reason: 'Other person', deadline: plus(9) });
+      ok('U3: ... with a new deadline it works', x.status === 200 && (await st(e.id)).dl === plus(9), x.body);
+      // --- C15: self-approval is marked
+      const meId = (await call('GET', '/auth/me', { token: T.pm })).body; const pmId = meId.id || meId.user.id;
+      const f = (await mkT('I do it', { assigneeUserId: pmId })).body;
+      await go(f.id, T.pm, 'artist_accept'); await go(f.id, T.pm, 'start'); await go(f.id, T.pm, 'submit', LINK); x = await go(f.id, T.pm, 'manager_approve');
+      const [sa] = await q("SELECT JSON_EXTRACT(metadata, '$.self_approved') AS s FROM audit_logs WHERE event_code = 'REVIEW.MANAGER_APPROVED' AND task_id = ?", [f.id]);
+      ok('C15: approving the own work is allowed and marked in the log', x.status === 200 && (sa.s === true || sa.s === 'true' || sa.s === 1), sa);
+      await root.query('UPDATE leaves SET deleted_at = UTC_TIMESTAMP(3) WHERE user_id = ? AND from_date = ?', [PA, plus(10)]);
+      await call('DELETE', `/work-requests/${vw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
+    console.log('\n-- item 105 (D-Map V03) step 2: no weekend dates, names, corrected numbers, QC pop-up, raw file box, fast preview');
+    {
+      const DB2 = '/datatable/admin/';
+      const iso = (d) => d.toISOString().slice(0, 10);
+      const next = (dow) => { let d = new Date(`${FAR}T00:00:00Z`); while (d.getUTCDay() !== dow) d = new Date(+d + 864e5); return iso(d); };
+      // --- U5: the requester's date is a working day
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Weekend', dueDate: next(6) } });
+      const x1 = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Weekend', dueDate: next(0) } });
+      ok('U5: the PMT cannot ask for a Saturday or a Sunday (400)', x.status === 400 && x1.status === 400 && /weekend|Saturday|Sunday/i.test(JSON.stringify(x.body)), [x.body, x1.body]);
+      const wed = next(3);
+      const hol = (await call('POST', '/holidays', { token: T.admin, body: { date: wed, name: 'V03 holiday' } })).body;
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Holiday', dueDate: wed } });
+      const lt = await call('GET', '/reference/lead-times', { token: T.pmt });
+      ok('U5 + C13: nor a company holiday (400); the form gets the list of holidays', x.status === 400 && /holiday/i.test(JSON.stringify(x.body)) && lt.body.holidays.some((i) => i.date === wed && i.name === 'V03 holiday'), { b: x.body, h: lt.body.holidays });
+      await call('DELETE', `/holidays/${hol.id}`, { token: T.admin });
+
+      const vw = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'V03 screens' } })).body;
+      await call('POST', `/work-requests/${vw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const me0 = (await call('GET', '/auth/me', { token: T.pm })).body; const PMID = me0.id || me0.user.id; const pmName = me0.name || me0.user.name;
+      const mkT = async (title, extra = {}) => (await call('POST', `/work-requests/${vw.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR, ...extra } })).body;
+      const ver = async (id) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [id]))[0].v;
+      const go = async (id, token, code, b = {}) => call('POST', `/tasks/${id}/transitions/${code}`, { token, body: { rowVersion: await ver(id), ...b } });
+      const LINK = { link: 'https://example.com/v03', comment: 'ready' };
+
+      // --- U16 + C16: names
+      const own = await mkT('Own work', { assigneeUserId: PMID }); const a = await mkT('Banner pages');
+      const names = async (tok) => { const l = (await call('GET', `/tasks?workRequestId=${vw.id}&limit=50`, { token: tok })).body.items; const w = (await call('GET', `/work-requests/${vw.id}`, { token: tok })).body.tasks;
+        return [own.id, a.id].flatMap((id) => [l.find((i) => i.id === id).assignee_name, w.find((i) => i.id === id).assignee_name]); };
+      const nm = await names(T.pm); const np = await names(T.pmt);
+      ok('U16: the project page shows the person, also when the manager does it', nm[0] === pmName && nm[1] === pmName && /pinartist/.test(nm[2]) && /pinartist/.test(nm[3]), nm);
+      ok('C16: the PMT sees the manager\'s name, for everyone else "Creative team"', np[0] === pmName && np[1] === pmName && np[2] === 'Creative team' && np[3] === 'Creative team', np);
+
+      // --- U22: the approver corrects the numbers
+      await go(a.id, T.pa, 'artist_accept'); await go(a.id, T.pa, 'start');
+      const form = (await call('GET', `/tasks/${a.id}/submit-form`, { token: T.pa })).body;
+      const metrics = Object.fromEntries(form.fields.map((f) => [f.code, 2])); const m1 = form.fields[0] && form.fields[0].code;
+      x = await go(a.id, T.pa, 'submit', { ...LINK, quantity: 30, metrics });
+      ok('U22: sent with 30 pages', x.status === 200, x.body);
+      x = await go(a.id, T.pm, 'manager_approve', { corrections: { quantity: -3 } }); const y = await go(a.id, T.pm, 'manager_approve', { corrections: { wrong_code: 3 } });
+      ok('U22: a negative number or an unknown field -> 400, nothing approved', x.status === 400 && y.status === 400 && (await q('SELECT status FROM tasks WHERE id = ?', [a.id]))[0].status !== 'PMT_REVIEW'
+        && (await q('SELECT COUNT(*) AS n FROM submission_corrections WHERE task_id = ?', [a.id]))[0].n === 0, [x.body, y.body]);
+      x = await go(a.id, T.pa, 'manager_approve', { corrections: { quantity: 99 } });
+      ok('U22: the artist cannot correct their own numbers this way (403)', x.status === 403, x.body);
+      x = await go(a.id, T.pm, 'manager_approve', { corrections: { quantity: 12, ...(m1 ? { [m1]: 5 } : {}) }, correctionReason: 'Counted again' });
+      const cor = await q('SELECT field_code AS c, old_value AS o, new_value AS n, reason, corrected_by AS who FROM submission_corrections WHERE task_id = ? ORDER BY id', [a.id]);
+      ok('U22: approved with corrected numbers: old, new, reason and who are kept', x.status === 200 && cor.length === (m1 ? 2 : 1) && Number(cor[0].o) === 30 && Number(cor[0].n) === 12 && cor[0].reason === 'Counted again' && cor[0].who === PMID, { b: x.body, cor });
+      const [ce] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'SUBMISSION.CORRECTED' AND task_id = ?", [a.id]);
+      const cn = await q("SELECT recipient_user_id AS u, title FROM notifications WHERE event_code = 'SUBMISSION.CORRECTED' AND task_id = ?", [a.id]);
+      ok('U22: in the log; only the artist who sent it is told', ce.n === 1 && cn.length === 1 && cn[0].u === PA && /30 → 12/.test(cn[0].title), { ce, cn });
+      const row = ((await call('GET', `${DB2}taskdetails/data?page=1&limit=-1`, { token: T.admin })).body.data || []).find((i) => JSON.stringify(i).includes('Banner pages'));
+      ok('U22: the task and the Dashboard use the corrected number', (await q('SELECT quantity FROM tasks WHERE id = ?', [a.id]))[0].quantity === 12 && row && Object.values(row).map(Number).includes(12) && !Object.values(row).map(Number).includes(30), row);
+      const sm = (await call('GET', `/tasks/${a.id}`, { token: T.pa })).body.submissions[0]; const sp = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.submissions[0];
+      ok('U22: the artist sees both numbers, the PMT sees no correction', Array.isArray(sm.corrections) && sm.corrections.length >= 1 && !(sp.corrections && sp.corrections.length), { sm, sp });
+
+      // --- U18 + C7: the QC pop-up
+      const due = async (tok) => (await call('GET', '/me/summary', { token: tok })).body.qcDue;
+      const d0 = await due(T.pm); const c0 = await due(T.pa);
+      x = await go(a.id, T.pmt, 'pmt_approve');
+      ok('U18: the client approved -> the pop-up is due for the manager, not for the artist', x.status === 200 && (await due(T.pm)) === d0 + 1 && (await due(T.pa)) === c0, { d0, now: await due(T.pm) });
+      let l3 = null; for (let i = 0; i < 3; i++) l3 = await call('POST', `/tasks/${a.id}/qc/later`, { token: T.pm });
+      const pq = (await call('GET', '/qc/pending', { token: T.pm })).body.items.find((i) => i.task_id === a.id);
+      ok('C7: "Later" is counted and logged, the pop-up rests for an hour', l3.status === 200 && l3.body.laterCount === 3 && pq.later_count === 3 && pq.snoozed === true && (await due(T.pm)) === d0
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'QC.LATER' AND task_id = ?", [a.id]))[0].n === 3, { b: l3.body, pq });
+      await root.query('UPDATE qc_feedback SET later_at = later_at - INTERVAL 61 MINUTE WHERE task_id = ?', [a.id]);
+      ok('C7: after an hour it is due again', (await due(T.pm)) === d0 + 1);
+      x = await call('POST', `/tasks/${a.id}/qc/later`, { token: T.pmt });
+      ok('U18: the PMT never learns about the questions (404)', x.status === 404, x.body);
+
+      // --- U19: the raw file comes to the requester's page
+      const b = await mkT('Raw poster');
+      await go(b.id, T.pa, 'artist_accept'); await go(b.id, T.pa, 'start'); await go(b.id, T.pa, 'submit', LINK);
+      await go(b.id, T.pm, 'manager_approve', { rawAvailable: true });
+      const box = async (tok) => (await call('GET', '/me/raw-files', { token: tok })).body.items.filter((i) => i.id === b.id).length;
+      await call('POST', `/tasks/${b.id}/raw-file/answer`, { token: T.pmt, body: { want: true } });
+      const before = await box(T.pmt);
+      x = await call('POST', `/tasks/${b.id}/raw-file/share`, { token: T.pa, body: { link: 'https://example.com/raw-v03' } });
+      ok('U19: a sent raw file waits on the page of the requester only', before === 0 && x.status === 200 && (await box(T.pmt)) === 1 && (await box(T.pm)) === 0 && (await box(T.pa)) === 0 && (await call('GET', '/me/summary', { token: T.pmt })).body.rawFiles >= 1, x.body);
+      x = await call('POST', `/tasks/${b.id}/raw-file/opened`, { token: T.pa });
+      ok('U19: the artist cannot mark it as received (403)', x.status === 403 && (await box(T.pmt)) === 1, x.body);
+      x = await call('POST', `/tasks/${b.id}/raw-file/opened`, { token: T.pmt }); await call('POST', `/tasks/${b.id}/raw-file/opened`, { token: T.pmt });
+      ok('U19: opened -> gone from the page, logged once', x.status === 200 && (await box(T.pmt)) === 0 && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'RAW_FILE.OPENED' AND task_id = ?", [b.id]))[0].n === 1, x.body);
+
+      // --- U6: fast preview
+      const c = await mkT('Preview poster'); await go(c.id, T.pa, 'artist_accept'); await go(c.id, T.pa, 'start');
+      const bytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(500)]);
+      const fl = (await upload(`/tasks/${c.id}/attachments`, T.pa, 'poster v03.png', bytes, { purpose: 'submission' })).body;
+      const [{ pid }] = await q('SELECT public_id AS pid FROM attachments WHERE id = ?', [fl.id]);
+      x = await call('POST', `/attachments/${pid}/view`, { token: T.pmt });
+      ok('U6: no ticket for a file the PMT may not see yet', x.status === 403 || x.status === 404, x.body);
+      const s4 = (await login('pinartist')).body.token;
+      const tk = (await call('POST', `/attachments/${pid}/view`, { token: s4 })).body;
+      const get = async (p, headers = {}) => { const res = await fetch(base + p, { headers }); return { status: res.status, h: res.headers, n: Buffer.from(await res.arrayBuffer()) }; };
+      let g = await get(tk.path);
+      ok('U6: the ticket opens the file without the sign-in token; private, no type guessing', g.status === 200 && g.n.equals(bytes) && g.h.get('content-type') === 'image/png' && /^private/.test(g.h.get('cache-control')) && g.h.get('x-content-type-options') === 'nosniff'
+        && !/dms_/.test(tk.path), { s: g.status, tk });
+      g = await get(tk.path, { Range: 'bytes=0-99' });
+      ok('U6: parts of a file (video, long PDF) -> 206', g.status === 206 && g.n.length === 100, g.status);
+      const [tp, mac] = tk.path.split('t=')[1].split('.');
+      const other = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(tp, 'base64url')), f: 1 })).toString('base64url');
+      const bad = [await get('/file-view'), await get(`/file-view?t=${tp}`), await get(`/file-view?t=${other}.${mac}`), await get(`/file-view?t=${tp}.${mac.slice(0, -2)}AA`)];
+      ok('U6: no ticket, or a changed one -> 404', bad.every((i) => i.status === 404), bad.map((i) => i.status));
+      const realNow = Date.now; let late;
+      try { Date.now = () => realNow() + 11 * 60000; late = await get(tk.path); } finally { Date.now = realNow; }
+      ok('U6: after 10 minutes the ticket has ended (410)', late.status === 410, late.status);
+      await call('POST', '/auth/logout', { token: s4 });
+      ok('U6: signed out -> the ticket is dead at once', (await get(tk.path)).status === 404);
+      ok('U6: each view is in the access log', (await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE resource_type = 'attachment' AND resource_id = ? AND access_type = 'view'", [String(fl.id)]))[0].n >= 1);
+      await call('DELETE', `/work-requests/${vw.id}`, { token: T.admin, body: { reason: 'Test data' } });
+    }
+
+    console.log('\n-- item 105 (D-Map V03) step 4: a manager starts a project for a requester, the Creative Head, bell for every action');
+    {
+      const post = (token, b) => call('POST', '/work-requests/for-requester', { token, body: b });
+      const { requesterDivisionId: _rd, ...forBody } = wrBody;
+      const cnt = async (sql, p = []) => Number((await q(sql, p))[0].n);
+      const bell = (wrId, code) => q('SELECT recipient_user_id AS u, title, link_path FROM notifications WHERE work_request_id = ? AND event_code = ? ORDER BY id', [wrId, code]);
+      const me = async (tok) => { const b = (await call('GET', '/auth/me', { token: tok })).body; return b.id || b.user.id; };
+      const PM = await me(T.pm);
+
+      // --- T1: who may, who is found
+      let x = await call('GET', '/me/requesters?q=pmt', { token: T.pm });
+      ok('T1: search finds active requesters with their division', x.status === 200 && x.body.items.some((i) => i.id === U.pmt && i.divisions[0].id === reqDiv.id) && !x.body.items.some((i) => i.id === U.mgr)
+        && Array.isArray(x.body.teams) && x.body.teams.includes(handling), x.body);
+      ok('T1: a "%" finds nobody by accident; one letter gives no list', (await call('GET', '/me/requesters?q=%25%25', { token: T.pm })).body.items.length === 0 && (await call('GET', '/me/requesters?q=p', { token: T.pm })).body.items.length === 0);
+      x = [await call('GET', '/me/requesters?q=pmt', { token: T.pmt }), await call('GET', '/me/requesters?q=pmt', { token: T.pa }), await post(T.pmt, { ...forBody, requester: { userId: U.pmt2 } }), await post(T.pa, { ...forBody, requester: { userId: U.pmt } })];
+      ok('T1: not for requesters and artists (403)', x.every((i) => i.status === 403), x.map((i) => i.status));
+      const n0 = await cnt('SELECT COUNT(*) AS n FROM work_requests');
+      x = await post(T.other, { ...forBody, requester: { userId: U.pmt } });
+      ok('T1: a manager of another vertical cannot start work of this team (403)', x.status === 403, x.body);
+      x = [await post(T.pm, forBody), await post(T.pm, { ...forBody, requester: { name: '', email: 'nope', divisionId: 0 } }), await post(T.pm, { ...forBody, requester: { userId: PM } }),
+        await post(T.pm, { ...forBody, requester: { userId: 999999 } }), await post(T.pm, { ...forBody, requester: { name: 'Out Sider', email: 'x@gmail.com', divisionId: reqDiv.id } }),
+        await post(T.pm, { ...forBody, requester: { name: 'Sql', email: "a'--@alembic.co.in", divisionId: 999999 } })];
+      ok('T1: nobody chosen, wrong details, myself, unknown, outside email, unknown division -> 400', x.every((i) => i.status === 400), x.map((i) => [i.status, i.body]));
+      x = await post(T.pm, { ...forBody, requester: { name: 'Pin Artist', email: 'pinartist@alembic.co.in', divisionId: reqDiv.id } });
+      ok('T1: a person who is in D-Map but no requester -> clear message, no new right given', x.status === 422 && /ask the admin/i.test(x.body.error.message)
+        && await cnt("SELECT COUNT(*) AS n FROM user_role_scopes g JOIN roles r ON r.id = g.role_id WHERE g.user_id = ? AND r.code = 'PMT'", [PA]) === 0, x.body);
+      x = await post(T.pm, { ...forBody, dueDate: '2020-01-01', requester: { userId: U.pmt } });
+      ok('T1: a day in the past -> 400; nothing was saved by all these tries', x.status === 400 && await cnt('SELECT COUNT(*) AS n FROM work_requests') === n0, x.body);
+
+      // --- T1: existing requester
+      const sat = (() => { let d = new Date(Date.now() + 864e5); while (d.getUTCDay() !== 6) d = new Date(+d + 864e5); return d.toISOString().slice(0, 10); })();
+      x = await post(T.pm, { ...forBody, title: 'Started by the manager', dueDate: sat, requester: { email: 'PMT@alembic.co.in', name: 'whatever', divisionId: reqDiv.id } });
+      const a1 = x.body;
+      const [r1] = await q("SELECT *, DATE_FORMAT(due_date, '%Y-%m-%d') AS dd FROM work_requests WHERE id = ?", [a1.id]);
+      ok('T1: the email is known -> that person is used, no second account; weekend allowed for the manager (C13)', x.status === 201 && a1.requester.isNew === false && a1.requester.id === U.pmt && r1.dd === sat
+        && await cnt("SELECT COUNT(*) AS n FROM users WHERE email = 'pmt@alembic.co.in'") === 1, x.body);
+      ok('T1: accepted at once; the project belongs to the requester, started by the manager', r1.status === 'MANAGER_ACCEPTED' && a1.status === 'MANAGER_ACCEPTED' && r1.requester_user_id === U.pmt && r1.created_by === PM && r1.accepted_at
+        && r1.requester_division_id === reqDiv.id && await cnt('SELECT COUNT(*) AS n FROM work_request_managers WHERE work_request_id = ? AND manager_user_id = ?', [a1.id, PM]) === 1, r1);
+      const hist = await q("SELECT transition_code AS c, actor_user_id AS u, actor_role_code AS r FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? ORDER BY id", [a1.id]);
+      const aud = await q("SELECT event_code AS c, actor_user_id AS u FROM audit_logs WHERE work_request_id = ? AND event_code IN ('WORK_REQUEST.CREATED','WORK_REQUEST.ACCEPTED') ORDER BY id", [a1.id]);
+      ok('T1: both steps are in the history and the log with the manager\'s name', hist.map((h) => h.c).join() === 'create,accept' && hist.every((h) => h.u === PM && h.r === 'MANAGER') && aud.length === 2 && aud.every((h) => h.u === PM), { hist, aud });
+      const nb = await q('SELECT recipient_user_id AS u, title FROM notifications WHERE work_request_id = ?', [a1.id]);
+      ok('T1: one notice, to the requester: "... started a project for you"', nb.length === 1 && nb[0].u === U.pmt && /started a project for you/.test(nb[0].title), nb);
+      const g1 = (await call('GET', `/work-requests/${a1.id}`, { token: T.pmt })).body;
+      ok('T1: the requester sees the project and who started it for them', g1.requester_user_id === U.pmt && g1.history[0].raised_for && g1.view_only === false, g1.history);
+      ok('T1: it is in "Raised by me" of both', (await call('GET', '/work-requests?mine=true&limit=200', { token: T.pm })).body.items.some((i) => i.id === a1.id) && (await call('GET', '/work-requests?mine=true&limit=200', { token: T.pmt })).body.items.some((i) => i.id === a1.id));
+      x = await upload(`/work-requests/${a1.id}/attachments`, T.pm, 'brief.txt', 'the brief', { purpose: 'request_brief' });
+      const lf = (await call('GET', `/work-requests/${a1.id}/attachments`, { token: T.pmt })).body;
+      ok('T1: the brief file the manager adds is visible to the requester', x.status === 201 && x.body.sharedWithPmt === true && lf.items.some((i) => i.public_id === x.body.publicId), x.body);
+
+      // --- T1: new person
+      const [biz] = await q("SELECT id FROM divisions WHERE division_kind = 'business' AND status = 'active' ORDER BY id LIMIT 1");
+      const nu = { name: 'Neha New', email: 'Neha.New@alembic.co.in', divisionId: biz.id };
+      x = await post(T.pm, { ...forBody, requester: { ...nu, divisionId: handling } });
+      ok('T1: a new requester cannot be put in a creative team', x.status === 400 && /creative team/.test(x.body.error.message), x.body);
+      x = await post(T.pm, { ...forBody, title: 'For a new person', requester: nu });
+      const a2 = x.body; const [u2] = await q("SELECT * FROM users WHERE email = 'neha.new@alembic.co.in'");
+      const gr = await q('SELECT r.code, g.scope_type AS st, g.scope_id AS sid, g.granted_by AS gb FROM user_role_scopes g JOIN roles r ON r.id = g.role_id WHERE g.user_id = ?', [u2 && u2.id]);
+      ok('T1: new person -> account, division and only the requester role of that division', x.status === 201 && a2.requester.isNew && u2.status === 'active' && u2.must_change_password === 1 && u2.created_by === PM && gr.length === 1 && gr[0].code === 'PMT'
+        && gr[0].st === 'division' && gr[0].sid === biz.id && gr[0].gb === PM && await cnt('SELECT COUNT(*) AS n FROM division_members WHERE user_id = ? AND division_id = ?', [u2.id, biz.id]) === 1, { x: x.body, gr });
+      const lg = await q("SELECT event_code AS c, actor_user_id AS u, after_data FROM audit_logs WHERE entity_type = 'user' AND entity_id = ? ORDER BY id", [u2.id]).catch(() => q("SELECT event_code AS c, actor_user_id AS u FROM audit_logs WHERE entity_type = 'user' AND entity_id = ? ORDER BY id", [u2.id]));
+      ok('T1: every part is in the log; no password or link in the answer or the log', ['USER.CREATED', 'USER.DIVISION_MEMBER_ADDED', 'ACCESS.GRANTED', 'USER.INVITE_SENT'].every((c) => lg.some((l) => l.c === c)) && !/token|password/i.test(JSON.stringify(a2)) && !/password_hash|token=/.test(JSON.stringify(lg)), { lg, a2 });
+      ok('T1: a "set your password" link was made for them', a2.requester.invite && await cnt("SELECT COUNT(*) AS n FROM user_tokens WHERE user_id = ? AND purpose = 'invite' AND used_at IS NULL", [u2.id]) === 1, a2);
+      x = await post(T.pm, { ...forBody, title: 'Second for the same person', requester: nu });
+      ok('T1: the same person again -> no second account', x.status === 201 && x.body.requester.isNew === false && x.body.requester.id === u2.id, x.body);
+      await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [u2.id]);
+      x = await post(T.pm, { ...forBody, requester: nu });
+      ok('T1: a switched-off person -> clear message', x.status === 422 && /switched off/.test(x.body.error.message), x.body);
+      const c0 = [await cnt('SELECT COUNT(*) AS n FROM users'), await cnt('SELECT COUNT(*) AS n FROM work_requests')];
+      x = await post(T.pm, { ...forBody, requestTypeId: 999999, requester: { name: 'Never Made', email: 'never.made@alembic.co.in', divisionId: biz.id } });
+      ok('T1: the project cannot be saved -> no account is left behind', x.status === 400 && (await cnt('SELECT COUNT(*) AS n FROM users')) === c0[0] && (await cnt('SELECT COUNT(*) AS n FROM work_requests')) === c0[1], x.body);
+
+      // --- T2: the Creative Head
+      const CH = await mk('crhead', 'CREATIVE_HEAD', 'tenant', 0); T.head = (await login('crhead')).body.token;
+      const wA = a1.id;
+      x = await call('POST', `/work-requests/${wA}/tasks`, { token: T.head, body: { title: 'Head gives work', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
+      const ht = x.body;
+      ok('T2: the Creative Head gives a task in a vertical they are no manager of', x.status === 201, x.body);
+      const [oth] = await q('SELECT id, public_id, handling_division_id AS d FROM work_requests WHERE handling_division_id <> ? AND deleted_at IS NULL LIMIT 1', [handling]);
+      let moved = null;
+      if (!oth) { await root.query('UPDATE work_requests SET handling_division_id = ? WHERE id = ?', [reqDiv.id, a2.id]); moved = a2.id; }
+      const o = oth ? oth.id : moved;
+      const h1 = await call('GET', `/work-requests/${o}`, { token: T.head }); const p1 = await call('GET', `/work-requests/${o}`, { token: T.pm });
+      ok('T2: opens a project of another vertical, a manager of this vertical does not', h1.status === 200 && p1.status === 403, [h1.status, p1.status]);
+      ok('T2: starts a project for a requester too', (await post(T.head, { ...forBody, title: 'By the head', requester: { userId: U.pmt } })).status === 201);
+      const dash = await call('GET', '/datatable/admin/taskdetails/data?page=1&limit=-1', { token: T.head }); const dashA = await call('GET', '/datatable/admin/taskdetails/data?page=1&limit=-1', { token: T.admin });
+      ok('T2: the Dashboard shows every vertical, like the admin', dash.status === 200 && dash.body.data.length === dashA.body.data.length, [dash.status, (dash.body.data || []).length, (dashA.body.data || []).length]);
+      x = [await call('GET', '/admin/users', { token: T.head }), await call('POST', '/admin/users', { token: T.head, body: { name: 'X', email: 'xx@alembic.co.in' } }), await call('POST', `/admin/users/${U.pmt}/grants`, { token: T.head, body: { role: 'MANAGER', scopeType: 'tenant' } }), await call('POST', '/holidays', { token: T.head, body: { date: FAR, name: 'No' } })];
+      ok('T2: no admin work: add a user, give rights, add a holiday are refused', x.slice(1).every((i) => i.status === 403), x.map((i) => i.status));
+      const headBell = async () => cnt('SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ?', [CH]);
+      const t2 = (await call('POST', `/work-requests/${wA}/tasks`, { token: T.pm, body: { title: 'Ordinary work', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
+      const ver = async (id) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [id]))[0].v;
+      const go = async (id, token, code, b = {}) => call('POST', `/tasks/${id}/transitions/${code}`, { token, body: { rowVersion: await ver(id), ...b } });
+      const hb = await headBell();
+      await go(t2.id, T.pa, 'artist_accept'); x = await go(t2.id, T.pa, 'start');
+      ok('T2: ordinary steps do not ring the bell of the Creative Head (C12)', x.status === 200 && (await headBell()) === hb, { hb, now: await headBell() });
+      const t3 = (await call('POST', `/work-requests/${wA}/tasks`, { token: T.pm, body: { title: 'Will be declined', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
+      x = await go(t3.id, T.pa, 'artist_decline', { reason: 'No time' });
+      ok('T2: a "no" of an artist does', x.status === 200 && (await headBell()) === hb + 1, { s: x.status, now: await headBell() });
+      const ov = await call('GET', '/tasks?limit=200', { token: T.head });
+      ok('T2: the task list has the tasks of every vertical', ov.status === 200 && ov.body.total >= (await cnt('SELECT COUNT(*) AS n FROM tasks t JOIN work_requests w ON w.id = t.work_request_id WHERE t.deleted_at IS NULL AND w.deleted_at IS NULL')), ov.body.total);
+      { // daily: late work of every vertical in one message
+        const jobs = require('../../backend/src/worker/jobs');
+        await root.query('UPDATE task_revisions r JOIN tasks t ON t.current_revision_id = r.id SET r.deadline = ?, t.deadline = ? WHERE t.id = ?', ['2025-01-06', '2025-01-06', ht.id]);
+        const at = (h, m = 0) => new Date(`${new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
+        const job = { tenant_id: 1, timezone: 'Asia/Kolkata' };
+        await jobs.daily_digest({ job, now: at(9) }); await jobs.daily_digest({ job, now: at(9, 10) });
+        const l = await q("SELECT title, body, link_path FROM notifications WHERE recipient_user_id = ? AND event_code = 'DIGEST.DAILY'", [CH]);
+        ok('T2: one "Late work" message a day with the number of each vertical', l.length === 1 && /Late work: \d+ task/.test(l[0].title) && /late/.test(l[0].body) && l[0].link_path === '/tasks', l);
+        const dgJobs = (await q("SELECT outbox_job_id AS j FROM notifications WHERE event_code = 'DIGEST.DAILY' AND outbox_job_id IS NOT NULL")).map((i) => i.j);
+        await root.query("DELETE FROM notifications WHERE event_code = 'DIGEST.DAILY'"); if (dgJobs.length) await root.query('DELETE FROM outbox_jobs WHERE id IN (?)', [dgJobs]); // the tests below run their own digest
+        await root.query('UPDATE task_revisions r JOIN tasks t ON t.current_revision_id = r.id SET r.deadline = ?, t.deadline = ? WHERE t.id = ?', [FAR, FAR, ht.id]);
+      }
+
+      // --- T4: the bell for every action
+      const st = (await bell(wA, 'TASK.STARTED')).map((n) => n.u);
+      ok('T4: "started" -> requester and manager, not the artist who did it', st.includes(U.pmt) && st.includes(PM) && !st.includes(PA), st);
+      const ad = await bell(wA, 'TASK.ADDED');
+      ok('T4: a new task -> the requester, without a name', ad.length === 3 && ad.every((n) => n.u === U.pmt && !/pinartist/i.test(n.title)), ad);
+      await call('PUT', `/tasks/${t2.id}/complexity`, { token: T.pm, body: { complexity: 'high' } }).then(async (z) => (z.status === 404 ? call('POST', `/tasks/${t2.id}/complexity`, { token: T.pm, body: { complexity: 'high' } }) : z));
+      const cx = (await bell(wA, 'TASK.COMPLEXITY_CHANGED')).map((n) => n.u);
+      ok('T4: difficulty changed -> the artist, not the requester', cx.includes(PA) && !cx.includes(U.pmt), cx);
+      await upload(`/work-requests/${wA}/attachments`, T.pmt, 'a.txt', 'one', { purpose: 'pmt_upload' }); await upload(`/work-requests/${wA}/attachments`, T.pmt, 'b.txt', 'two', { purpose: 'pmt_upload' });
+      const fb = (await bell(wA, 'ATTACHMENT.UPLOADED'));
+      ok('T4: two files of the requester close together -> one notice per manager', fb.filter((n) => n.u === PM).length >= 1 && fb.filter((n) => n.u === PM).length <= 2 && !fb.some((n) => n.u === U.pmt), fb);
+      x = await call('DELETE', `/tasks/${t3.id}`, { token: T.pm, body: { reason: 'Not needed' } });
+      const dl = (await bell(wA, 'TASK.DELETED'));
+      ok('T4: task removed -> the requester hears it, the link goes to the project', x.status === 200 && dl.some((n) => n.u === U.pmt && /work-requests/.test(n.link_path)), dl);
+      const raw = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Will be edited' } })).body;
+      await call('PUT', `/work-requests/${raw.id}`, { token: T.pmt, body: { title: 'Was edited', rowVersion: 1 } });
+      ok('T4: the requester changes a waiting request -> the managers', (await bell(raw.id, 'WORK_REQUEST.UPDATED')).some((n) => n.u === PM), await bell(raw.id, 'WORK_REQUEST.UPDATED'));
+      { // C9: bell only / email
+        const { deliver } = require('../../backend/src/worker/notifications');
+        const why = async (code, uid) => { const [n] = await q('SELECT id FROM notifications WHERE event_code = ? AND recipient_user_id = ? AND work_request_id = ? ORDER BY id DESC LIMIT 1', [code, uid, wA]); await root.query("UPDATE notifications SET status = 'PENDING' WHERE id = ?", [n.id]); return deliver({ payload: { notification_id: n.id } }); };
+        const b1 = await why('TASK.STARTED', PM); const b2 = await why('TASK.ADDED', U.pmt); const b3 = await why('WORK_REQUEST.ACCEPTED', U.pmt).catch((e) => ({ error: e.message }));
+        ok('C9: small steps stay in the bell; "project started for you" is an email', b1.skipped === 'bell_only' && b2.skipped && b3.skipped !== 'pmt_in_app_only' && b3.skipped !== 'bell_only', { b1, b2, b3 });
+      }
+      for (const id of [a1.id, a2.id, raw.id]) await call('DELETE', `/work-requests/${id}`, { token: T.admin, body: { reason: 'Test data' } });
+      await root.query('UPDATE user_role_scopes SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ?', [CH]); // the tests below count people without the head
     }
 
     console.log('\n-- alerts and reminders (items 33-35)');
@@ -2921,7 +3362,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && s1[0].status === 'ON_HOLD' && s1[0].b === 'IN_PROGRESS' && s1[1].status === 'ON_HOLD' && s1[1].b === 'MANAGER_REVIEW', { b: x.body, s1 });
       x = await h1.go(T.pm, 'resume');
       ok('a task cannot be resumed while its project is on hold', x.status === 422 && /project is on hold/.test(x.body.error.message), x.body);
-      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title: 'New while held', taskTypeId: tt.id, complexity: 'medium' } });
+      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: T.pm, body: { title: 'New while held', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       ok('no new task while the project is on hold', x.status === 422, x.body);
       // keep on hold: 3 times, then refused
       const kh = [];
@@ -3067,7 +3508,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('create without complexity -> 400', x.status === 400 && /complexity/.test(JSON.stringify(x.body)), x.body);
       x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'Bad level', taskTypeId: tt.id, complexity: 'extreme' } });
       ok('create with an unknown level -> 400', x.status === 400, x.body);
-      x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'Hero video', taskTypeId: tt.id, complexity: 'High', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${cw.id}/tasks`, { token: T.pm, body: { title: 'Hero video', taskTypeId: tt.id, complexity: 'High', assigneeUserId: PA, deadline: FAR } });
       const ct = x.body;
       let g = await call('GET', `/tasks/${ct.id}`, { token: T.pmt });
       ok('create with "High" -> stored as high, PMT sees it on the task', x.status === 201 && g.body.complexity === 'high', g.body.complexity);
@@ -3094,7 +3535,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'QC test' } });
       const qw = x.body;
       await call('POST', `/work-requests/${qw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${qw.id}/tasks`, { token: T.pm, body: { title: 'Mailer', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${qw.id}/tasks`, { token: T.pm, body: { title: 'Mailer', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: FAR } });
       const qt = x.body; let qv = 1;
       const qa = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${qt.id}/transitions/${code}`, { token: tok, body: { rowVersion: qv, ...b } }); if (res.status === 200) qv = res.body.rowVersion; return res; };
       await qa(T.pa, 'artist_accept'); await qa(T.pa, 'start'); await qa(T.pa, 'submit', { comment: 'Done', link: 'https://example.com/mailer' });
@@ -3140,7 +3581,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'TAT test' } });
       const tw = x.body;
       await call('POST', `/work-requests/${tw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'TAT banner', taskTypeId: tt.id, complexity: 'ultra', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${tw.id}/tasks`, { token: T.pm, body: { title: 'TAT banner', taskTypeId: tt.id, complexity: 'ultra', assigneeUserId: PA, deadline: FAR } });
       const tk2 = x.body; let tv = 1;
       const ta = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${tk2.id}/transitions/${code}`, { token: tok, body: { rowVersion: tv, ...b } }); if (res.status === 200) tv = res.body.rowVersion; return res; };
       await ta(T.pa, 'artist_accept'); await ta(T.pa, 'start'); await ta(T.pa, 'submit', { comment: 'v1', link: 'https://example.com/v1' });
@@ -3174,9 +3615,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Raw file test' } });
       const rw = x.body;
       await call('POST', `/work-requests/${rw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const rt = x.body; let rv = 1;
-      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${rw.id}/tasks`, { token: T.pm, body: { title: 'Leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const r2 = x.body; let v2 = 1;
       const ra = async (tok, code, b = {}) => { const res = await call('POST', `/tasks/${rt.id}/transitions/${code}`, { token: tok, body: { rowVersion: rv, ...b } }); if (res.status === 200) rv = res.body.rowVersion; return res; };
       await ra(T.pa, 'artist_accept'); await ra(T.pa, 'start'); await ra(T.pa, 'submit', { comment: 'Final', link: 'https://example.com/poster' });
@@ -3456,8 +3897,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       T.dm = (await login('dashmgr')).body.token;
       let d = await fetch(base + D + 'overview');
       const csp = d.headers.get('content-security-policy') || '';
-      ok('dashboard page served without a token, CSP with script hashes + the one SheetJS file', d.status === 200 && /sha256-/.test(csp)
-        && csp.includes('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js') && !/script-src[^;]*'unsafe-inline'/.test(csp), csp.slice(0, 200));
+      ok('dashboard page served without a token, CSP with script hashes, no script from the internet (item 105, U20)', d.status === 200 && /sha256-/.test(csp)
+        && !/script-src[^;]*https?:/.test(csp) && !/script-src[^;]*'unsafe-inline'/.test(csp), csp.slice(0, 200));
       d = await call('GET', D + 'overview/data', { token: T.pmt });
       ok('PMT: dashboard data 403 (coming soon)', d.status === 403, d.body);
       d = await call('GET', D + 'overview/data', { token: T.admin });
@@ -3773,7 +4214,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Handover screen test' } });
       const hw = x.body;
       await call('POST', `/work-requests/${hw.id}/transitions/accept`, { token: ot, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: ot, body: { title: 'Handover screen task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art } });
+      x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: ot, body: { title: 'Handover screen task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art, deadline: FAR } });
       const ht = x.body;
       await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [OLD]); // the lead left
       x = await call('GET', '/admin/handovers/overview', { token: T.admin });
@@ -3826,7 +4267,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Pin on image test', brand: 'Acme Pharma' } });
       const iw = x.body;
       await call('POST', `/work-requests/${iw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${iw.id}/tasks`, { token: T.pm, body: { title: 'Pin image task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${iw.id}/tasks`, { token: T.pm, body: { title: 'Pin image task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const it = x.body;
       const img = (await upload(`/tasks/${it.id}/attachments`, T.pa, 'layout.png', IMG)).body;
       const doc = (await upload(`/tasks/${it.id}/attachments`, T.pa, 'notes.pdf', DOC)).body;
@@ -3944,7 +4385,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Old file test' } });
       const ow = x.body;
       await call('POST', `/work-requests/${ow.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
-      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Old file task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA } });
+      x = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Old file task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
       const ot = x.body;
       const [ins] = await root.query(`INSERT INTO attachments (tenant_id, public_id, work_request_id, task_id, purpose, original_name, storage_key, mime_type, size_bytes,
                           upload_status, uploaded_by, uploader_side, shared_with_pmt, source) VALUES (1, UUID(), ?, ?, 'submission', 'old-artwork.png', 'legacy/OldProject/task/V1/old-artwork.png', 'image/png', 10, 'UPLOADED', ?, 'artist', 1, 'migration')`,

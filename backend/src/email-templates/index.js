@@ -62,10 +62,10 @@ const CATALOG = [
   [/^TASK\.OVERDUE_WEEKLY$/, { topic: 'Deadline Alert', heading: 'Your overdue work this week', tone: 'danger', next: 'Please finish them or agree a new date with your manager.', btn: 'Open my tasks' }], // item 75
   [/OVERDUE$/, { topic: 'Deadline Alert', heading: 'Overdue', tone: 'danger', next: 'Please finish it or update the plan with your manager.', btn: 'Open' }],
   [/DEADLINE_NEAR$/, { topic: 'Deadline Alert', heading: 'Deadline is close', tone: 'warn', btn: 'Open' }],
-  [/HOLD_CHECK$/, { topic: 'Hold Alert', heading: 'On hold for a long time', tone: 'warn', next: 'Resume it, cancel it, or keep it on hold with a reason.', btn: 'Decide now' }],
+  [/HOLD_CHECK$/, { topic: 'Hold Alert', heading: 'On hold for a long time', tone: 'warn', next: 'Start it again, cancel it, or keep it on hold with a reason.', btn: 'Decide now' }],
   [/ACCEPT_REMINDER$/, { topic: 'Reminder', heading: 'Waiting to be accepted', tone: 'warn', btn: 'Open' }],
   [/^SLA\.BREACHED$/, { topic: 'Late Step', heading: 'A step is late', tone: 'danger', next: 'Check with the team and help it move.', btn: 'Open' }], // item 82
-  [/REVIEW_REMINDER$/, { topic: 'Reminder', heading: 'Waiting for your review', tone: 'warn', btn: 'Review now' }],
+  [/REVIEW_REMINDER$/, { topic: 'Reminder', heading: 'Waiting for you to check', tone: 'warn', btn: 'Review now' }],
   [/^WORK_REQUEST\.(CREATED|SUBMITTED|RESUBMITTED)$/, { topic: 'Project Request', heading: 'New project request', tone: 'info', next: 'Read the request: accept it, or ask for more details.', btn: 'Open request' }],
   [/^WORK_REQUEST\.ACCEPTED$/, { topic: 'Project Request', heading: 'Your request was accepted', tone: 'success', next: 'The team is planning the work. You will hear about every step.', btn: 'Track project' }],
   [/^WORK_REQUEST\.DEFERRED$/, { topic: 'Project Request', heading: 'More details needed', tone: 'warn', next: 'Add the missing details and send the request again.', btn: 'Update request' }],
@@ -75,11 +75,11 @@ const CATALOG = [
   [/^WORK_REQUEST\./, { topic: 'Project Request', heading: 'Project update', tone: 'info', btn: 'Open project' }],
   [/^TASK\.UNBLOCKED$/, { topic: 'Task Update', heading: 'Linked work is ready', tone: 'success', next: 'The work your task waited for is approved. You can start working on it now.', btn: 'Open task' }], // item 73
   [/^TASK\.(ASSIGNED|REASSIGNED|DELEGATED)$/, { topic: 'Task Update', heading: 'New task for you', tone: 'success', next: 'Open the task, check the brief and accept it.', btn: 'View task' }],
-  [/^TASK\.SUBMITTED$/, { topic: 'Task Update', heading: 'Work ready for review', tone: 'info', next: 'Review the work: approve and send it on, or send it back.', btn: 'Review work' }],
+  [/^TASK\.SUBMITTED$/, { topic: 'Task Update', heading: 'Work is ready to check', tone: 'info', next: 'Check the work: approve it or send it back.', btn: 'Review work' }],
   [/^REVIEW\.MANAGER_APPROVED$/, { topic: 'Task Update', heading: 'Ready for your approval', tone: 'info', next: 'Check the work: approve it or ask for changes.', btn: 'Review work' }],
-  [/^REVIEW\.MANAGER_REJECTED$/, { topic: 'Task Update', heading: 'Rework needed', tone: 'warn', next: 'Fix what the manager asked and submit again.', btn: 'Open task' }],
+  [/^REVIEW\.MANAGER_REJECTED$/, { topic: 'Task Update', heading: 'Please fix this work', tone: 'warn', next: 'Fix what the manager asked and send it again.', btn: 'Open task' }],
   [/^REVIEW\.PMT_APPROVED$/, { topic: 'Task Update', heading: 'Work approved', tone: 'success', btn: 'Open task' }],
-  [/^REVIEW\.PMT_CHANGES_REQUESTED$/, { topic: 'Task Update', heading: 'Changes requested', tone: 'warn', next: 'Read the changes and accept them.', btn: 'Open task' }],
+  [/^REVIEW\.PMT_CHANGES_REQUESTED$/, { topic: 'Task Update', heading: 'A change is asked', tone: 'warn', next: 'Read the changes and accept them.', btn: 'Open task' }],
   [/^QC\.ASKED$/, { topic: 'QC Questions', heading: 'Quick questions about the client', tone: 'info', next: 'Open the task and answer the short questions. The client never sees them.', btn: 'Answer now' }],
   [/^RAW_FILE\.OFFERED$/, { topic: 'Raw File', heading: 'Raw file available', tone: 'info', next: 'Open the task and tell the team if you want the raw (source) file.', btn: 'Answer now' }],
   [/^RAW_FILE\.REQUESTED$/, { topic: 'Raw File', heading: 'Raw file asked for', tone: 'warn', next: 'Upload the raw file on the task (or add a link) and send it.', btn: 'Send raw file' }],

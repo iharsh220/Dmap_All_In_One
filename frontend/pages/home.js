@@ -2,11 +2,13 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
-import { session, can, kind, refreshSummary } from '../assets/js/core/session.js';
+import { canStartProject, newLabel, session, can, kind, refreshSummary } from '../assets/js/core/session.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
+import { giveAgain } from '../components/actions.js';
+import { modal, toastError, ago, fmtDate, refreshPage } from '../assets/js/core/ui.js';
 // item 96: a task in a change round opens that change's own page
 const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 
@@ -23,7 +25,7 @@ export default async function home({ el, title }) {
   el.append(h('section.hero',
     h('div.grow', h('h1', `${hello()}, ${me.name.split(' ')[0]}`),
       h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you.` : 'Nothing is waiting for you right now. 🎉')),
-    can('work_request.create') ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), 'New request') : null));
+    canStartProject() ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null));
 
   // item 63: completed projects that still need my client feedback (compulsory)
   if (s.feedbackDue) {
@@ -33,6 +35,16 @@ export default async function home({ el, title }) {
         h('div', { style: { flex: '1' } }, h('b', `Client feedback needed (${due.length})`), h('div.small', due.slice(0, 3).map((d) => `${d.request_no} ${d.title}`).join(' · '))),
         h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${due[0].public_id || due[0].id}`) }, 'Give feedback')));
     }
+  }
+
+  if (k !== 'pmt' && k !== 'artist' && can('task.assign')) { const box = await declinedBox(); if (box) el.append(box); }
+
+  // item 105 (U19): raw files the team sent me that I did not open yet
+  if (s.rawFiles) {
+    const raw = await get('/me/raw-files').then((x) => x.items).catch(() => []);
+    if (raw.length) el.append(h('section.raw-wait', h('div.row', icon('download'), h('b', `Raw file${raw.length > 1 ? 's' : ''} ready for you (${raw.length})`)),
+      h('div.dc-list', raw.map((t) => h('div.dc-row', h('div.grow', h('b', t.title), h('div.small.muted', `${t.task_no} · ${t.request_title} · sent ${ago(t.shared_at)}`)),
+        h('a.btn.btn-sm.btn-primary', { href: href(`${taskLink(t)}#raw-file`) }, 'Open'))))));
   }
 
   // item 47: QC questions about the client waiting for me (managers / artists; never the PMT)
@@ -51,10 +63,10 @@ export default async function home({ el, title }) {
   }
   const listFor = (id) => (id === 'requests'
     ? itemList({ pageSize: 10, pinType: 'work-requests', rowAction: repeatAction, load: (p) => get('/work-requests', { ...p, turn: 'mine' }), columns: requestColumns(), card: requestCard,
-      link: (r) => `/work-requests/${r.public_id || r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request needs your action.' } })
+      link: (r) => `/work-requests/${r.public_id || r.id}`, empty: { icon: 'checkCircle', title: 'All clear 🎉', text: 'No request waits for you.' } })
     : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
       rowClass: kindClass, link: taskLink,
-      empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change needs your action.' : 'No task needs your action.' } }));
+      empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change waits for you.' : 'No task waits for you.' } }));
   const seeAll = { requests: '/work-requests?view=turn', task: '/tasks?kind=task&view=turn', change: '/tasks?kind=change&view=turn' };
   if (tabs.length) {
     let active = (tabs.find((t) => t.n > 0) || tabs[0]).id;
@@ -83,6 +95,27 @@ export default async function home({ el, title }) {
     box.append(...cards);
     el.append(h('div.section-title.pin-title', icon('pin'), h('h2', 'Pinned'), h('div.grow')), box);
   }
+}
+
+// item 105 (U9): work a person said no to. Red box on My work + one window per new "no" (once per browser session).
+async function declinedBox() {
+  const items = await get('/tasks', { turn: 'mine', declined: 'true', limit: 20 }).then((x) => x.items).catch(() => []);
+  if (!items.length) return null;
+  const give = async (t) => { try { await giveAgain(t.id, () => refreshPage()); } catch (e) { toastError(e); } };
+  const row = (t, before) => h('div.dc-row',
+    h('div.grow', h('a', { href: href(taskLink(t)) }, h('b', t.title)), h('div.small', `${t.declined.name} said no ${ago(t.declined.at)}${t.deadline ? ` · deadline ${fmtDate(t.deadline)}` : ''}`),
+      t.declined.reason ? h('div.small.dc-why', `“${t.declined.reason}”`) : null),
+    h('button.btn.btn-sm.btn-danger', { type: 'button', onclick: () => { if (before) before(); give(t); } }, 'Give to someone else'));
+  const key = (t) => `${t.id}@${t.declined.at}`;
+  let seen = []; try { seen = JSON.parse(sessionStorage.getItem('dmap.declined') || '[]'); } catch (_) { /* private mode */ }
+  const fresh = items.filter((t) => !seen.includes(key(t)));
+  if (fresh.length) {
+    try { sessionStorage.setItem('dmap.declined', JSON.stringify(items.map(key))); } catch (_) { /* private mode */ }
+    const m = modal({ title: fresh.length > 1 ? `Urgent: nobody is doing these ${fresh.length} tasks` : 'Urgent: nobody is doing this task',
+      body: h('div.stack', h('p.muted', 'The person said no. Please give the work to someone else now, so it is not late.'), h('div.dc-list', fresh.map((t) => row(t, () => m.close())))), actions: [{ label: 'Later' }] });
+  }
+  return h('section.dc-box', { role: 'alert' }, h('div.row', icon('alert'), h('b', `Urgent: nobody is doing ${items.length > 1 ? `these ${items.length} tasks` : 'this task'}`)),
+    h('div.dc-list', items.map((t) => row(t))));
 }
 
 function pinRow(link, t, sub, entity, status) {

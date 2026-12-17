@@ -216,6 +216,22 @@ On 2026-12-07 the user first said "redesign the admin panel too", then changed i
 - This replaces the part of D-038 where the lead got the extra manager rights (reject, cancel, ...) only while all managers of the division were on leave. The leave-cover part that still matters: new-request mails and "waiting for me" for the lead while the managers are away.
 - Task templates (item 78): a manager / lead saves a template only from the tasks of their own team (`template_divisions` on the project page); the template is kept for that team.
 
+## D-042 D-Map V03: rules for giving, moving and checking work (2026-12-16)
+Decided by the user, point by point (C1 to C16 in `progress/PLAN-105-V03.md`).
+- **Person and deadline** are always required when a task or change is given. Exception: a task sent to a sister vertical (its manager picks the person).
+- **Moving a deadline** needs a reason. Late counts from the newest deadline; the first deadline, the number of moves and the reasons stay visible to managers and admin.
+- **Change requests** have no deadline from the requester. The needed-by date stays; the expected delivery date moves and the requester sees it. The requester can cancel a change until the artist starts, and can put that task on hold and start it again.
+- **Sending work** needs a file or a link. A note alone is refused, on the screen and on the server.
+- **Checking the numbers:** the approver can correct a number (old and new value, who, when and why are kept; the artist is told) or send the work back.
+- **Own work:** a manager may approve work they did themselves; it is marked "Self-approved". The requester still approves.
+- **Calendar:** requesters cannot pick weekends or company holidays; managers can, with a warning.
+- **Names:** the manager side sees every name. The requester sees a name only when the manager does the work, otherwise "Creative team".
+- **Notices:** the bell for every action, e-mail only for important steps. Changeable in `tenant_settings`.
+- **QC questions:** a pop-up for the manager with "Later" (hidden for 1 hour). From the third "Later" a stronger text is shown.
+- **Project started by a manager for a requester:** accepted at once; the requester sees everything and gives the final approval. An unknown requester gets an account and an invite (company e-mail only, D-020).
+- **Creative Head:** manager rights in every vertical; notices only for late work, "Say no" and work given to them.
+- **Words:** simple English in the main D-Map; "sister vertical" everywhere. Replaces the D-033 / D-037 wording for the request form. The Dashboard keeps its words.
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |

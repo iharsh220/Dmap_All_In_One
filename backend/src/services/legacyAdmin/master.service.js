@@ -12,7 +12,7 @@ const { E } = require('../../utils/errors');
 const audit = require('../audit.service');
 const notify = require('../notify.service');
 const master = require('../admin/masterData.service');
-const { jobRoleId } = require('./common.service');
+const { jobRoleId, isHead } = require('./common.service');
 
 const STATE = { name: 'state', label: 'Status', type: 'select', options: ['active', 'inactive'], default: 'active' };
 const NAME = { name: 'name', label: 'Name', type: 'text', required: true, max: 100 };
@@ -42,7 +42,7 @@ const ENT = {
     help: 'HR title of a user (not a permission).',
     fields: [{ name: 'title', label: 'Title', type: 'text', required: true, max: 100 }, { name: 'departmentId', col: 'department_id', label: 'Department', type: 'ref', ref: 'department', scopeParent: true },
       { name: 'level', label: 'Level', type: 'text', max: 50 }, { name: 'defaultRoleCode', col: 'default_role_code', label: 'Default access role', type: 'select',
-        options: ['', 'MANAGER', 'CREATIVE_LEAD', 'ARTIST', 'PMT', 'AUDITOR'] }, DESC, STATE], links: [],
+        options: ['', 'CREATIVE_HEAD', 'MANAGER', 'CREATIVE_LEAD', 'ARTIST', 'PMT', 'AUDITOR'] }, DESC, STATE], links: [],
     usage: [['Users', 'SELECT COUNT(*) n FROM users WHERE job_role_id = ? AND deleted_at IS NULL'], ['Designation links', 'SELECT COUNT(*) n FROM designation_job_roles WHERE job_role_id = ?']] },
   request_type: { table: 'request_types', type: 'request-types', label: 'Request types', singular: 'Request type', icon: 'inbox', col: 'name',
     help: 'What a client asks for. Its divisions handle it; its project types can be picked on the request.',
@@ -83,6 +83,7 @@ function entity(key, s) {
 const labelSql = (e) => (e.col === 'title' ? 'title' : 'name');
 
 async function myDepartments(user) {
+  if (await isHead(user)) return select("SELECT DISTINCT dp.id, dp.name FROM divisions d JOIN departments dp ON dp.id = d.department_id WHERE d.tenant_id = ? AND d.division_kind = 'creative' ORDER BY dp.name", [user.tenantId]); // item 105 (T2)
   return select(`SELECT DISTINCT dp.id, dp.name FROM division_members dm JOIN divisions d ON d.id = dm.division_id JOIN departments dp ON dp.id = d.department_id
                   WHERE dm.user_id = ? AND dm.valid_to IS NULL ORDER BY dp.name`, [user.id]);
 }

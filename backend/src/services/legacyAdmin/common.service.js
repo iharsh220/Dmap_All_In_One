@@ -11,7 +11,7 @@ const ISSUE_STATUSES = ['m_pending', 'm_accepted', 'u_pending', 'u_accepted', 'i
 const LEAVE_DAY_TYPES = ['Full day', 'Half day', 'Short Hours', 'WFH', 'Optional Leave'];
 
 const ADMIN = ['PLATFORM_ADMIN', 'TENANT_ADMIN'];
-const MANAGERS = ['MANAGER', 'CREATIVE_LEAD'];
+const MANAGERS = ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD'];
 
 async function roleCodes(user) {
   if (user._legacyRoles) return user._legacyRoles;
@@ -23,8 +23,10 @@ async function roleCodes(user) {
 // legacy job role ids: 1 Super Admin, 2 Creative Manager, 3 Creative Lead, 0 others
 async function jobRoleId(user) {
   const r = await roleCodes(user);
-  return r.some((x) => ADMIN.includes(x)) ? 1 : r.includes('MANAGER') ? 2 : r.includes('CREATIVE_LEAD') ? 3 : 0;
+  return r.some((x) => ADMIN.includes(x)) ? 1 : r.includes('CREATIVE_HEAD') || r.includes('MANAGER') ? 2 : r.includes('CREATIVE_LEAD') ? 3 : 0;
 }
+// item 105 (T2): the Creative Head has the pages of a manager, but sees every vertical
+const isHead = async (user) => (await roleCodes(user)).includes('CREATIVE_HEAD');
 
 const usersWithRoles = (tenantId, codes) => select(`SELECT DISTINCT u.name AS v FROM users u
     JOIN user_role_scopes g ON g.user_id = u.id AND g.revoked_at IS NULL JOIN roles r ON r.id = g.role_id
@@ -41,7 +43,7 @@ async function filterOptions(user) {
     list(select('SELECT DISTINCT name AS v FROM divisions WHERE tenant_id = ? ORDER BY v', [t])),
     list(select("SELECT DISTINCT name AS v FROM divisions WHERE tenant_id = ? AND division_kind = 'creative' ORDER BY v", [t])),
     list(select('SELECT DISTINCT financial_year AS v FROM rate_cards WHERE tenant_id = ? ORDER BY v', [t])),
-    list(usersWithRoles(t, ['MANAGER', 'CREATIVE_LEAD', 'ARTIST'])),
+    list(usersWithRoles(t, ['CREATIVE_HEAD', 'MANAGER', 'CREATIVE_LEAD', 'ARTIST'])),
     list(usersWithRoles(t, [...ADMIN, ...MANAGERS])),
     list(select(`SELECT DISTINCT u.name AS v FROM work_requests wr JOIN users u ON u.id = wr.requester_user_id
       WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL ORDER BY v`, [t])),
@@ -92,4 +94,4 @@ async function whatsNew(user) {
 }
 const whatsNewSeen = (user, body) => ({ success: true, data: { version: String((body && body.version) || ''), saved: false } });
 
-module.exports = { filterOptions, whatsNew, whatsNewSeen, jobRoleId, roleCodes, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES, LEAVE_DAY_TYPES };
+module.exports = { filterOptions, whatsNew, whatsNewSeen, jobRoleId, isHead, roleCodes, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES, LEAVE_DAY_TYPES };

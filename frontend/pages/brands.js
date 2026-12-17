@@ -128,7 +128,7 @@ async function oneBrand(el, title, brand) {
     addBtn.hidden = !data.canUpload;
     if (!data.items.length) {
       box.replaceChildren(empty({ icon: 'folder', title: 'No files for this brand yet',
-        text: data.canUpload ? 'Add the logo, fonts or the brand guideline with "Add files".' : 'Ask the PMT or the manager to add the logo and guidelines.' }));
+        text: data.canUpload ? 'Add the logo, fonts or the brand guideline with "Add files".' : 'Ask the requester or the manager to add the logo and guidelines.' }));
       return;
     }
     clear(box);

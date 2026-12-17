@@ -19,7 +19,7 @@ export function complexityBadge(value, { withLabel = false } = {}) {
 
 export function complexityPicker({ value = '', name = 'complexity' } = {}) {
   let current = String(value || '').toLowerCase();
-  const hint = h('div.small.muted.cx-hint', current ? byCode[current].hint : 'Pick how complex this asset is.');
+  const hint = h('div.small.muted.cx-hint', current ? byCode[current].hint : 'Choose how hard this work is.');
   const btns = LEVELS.map((l) => {
     const b = h(`button.cx-opt.cx-${l.code}`, { type: 'button', role: 'radio', 'aria-checked': String(l.code === current), 'data-v': l.code, name }, l.label);
     b.addEventListener('click', () => {

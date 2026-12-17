@@ -92,7 +92,9 @@ async function update(user, taskId, body = {}) {
     await rbac.authorize(user, 'task.assign', wrs.taskScope(wr, task, false), { resourceType: 'task', resourceId: task.id });
     if (['COMPLETED', 'CANCELLED'].includes(task.status)) throw E.unprocessable('A finished task cannot get new links', 'TASK_CLOSED');
     const out = await save(t, { user, task, ids: body.waitsFor });
-    return { ...out, waiting: (await blocked(task.id, t)).map((l) => l.task_no) };
+    const waiting = (await blocked(task.id, t)).map((l) => l.task_no);
+    const deadline = waiting.length ? null : await require('./deadline.service').startTat(t, task); // nothing left to wait for: the days start now
+    return { ...out, waiting, ...(deadline ? { deadline } : {}) };
   });
 }
 
@@ -105,16 +107,17 @@ async function afterDone(t, { user, task }) {
     if (['COMPLETED', 'CANCELLED'].includes(w.status)) continue;
     if ((await blocked(w.id, t)).length) continue;
     const full = await one('SELECT * FROM tasks WHERE id = ?', [w.id], t);
+    const dueOn = await require('./deadline.service').startTat(t, full); // item 105 (T3): days become a date now
     const wr = await one('SELECT * FROM work_requests WHERE id = ?', [full.work_request_id], t);
     const ids = [...new Set([...(await notify.recipients('manager', { task: full }, t)), ...(await notify.recipients('artist', { task: full }, t))])];
     const links = await waitsFor(w.id, t);
     await notify.toUsers(t, { tenantId: full.tenant_id, actorId: user ? user.id : null, userIds: ids, eventCode: 'TASK.UNBLOCKED',
       entityType: 'task', entityId: full.id, version: `${full.row_version}.l${task.id}`, workRequest: wr, task: full,
-      title: `Linked work approved (${links.map((l) => l.task_no).join(', ')}). You can start ${full.task_no} ${full.title} now.`.slice(0, 255),
+      title: `Linked work approved (${links.map((l) => l.task_no).join(', ')}). You can start ${full.task_no} ${full.title} now.${dueOn ? ` Deadline: ${require('./deadline.service').nice(dueOn)}.` : ''}`.slice(0, 255),
       linkPath: `/tasks/${full.public_id}` });
     await audit.logSafe('TASK.UNBLOCKED', { entityType: 'task', entityId: full.id, entityLabel: `${full.task_no} ${full.title}`.slice(0, 255),
       workRequestId: full.work_request_id, taskId: full.id, divisionId: full.handling_division_id,
-      metadata: { freed_by: task.task_no, links: links.map((l) => l.task_no), told: ids.length } });
+      metadata: { freed_by: task.task_no, links: links.map((l) => l.task_no), ...(dueOn ? { deadline: dueOn } : {}), told: ids.length } });
     freed.push(full.task_no);
   }
   return freed;

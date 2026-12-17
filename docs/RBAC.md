@@ -21,6 +21,7 @@ Because these are separate, replacing a manager only changes grants and responsi
 | `TENANT_ADMIN` | tenant | job_role 1 Super Admin |
 | `MANAGER` | tenant, division, project | job_role 2 Creative Manager |
 | `CREATIVE_LEAD` | division, project | job_role 3 Creative Lead |
+| `CREATIVE_HEAD` | tenant | none (new, 2026-12-16) |
 | `ARTIST` | division, project | job_role 4 Creative User |
 | `PMT` | tenant, department, division, project | job_roles 5-22 (Marketing, Medical, Legal, CQA, CComm, BE, IBU, Leadership requesters) |
 | `AUDITOR` | tenant, department, division | none (new) |
@@ -32,6 +33,8 @@ Tenants can add custom roles (`roles.tenant_id` set) and give them any permissio
 ## 3. Permission matrix (seeded, editable by admin)
 
 **2026-12-14 (D-041): `CREATIVE_LEAD` has every permission of `MANAGER`.** Where the table below shows a gap in the CREATIVE_LEAD column next to a ✓ for MANAGER, the lead now has it too.
+
+**2026-12-16 (D-042): `CREATIVE_HEAD` has every permission of `MANAGER`, in all verticals** (give the role with the scope "whole company"). It cannot change users, rights or holidays. When a Creative Head adds a task to a project that has a manager, that manager stays the project manager.
 
 ✓ = granted. `TENANT_ADMIN` has every permission except `tenant.manage`; `PLATFORM_ADMIN` has all.
 

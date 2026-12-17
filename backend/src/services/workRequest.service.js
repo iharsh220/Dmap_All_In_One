@@ -58,33 +58,50 @@ function cleanBrief(v, errors) {
 // "How planned" -> earliest needed-by date (user 2026-12-08, utils/leadTime.js). Later dates are fine, earlier never.
 const lead = require('../utils/leadTime');
 const ymd = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
-function dueCheck(priority, due, errors, hol = null) {
+function dueCheck(priority, due, errors, hol = null, byManager = false) {
   const p = priority || 'medium';
   const earliest = lead.earliestDue(p, undefined, hol); // item 88: company holidays skipped
   if (!due) return earliest; // not given: set it to the earliest allowed date
+  // item 105 (T1 + C13): a manager may choose a weekend, a holiday or an early day (the form warns), never a day in the past
+  if (byManager) { if (due < lead.todayIndia()) errors.push('dueDate: this day is in the past. Choose today or a later day'); return due; }
   if (due < earliest) {
     errors.push(`dueDate: a ${({ low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' })[p]} request needs at least `
       + `${lead.LEAD_DAYS[p]} working days (Mon-Fri, holidays skipped). Earliest date: ${earliest}`);
   }
+  else if (!lead.isWorkingDay(due, hol)) errors.push('dueDate: this is a weekend or a company holiday. Choose a working day'); // item 105 (U5)
   return due;
 }
 
-function validateCreate(b, hol = null) {
+function validateCreate(b, hol = null, byManager = false) {
   const errors = [];
   if (!String(b.title || '').trim()) errors.push('title is required');
   if (!String(b.description || '').trim()) errors.push('description is required');
   if (!Number(b.requestTypeId)) errors.push('requestTypeId is required');
-  if (!Number(b.requesterDivisionId)) errors.push('requesterDivisionId is required');
+  if (!byManager && !Number(b.requesterDivisionId)) errors.push('requesterDivisionId is required');
   if (b.priority && !PRIORITIES.includes(b.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`);
   if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD');
   if (b.brand && String(b.brand).length > 100) errors.push('brand is too long (max 100)');
   b.brief = cleanBrief(b.brief, errors);
-  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol);
+  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol, byManager);
   if (errors.length) throw E.badRequest('Invalid work request', errors);
 }
 
-async function create(user, b) {
-  validateCreate(b, await require('./holiday.service').set(user.tenantId)); // item 88: holidays skipped
+/*
+ * Item 105 (T1, C11): a creative manager starts a project for a requester. The requester is found or gets an account,
+ * the project is theirs (they see everything and give the final approval) and it is accepted at once by this manager.
+ */
+async function createFor(user, b = {}) {
+  const requesters = require('./requester.service');
+  requesters.validate(b.requester);
+  const out = await create(user, { ...b, draft: false }, { requester: b.requester });
+  const { person, grant, ...res } = out;
+  const invite = await requesters.invite(user, grant, person);
+  return { ...res, requester: { id: person.id, name: person.name, email: person.email, division: person.division, isNew: person.isNew, ...(invite ? { invite } : {}) } };
+}
+
+async function create(user, b, { requester = null } = {}) {
+  const forOther = Boolean(requester);
+  validateCreate(b, await require('./holiday.service').set(user.tenantId), forOther); // item 88: holidays skipped
   // item 86: "Repeat" copies an old project into a new request; the old one must be visible to this user (get checks it)
   const repeatOf = b.repeatOf ? await get(user, String(b.repeatOf)) : null;
   return tx(async (t) => {
@@ -101,12 +118,20 @@ async function create(user, b) {
       if (!pt) throw E.badRequest('projectTypeId does not belong to this request type');
     }
     const draft = b.draft === true;
-    const scopeRecord = { tenant_id: user.tenantId, requester_division_id: Number(b.requesterDivisionId), handling_division_id: handling, project_id: b.projectId || null };
-    const { tr, grant } = await wf.resolve(t, { user, entityType: 'work_request', code: draft ? 'save_draft' : 'create', from: null, scopeRecord });
+    const scopeRecord = { tenant_id: user.tenantId, requester_division_id: Number(b.requesterDivisionId) || null, handling_division_id: handling, project_id: b.projectId || null };
+    let person = null; let tr; let grant;
+    if (forOther) {
+      // the manager needs the right to accept work of the team that will do it
+      grant = await rbac.authorize(user, 'work_request.accept', scopeRecord, { resourceType: 'work_request', t });
+      person = await require('./requester.service').resolve(t, user, grant, requester);
+      scopeRecord.requester_division_id = person.divisionId;
+      ({ tr } = await wf.resolve(t, { user, system: true, entityType: 'work_request', code: 'create', from: null, scopeRecord }));
+      tr = { ...tr, notify_target: 'none' }; // accepted in the same moment: nobody has to act on a "new request"
+    } else ({ tr, grant } = await wf.resolve(t, { user, entityType: 'work_request', code: draft ? 'save_draft' : 'create', from: null, scopeRecord }));
 
     const requestNo = await seq.next(t, user.tenantId, 'work_request', 'WR');
     const row = {
-      tenant_id: user.tenantId, public_id: crypto.randomUUID(), request_no: requestNo, requester_user_id: user.id,
+      tenant_id: user.tenantId, public_id: crypto.randomUUID(), request_no: requestNo, requester_user_id: person ? person.id : user.id,
       requester_division_id: scopeRecord.requester_division_id, handling_division_id: handling, project_id: b.projectId || null,
       request_type_id: Number(b.requestTypeId), project_type_id: b.projectTypeId || null, title: String(b.title).trim().slice(0, 255),
       brand: b.brand || null, description: String(b.description), brief: b.brief || null, priority: b.priority || 'medium',
@@ -118,12 +143,25 @@ async function create(user, b) {
     await wf.record(t, { user, tr, grant, entityType: 'work_request', entityId: id, entityPublicId: row.public_id,
       entityLabel: label(wr), from: null, version: 1, workRequest: wr, divisionId: handling,
       after: { request_no: requestNo, title: row.title, request_type_id: row.request_type_id, handling_division_id: handling,
-        ...(repeatOf ? { repeat_of: repeatOf.request_no, repeat_of_id: repeatOf.id } : {}) } });
+        ...(repeatOf ? { repeat_of: repeatOf.request_no, repeat_of_id: repeatOf.id } : {}) },
+      ...(person ? { metadata: { raised_for: { id: person.id, name: person.name, new_user: person.isNew } } } : {}) });
+    if (person) {
+      const done = await acceptRow(t, user, { ...wr, row_version: 1 }, { rowVersion: 1, title: `${user.name} started a project for you: ${label(wr)}` });
+      return { id, publicId: row.public_id, requestNo, status: done.to, rowVersion: done.rowVersion, person, grant, repeatOf: repeatOf ? repeatOf.request_no : null };
+    }
     // legacy "Project Request Submitted!" screen: which team got it, its manager(s), how busy it is
     const team = await teamInfo(t, user.tenantId, handling);
     return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, team, repeatOf: repeatOf ? repeatOf.request_no : null };
   });
 }
+
+// item 105 (T1): the normal "accept" step, right after the manager started the project
+const acceptRow = (t, user, wr, { rowVersion, title }) => wf.apply(t, { user, entityType: 'work_request', row: wr, code: 'accept', rowVersion,
+  scopeRecord: scopeOf(wr), workRequest: wr, entityLabel: label(wr), divisionId: wr.handling_division_id,
+  handler: async () => {
+    await insert('work_request_managers', { tenant_id: wr.tenant_id, work_request_id: wr.id, manager_user_id: user.id, division_id: wr.handling_division_id, assigned_by: user.id }, t);
+    return { patch: { accepted_at: new Date() }, after: { manager_user_id: user.id }, title };
+  } });
 
 async function teamInfo(t, tenantId, divisionId) {
   const [div, managers, [busy]] = await Promise.all([
@@ -312,7 +350,7 @@ async function list(user, q = {}) {
   const where = ['wr.tenant_id = ?', 'wr.deleted_at IS NULL', f.sql];
   const params = [user.tenantId, ...f.params];
   if (q.status) { where.push('wr.status = ?'); params.push(String(q.status)); }
-  if (q.mine === 'true') { where.push('wr.requester_user_id = ?'); params.push(user.id); }
+  if (q.mine === 'true') { where.push('(wr.requester_user_id = ? OR wr.created_by = ?)'); params.push(user.id, user.id); } // item 105 (T1): also started by me for someone
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
   if (q.q) { where.push('MATCH(wr.title, wr.brand, wr.description) AGAINST (? IN BOOLEAN MODE)'); params.push(String(q.q).slice(0, 100)); }
@@ -402,6 +440,11 @@ async function update(user, id, b = {}) {
     await audit.logEvent('WORK_REQUEST.UPDATED', { action: 'update', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
       entityLabel: label({ ...wr, ...patch }), workRequestId: wr.id, divisionId: patch.handling_division_id || wr.handling_division_id,
       changedFields: changed, before, after, metadata: { status: wr.status } }, t);
+    // item 105 (T4): a request that waits for the manager was changed (a request sent back is told by "sent again")
+    if (wr.status === 'REQUESTED') {
+      await require('./notify.service').tell(t, { user, workRequest: { ...wr, handling_division_id: patch.handling_division_id || wr.handling_division_id }, to: ['manager'], eventCode: 'WORK_REQUEST.UPDATED',
+        version: `e${Number(wr.row_version) + 1}`, title: `Request changed by the requester: ${label({ ...wr, ...patch })}` });
+    }
     return { id: wr.id, publicId: wr.public_id, status: wr.status, rowVersion: Number(wr.row_version) + 1, changed };
   });
 }
@@ -440,7 +483,8 @@ async function get(user, id) {
   if (!wr) throw E.notFound('Work request');
   const g = await authorizeView(user, wr);
   const [tasks, managers, history, [names], pinned] = await Promise.all([
-    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, t.deadline, t.row_version, t.complexity, au.name AS assignee_name,
+    select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${require('./deadline.service').ROUND_SQL('t')} AS deadline, (SELECT re.expected_deadline FROM task_revisions re WHERE re.id = t.current_revision_id) AS expected_deadline,
+                   (SELECT re.tat_days FROM task_revisions re WHERE re.id = t.current_revision_id) AS tat_days, t.row_version, t.complexity, au.name AS assignee_name, au.id AS assignee_user_id,
                    t.task_type_id, t.quantity, t.description, t.created_at, -- item 78: "Save as template"
                    IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
@@ -448,7 +492,9 @@ async function get(user, id) {
                    (SELECT COUNT(*) FROM task_dependencies dd WHERE dd.task_id = t.id) AS links_total, -- item 73: linked work
                    (SELECT COUNT(*) FROM task_dependencies dd JOIN tasks lx ON lx.id = dd.depends_on_task_id
                      WHERE dd.task_id = t.id AND NOT ${require('./links.service').DONE_SQL('lx')}) AS links_open
-              FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
+              FROM tasks t LEFT JOIN task_assignments ta ON ta.id = COALESCE(
+                     (SELECT x1.id FROM task_assignments x1 WHERE x1.task_id = t.id AND x1.status IN ('PENDING','ACCEPTED') LIMIT 1),
+                     (SELECT MAX(x2.id) FROM task_assignments x2 WHERE x2.task_id = t.id AND x2.revision_id = t.current_revision_id AND x2.status = 'COMPLETED'))
               LEFT JOIN users au ON au.id = ta.assignee_user_id
               LEFT JOIN divisions td ON td.id = t.handling_division_id LEFT JOIN users tm ON tm.id = t.responsible_manager_id
              WHERE t.work_request_id = ? AND t.deleted_at IS NULL ORDER BY t.id`, [wr.handling_division_id, wr.id]),
@@ -457,7 +503,8 @@ async function get(user, id) {
                    IF(m.division_id IS NULL OR m.division_id = ?, 'project', 'task') AS role
               FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id LEFT JOIN divisions d ON d.id = m.division_id
              WHERE m.work_request_id = ? AND m.released_at IS NULL ORDER BY role = 'task', m.id`, [wr.handling_division_id, wr.id]),
-    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of
+    select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of,
+                   JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.raised_for.name')) AS raised_for
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
              WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
     select(`SELECT ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
@@ -473,7 +520,13 @@ async function get(user, id) {
      WHERE d.work_request_id = ? AND d.resubmitted_at IS NULL ORDER BY d.id DESC LIMIT 1`, [wr.id]) : null;
   await audit.logSafe('DATA.WORK_REQUEST_VIEWED', { resourceType: 'work_request', resourceId: wr.id, roleCode: g.role_code,
     divisionId: wr.handling_division_id, workRequestId: wr.id });
-  if (await rbac.hidesArtists(user)) for (const x of tasks) if (x.assignee_name) x.assignee_name = rbac.CREATIVE_TEAM; // PMT: no artist names
+  // item 105 (U16, C16): also finished work says who did it; the PMT reads a name only when a manager did the work
+  const hideNames = await rbac.hidesArtists(user);
+  const mgrIds = hideNames ? await rbac.managersAmong(tasks.map((x) => x.assignee_user_id)) : null;
+  for (const x of tasks) {
+    if (hideNames && x.assignee_name && !mgrIds.has(Number(x.assignee_user_id))) x.assignee_name = rbac.CREATIVE_TEAM;
+    delete x.assignee_user_id;
+  }
   // project page (user 2026-12-08): every change round of every task, apart from the tasks themselves
   const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.task_id, t.public_id AS task_public_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
           c.status AS change_status, c.reason, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
@@ -529,7 +582,7 @@ async function trackerOf(wr, tasks, history) {
   const lt = require('../utils/leadTime');
   const requested = wr.requested_at || wr.created_at;
   const accepted = ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'].includes(wr.status) ? first('accept') || requested : null;
-  const deadlines = live.map((t) => ymd(t.deadline)).filter(Boolean).sort();
+  const deadlines = live.map((t) => ymd(t.deadline) || ymd(t.expected_deadline)).filter(Boolean).sort();
   const due = ymd(wr.due_date);
   const expectedEnd = deadlines.length ? deadlines[deadlines.length - 1] : due;
   const completed = wr.status === 'COMPLETED' ? wr.completed_at || first('complete') : null;
@@ -548,9 +601,11 @@ async function trackerOf(wr, tasks, history) {
   if (now === -1) now = steps.length - 1;
   const stopped = { DEFERRED: 'Sent back to the requester for more details', ON_HOLD: 'On hold', CANCELLED: 'Cancelled', REJECTED: 'Not taken (rejected)', DRAFT: 'Draft, not sent yet' }[wr.status] || null;
   const today = lt.todayIndia();
+  // item 105 (U13): a change (or other open work) has no date yet: the creative manager still has to set it
+  const dateComing = !completed && live.some((t) => t.status !== 'COMPLETED' && !ymd(t.deadline) && !ymd(t.expected_deadline));
   const late = !completed && expectedEnd && due && expectedEnd > due ? 'planned_after_due' : !completed && due && today > due ? 'past_due' : null;
   return { steps: steps.map((x, i) => ({ ...x, state: x.done_at && i !== now ? 'done' : i === now ? (stopped ? 'stopped' : 'now') : x.done_at ? 'done' : 'todo' })),
-    now: steps[now].key, stopped, needed_by: due, expected_delivery: completed ? null : expectedEnd, delivered_on: completed, late,
+    now: steps[now].key, stopped, needed_by: due, expected_delivery: completed ? null : expectedEnd, date_coming: dateComing, delivered_on: completed, late,
     tasks: { total: live.length, approved: done, waiting_review: waitingYou } };
 }
 
@@ -581,7 +636,8 @@ async function remove(user, id, b = {}) {
 
 // item 32 (user 2026-12-08): every update of a project in one list (project steps + every task's steps), newest first.
 // PMT (flow rule): no artist names, no unforwarded work (submit / rework), no rework notes, no hand-over details.
-const PMT_HIDDEN = new Set(['submit', 'manager_reject']);
+const PMT_HIDDEN = new Set(['submit', 'manager_reject', 'change_expected_deadline']);
+const INTERNAL_REASON = new Set(['change_deadline', 'artist_decline', 'reassign']); // item 105 (C3): the requester sees the new date, not why
 async function activity(user, id, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!wr) throw E.notFound('Work request');
@@ -590,7 +646,9 @@ async function activity(user, id, q = {}) {
   const rows = await select(
     `SELECT sh.id, sh.entity_type, sh.entity_id, sh.transition_code, sh.from_status, sh.to_status, sh.actor_user_id, u.name AS actor_name,
             sh.actor_role_code, sh.reason, sh.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no,
-            JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to
+            JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to,
+            JSON_UNQUOTE(COALESCE(JSON_EXTRACT(sh.metadata, '$.old_deadline'), JSON_EXTRACT(sh.metadata, '$.old_expected_deadline'))) AS old_deadline,
+            JSON_UNQUOTE(COALESCE(JSON_EXTRACT(sh.metadata, '$.new_deadline'), JSON_EXTRACT(sh.metadata, '$.new_expected_deadline'))) AS new_deadline
        FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
        LEFT JOIN tasks t ON sh.entity_type = 'task' AND t.id = sh.entity_id
       WHERE (sh.entity_type = 'work_request' AND sh.entity_id = ?)
@@ -599,9 +657,10 @@ async function activity(user, id, q = {}) {
   let items = rows;
   if (await rbac.hidesArtists(user)) {
     items = rows.filter((x) => !PMT_HIDDEN.has(x.transition_code)).map((x) => ({ ...x,
-      ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null }));
+      ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null,
+      ...(INTERNAL_REASON.has(x.transition_code) ? { reason: null } : {}) }));
   }
   return { items, total: items.length };
 }
 
-module.exports = { transfer, remove, create, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

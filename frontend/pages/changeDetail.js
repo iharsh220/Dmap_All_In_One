@@ -13,7 +13,7 @@ import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
-import { changeBox, deliveriesCard, kv } from './taskDetail.js';
+import { changeBox, deliveriesCard, datesCard, latestBox, extraCards, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
 
@@ -37,16 +37,17 @@ export default async function changeDetail({ el, params, title }) {
       h('h1', t.title),
       h('div.row',
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
-        h('span.badge', { class: c.status === 'RESOLVED' ? 'b-green' : c.status === 'CANCELLED' ? 'b-gray' : 'b-blue' }, CR_STATUS[c.status] || c.status),
+        d.is_current ? null : h('span.badge', { class: c.status === 'RESOLVED' ? 'b-green' : c.status === 'CANCELLED' ? 'b-gray' : 'b-blue' }, CR_STATUS[c.status] || c.status),
         d.is_current ? statusBadge('task', t.status) : null,
         h('span.small.muted', c.change_no)))));
 
   el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list
 
-  if (!d.is_current) {
-    const cur = d.chain.find((x) => x.current);
-    el.append(h('div.view-only', icon('info'), h('div', h('b', 'An earlier change · read only'),
-      h('div.small', 'The work goes on in the latest round. ', cur ? h('a', { href: href(cur.path) }, `Open ${cur.label} (${cur.version})`) : h('a', { href: href(`/tasks/${t.public_id}`) }, 'Open the task')))));
+  if (!d.is_current) { // item 105 (U15): data only + the way to the latest version
+    const cur = (t.changes || []).find((x) => x.current);
+    el.append(cur ? latestBox(t, cur) : h('div.latest-box', icon('info'), h('div.grow', h('b', 'This is an old version. You can only read it.'),
+      h('div.small', c.status === 'CANCELLED' ? 'This change was cancelled. The task is as it was before.' : 'The work goes on in the task.')),
+    h('a.btn.btn-primary', { href: href(`/tasks/${t.public_id}`) }, 'Go to the latest version', icon('chevronRight'))));
   }
 
   el.append(changeBox(c, d.chain.length - 1));
@@ -62,27 +63,29 @@ export default async function changeDetail({ el, params, title }) {
   }
 
   const rev = d.revision || {};
+  // item 105 (U4): the dates of THIS change: who accepted it when, its own deadline
+  if (rev.dates) { rev.dates.actual.manager_accepted_at = c.accepted_at; el.append(datesCard(rev.dates, d.is_current ? t.status : c.status === 'CANCELLED' ? 'CANCELLED' : 'COMPLETED', 'Dates of this change')); }
+  if (d.is_current) await extraCards(el, t);
   const details = h('div.card', h('div.card-head', h('h2', 'This change')), h('div.card-body.stack',
     h('dl.kv',
       kv('Asked by', c.requested_by_name), kv('Asked on', c.requested_at ? fmtDateTime(c.requested_at) : null),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : ''}` : 'Not assigned'),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : ''}` : 'Nobody yet'),
       kv('Deadline', c.deadline ? fmtDate(c.deadline) : rev.deadline ? fmtDate(rev.deadline) : null),
-      kv('Start date', c.start_date ? fmtDate(c.start_date) : null), kv('End date (submitted)', c.end_date ? fmtDate(c.end_date) : null),
       kv('Work pages', c.quantity || null),
-      kv('Accepted', c.accepted_at ? fmtDateTime(c.accepted_at) : null), kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),
+      kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),
       kv('Cancelled', c.cancelled_at ? `${fmtDateTime(c.cancelled_at)}${c.cancel_reason ? ` · ${c.cancel_reason}` : ''}` : null),
       kv('Task', `${t.task_no} · ${t.task_type || ''}`.replace(/ · $/, '')), kv('Creative team', t.handling_division))));
 
   // item 83: compare this change's delivery with the earlier versions of the task
   const cmp = Number(rev.revision_no) > 1 && (d.submissions || []).length ? h('button.btn.btn-secondary.btn-sm', { type: 'button', title: 'See this version next to an earlier one',
     onclick: () => openCompare(t.id, null, { focusRev: rev.revision_no }) }, icon('sliders'), 'Compare with earlier') : null;
-  const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`, { compare: cmp });
+  const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`, { compare: cmp, taskId: t.id });
   // item 100: deliveries stay open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null; let fSec = null;
   const comments = commentsPanel(`/changes/${c.public_id}`, { peek: !toComment, // its own thread
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only && d.is_current, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
   section(details, { key: 'change.details', hint: c.deadline ? `deadline ${fmtDate(c.deadline)}` : '' });
   const commentsCard = h('div.card', { id: 'comments' }, h('div.card-head', h('h2', 'Comments on this change')), h('div.card-body', comments.el));
   cSec = section(commentsCard, { key: 'change.comments', open: toComment, onOpen: () => comments.markRead() });

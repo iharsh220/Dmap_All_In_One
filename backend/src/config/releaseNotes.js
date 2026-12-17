@@ -15,6 +15,25 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.77.0', date: '2026-12-16', title: 'D-Map V03: simpler and clearer',
+    items: [
+      { for: ['pmt'], title: 'Easier request form', text: 'Simple questions. The calendar shows only the days you can choose: no weekends, no holidays.', link: '/work-requests/new' },
+      { for: ['pmt'], title: 'Ask for a change', text: 'You do not give a deadline for a change. Your delivery date moves and D-Map tells you the new one. You can cancel a change until the team starts on it.' },
+      { for: ['pmt'], title: 'Your manager can start a project for you', text: 'If you call or write to the creative manager, they can start the project. You see every step and you give the final approval.' },
+      { for: ['pmt'], title: 'Raw files on My work', text: 'When the team sends you a raw file, you see it on My work until you press "I have it".', link: '/' },
+      { for: MGR, title: 'Person and deadline, always', text: 'When you give a task or a change, choose the person and the deadline in one window. D-Map tells you if the person is on leave or has too much work, and shows a better choice.' },
+      { for: MGR, title: 'Start a project for a requester', text: 'Press "New project", search the person, or add them if they are new. The project is accepted at once.', link: '/work-requests/new' },
+      { for: MGR, title: 'Change a deadline', text: 'You can move a deadline at any time. Write the reason. The first deadline stays visible.' },
+      { for: MGR, title: 'Check the numbers', text: 'Before you approve, check the number of pages. You can correct it: D-Map keeps both numbers.' },
+      { for: MGR, title: 'Nobody is doing this task', text: 'When someone says no to a task, you get a red box and a window, so you can give it to someone else.' },
+      { for: ['artist'], title: 'Send work with a file or a link', text: 'You need at least one file or one link to send your work. You see the upload while it runs. If the manager corrects a number, D-Map tells you.' },
+      { for: ['pmt', 'manager', 'artist'], title: 'Old versions are read only', text: 'The buttons are only on the latest version. On an old version, one click takes you to the latest.' },
+      { for: ALL, title: 'The bell tells you everything', text: 'You see every step of your work in the bell. Emails come only for the important steps.' },
+      { for: ['admin'], title: 'Dashboard: tasks and changes by status', text: 'New cards for tasks and changes. Click a status to see the list. The Excel download works again.' },
+      { for: ['admin'], title: 'New role: Creative Head', text: 'A Creative Head can do the work of a manager in every vertical. Give the role on the user page.' },
+    ],
+  },
+  {
     version: '0.76.0', date: '2026-12-16', title: 'Better on the phone, exact numbers',
     items: [
       { for: ALL, title: 'Easier on the phone', text: 'Pages fit the phone screen better, with bigger buttons. On the Dashboard, tables show as cards you can read without scrolling sideways, with a "Sort by" box at the top.' },

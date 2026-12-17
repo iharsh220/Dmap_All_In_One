@@ -11,7 +11,7 @@ const { select } = require('../../utils/db');
 const { E } = require('../../utils/errors');
 const audit = require('../audit.service');
 const M = require('./legacyMap');
-const { jobRoleId, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES } = require('./common.service');
+const { jobRoleId, isHead, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES } = require('./common.service');
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TODAY = 'DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 330 MINUTE))'; // today in IST (the grids + browser use IST days)
@@ -19,31 +19,32 @@ const ids = (list) => (list && list.length ? list.map(Number).filter(Number.isIn
 const num = (v) => Number(v || 0);
 const round1 = (v) => (v === null || v === undefined ? null : Math.round(Number(v) * 10) / 10);
 // legacy job_role id from the grants: 1 admin, 2 manager, 3 lead, 4 creative user, 0 others
-const JRID = (u) => `(SELECT COALESCE(MIN(CASE WHEN r.code IN ('PLATFORM_ADMIN','TENANT_ADMIN') THEN 1 WHEN r.code = 'MANAGER' THEN 2
+const JRID = (u) => `(SELECT COALESCE(MIN(CASE WHEN r.code IN ('PLATFORM_ADMIN','TENANT_ADMIN') THEN 1 WHEN r.code IN ('MANAGER','CREATIVE_HEAD') THEN 2
   WHEN r.code = 'CREATIVE_LEAD' THEN 3 WHEN r.code = 'ARTIST' THEN 4 END), 0) FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
   WHERE g.user_id = ${u}.id AND g.revoked_at IS NULL)`;
 const parseId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 
 async function resolveScope(user, q) {
   const isAdmin = (await jobRoleId(user)) === 1;
+  const everyone = isAdmin || await isHead(user); // item 105 (T2)
   const divisionId = q.division_id ? parseId(q.division_id) : null;
   const userId = q.user_id ? parseId(q.user_id) : null;
   if ((q.division_id && !divisionId) || (q.user_id && !userId)) throw E.badRequest('Invalid division_id or user_id');
   const t = user.tenantId;
   const own = await select(`SELECT DISTINCT d.id, d.name AS title FROM division_members dm JOIN divisions d ON d.id = dm.division_id
     WHERE dm.user_id = ? AND dm.valid_to IS NULL ORDER BY d.name`, [user.id]);
-  const divisions = isAdmin ? await select('SELECT id, name AS title FROM divisions WHERE tenant_id = ? ORDER BY name', [t]) : own;
+  const divisions = everyone ? await select('SELECT id, name AS title FROM divisions WHERE tenant_id = ? ORDER BY name', [t]) : own;
   const divIds = divisions.map((d) => d.id);
   const roster = await select(`SELECT u.id, u.name, u.status, ${JRID('u')} AS jrid,
       (SELECT jr.title FROM job_roles jr WHERE jr.id = u.job_role_id) AS role,
       (SELECT GROUP_CONCAT(dm.division_id) FROM division_members dm WHERE dm.user_id = u.id AND dm.valid_to IS NULL) AS division_ids
-    FROM users u WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND ${isAdmin ? '1 = 1'
+    FROM users u WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND ${everyone ? '1 = 1'
     : `(u.id = ${Number(user.id)} OR u.id IN (SELECT dm.user_id FROM division_members dm WHERE dm.valid_to IS NULL AND dm.division_id IN (${ids(divIds)})))`}
     ORDER BY u.name`, [t]);
   roster.forEach((u) => { u.division_ids = u.division_ids ? String(u.division_ids).split(',').map(Number) : []; });
   if (divisionId && !divIds.includes(divisionId)) throw E.forbidden('You cannot view this division', { code: 'SECURITY.SCOPE_VIOLATION', area: 'legacy_admin.overview' });
   if (userId && !roster.some((u) => u.id === userId)) throw E.forbidden('You cannot view this user', { code: 'SECURITY.SCOPE_VIOLATION', area: 'legacy_admin.overview' });
-  let people = isAdmin ? null : roster.map((u) => u.id);
+  let people = everyone ? null : roster.map((u) => u.id);
   if (divisionId) people = roster.filter((u) => u.division_ids.includes(divisionId)).map((u) => u.id);
   let team = people;
   if (userId) {
@@ -53,7 +54,7 @@ async function resolveScope(user, q) {
       team = roster.filter((u) => u.id === userId || u.division_ids.some((d) => mine.includes(d))).map((u) => u.id);
     }
   }
-  return { isAdmin, me: user.id, divisionId, userId, divisions, own, roster, people, team, jobRole: isAdmin ? 1 : 0 };
+  return { isAdmin, everyone, me: user.id, divisionId, userId, divisions, own, roster, people, team, jobRole: isAdmin ? 1 : 0 };
 }
 
 // scope conditions for tasks (alias t), requests (wr), changes (r + its task t), feedback (f); null = everything
@@ -215,7 +216,7 @@ async function data(user, q) {
     data: {
       range: { from, to },
       scope: {
-        mode: s.isAdmin ? 'all' : 'team', me: s.me, division_id: s.divisionId, user_id: s.userId,
+        mode: s.everyone ? 'all' : 'team', me: s.me, division_id: s.divisionId, user_id: s.userId,
         divisions: s.divisions.map((d) => ({ id: d.id, title: d.title })),
         people: s.roster.map((u) => ({ id: u.id, name: u.name, role: u.role, job_role_id: num(u.jrid), active: u.status === 'active', division_ids: u.division_ids })),
       },

@@ -13,7 +13,7 @@ export function commentsPanel(base, { peek = false, onInfo } = {}) {
   const text = h('textarea.textarea', { rows: '1', placeholder: 'Write a comment…', 'aria-label': 'Comment' });
   text.addEventListener('input', () => { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 200)}px`; });
   const internal = h('input', { type: 'checkbox' });
-  const internalLbl = h('label.small.muted.hidden', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, internal, 'Internal (creative team only)');
+  const internalLbl = h('label.small.muted.hidden', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, internal, 'Only the creative team sees this');
   const send = h('button.btn.btn-primary', { type: 'button', 'aria-label': 'Send comment' }, icon('send'));
   const onlyTeam = h('div.small.muted.hidden.only-team', icon('lock'), ' Only your manager and the creative team see your comments.');
   const el = h('div', list, h('div.composer', text, send), internalLbl, onlyTeam);

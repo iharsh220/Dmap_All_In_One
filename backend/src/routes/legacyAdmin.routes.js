@@ -24,8 +24,6 @@ const PAGES = { projectsdetails: 'admin.html' };
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
-// grid Excel export loads exactly this SheetJS file (admin-app.js loadSheetJs)
-const SHEETJS = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const cache = new Map();
 function pageFile(file) {
   const full = path.join(DIR, file);
@@ -35,7 +33,7 @@ function pageFile(file) {
   const html = fs.readFileSync(full, 'utf8');
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => sha(m[1]));
   const csp = ["default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'", "form-action 'self'",
-    `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')} ${SHEETJS}`,
+    `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
     "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
     "img-src 'self' data: blob: https:", "connect-src 'self'", "frame-src 'self' https://app.powerbi.com"].join('; ');
@@ -48,6 +46,8 @@ function pageFile(file) {
 const pages = express.Router();
 pages.get('/datatable/admin/admin-app.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'admin-app.js')));
 pages.get('/datatable/admin/dmap-theme.css', (req, res) => res.type('text/css').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'dmap-theme.css')));
+// item 105 (U20): zip helper of the Excel export, from our own server (admin-app.js loadZip); it comes with exceljs
+pages.get('/datatable/admin/jszip.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'public, max-age=86400').sendFile(require.resolve('jszip/dist/jszip.min.js')));
 // sign in happens in the new app; it comes back to /admin, which opens the overview
 pages.get('/datatable/admin/login', (req, res) => {
   const app = req.baseUrl.replace(/\/api$/, '').replace(/\/$/, '');

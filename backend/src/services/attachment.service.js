@@ -125,7 +125,9 @@ async function upload(user, target, file, b = {}) {
       const side = a.side === 'admin' ? 'admin' : a.creative ? a.side : 'pmt';
       // user 2026-12-08: on a colleague's project (not handed over) a PMT may only view and comment, not upload
       if (side === 'pmt') await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr);
-      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt : PURPOSES.creative;
+      // item 105 (T1): the manager who started this project for the requester adds its brief files; the requester sees them
+      const briefForOther = side === 'manager' && b.purpose === 'request_brief' && !a.task && Number(a.wr.created_by) === Number(user.id) && Number(a.wr.requester_user_id) !== Number(user.id);
+      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt : briefForOther ? ['request_brief'] : PURPOSES.creative;
       const purpose = b.purpose || list[0];
       const v = checker('upload');
       v.oneOf(purpose, 'purpose', list);
@@ -166,13 +168,20 @@ async function upload(user, target, file, b = {}) {
         tenant_id: user.tenantId, public_id: publicId, work_request_id: a.wr.id, task_id: a.task ? a.task.id : null, ...link,
         purpose, original_name: safeName(file.originalname), storage_driver: 'local', storage_key: key, mime_type: MIME[ext] || 'application/octet-stream',
         size_bytes: file.size, checksum_sha256: checksum, upload_status: 'UPLOADED', uploaded_by: user.id, uploader_side: side,
-        shared_with_pmt: side === 'pmt' ? 1 : 0,
+        shared_with_pmt: side === 'pmt' || briefForOther ? 1 : 0,
       };
       const id = await insert('attachments', row, t);
       await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
         entityType: 'attachment', entityId: id, entityPublicId: publicId, entityLabel: row.original_name, workRequestId: a.wr.id,
         taskId: row.task_id, divisionId: a.wr.handling_division_id,
         after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null } }, t);
+      // item 105 (T4): a file added on its own rings the bell; files of a delivery, a comment, a change or a new request are told with that step.
+      // Several files in 10 minutes = one notice
+      if (purpose === 'pmt_upload' || purpose === 'other') {
+        const to = side === 'artist' ? ['manager'] : side === 'pmt' ? ['manager', 'artist'] : ['artist'];
+        await require('./notify.service').tell(t, { user, workRequest: a.wr, task: a.task || null, to: a.task ? to : to.filter((x) => x !== 'artist'), eventCode: 'ATTACHMENT.UPLOADED',
+          version: `f${user.id}-${Math.floor(Date.now() / 600000)}`, title: `New file from ${side === 'pmt' ? 'the requester' : user.name}: ${row.original_name.slice(0, 80)} (${a.task ? a.task.title : a.wr.title})` });
+      }
       return { id, publicId, name: row.original_name, size: row.size_bytes, mimeType: row.mime_type, purpose, sharedWithPmt: Boolean(row.shared_with_pmt),
         downloadPath: `/attachments/${publicId}/download` };
     });
@@ -198,6 +207,8 @@ async function list(user, target, q = {}) {
   if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
     where.push('(a.task_id IS NULL OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))'); p.push(user.id);
   }
+  // item 105 (U12): files added in the "Submit work" window belong to nobody else until the work is submitted
+  where.push("(a.purpose <> 'submission' OR a.submission_id IS NOT NULL OR a.source = 'migration' OR a.uploaded_by = ?)"); p.push(user.id);
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
                                     a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
                                     a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at, a.source, a.storage_key

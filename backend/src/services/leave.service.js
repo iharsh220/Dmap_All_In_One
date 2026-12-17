@@ -33,7 +33,7 @@ const REASONS = ['Emergency', 'Medical', 'Family Emergency', 'Feeling not well',
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELDS = ['user_id', 'from_date', 'to_date', 'day_type', 'leave_type', 'inform_status', 'leave_reason', 'days_count',
   'vertical', 'remark', 'checker_remark'];
-const MANAGER_ROLES = ['MANAGER', 'CREATIVE_LEAD'];
+const MANAGER_ROLES = ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD'];
 
 const day = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
 const validDate = (s) => DATE.test(String(s || '')) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))

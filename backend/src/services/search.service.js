@@ -47,7 +47,7 @@ async function tasks(user, term, limit) {
   const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   if (f.sql === '1 = 0') return [];
   const cols = ['t.task_no', 't.title', 'wr.request_no', 'wr.title'];
-  return select(`SELECT t.id, t.task_no, t.title, t.status, ws.label AS status_label, t.current_revision_no, t.deadline,
+  return select(`SELECT t.id, t.task_no, t.title, t.status, ws.label AS status_label, t.current_revision_no, ${require('./deadline.service').ROUND_SQL('t')} AS deadline,
                         wr.id AS request_id, wr.request_no, wr.title AS request_title
                    FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
                    LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
@@ -106,12 +106,12 @@ async function people(user, term, limit) {
   if (hide) {
     // PMT: no artist names (managers and other PMTs stay visible)
     where.push(`(u.id = ? OR EXISTS (SELECT 1 FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
-                                       WHERE g.user_id = u.id AND ${ACTIVE} AND r.code IN ('PMT','MANAGER')))`);
+                                       WHERE g.user_id = u.id AND ${ACTIVE} AND r.code IN ('PMT','MANAGER','CREATIVE_HEAD')))`);
     params.push(user.id);
   }
   const rows = await select(`SELECT u.id, u.name, u.email, ds.name AS designation,
                                     (SELECT GROUP_CONCAT(DISTINCT r.name ORDER BY r.priority SEPARATOR ', ') FROM user_role_scopes g
-                                       JOIN roles r ON r.id = g.role_id WHERE g.user_id = u.id AND ${ACTIVE}${hide ? " AND r.code IN ('PMT','MANAGER')" : ''}) AS roles,
+                                       JOIN roles r ON r.id = g.role_id WHERE g.user_id = u.id AND ${ACTIVE}${hide ? " AND r.code IN ('PMT','MANAGER','CREATIVE_HEAD')" : ''}) AS roles,
                                     (SELECT GROUP_CONCAT(DISTINCT d.name ORDER BY d.name SEPARATOR ', ') FROM user_role_scopes g
                                        JOIN divisions d ON d.id = g.scope_id WHERE g.user_id = u.id AND g.scope_type = 'division' AND ${ACTIVE}) AS divisions
                                FROM users u LEFT JOIN designations ds ON ds.id = u.designation_id

@@ -11,6 +11,7 @@ INSERT INTO roles (tenant_id, code, name, description, is_system, allowed_scope_
  (NULL, 'TENANT_ADMIN',   'Admin',          'Organization administrator (legacy Super Admin)',     1, 'tenant',                         10),
  (NULL, 'PMT',            'PMT',            'Requester / product-marketing team member',           1, 'tenant,department,division,project', 30),
  (NULL, 'MANAGER',        'Manager',        'Creative manager of a division',                      1, 'tenant,division,project',        20),
+ (NULL, 'CREATIVE_HEAD',  'Creative Head',  'Manager rights in all verticals (item 105)',          1, 'tenant',                         15),
  (NULL, 'CREATIVE_LEAD',  'Creative Lead',  'Backup for creative managers',                        1, 'division,project',               25),
  (NULL, 'ARTIST',         'Artist / User',  'Creative user who executes tasks',                    1, 'division,project',               40),
  (NULL, 'AUDITOR',        'Auditor',        'Read-only access including audit logs',               1, 'tenant,department,division',     50),
@@ -152,4 +153,4 @@ SELECT l.id, rp.permission_id
   FROM roles l
   JOIN roles m ON m.tenant_id IS NULL AND m.code = 'MANAGER'
   JOIN role_permissions rp ON rp.role_id = m.id
- WHERE l.tenant_id IS NULL AND l.code = 'CREATIVE_LEAD';
+ WHERE l.tenant_id IS NULL AND l.code IN ('CREATIVE_LEAD','CREATIVE_HEAD'); -- item 105 (T2): the Creative Head too, in every vertical

@@ -13,9 +13,9 @@ export function authLayout(form) {
       h('div.orb', { style: { width: '380px', height: '380px', right: '-120px', top: '-120px' } }),
       h('div.orb', { style: { width: '220px', height: '220px', left: '-60px', bottom: '-60px' } }),
       h('div.brand', h('div.brand-mark', 'D'), h('span', 'D-Map', h('small', { style: { color: 'rgba(255,255,255,.75)' } }, 'Alembic Digilabs'))),
-      h('div', h('h1', 'Request, track and deliver creative work in one place.'),
-        h('p', 'Raise a request in a minute, see what is waiting for you first, and review work without chasing anyone.'),
-        h('div.feat', h('div', icon('checkCircle'), 'Your pending work always on top'), h('div', icon('pin'), 'Pin what you are working on'),
+      h('div', h('h1', 'Ask for creative work and follow it in one place.'),
+        h('p', 'Send a request in a minute. See what waits for you first. Check the work without calling anyone.'),
+        h('div.feat', h('div', icon('checkCircle'), 'What waits for you is always on top'), h('div', icon('pin'), 'Pin the work you need often'),
           h('div', icon('phone'), 'Works on phone and PC'))),
       h('div.small', { style: { color: 'rgba(255,255,255,.6)' } }, '© Alembic Digilabs')),
     h('div.auth-form', form));

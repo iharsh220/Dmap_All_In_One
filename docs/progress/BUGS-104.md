@@ -2,7 +2,14 @@
 
 **Result: 282 tests, 223 passed, 59 failed.** Of the 111 document cases, 88 passed, 19 failed and 4 need a check by hand (real inbox, real phone, comparison with the old D-Map).
 
-Nothing is fixed yet. Choose the numbers to fix; only those will be changed.
+**After D-Map V03 (item 105, version 0.77.0):**
+- Fixed: B-03, B-04, B-05, B-12, B-14, B-15, B-16, B-21, B-23, B-24, B-42.
+- Partly fixed: B-11. A file or a link is needed now; work count 0 is still accepted.
+- Decided: B-19. Approving your own work is allowed and marked "Self-approved".
+- Still open: all other numbers. The texts below describe version 0.76.0.
+- Tests with V03: 283 tests, 248 passed, 34 failed, 1 skipped (the control test). Every failed test belongs to an open number below.
+
+Choose the numbers to fix; only those will be changed.
 The tests ran on a local copy of the new database (MySQL 8.4; production is MariaDB), with existing users and projects.
 
 **Type:** **Bug** = it does not do what it should. **Gap** = a rule is missing, your decision. **Not tracked** = the action works, but the admin cannot see it or cannot see all of it.

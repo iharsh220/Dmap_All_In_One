@@ -5,7 +5,7 @@ import { get } from './api.js';
 export const session = { me: null, workflow: null, summary: null };
 
 const ADMIN = ['PLATFORM_ADMIN', 'TENANT_ADMIN'];
-const MANAGER = ['MANAGER', 'CREATIVE_LEAD'];
+const MANAGER = ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD']; // item 105: the Creative Head = a manager in every vertical
 
 export async function loadSession() {
   const [me, workflow] = await Promise.all([get('/auth/me'), session.workflow ? session.workflow : get('/workflow')]);
@@ -14,14 +14,17 @@ export async function loadSession() {
   // keep the legacy admin panel happy: it reads userData.jobRole.id (1 = admin, 2 / 3 = managers)
   try {
     const roles = me.roles.map((r) => r.role);
-    const jobRoleId = roles.some((r) => ADMIN.includes(r)) ? 1 : roles.includes('MANAGER') ? 2 : roles.includes('CREATIVE_LEAD') ? 3 : 0; // 0 = creative team / others (legacy role 4 shows the same pages)
-    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId, role_title: ['Creative Team', 'Super Admin', 'Creative Manager', 'Creative Lead'][jobRoleId] || 'Member' }, department: me.department ? { department_name: me.department } : null, pmt: kind() === 'pmt' }));
+    const jobRoleId = roles.some((r) => ADMIN.includes(r)) ? 1 : roles.includes('MANAGER') || roles.includes('CREATIVE_HEAD') ? 2 : roles.includes('CREATIVE_LEAD') ? 3 : 0; // 0 = creative team / others (legacy role 4 shows the same pages)
+    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId, role_title: (jobRoleId === 2 && roles.includes('CREATIVE_HEAD') ? 'Creative Head' : ['Creative Team', 'Super Admin', 'Creative Manager', 'Creative Lead'][jobRoleId]) || 'Member' }, department: me.department ? { department_name: me.department } : null, pmt: kind() === 'pmt' }));
   } catch (_) { /* storage not available */ }
   return me;
 }
 
 export const roles = () => (session.me ? session.me.roles.map((r) => r.role) : []);
 export const can = (perm) => Boolean(session.me && session.me.permissions.includes(perm));
+// item 105 (T1): a requester starts a project for themselves, a manager for a requester
+export const canStartProject = () => can('work_request.create') || can('work_request.accept');
+export const newLabel = () => (can('work_request.create') ? 'New request' : 'New project');
 export const isAdmin = () => roles().some((r) => ADMIN.includes(r));
 export const isManager = () => roles().some((r) => MANAGER.includes(r));
 export const isArtist = () => roles().includes('ARTIST');

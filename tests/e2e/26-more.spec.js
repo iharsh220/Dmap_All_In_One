@@ -9,7 +9,7 @@ const file = (field, name, text, type, extra = {}) => { const f = new FormData()
 const newUser = async (P, role = 'ARTIST') => { const email = `e2e.m${Date.now()}@alembic.co.in`; const r = await good(await api('admin', 'POST', '/admin/users', { name: 'E2E More', email, divisionIds: [P.div.Graphic], divisionId: P.div.Graphic, grants: [{ role, scopeType: 'division', scopeId: P.div.Graphic }] }), 'new user'); void r; return one('SELECT * FROM users WHERE email = ?', [email]); };
 
 test('BTN-20 Raw file on the screens: yes please, send', async ({ as }) => {
-  const { task } = await F.taskIn('MANAGER_REVIEW'); const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Approve').click(); await modal(m).getByText('Raw file available').first().click(); await write(m, modal(m).locator('.modal-foot .btn').last(), /manager_approve/);
+  const { task } = await F.taskIn('MANAGER_REVIEW'); const m = await as('mgr'); await openTask(m, task.public_id); await btn(m, 'Check and approve').click(); await modal(m).getByText('We can give the raw file').first().click(); await write(m, modal(m).locator('.modal-foot .btn').last(), /manager_approve/);
   const p = await as('pmt'); await openTask(p, task.public_id); const a = await write(p, p.getByRole('button', { name: /Yes, send it/ }), /raw-file\/answer/); expect(a.status).toBe(200); await log(a, 'PMT answer');
   await openTask(m, task.public_id); await m.locator('#raw-link').fill('https://example.com/raw.psd'); const s = await write(m, m.getByRole('button', { name: /Send raw file/ }), /raw-file\/share/); expect(s.status, JSON.stringify(s.body)).toBe(200); await log(s, 'raw file sent');
   expect((await one('SELECT status s, link l FROM raw_file_requests WHERE task_id = ?', [task.id]))).toEqual({ s: 'SHARED', l: 'https://example.com/raw.psd' });
@@ -18,12 +18,12 @@ test('BTN-20 Raw file on the screens: yes please, send', async ({ as }) => {
 test('BTN-21 Quality questions on the screen, the PMT never sees them', async ({ as }) => {
   const { task } = await F.taskIn('COMPLETED'); const a = await as('art'); await openTask(a, task.public_id); const c = a.locator('#qc'); await c.waitFor();
   for (const g of await c.locator('.qc-stars').all()) await g.locator('button').nth(3).click();
-  const r = await write(a, c.getByRole('button', { name: /Submit answers/ }), /\/qc$/); expect(r.status).toBe(200); await log(r, 'qc');
+  const r = await write(a, c.getByRole('button', { name: /Send answers/ }), /\/qc$/); expect(r.status).toBe(200); await log(r, 'qc');
   expect((await one("SELECT status s FROM qc_feedback WHERE task_id = ? AND respondent_role = 'cu'", [task.id])).s).toBe('ANSWERED');
   expect((await api('pmt', 'GET', `/tasks/${task.id}/qc`)).status).toBe(404); const p = await as('pmt'); await openTask(p, task.public_id); await expect(p.locator('#qc')).toHaveCount(0);
 });
 test('BTN-22 Complexity on the screen: old and new value are in the log', async ({ as }) => {
-  const { task } = await F.taskIn('IN_PROGRESS'); const m = await as('mgr'); await openTask(m, task.public_id); const ch = m.locator('button', { hasText: /^Change$/ }).first(); if (!(await ch.isVisible())) await m.getByText('Open all').first().click(); await ch.click();
+  const { task } = await F.taskIn('IN_PROGRESS'); const m = await as('mgr'); await openTask(m, task.public_id); const ch = m.locator('button', { hasText: /^Change level$/ }).first(); if (!(await ch.isVisible())) await m.getByText('Open all').first().click(); await ch.click();
   await modal(m).locator('label, button', { hasText: /^\s*Ultra/ }).first().click(); const r = await write(m, btn(modal(m), 'Save'), /complexity/); expect(r.status).toBe(200); expect((await taskRow(task.id)).complexity).toBe('ultra');
   const l = JSON.stringify(await q('SELECT * FROM audit_logs WHERE correlation_id = ?', [r.corr])); expect(l).toContain('medium'); expect(l).toContain('ultra');
 });

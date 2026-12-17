@@ -47,7 +47,7 @@ function open(wr, onDone) {
       h('div.info-box', icon('info'), h('div', h('b', `${wr.request_no} is complete.`), ' Please rate the work for the client. This is needed to close the project.')),
       field('Quality of the work', q.el, { required: true }), field('Delivered on time', tm.el, { required: true }),
       field('Communication', cm.el, { required: true }),
-      field('How likely would you recommend the creative team? (0-10)', nps.el, { required: true }),
+      field('Would you tell others to work with this team? (0 = no, 10 = yes, sure)', nps.el, { required: true }),
       field('Comments', note)),
     actions: [{ label: 'Send feedback', kind: 'primary', onClick: async () => {
       if (!q.value() || !tm.value() || !cm.value()) { toast('Give all 3 ratings (stars)', 'err'); return false; }

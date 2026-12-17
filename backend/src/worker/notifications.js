@@ -27,9 +27,14 @@ const PMT_EMAIL_EVENTS = [
   'CHANGE_REQUEST.REJECTED',                       // the manager did not take the asked change
   'ATTACHMENT.SHARED_WITH_PMT',                    // the manager shared files with the PMT
   'WORK_REQUEST.COMPLETED', 'WORK_REQUEST.CANCELLED', 'WORK_REQUEST.FILES_EXPIRING',
-  'WORK_REQUEST.MANAGER_CHANGED']; // item 99: the admin handed the project to a new manager
+  'WORK_REQUEST.REOPENED', // a manager added work to a finished project: the window says that the requester gets an email
+  'WORK_REQUEST.MANAGER_CHANGED', // item 99: the admin handed the project to a new manager
+  'TASK.DEADLINE_CHANGED', 'RAW_FILE.SHARED']; // item 105 (C9): a new delivery date, the raw file they asked for
 // artist accepted the task: the manager sees it in the bell, no email (item 94); a pin on an image: bell only (item 84)
-const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED'];
+// item 105 (C9, user 2026-12-16): the bell for every action, an email only when someone has to act or a plan changes
+const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED', 'TASK.STARTED', 'TASK.ADDED', 'TASK.COMPLEXITY_CHANGED', 'TASK.DELETED', 'TASK.RESUMED', 'TASK.HOLD_EXTENDED',
+  'WORK_REQUEST.UPDATED', 'WORK_REQUEST.RESUMED', 'WORK_REQUEST.HOLD_EXTENDED', 'CHANGE_REQUEST.ACCEPTED', 'ATTACHMENT.UPLOADED', 'SUBMISSION.CORRECTED', 'FEEDBACK.SUBMITTED',
+  'RAW_FILE.OFFERED', 'RAW_FILE.OPENED', 'QC.ASKED'];
 const settings = require('../services/settings.service');
 const listSetting = async (tenantId, key, fallback) => {
   const v = await settings.get(tenantId, key, null);
@@ -67,6 +72,7 @@ async function deliver(job) {
   { // item 91: this person is in the CC of the one email to the division team (no second email)
     const np0 = n.payload ? (typeof n.payload === 'string' ? JSON.parse(n.payload) : n.payload) : {};
     if (np0 && np0.email === 'in_cc') return skip('in_cc');
+    if (np0 && np0.email === 'bell') return skip('bell_only'); // item 105 (C9): good to know, nothing to do
   }
   if (!env.mail.enabled) { require('../utils/startupStatus').mailSkipped(); return skip('mail_disabled'); }
   const to = String(u.email).toLowerCase();
@@ -78,7 +84,7 @@ async function deliver(job) {
 
   // details shown in the email card (no artist names: D-016)
   const vars = await one(`SELECT wr.request_no, wr.title AS project, wr.brand, wr.priority, tk.task_no, tk.title AS task,
-                                 DATE_FORMAT(COALESCE(tk.deadline, wr.due_date), '%d %b %Y') AS deadline, cr.change_no FROM notifications x
+                                 DATE_FORMAT(COALESCE(${require('../services/deadline.service').ROUND_SQL('tk')}, IF(tk.id IS NULL, wr.due_date, NULL)), '%d %b %Y') AS deadline, cr.change_no FROM notifications x
                             LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id
                             LEFT JOIN change_requests cr ON cr.id = x.change_request_id WHERE x.id = ?`, [n.id]);
   const msg = await mail.render(n, u, vars || {});

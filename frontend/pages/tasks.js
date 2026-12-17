@@ -18,7 +18,7 @@ export const taskColumns = () => [
   { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)) },
   { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
-  { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Not assigned')) },
+  { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Nobody yet')) },
   { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (t) => h('span.muted', ago(t.updated_at)) },
 ];
@@ -101,7 +101,7 @@ export default async function tasks({ el, title }) {
     load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({ icon: state.view === 'pinned' ? 'pin' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} needs your action right now.` : 'Try another tab or clear the filter.' }),
+      text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} waits for you right now.` : 'Try another tab or remove the filter.' }),
   });
   const reload = () => { setQuery({ kind: state.kind, view: state.view, status: state.status }); list.reload(); };
   el.append(

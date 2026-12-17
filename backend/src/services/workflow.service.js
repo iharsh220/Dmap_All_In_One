@@ -73,14 +73,14 @@ async function update(t, { entityType, row, to, patch = {}, actorId }) {
 // "New task for you: TK-2026-000003 Banner resize". Unknown codes fall back to the catalog text.
 const SAYS = {
   create: 'New request', save_draft: 'Request saved as draft', submit_draft: 'New request', accept: 'Request accepted',
-  defer: 'Sent back to you for more details', resubmit: 'Request sent again with details', reject: 'Request rejected',
-  start: 'Work started', complete: 'Request completed', reopen: 'Reopened', cancel: 'Cancelled',
-  create_unassigned: 'New task created', create_assign: 'New task for you', assign: 'New task for you', reassign: 'Task reassigned',
+  defer: 'Please add details', resubmit: 'Request sent again with details', reject: 'Request not accepted',
+  start: 'Work started', complete: 'Project finished', reopen: 'Opened again', cancel: 'Cancelled',
+  create_unassigned: 'New task created', create_assign: 'New task for you', assign: 'New task for you', reassign: 'This task is now yours',
   artist_accept: 'Artist accepted the task', artist_decline: 'Artist declined the task', auto_start: 'Task started',
-  submit: 'Work submitted for your review', manager_approve: 'Approved by the manager, ready for your review',
-  manager_reject: 'Sent back for rework', pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked',
+  submit: 'Work is ready for you to check', manager_approve: 'Work is ready for you to check',
+  manager_reject: 'Please fix this work', pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked',
   post_completion_change: 'Change requested', accept_change: 'Change accepted', assign_change: 'Change assigned to you',
-  hold: 'Put on hold', resume: 'Resumed',
+  hold: 'Put on hold', resume: 'Started again', pmt_hold: 'The requester put it on hold', pmt_resume: 'The requester wants to go on', withdraw_change: 'The change is cancelled',
 };
 function notifyTitle(tr, entityLabel) {
   const say = SAYS[tr.transition_code] || tr.description || tr.transition_code.replace(/_/g, ' ');
@@ -102,7 +102,7 @@ async function onBehalf(t, user, grant, wr, divisionId) {
 }
 
 async function record(t, { user, system = false, tr, grant, entityType, entityId, entityPublicId, entityLabel,
-  from, version, reason, workRequest, task, changeRequestId, divisionId, before, after, metadata }) {
+  from, version, reason, workRequest, task, changeRequestId, divisionId, before, after, metadata, title, body, alsoTell = [] }) {
   const actorId = user ? user.id : null;
   // leave cover (D-038): say for whom the person acted ("done by X on behalf of Y"), in history + audit + timeline
   const ob = await onBehalf(t, user, grant, workRequest || (task ? { requester_user_id: null } : null), divisionId);
@@ -126,9 +126,9 @@ async function record(t, { user, system = false, tr, grant, entityType, entityId
   }, t);
   const link = task ? `/tasks/${task.public_id}` : workRequest ? `/work-requests/${workRequest.public_id}` : null;
   await notify.forTransition(t, {
-    tenantId: (workRequest || task).tenant_id, actorId, target: tr.notify_target, eventCode: tr.audit_event_code,
+    tenantId: (workRequest || task).tenant_id, actorId, target: tr.notify_target, alsoTell, eventCode: tr.audit_event_code,
     entityType, entityId, version, workRequest, task, changeRequestId,
-    title: notifyTitle(tr, entityLabel), linkPath: link,
+    title: title || notifyTitle(tr, entityLabel), body: body || null, linkPath: link,
   });
 }
 
@@ -159,11 +159,13 @@ async function apply(t, opts) {
   const { tr, grant } = await resolve(t, { user, system, entityType, entityId: row.id, code, from: row.status,
     to: typeof to === 'function' ? to(row) : to, scopeRecord, reason });
   await ownProjectOnly(user, system, grant, scopeRecord || workRequest);
+  // item 105 (T4): a cancel takes the artist off the task first; remember who had it, so that they are told too
+  const had = entityType === 'task' && code === 'cancel' ? await notify.recipients('artist', { workRequest, task: task || row }, t) : [];
   const out = (handler && (await handler({ tr, grant }))) || {};
   const version = await update(t, { entityType, row, to: tr.to_state, patch: out.patch, actorId: user && user.id });
   await record(t, { user, system, tr, grant, entityType, entityId: row.id, entityPublicId: row.public_id,
     entityLabel, from: row.status, version, reason, workRequest, task: task || (entityType === 'task' ? row : null),
-    changeRequestId: out.changeRequestId, divisionId, after: out.after, metadata: out.metadata });
+    changeRequestId: out.changeRequestId, divisionId, after: out.after, metadata: out.metadata, title: out.title, body: out.body, alsoTell: had });
   return { from: row.status, to: tr.to_state, transition: tr.transition_code, rowVersion: version, grant, ...out.result };
 }
 

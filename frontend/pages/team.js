@@ -12,7 +12,7 @@ import { statusBadge } from '../components/list.js';
 import { tabsBar } from './tasks.js';
 
 const LOAD = { available: ['Available', 'b-green'], balanced: ['Balanced', 'b-blue'], overloaded: ['Overloaded', 'b-orange'] };
-const ROLE = { MANAGER: 'Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist', PMT: 'PMT' };
+const ROLE = { CREATIVE_HEAD: 'Creative Head', MANAGER: 'Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist', PMT: 'Requester' };
 
 export default async function team({ el, title }) {
   title('My Team');

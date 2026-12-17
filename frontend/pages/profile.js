@@ -103,7 +103,7 @@ export default async function profile({ el, title }) {
   const panes = [
     { id: 'details', label: 'My details', el: h('div.stack', details, about, h('div', { id: 'team' }, h('h2.section-title', 'My team'), teamBox)) },
     (() => { const c = commentsTab(); return { id: 'comments', label: 'Comments', el: c.el, onShow: c.onShow, count: (session.summary && session.summary.unreadComments) || 0 }; })(),
-    coverCard ? { id: 'cover', label: 'Leave backup / hand over', el: coverCard } : null,
+    coverCard ? { id: 'cover', label: 'When I am on leave', el: coverCard } : null,
     { id: 'devices', label: 'My devices', el: devCard },
     { id: 'password', label: 'Change password', el: pwCard },
   ].filter(Boolean);
@@ -132,23 +132,23 @@ async function backupCard() {
   try { data = await get('/me/covers'); } catch (_) { return null; }
   if (!data.canSet && !data.forMe.length) return null;
   const body = h('div.card-body.stack');
-  const card = h('div.card', { id: 'cover' }, h('div.card-head', h('h2', 'Leave backup / hand over')), body);
+  const card = h('div.card', { id: 'cover' }, h('div.card-head', h('h2', 'When I am on leave')), body);
   const dates = (c) => (c.starts_on === c.ends_on ? fmtDate(c.starts_on) : `${fmtDate(c.starts_on)} – ${fmtDate(c.ends_on)}`);
   function paint() {
     clear(body);
     for (const c of data.forMe) {
-      body.append(h('div.info-box', icon('user'), h('div', h('b', `You are the backup of ${c.absent_name}`), ` · ${dates(c)}`,
+      body.append(h('div.info-box', icon('user'), h('div', h('b', `You take care of the projects of ${c.absent_name}`), ` · ${dates(c)}`,
         h('div.small', c.active ? 'Today you see and handle their projects. They show up in your lists.' : 'Starts on the first day.'),
         c.note ? h('div.small.muted', `“${c.note}”`) : null)));
     }
     if (!data.canSet) return;
-    body.append(h('p.small.muted', 'Going on leave? Hand your projects over to up to 2 PMT colleagues of your division. On those days they handle your projects (approve, ask changes, answer the manager); without this, colleagues can only view them. It ends by itself.'));
+    body.append(h('p.small.muted', 'Going on leave? Choose up to 2 colleagues of your division. On those days they take care of your projects: approve work, ask for changes, answer the manager. Without this, colleagues can only view them. It ends by itself.'));
     for (const c of data.mine) {
       body.append(h('div.device', h('div.ico', icon('user')), h('div', { style: { flex: '1', minWidth: '0' } },
         h('div.nm', c.cover_name, c.active ? h('span.small', { style: { color: 'var(--success)', marginLeft: '8px' } }, 'Active now') : null),
         h('div.small.muted', `${dates(c)}${c.note ? ` · ${c.note}` : ''}`)),
       h('button.btn.btn-sm.btn-danger', { type: 'button', onclick: async () => {
-        if (!(await confirmBox('Remove this backup?', `${c.cover_name} will no longer see your projects.`, { okLabel: 'Remove', kind: 'danger' }))) return;
+        if (!(await confirmBox('Remove this person?', `${c.cover_name} will no longer see your projects.`, { okLabel: 'Remove', kind: 'danger' }))) return;
         try { await del(`/me/covers/${c.id}`); toast('Backup removed'); data = await get('/me/covers'); paint(); } catch (x) { toastError(x); }
       } }, 'Remove')));
     }
@@ -158,9 +158,9 @@ async function backupCard() {
     const who = h('select.select', { id: 'cover-who' }, h('option', { value: '' }, 'Loading…'));
     // only PMT colleagues of my own division can be my backup (user 2026-12-08)
     get('/me/cover-candidates').then((r) => who.replaceChildren(
-      h('option', { value: '' }, r.items.length ? 'Choose a colleague of your division' : 'No other PMT in your division'),
+      h('option', { value: '' }, r.items.length ? 'Choose a colleague of your division' : 'No other requester in your division'),
       ...r.items.map((x) => { const taken = data.mine.some((c) => Number(c.cover_user_id) === Number(x.id));
-        return h('option', { value: String(x.id), disabled: x.on_leave || taken }, `${x.name}${x.divisions ? ` · ${x.divisions}` : ''}${x.on_leave ? ' – on leave' : ''}${taken ? ' – already your backup' : ''}`); })))
+        return h('option', { value: String(x.id), disabled: x.on_leave || taken }, `${x.name}${x.divisions ? ` · ${x.divisions}` : ''}${x.on_leave ? ' – on leave' : ''}${taken ? ' – already chosen' : ''}`); })))
       .catch(() => who.replaceChildren(h('option', { value: '' }, 'Could not load')));
     const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
     const from = h('input.input', { type: 'date', id: 'cover-from', min: today, value: today });
@@ -176,7 +176,7 @@ async function backupCard() {
       const stop = busy(save);
       try {
         await post('/me/covers', { coverUserId: Number(who.value), startsOn: from.value, endsOn: to.value, note: note.value.trim() || undefined });
-        toast('Backup set. They are notified.');
+        toast('Saved. They are told.');
         data = await get('/me/covers'); paint();
       } catch (x) { toastError(x); } finally { stop(); }
     });

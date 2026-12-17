@@ -48,6 +48,7 @@ async function teamDivisions(user) {
 }
 
 // workload numbers for a list of users (one query per number family)
+const ROUND = require('./deadline.service').ROUND_SQL('t'); // item 105: the deadline of the task or change it is in now
 async function workload(ids) {
   if (!ids.length) return {};
   const [tasks, projects, leave, backups] = await Promise.all([
@@ -57,11 +58,11 @@ async function workload(ids) {
                    SUM(t.status NOT IN ${CLOSED_TASK} AND t.current_revision_no > 1) AS changes_running,
                    SUM(t.status IN ('MANAGER_REVIEW','PMT_REVIEW')) AS in_review,
                    SUM(t.status IN ('CHANGES_REQUESTED','CHANGE_ACCEPTED','MANAGER_REWORK')) AS changes,
-                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.deadline IS NOT NULL AND t.deadline < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS overdue,
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND ${ROUND} IS NOT NULL AND ${ROUND} < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS overdue,
                    -- item 77 (workload board): due today / within the next 7 days (IST)
-                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.deadline = DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS due_today,
-                   SUM(t.status NOT IN ${CLOSED_TASK} AND t.deadline > DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)
-                       AND t.deadline <= DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) + INTERVAL 7 DAY) AS due_week
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND ${ROUND} = DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS due_today,
+                   SUM(t.status NOT IN ${CLOSED_TASK} AND ${ROUND} > DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)
+                       AND ${ROUND} <= DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) + INTERVAL 7 DAY) AS due_week
               FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
              WHERE ta.assignee_user_id IN (${inList(ids)}) AND ta.status IN ('PENDING','ACCEPTED') GROUP BY ta.assignee_user_id`, ids),
     select(`SELECT requester_user_id AS uid, SUM(status NOT IN ${CLOSED_WR}) AS open_projects,
@@ -152,10 +153,10 @@ async function member(user, memberId) {
   const divF = (col) => (divs ? ` AND ${col} IN (${inList(divs)})` : '');
   const dp = divs || [];
   const [tasks, projects, w, roles] = await Promise.all([
-    select(`SELECT t.id, t.task_no, t.title, t.status, t.deadline, t.current_revision_no, wr.id AS request_id, wr.title AS request_title, wr.priority
+    select(`SELECT t.id, t.task_no, t.title, t.status, ${ROUND} AS deadline, t.current_revision_no, wr.id AS request_id, wr.title AS request_title, wr.priority
               FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}${divF('t.handling_division_id')}
-             ORDER BY t.deadline IS NULL, t.deadline, t.id DESC LIMIT 100`, [id, ...dp]),
+             ORDER BY ${ROUND} IS NULL, ${ROUND}, t.id DESC LIMIT 100`, [id, ...dp]),
     select(`SELECT wr.id, wr.request_no, wr.title, wr.status, wr.priority, wr.brand, wr.updated_at
               FROM work_requests wr WHERE wr.requester_user_id = ? AND wr.deleted_at IS NULL AND wr.status NOT IN ${CLOSED_WR}${divF('wr.requester_division_id')}
              ORDER BY wr.updated_at DESC LIMIT 100`, [id, ...dp]),

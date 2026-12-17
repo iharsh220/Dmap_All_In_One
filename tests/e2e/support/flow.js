@@ -26,7 +26,7 @@ async function newTask(wr, { by = 'mgr', to = 'art', ...x } = {}) {
     assigneeUserId: to ? P[to].id : undefined, ...x }), 'new task');
   return taskRow(r.id || r.taskId);
 }
-const submitBody = async (id, who, o = {}) => { const f = (await api(who, 'GET', `/tasks/${id}/submit-form`)).body; return { comment: 'Work is ready', quantity: f && f.quantity ? 2 : undefined, metrics: {}, ...o }; };
+const submitBody = async (id, who, o = {}) => { const f = (await api(who, 'GET', `/tasks/${id}/submit-form`)).body; return { comment: 'Work is ready', link: 'https://example.com/e2e-work', quantity: f && f.quantity ? 2 : undefined, metrics: {}, ...o }; };
 const STEPS = ['ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REVIEW', 'PMT_REVIEW', 'COMPLETED'];
 // a task in the wanted state; returns { wr, task }
 async function taskIn(state, { wr, art = 'art', mgr = 'mgr', pmt = 'pmt', ...x } = {}) {
