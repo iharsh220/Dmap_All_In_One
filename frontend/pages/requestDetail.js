@@ -105,7 +105,7 @@ export default async function requestDetail({ el, params, title }) {
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el));
   cSec = section(commentsCard, { key: 'project.comments', open: toComment, onOpen: () => comments.markRead() });
   if (toComment) cSec.open();
-  const left = h('div.stack', trk, workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, prog, commentsCard);
+  const left = h('div.stack', trk, workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, commentsCard);
 
   // right column
   let fSec = null;

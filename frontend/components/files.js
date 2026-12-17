@@ -13,10 +13,16 @@ export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', 
   const pick = () => input.click();
   zone.addEventListener('click', (e) => { if (e.target !== input) pick(); });
   zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
-  input.addEventListener('change', () => { if (input.files.length) onFiles([...input.files]); input.value = ''; });
+  // item 111: a file over the limit is refused when it is chosen (forms keep the picked files until Send)
+  const take = (list) => {
+    const max = UPLOAD_MAX_MB * 1024 * 1024; const ok = list.filter((f) => f.size <= max);
+    list.filter((f) => f.size > max).forEach((f) => toast(`${f.name} is ${mbOf(f.size)}. A file can be at most ${UPLOAD_MAX_MB} MB.`, 'err'));
+    if (ok.length) onFiles(ok);
+  };
+  input.addEventListener('change', () => { if (input.files.length) take([...input.files]); input.value = ''; });
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
-  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]); });
+  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files.length) take([...e.dataTransfer.files]); });
   return zone;
 }
 
@@ -32,7 +38,7 @@ function progressPanel(files, { onCancel, onCancelAll }) {
     h('span.small.muted.up-keep', 'Please keep this page open'));
   const rows = files.map((f, i) => {
     const bar = h('i'); const pct = h('span.up-pct', 'Waiting');
-    const x = h('button.icon-btn.up-x', { type: 'button', 'aria-label': `Cancel ${f.name}`, title: 'Cancel this file', onclick: () => onCancel(i) }, icon('x'));
+    const x = h('button.btn.btn-secondary.btn-sm.up-x', { type: 'button', 'aria-label': `Cancel ${f.name}`, title: 'Stop uploading this file', onclick: () => onCancel(i) }, icon('x'), 'Cancel');
     return { bar, pct, x, el: h('div.up-row', h('span.up-nm', { title: f.name }, f.name, h('span.up-size', ` · ${mbOf(f.size)}`)), h('span.up-right', pct, x), h('div.up-bar', bar)) };
   });
   const box = h('div.up-box', head, rows.map((r) => r.el));

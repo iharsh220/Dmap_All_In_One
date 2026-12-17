@@ -20,7 +20,7 @@ const META = {
   },
   task: {
     assign: ['Choose person and deadline', 'primary', 1], assign_change: ['Choose person and deadline', 'primary', 1], accept_change: ['Accept change', 'success', 1],
-    artist_accept: ['Accept', 'success', 1], artist_decline: ['Say no', 'danger', 1], start: ['Start work', 'primary', 1],
+    artist_accept: ['Accept', 'success', 1], start: ['Start work', 'primary', 1], // item 113 (user 2026-12-17): no "Say no"; the manager reassigns or cancels
     submit: ['Send work to the manager', 'primary', 1], manager_approve: ['Check and approve', 'success', 1], manager_reject: ['Send back to fix', 'warn', 1],
     pmt_approve: ['Approve', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
     post_completion_change: ['Ask for changes', 'warn', 1], reassign: ['Give to someone else', 'secondary', 0],

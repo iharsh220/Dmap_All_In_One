@@ -1363,7 +1363,7 @@ a.chain-step:hover { border-color: var(--change); }
 /* item 111: size, sent MB, cancel */
 .up-size { color: var(--text-gray); font-size: 12px; }
 .up-right { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.up-x { width: 26px; height: 26px; }
+.up-x { padding: 2px 8px; gap: 4px; } .up-x .svg-icon { width: 14px; height: 14px; }
 .up-cancel-all { margin-left: auto; }
 .up-keep { flex-basis: 100%; }
 .up-row.cancelled .up-pct { color: var(--text-gray); font-weight: 600; }

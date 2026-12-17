@@ -94,9 +94,11 @@ async function blocked(status, msg, reason, file, extra = {}) {
     details: { reason, name: file ? safeName(file.originalname) : null, size: file ? file.size : null, ...extra } } });
 }
 
+const HARD_MAX_MB = 100;
 const tmpDir = () => path.join(env.uploadDir, '.tmp');
 async function uploadLimits(tenantId) {
-  const mb = Number(await settings.get(tenantId, 'upload.max_file_mb', 100)) || 100;
+  // item 111 (user 2026-12-17: "100 MB for everyone"): never more than 100 MB, even when the setting says more
+  const mb = Math.min(Number(await settings.get(tenantId, 'upload.max_file_mb', HARD_MAX_MB)) || HARD_MAX_MB, HARD_MAX_MB);
   return { maxBytes: Math.floor(mb * 1024 * 1024), mb };
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.79.1 (2026-12-17): upload limit, Say no removed, project page fix
+No database change. The patch `2026-12-17_upload_100mb.sql` is still advised (setting = 100).
+- **Upload fixes (item 111, after the user's check on 0.79.0):** a file over 100 MB is now refused when it is chosen (forms keep files until Send, so the old check came too late); the server never takes more than 100 MB even if the setting still says 500 (patch not run); Cancel is a clear "Cancel" button on each file.
+- **No "Say no" (item 113):** the person given a task no longer has a "Say no" button. If it must go to someone else, the manager uses "Give to someone else"; if it is not needed, "Cancel task". Old "Said no" steps stay in the history.
+
 ## 0.79.0 (2026-12-17): one status everywhere (item 107)
 No database structure change. **Run `database/patches/2026-12-17_upload_100mb.sql`** (one setting: upload limit 100 MB; before or after the new version). Decisions: D-044. Details: `progress/PLAN-107-STATUS.md`.
 - Projects, tasks and changes show one of 9 statuses: Acceptance pending, More details needed, Accepted, Upcoming, In progress, Under review, Completed, Cancelled, On hold.
