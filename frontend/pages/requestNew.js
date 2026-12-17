@@ -182,7 +182,9 @@ export default async function requestNew({ el, params = {}, title }) {
   const cancel = h('button.btn.btn-secondary.btn-lg', { type: 'button' }, 'Cancel');
   // B-38: keep it and finish later; nobody is told, only the requester sees it
   const isDraft = editing && wr.status === 'DRAFT';
-  const draftBtn = (!editing && !forOther) || isDraft ? h('button.btn.btn-secondary.btn-lg', { type: 'button' }, isDraft ? 'Save draft' : 'Save as draft') : null;
+  // item 107 (user 2026-12-17): "Draft is not required as of now": no new drafts; an old draft can still be saved and sent
+
+  const draftBtn = isDraft ? h('button.btn.btn-secondary.btn-lg', { type: 'button' }, isDraft ? 'Save draft' : 'Save as draft') : null;
   const missing = h('div.small.muted', { style: { flex: '1' } });
 
   // Submit stays disabled until everything the legacy form required is there

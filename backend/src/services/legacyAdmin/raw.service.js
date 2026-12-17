@@ -18,6 +18,8 @@ const metricsOf = (m) => ({
   duration_seconds: m.duration_seconds || 0, video_duration: (m.duration_minutes || 0) + Math.round(((m.duration_seconds || 0) / 60) * 100) / 100,
   product_shoot: m.product_shoot ? 1 : 0, no_of_products_shot: m.products_shot || 0, shoot_setup: m.shoot_setup ? 1 : 0,
 });
+const PH = require('../../utils/phase'); // item 107: the one status + second status in the raw Excel too
+const yes = (b) => (b ? 'Yes' : 'No');
 const pre = (p, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${p}_${k}`, v]));
 const userCols = (p, u) => ({ [`${p}_id`]: u ? u.id : null, [`${p}_name`]: u ? u.name : null, [`${p}_email`]: u ? u.email : null, [`${p}_phone`]: u ? u.phone : null,
   [`${p}_department`]: u ? u.department : null, [`${p}_designation`]: u ? u.designation : null, [`${p}_job_role`]: u ? u.role : null, [`${p}_location`]: u ? u.location : null });
@@ -45,7 +47,7 @@ async function data(user, q) {
       issue_task_count: wTasks.reduce((s, t) => s + (m.revByTask.get(t.id) || []).filter((r) => r.revision_no > 1).length, 0),
       requested_at: ist(Mdl.ms(w.requested_at || w.created_at)), project_requested_accept_at_cm: ist(acc ? acc.t : Mdl.ms(w.accepted_at)),
       project_start_date: starts.sort()[0] || null, project_end_date: ends.sort().pop() || (w.status === 'COMPLETED' && w.completed_at ? ist(Mdl.ms(w.completed_at)).slice(0, 10) : null), // item 67 project_deadline: day(w.due_date), project_review: null, project_stage: null,
-      work_request_status: w.lstatus, work_request_created_at: ist(Mdl.ms(w.created_at)), work_request_updated_at: ist(Mdl.ms(w.updated_at)),
+      work_request_status: w.lstatus, work_request_current_status: PH.LABEL[PH.wrPhase(w, wTasks)], work_request_waiting_on: PH.waitingOf('work_request', w.status), work_request_overdue: yes(PH.wrOverdue(w)), work_request_created_at: ist(Mdl.ms(w.created_at)), work_request_updated_at: ist(Mdl.ms(w.updated_at)),
       work_request_digi_comments: null, work_request_description: w.description, about_project: null, remarks: w.remarks,
       project_type_id: w.project_type_id, work_request_type_id: w.request_type_id, work_request_project_id: w.project_id,
     };
@@ -61,7 +63,7 @@ async function data(user, q) {
         task_assignment_type: 'new', task_version: 1, ...pre('task', tm),
         task_created_at: ist(Mdl.ms(t.created_at)), task_updated_at: ist(Mdl.ms(t.updated_at)), task_digi_comments: null, task_requester_description: t.description,
         task_link: t.link, task_start_date: day(t.start_date), task_end_date: day(t.end_date), task_deadline: day(t.deadline),
-        task_review: t.lstage === 'final_approved' ? 'approved' : t.lstage === 'change_requested' ? 'change_request' : 'pending', task_review_stage: t.lstage, task_status: t.lstatus,
+        task_review: t.lstage === 'final_approved' ? 'approved' : t.lstage === 'change_requested' ? 'change_request' : 'pending', task_review_stage: t.lstage, task_status: t.lstatus, task_current_status: PH.LABEL[PH.taskPhase(t)], task_waiting_on: PH.waitingOf('task', t.status), task_overdue: yes(PH.taskOverdue(t)),
         task_request_type_id: t.request_type_id, task_type_id: t.task_type_id, task_work_request_id: t.work_request_id, task_intimate_team: t.notify_team ? 1 : 0,
         task_intimate_client: st.shared ? 1 : 0, task_shared_with_client_at: ist(st.shared), task_requested_at_assign_intimate_cu: ist(st.requested),
         task_requested_accept_at_cu: ist(st.accepted), task_shared_with_cm_at: ist(st.submitted), task_respond_on_output_cm: ist(st.cmResp),
@@ -89,6 +91,7 @@ async function data(user, q) {
               issue_shared_with_client_at: ist(cs.shared), issue_output_client_responded_approve: ist(cs.clientResp),
               issue_start_date: day(r.start_date), issue_end_date: day(r.end_date), issue_deadline: day(r.deadline),
               issue_review: r.lstatus === 'completed' ? 'approved' : 'pending', issue_review_stage: r.lstatus === 'completed' ? 'final_approved' : 'not_started', issue_status: r.lstatus,
+              issue_current_status: Number(t.current_revision_id) === Number(r.id) ? PH.LABEL[PH.taskPhase(t)] : r.lstatus === 'cancelled' || r.status === 'cancelled' ? 'Cancelled' : 'Completed',
               issue_created_at: ist(Mdl.ms(r.opened_at)), issue_updated_at: ist(Mdl.ms(r.closed_at || r.opened_at)), issue_types: null, issue_register_ids: null,
               issue_types_with_description: null, issue_comments: null, issue_description: null, issue_link: null, issue_intimate_team: 0, issue_intimate_client: cs.shared ? 1 : 0,
             };

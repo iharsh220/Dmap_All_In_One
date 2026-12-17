@@ -5,7 +5,8 @@ import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
 import { session, can, isArtist, kind } from '../assets/js/core/session.js';
 import { dueInfo, ago, debounce } from '../assets/js/core/ui.js';
-import { itemList, statusBadge, turnPill } from '../components/list.js';
+import { itemList, phaseBadge, secondPills } from '../components/list.js';
+import { PHASES, filterParams, secondOptions } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
 import { complexityBadge } from '../components/complexity.js';
 // item 96: a task in a change round opens that change's own page
@@ -15,7 +16,7 @@ const CLOSED = ['COMPLETED', 'CANCELLED'];
 
 export const taskColumns = () => [
   { label: 'Task', cell: (t) => h('div', h('span.cell-title', kindMark(t), t.title), h('span.cell-sub', `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`), nextStep('task', t)) },
-  { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, statusBadge('task', t.status, t.status_label), turnPill(t.my_turn)) },
+  { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, phaseBadge('task', t), ...secondPills(t)) },
   { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
   { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Nobody yet')) },
@@ -28,7 +29,7 @@ export const taskCard = (t) => {
   return {
     title: [kindMark(t), t.title],
     sub: `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`,
-    badges: [statusBadge('task', t.status, t.status_label), turnPill(t.my_turn), complexityBadge(t.complexity)],
+    badges: [phaseBadge('task', t), ...secondPills(t), complexityBadge(t.complexity)],
     meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : null],
     note: nextStep('task', t),
   };
@@ -71,16 +72,19 @@ export function tabsBar(tabs, active, onPick) {
 }
 
 export function toolbar({ entity, state, placeholder, search, onChange }) {
-  const states = (session.workflow ? session.workflow.states : []).filter((s) => s.entity_type === entity);
+  void entity; // item 107: the same 9 statuses for projects, tasks and changes, plus the second status
   const sel = h('select.select', { 'aria-label': 'Status' }, h('option', { value: '' }, 'All statuses'),
-    states.map((s) => h('option', { value: s.code, selected: s.code === state.status }, s.label)));
-  sel.addEventListener('change', () => { state.status = sel.value; onChange(); });
+    PHASES.map((p) => h('option', { value: p.key, selected: p.key === state.phase }, p.label)));
+  sel.addEventListener('change', () => { state.phase = sel.value; onChange(); });
+  const sec = h('select.select', { 'aria-label': 'Second status' }, h('option', { value: '' }, 'Any second status'),
+    secondOptions().map((o) => h('option', { value: o.value, selected: o.value === state.second }, o.label)));
+  sec.addEventListener('change', () => { state.second = sec.value; onChange(); });
   let input = null;
   if (search) {
     input = h('input.input', { type: 'search', placeholder, value: state.q, 'aria-label': 'Search' });
     input.addEventListener('input', debounce(() => { state.q = input.value.trim(); onChange(); }, 350));
   }
-  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, sel);
+  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, sel, sec);
 }
 
 export default async function tasks({ el, title }) {
@@ -93,17 +97,17 @@ export default async function tasks({ el, title }) {
     can('task.accept') && !isArtist() ? { id: 'mine', label: 'Assigned to me' } : null,
     { id: 'pinned', label: 'Pinned' },
   ].filter(Boolean);
-  const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), status: q.get('status') || '' };
+  const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), phase: q.get('phase') || '', second: q.get('second') || '' };
   const ks = kindSwitch(state.kind, (k) => { state.kind = k; reload(); });
   const list = itemList({
     pinType: 'tasks', columns: taskColumns(), card: taskCard, link: taskLink, rowClass: kindClass,
     onLoad: (res) => ks.set(res.kinds),
-    load: (p) => get('/tasks', { ...p, kind: state.kind, status: state.status, turn: state.view === 'turn' ? 'mine' : undefined,
+    load: (p) => get('/tasks', { ...p, kind: state.kind, ...filterParams(state), turn: state.view === 'turn' || state.second === 'turn' ? 'mine' : undefined,
       mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({ icon: state.view === 'pinned' ? 'pin' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
       text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} waits for you right now.` : 'Try another tab or remove the filter.' }),
   });
-  const reload = () => { setQuery({ kind: state.kind, view: state.view, status: state.status }); list.reload(); };
+  const reload = () => { setQuery({ kind: state.kind, view: state.view, phase: state.phase, second: state.second }); list.reload(); };
   el.append(
     h('div.page-head', h('div.grow', h('h1', 'Tasks'), h('p', 'Tasks = new work. Changes = work sent back for changes. Your next step is always on top.'))),
     ks.el,

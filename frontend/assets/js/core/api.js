@@ -61,13 +61,16 @@ export const del = (p, o) => api(p, { ...o, method: 'DELETE' });
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 // item 105 (U17): one file with progress (0-100). fetch() cannot tell the progress of an upload, XMLHttpRequest can.
-export function uploadWithProgress(path, formData, onProgress = () => {}) {
+// item 111: onStart(xhr) gives the request, so the person can cancel it (xhr.abort() -> error with cancelled = true);
+// onProgress(percent, sentBytes, totalBytes)
+export function uploadWithProgress(path, formData, onProgress = () => {}, { onStart } = {}) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
+    if (onStart) onStart(x);
     x.open('POST', API + path);
     x.setRequestHeader('Accept', 'application/json');
     if (token.get()) x.setRequestHeader('Authorization', `Bearer ${token.get()}`);
-    x.upload.addEventListener('progress', (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); });
+    x.upload.addEventListener('progress', (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100), e.loaded, e.total); });
     x.addEventListener('load', () => {
       let j = null; try { j = JSON.parse(x.responseText); } catch (_) { /* empty */ }
       if (x.status >= 200 && x.status < 300) { resolve(j); return; }
@@ -76,7 +79,7 @@ export function uploadWithProgress(path, formData, onProgress = () => {}) {
       reject(err);
     });
     x.addEventListener('error', () => reject(new ApiError(0, null)));
-    x.addEventListener('abort', () => reject(new ApiError(0, null)));
+    x.addEventListener('abort', () => { const e = new ApiError(0, null); e.cancelled = true; e.message = 'Upload cancelled'; reject(e); });
     x.send(formData);
   });
 }

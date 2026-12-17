@@ -196,13 +196,23 @@
         Inform: ['Informed', 'success'],
         'Not Inform': ['Not informed', 'danger'],
         Policy: ['Policy', 'info'], // old D-Map value
-        'Same-day Info': ['Same-day info', 'warning'] // old D-Map value
+        'Same-day Info': ['Same-day info', 'warning'], // old D-Map value
+        // item 107: the one status of D-Map (projects, tasks, changes) and the second status
+        'Acceptance pending': ['Acceptance pending', 'warning'], 'More details needed': ['More details needed', 'warning'], Accepted: ['Accepted', 'accent'],
+        Upcoming: ['Upcoming', 'neutral'], 'In progress': ['In progress', 'info'], 'Under review': ['Under review', 'accent'], Completed: ['Completed', 'success'],
+        Cancelled: ['Cancelled', 'neutral'], 'On hold': ['On hold', 'warning'], Yes: ['Yes', 'danger'], No: ['No', 'neutral'],
+        Manager: ['Manager', 'info'], Requester: ['Requester', 'accent'], Artist: ['Artist', 'warning'], Nobody: ['Nobody', 'neutral']
     };
+    D.PHASES = ['Acceptance pending', 'More details needed', 'Accepted', 'Upcoming', 'In progress', 'Under review', 'Completed', 'Cancelled', 'On hold'];
+    // item 107: the four columns every work grid has (so the Excel file can be pivoted by status, who it waits for and overdue)
+    D.nowColumns = C => [C('current_status', 'Status', 'status', { options: D.PHASES }), C('waiting_on', 'Waiting on', 'enum', { options: ['Manager', 'Requester', 'Artist', 'Nobody'] }),
+        C('overdue', 'Overdue', 'enum', { options: ['Yes', 'No'] }), C('days_overdue', 'Days overdue', 'number')];
     // Fixed chart slot per status (categorical palette order; validated adjacent pairs).
     // Segments are always drawn in slot order; rejected folds into cancelled's slot.
     const STATUS_SLOT = {
         in_progress: 1, pending: 2, m_pending: 2, completed: 3, accepted: 4, u_pending: 4,
-        assigned: 5, m_accepted: 5, deferred: 6, u_accepted: 6, draft: 7, on_hold: 7, cancelled: 8, rejected: 8
+        assigned: 5, m_accepted: 5, deferred: 6, u_accepted: 6, draft: 7, on_hold: 7, cancelled: 8, rejected: 8,
+        'Acceptance pending': 1, 'More details needed': 2, Accepted: 3, Upcoming: 4, 'In progress': 5, 'Under review': 6, 'On hold': 7, Completed: 8, Cancelled: 9
     };
     D.statusLabel = s => (STATUS[s] ? STATUS[s][0] : fmt.label(s));
     D.statusTone = s => (STATUS[s] ? STATUS[s][1] : 'neutral');
@@ -1709,7 +1719,7 @@ ${share !== null ? `<div class="dm-kpi-meter fg-${esc(k.tone || 'brand')}"><span
     Grid.prototype.renderStatusBar = function () {
         if (!this.el.status) return;
         const sb = this.cfg.statusBar;
-        const counts = (this.summary && this.summary.status_counts) || {};
+        const counts = (this.summary && this.summary[sb.counts || 'status_counts']) || {}; // item 107: counts = 'phase_counts'
         const items = Object.keys(counts).filter(k => counts[k] > 0).map(k => ({ key: k, value: counts[k], slot: D.statusSlot(k) }));
         items.sort((a, b) => a.slot - b.slot || b.value - a.value);
         const total = items.reduce((a, b) => a + b.value, 0);

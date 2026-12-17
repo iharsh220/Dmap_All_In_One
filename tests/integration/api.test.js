@@ -473,7 +473,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     require('../../backend/src/services/settings.service').clear();
     r = await upload(`/tasks/${task.id}/attachments`, T.art2, 'big.png', Buffer.concat([PNG, Buffer.alloc(2000)]));
     ok('file over the size limit -> 413', r.status === 413 && r.body.error.code === 'UPLOAD_BLOCKED', r.body);
-    await root.query("UPDATE tenant_settings SET setting_value = '500' WHERE tenant_id = 1 AND setting_key = 'upload.max_file_mb'");
+    await root.query("UPDATE tenant_settings SET setting_value = '100' WHERE tenant_id = 1 AND setting_key = 'upload.max_file_mb'");
     require('../../backend/src/services/settings.service').clear();
     const [ub] = await q("SELECT COUNT(*) n FROM security_events WHERE event_code = 'SECURITY.UPLOAD_BLOCKED'");
     const [uf] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOAD_FAILED'");
@@ -2862,6 +2862,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('U14: the PMT can ask again on the same work', x.status === 200 && x.body.revisionNo === 3, x.body);
       x = await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
       ok('U1: change accepted + given in one step', x.body.to === 'ASSIGNED', x.body);
+      // item 112: the task on hold -> its change shows "On hold" (task page + change page); back after resume
+      x = await go(a.id, T.pm, 'hold', { reason: 'Waiting for the brand team' });
+      let tv = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body;
+      const chv = tv.latest_change && (await call('GET', `/changes/${tv.latest_change.public_id}`, { token: T.pm })).body;
+      ok('112: task on hold -> latest change "On hold" (task page + change page)', x.status === 200 && tv.latest_change && tv.latest_change.phase === 'on_hold'
+        && tv.latest_change.phase_label === 'On hold' && chv && chv.change.phase === 'on_hold', { b: x.body, l: tv.latest_change, c: chv && chv.change && chv.change.phase });
+      x = await go(a.id, T.pm, 'resume');
+      tv = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body;
+      ok('112: resumed -> the change follows the task again', x.status === 200 && tv.latest_change.phase === tv.phase && tv.latest_change.phase !== 'on_hold', [tv.phase, tv.latest_change]);
       const before = (await call('GET', `/tasks/${a.id}`, { token: T.pm })).body;
       const r1 = before.revisions.find((r) => r.revision_no === 1); const r3 = before.revisions.find((r) => r.revision_no === 3);
       ok('U4: each round has its own acceptance + deadline (the change is not accepted yet, the task is)', r1.dates.actual.accepted_at && r3.dates.actual.accepted_at === null
@@ -2871,6 +2880,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       s = await st(a.id);
       const [n2] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.CANCELLED' AND task_id = ?", [PA, a.id]);
       ok('U14: cancelled even after the artist accepted (not started); the artist is told', x.status === 200 && s.status === 'PMT_REVIEW' && s.rev === 1 && n2.n === 1, { b: x.body, s, n2 });
+      tv = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body;
+      ok('112: cancelled change -> the task page says "Latest change: Cancelled" (+ reason); the list row too', tv.latest_change && tv.latest_change.phase === 'cancelled'
+        && tv.latest_change.cancel_reason === 'Stop, not needed' && tv.changes.find((c) => c.public_id === tv.latest_change.public_id).phase_label === 'Cancelled', tv.latest_change);
       x = await go(a.id, T.pmt, 'pmt_hold', { reason: 'Budget check' });
       ok('C6: the PMT puts it on hold', x.status === 200 && x.body.to === 'ON_HOLD' && (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.held_by_requester === true, x.body);
       x = await go(a.id, T.pmt, 'pmt_resume');
@@ -4553,6 +4565,51 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const wrep = (b) => call('POST', '/work-reports', { token: T.pa, body: { workName: 'Future', workType: 'Operational', operationalTask: 'Meeting', quantity: 1, divisionId: handling, ...b } });
       x = await wrep({ startDate: '2099-01-05', status: 'Completed' }); ok('B-17: completed work in the future refused', x.status === 400 && /future/.test(JSON.stringify(x.body)), x.body);
       x = await wrep({ startDate: '2099-01-05', status: 'Upcoming' }); ok('B-17: upcoming work may be in the future', x.status === 201, x.body);
+
+      // item 107: one status (9 words) + second status, in lists, pages, filters and the Dashboard
+      const PH = require(path.join(ROOT, 'backend/src/utils/phase'));
+      x = await call('GET', `/tasks/${bt.id}`, { token: T.pm });
+      ok('107: the task page has its status in the new words', x.status === 200 && PH.KEYS.includes(x.body.phase) && x.body.phase_label === PH.LABEL[x.body.phase] && typeof x.body.overdue === 'boolean', [x.body.phase, x.body.phase_label]);
+      const tPhase = x.body.phase;
+      x = await call('GET', `/tasks?kind=task&phase=${tPhase}&limit=200`, { token: T.pm });
+      ok('107: filter by status finds the task, every row has that status', x.status === 200 && x.body.items.some((i) => i.id === bt.id) && x.body.items.every((i) => i.phase === tPhase && i.phase_label), x.body.items.length);
+      x = await call('GET', '/tasks?kind=task&phase=completed&limit=200', { token: T.pm });
+      ok('107: another status leaves it out', x.status === 200 && !x.body.items.some((i) => i.id === bt.id), x.body.items.length);
+      await root.query("UPDATE tasks SET deadline = DATE(UTC_TIMESTAMP() - INTERVAL 3 DAY) WHERE id = ?", [bt.id]);
+      await root.query("UPDATE task_revisions SET deadline = DATE(UTC_TIMESTAMP() - INTERVAL 3 DAY) WHERE task_id = ?", [bt.id]);
+      x = await call('GET', '/tasks?overdue=true&limit=200', { token: T.pm });
+      const od = x.body.items.find((i) => i.id === bt.id);
+      ok('107: overdue filter + days overdue', x.status === 200 && od && od.overdue === true && od.days_overdue >= 2 && x.body.items.every((i) => i.overdue), od);
+      x = await call('GET', `/work-requests/${bw.id}`, { token: T.pmt });
+      ok('107: the project page has its status', x.status === 200 && PH.KEYS.includes(x.body.phase) && x.body.tasks.every((t) => PH.KEYS.includes(t.phase)), [x.body.phase, x.body.tasks.map((t) => t.phase)]);
+      const wPhase = x.body.phase;
+      x = await call('GET', `/work-requests?phase=${wPhase}&limit=200`, { token: T.pmt });
+      ok('107: project filter by status (SQL = page)', x.status === 200 && x.body.items.some((i) => i.id === bw.id) && x.body.items.every((i) => i.phase === wPhase), [wPhase, x.body.items.map((i) => [i.id, i.phase])]);
+      x = await call('GET', '/work-requests?waiting=manager&limit=200', { token: T.admin });
+      ok('107: the admin filters by who it waits for', x.status === 200 && x.body.items.every((i) => i.waiting_on === 'manager'), x.body.items.map((i) => i.waiting_on));
+      ok('107: unknown words are ignored', (await call('GET', '/tasks?phase=x%27%20OR%201%3D1', { token: T.pm })).status === 200);
+      // Upcoming = accepted by the artist, start date after today
+      ok('107: rules', PH.taskPhase({ status: 'ARTIST_ACCEPTED', start_date: '2099-01-01' }) === 'upcoming' && PH.taskPhase({ status: 'ARTIST_ACCEPTED', start_date: '2020-01-01' }) === 'accepted'
+        && PH.wrPhase({ status: 'REJECTED' }) === 'cancelled' && PH.wrPhase({ status: 'DEFERRED' }) === 'details_needed'
+        && PH.wrPhase({ status: 'IN_PROGRESS' }, [{ status: 'MANAGER_REVIEW' }, { status: 'COMPLETED' }]) === 'under_review'
+        && PH.wrPhase({ status: 'MANAGER_ACCEPTED' }, [{ status: 'ARTIST_ACCEPTED', start_date: '2099-01-01' }]) === 'upcoming'
+        && PH.wrPhase({ status: 'MANAGER_ACCEPTED' }, [{ status: 'ARTIST_ACCEPTED', start_date: null }]) === 'accepted');
+      ok('112: change rules', PH.changePhase({ status: 'OPEN', current: true }, { status: 'ON_HOLD' }) === 'on_hold'
+        && PH.changePhase({ status: 'CANCELLED', current: true }, { status: 'PMT_REVIEW' }) === 'cancelled'
+        && PH.changePhase({ status: 'ACCEPTED', current: true }, { status: 'CANCELLED' }) === 'cancelled'
+        && PH.changePhase({ status: 'RESOLVED', current: false }, { status: 'ON_HOLD' }) === 'completed');
+      await root.query("UPDATE tasks SET status = 'ARTIST_ACCEPTED', start_date = DATE(UTC_TIMESTAMP() + INTERVAL 5 DAY) WHERE id = ?", [bt.id]);
+      x = await call('GET', '/tasks?phase=upcoming&limit=200', { token: T.pm });
+      ok('107: SQL and JS agree on "Upcoming"', x.body.items.some((i) => i.id === bt.id && i.phase === 'upcoming'), x.body.items.map((i) => [i.id, i.phase]));
+      // Dashboard grids + Excel columns
+      for (const [pg, key] of [['clients', 'work_request_id'], ['projectsdetails', 'work_request_id'], ['taskdetails', 'task_id']]) {
+        x = await call('GET', `${D}${pg}/data?page=1&limit=-1`, { token: T.admin });
+        const row = (x.body.data || []).find((rr) => rr[key] === (key === 'task_id' ? bt.id : bw.id));
+        ok(`107: Dashboard ${pg}: status, waiting on, overdue`, x.status === 200 && row && Object.values(PH.LABEL).includes(row.current_status) && ['Manager', 'Requester', 'Artist', 'Nobody'].includes(row.waiting_on)
+          && ['Yes', 'No'].includes(row.overdue) && x.body.summary.phase_counts, row && [row.current_status, row.waiting_on, row.overdue]);
+      }
+      x = await call('GET', `${D}taskdetails/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ current_status: ['Upcoming'] }))}`, { token: T.admin });
+      ok('107: Dashboard filter by the new status', x.status === 200 && x.body.data.length >= 1 && x.body.data.every((rr) => rr.current_status === 'Upcoming'), x.body.data && x.body.data.length);
 
       // B-36: leaves from a file
       const csv = (rows) => Buffer.from(['email,from_date,to_date,day_type,leave_type,status,reason,remark', ...rows].join('\n'));

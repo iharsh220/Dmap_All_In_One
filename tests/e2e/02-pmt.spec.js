@@ -27,7 +27,8 @@ test('PMT-01 Raise a new request', async ({ as, P }) => {
   expect(ms.some((m) => m.to.includes(P.mgr.email.toLowerCase())), 'mail to the manager').toBe(true);
 });
 test('PMT-02 Save as draft and send later', async ({ as, P }) => {
-  const p = await as('pmt'); await fill(p, P, { title: F.uniq('draft') }); await expect(p.getByRole('button', { name: /draft/i }), 'a "Save as draft" button exists').toBeVisible({ timeout: 3000 });
+  // item 107 (the user, 2026-12-17): "Draft is not required as of now": the button is gone
+  const p = await as('pmt'); await fill(p, P, { title: F.uniq('draft') }); await expect(p.getByRole('button', { name: /draft/i }), 'no "Save as draft" button (D-044)').toHaveCount(0);
 });
 test('PMT-03 Required fields are checked', async ({ as, P }) => {
   const p = await as('pmt'); const n = async () => (await one('SELECT COUNT(*) n FROM work_requests')).n; const a = await n(); await fill(p, P, {});

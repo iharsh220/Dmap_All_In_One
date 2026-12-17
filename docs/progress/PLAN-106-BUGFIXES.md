@@ -32,7 +32,7 @@ User: "kaam karo na jitne errors hai thik karo sare properlly" and "notification
 | B-34, B-35 | Dashboard: edit a task (name, text, difficulty, deadline), a change (text, deadline) and a request. A new deadline needs a reason. |
 | B-36 | Leaves: upload from an Excel or CSV file. Rows that are wrong are listed with the reason. |
 | B-37 | Buttons for: edit and hide a comment, share a file with the requester and stop sharing, comment on a change. |
-| B-38 | "Save as draft" for a request; files in a comment. |
+| B-38 | Files in a comment. "Save as draft" was built and then removed in 0.79.0 (the user: not needed now). |
 | B-39 | "Ask for a new link" on an expired password link. |
 | B-43 | Fonts and icons come from the D-Map server, not from the internet. |
 | B-44 | Daily reminders skip old tasks until somebody works on them in the new D-Map. Setting: `notify.skip_old_items`. |

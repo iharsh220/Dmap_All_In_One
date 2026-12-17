@@ -244,6 +244,14 @@ The user asked to fix all open bugs; where a rule was open, the suggested option
 - **Drafts (B-38):** only the writer has a draft in the list.
 - **Clear notifications:** hides them for that person; the rows stay for the admin.
 
+## D-044 One status and a second status (2026-12-17)
+Decided by the user (item 107). Overrides C10 for the status words: the Dashboard uses them too.
+- 9 statuses for projects, tasks and changes (see `progress/PLAN-107-STATUS.md`). "Upcoming" = accepted by the artist, start date after today.
+- No "Do not accept" button: the manager turns a new request down with "Cancel request" (reason required). Old rejected requests show "Cancelled" with "Not accepted by the manager"; sending back for details stays "More details needed".
+- No new drafts for now ("Draft is not required as of now").
+- Second status: "Your turn" for everyone who must act; the admin sees "Waiting on"; "Overdue" for everyone.
+- Excel: columns Status, Waiting on, Overdue, Days overdue.
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |

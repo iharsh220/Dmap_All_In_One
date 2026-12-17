@@ -23,10 +23,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'clients', title: 'Client requests', icon: 'people', subtitle: 'Requests as the client sees them: who asked, which vertical, how fast Digilabs responded' });
 
     const grid = D.grid(body, {
-        id: 'clients', version: 4, title: 'Client requests', icon: 'people',
+        id: 'clients', version: 5, title: 'Client requests', icon: 'people',
         endpoint: 'clients/data', exportName: 'client_requests', pinned: 2,
         searchPlaceholder: 'Search project, vertical, client, status or ID…',
-        quick: ['project_status', 'request_type_name', 'client_division', 'project_requested_at_client'],
+        quick: ['current_status', 'request_type_name', 'client_division', 'project_requested_at_client'],
         kpis: [
             { label: 'Clients', icon: 'people', tone: 'brand', value: s => s.clients, hint: () => 'Distinct requesters' },
             { label: 'Requests', icon: 'folder2-open', tone: 'info', value: s => s.total },
@@ -34,9 +34,10 @@ document.addEventListener('DOMContentLoaded', function () {
             { label: 'Ongoing', icon: 'arrow-repeat', tone: 'accent', value: s => (s.status_counts || {}).in_progress, share: true, filter: { key: 'project_status', values: ['in_progress'] } },
             { label: 'Avg response time', icon: 'speedometer2', tone: 'success', value: s => s.avg_response_tat_hours, format: v => D.fmt.hours(v), hint: () => 'Request → first response' }
         ],
-        statusBar: { column: 'project_status', title: 'Request stage breakdown' },
+        statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Request stage breakdown' },
         columns: [
-            C('project_status', 'Project Status', 'status', { options: 'work_request_statuses', labels: STAGE }),
+            C('project_status', 'Step (old Dashboard word)', 'status', { options: 'work_request_statuses', labels: STAGE , filterOnly: true }), // item 107: kept for the cards
+            ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
             C('project_name', 'Project Name', 'name'),
             C('request_type_name', 'Requested Vertical', 'text', { filter: 'select', options: 'request_types' }),

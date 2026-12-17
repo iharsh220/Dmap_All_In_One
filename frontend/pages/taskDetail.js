@@ -5,7 +5,8 @@ import { get, put, download } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
-import { statusBadge, pinButton } from '../components/list.js';
+import { statusBadge, secondPills, pinButton } from '../components/list.js';
+import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
@@ -45,11 +46,16 @@ export default async function taskDetail({ el, params, title }) {
     h('div.grow',
       h('div.crumb', h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
       h('h1', t.title),
-      h('div.row', old ? h('span.badge.b-gray', 'Earlier version') : statusBadge('task', t.status), h('span.badge.plain.b-indigo', `Version ${old ? 1 : t.current_revision_no}`),
+      h('div.row', old ? h('span.badge.b-gray', 'Earlier version') : statusBadge('task', t.status, null, t.phase), ...(old ? [] : secondPills({ ...t, my_turn: false })), h('span.badge.plain.b-indigo', `Version ${old ? 1 : t.current_revision_no}`),
         complexityBadge(t.complexity, { withLabel: true }) || (kind() !== 'pmt' ? h('span.cx.cx-none', 'Difficulty: not set') : null),
         can('task.create') && kind() !== 'pmt' && !t.view_only && !old && !['CANCELLED'].includes(t.status)
           ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => editComplexity(t) }, 'Change level') : null,
-        due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
+        due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null),
+      // item 112: what happened to the latest change (on hold, cancelled, done ...), one click to open it
+      !old && t.latest_change ? h('div.row.latest-chg',
+        h('a.cb-status', { class: crClass(t.latest_change), href: href(changePath(t.public_id, t.latest_change)), title: 'Open the latest change' },
+          `Latest change: Change ${t.latest_change.number} · ${crLabel(t.latest_change)}`),
+        t.latest_change.phase === 'cancelled' && t.latest_change.cancel_reason ? h('span.small.muted', `Reason: ${t.latest_change.cancel_reason}`) : null) : null),
     pinButton('tasks', t, null)));
 
   // item 96 (user 2026-12-14): the same chain as on the change pages, the task itself marked
@@ -170,7 +176,9 @@ export function deliveriesCard(revisions, submissions, decisions, title = 'Deliv
 
 // item 96: path of a change page
 export const changePath = (taskPublicId, c) => `/tasks/${taskPublicId}/v${c.revision_no}/changes/${c.public_id}`;
-const CR_LABEL = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
+// item 112: a change shows the server's status (on hold / cancelled follow the task); older pages fall back to the step
+export const crLabel = (c) => c.phase_label || (phaseOf(phaseFromStep('change_request', c.status)) || {}).label || c.status;
+const crClass = (c) => `ph-${c.phase || phaseFromStep('change_request', c.status) || 'x'}`;
 
 // item 96: the task page lists its changes; each row opens the change's own page
 // many changes (user 2026-12-14: "v20 tak"): newest first, the latest 5 shown, "Show all" opens the rest
@@ -182,7 +190,7 @@ function changesCard(t) {
     h('span.chg-no', `Change ${c.revision_no - 1}`), h('span.chg-v', `v${c.revision_no}`),
     h('span.chg-what', c.reason || c.change_no),
     h('span.chg-meta.small.muted', `${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
-    h('span.cb-status', { class: c.current ? 'now' : '' }, c.current ? `Now · ${CR_LABEL[c.status] || c.status}` : (CR_LABEL[c.status] || c.status)),
+    h('span.cb-status', { class: `${c.current ? 'now ' : ''}${crClass(c)}` }, c.current ? `Now · ${crLabel(c)}` : crLabel(c)),
     icon('chevronRight')));
   const ol = h('ol.chg-rows', list.slice(0, CHG_FIRST).map(row));
   const more = list.length > CHG_FIRST ? h('button.btn.btn-ghost.btn-sm.chg-all', { type: 'button', onclick: () => showAll() }, `Show all ${list.length} changes`) : null;
@@ -192,7 +200,6 @@ function changesCard(t) {
 }
 
 const CR_FROM = { pmt_review: 'The requester asked for changes', post_completion: 'The requester asked for changes after approving', manager_initiated: 'The manager asked for changes' };
-const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 export function changeBox(c, total, { link } = {}) {
   const fileBtn = (f) => h('button.cb-file', { type: 'button', title: canPreview(f.original_name) ? `Open ${f.original_name}` : `Download ${f.original_name}`,
@@ -200,7 +207,7 @@ export function changeBox(c, total, { link } = {}) {
   return h('section.change-box', { 'aria-label': 'Changes asked' },
     h('div.cb-head',
       h('div.cb-title', icon('undo'), h('b', CR_FROM[c.origin] || 'Changes asked'),), // user 2026-12-14: no round / "x of y" label here (the chain shows it)
-      h('span.cb-status', CR_STATUS[c.status] || c.status)),
+      h('span.cb-status', { class: crClass(c) }, crLabel(c))),
     link ? h('a.cb-open', { href: href(link) }, 'Open this change', icon('chevronRight')) : null,
     h('div.cb-who', `${c.requested_by_name || 'Someone'} · ${fmtDateTime(c.requested_at)} (${ago(c.requested_at)})`, ` · ${c.change_no}`,
       c.deadline ? h('span', ' · deadline ', h('b', fmtDate(c.deadline))) : null,

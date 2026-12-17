@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.79.0 (2026-12-17): one status everywhere (item 107)
+No database structure change. **Run `database/patches/2026-12-17_upload_100mb.sql`** (one setting: upload limit 100 MB; before or after the new version). Decisions: D-044. Details: `progress/PLAN-107-STATUS.md`.
+- Projects, tasks and changes show one of 9 statuses: Acceptance pending, More details needed, Accepted, Upcoming, In progress, Under review, Completed, Cancelled, On hold.
+- Second status: "Your turn" for whoever acts next; "Waiting on: ..." for the admin; "Overdue".
+- Filters by both in the lists (API `phase`, `overdue`, `waiting`).
+- Dashboard and Excel: columns Status, Waiting on, Overdue, Days overdue; the breakdown bar uses the 9 statuses.
+- "Save as draft" removed (the user: not needed now). A rejected request shows "Cancelled" and "Not accepted by the manager".
+- **"Do not accept" removed** (item 109, the user): to turn a new request down the manager uses "Cancel request" (reason required). Old rejected requests keep "Cancelled" with "Not accepted by the manager".
+- **Change status (item 112):** a cancelled change shows "Cancelled". The change the task is on now follows the task: task on hold → change "On hold", task cancelled → change "Cancelled". The task page shows "Latest change: Change N · status" (with the cancel reason) and links to it. Change rows and the change page use the same 9 words. No database change; old and migrated changes work the same way.
+- **Uploads (item 111):** 100 MB a file for everyone (setting `upload.max_file_mb`, was 500). The upload window shows each file's size and the MB sent, with Cancel per file and "Cancel all". A bigger file is stopped before it is sent. Dashboard imports (Excel, rate card, highlight pictures) stay at 10 MB.
+- **"Progress" card removed** from the project page (item 110, the user: the percentage is of no use). The 5 steps "Where is my project" stay.
+- **Brand library hidden** (item 108, the user: "future me use karenge"): not in the menu, no link on the project page, `/brands` opens the home page. Files and data stay. To show it again: `BRAND_LIBRARY = true` in `frontend/assets/js/core/features.js`.
+
 ## 0.78.0 (2026-12-17): clear notifications, open bugs fixed (item 106)
 **Before the new version starts: run `database/patches/2026-12-17_notification_clear.sql` (migration 026).** Decisions: D-043. Full list: `progress/PLAN-106-BUGFIXES.md`.
 - **Bell:** "Clear all" and an x per notification. Rows are kept for the admin (`cleared_at`), event `NOTIFICATION.CLEARED`.

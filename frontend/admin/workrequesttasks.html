@@ -26,7 +26,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ['project_type_name', 'Project Type'], ['project_type_description', 'Project Type Description'], ['priority', 'Project Priority'], ['task_count', 'No. of Project'],
         ['issue_task_count', 'Project Issue Count'], ['requested_at', 'Project Request Timestamp'], ['project_requested_accept_at_cm', 'Project Acceptance Timestamp'],
         ['project_start_date', 'Project Start Date'], ['project_end_date', 'Project End Date'], ['project_deadline', 'Project Deadline'], ['project_review', 'Project Review'],
-        ['project_stage', 'Project Stage'], ['work_request_status', 'Project Request Status'], ['work_request_created_at', 'Project Request Created At'], ['work_request_updated_at', 'Project Updated At'],
+        ['project_stage', 'Project Stage'], ['work_request_status', 'Project Request Status'], ['work_request_current_status', 'Project Status'], ['work_request_waiting_on', 'Project Waiting On'], ['work_request_overdue', 'Project Overdue'], ['work_request_created_at', 'Project Request Created At'], ['work_request_updated_at', 'Project Updated At'],
         ['work_request_digi_comments', 'Project Digi Comments'], ['work_request_description', 'Work Request Description'], ['about_project', 'About Project'], ['remarks', 'Remarks'],
         ['project_type_id', 'Project Type ID'], ['work_request_type_id', 'Work Request Type ID'], ['work_request_project_id', 'Work Request Project ID'],
         ['manager_ids', 'Manager IDs'], ['task_id', 'Task ID'], ['task_name', 'Task Name'], ['task_request_type_name', 'Task Requested To'],
@@ -38,7 +38,7 @@ document.addEventListener('DOMContentLoaded', function () {
         ['task_no_of_products_shot', 'No. of Products Used'], ['task_shoot_setup', 'Includes Shoot Setup'], ['task_created_at', 'Task Created At'], ['task_updated_at', 'Task Updated At'],
         ['task_digi_comments', 'Task Digi Comments'], ['task_requester_description', 'Task Requester Description'], ['task_link', 'Task Link'], ['task_start_date', 'Task Start Date'],
         ['task_end_date', 'Task End Date'], ['task_deadline', 'Task Deadline'], ['task_review', 'Task Review'], ['task_review_stage', 'Task Review Stage'],
-        ['task_status', 'Task Status'], ['task_assignment_id', 'Task Assignment ID'], ['task_request_type_id', 'Task Request Type ID'], ['task_type_id', 'Task Type ID'],
+        ['task_status', 'Task Step (old word)'], ['task_current_status', 'Task Status'], ['task_waiting_on', 'Task Waiting On'], ['task_overdue', 'Task Overdue'], ['task_assignment_id', 'Task Assignment ID'], ['task_request_type_id', 'Task Request Type ID'], ['task_type_id', 'Task Type ID'],
         ['task_work_request_id', 'Task Work Request ID'], ['task_intimate_team', 'Task Intimate Team'], ['task_intimate_client', 'Task Intimate Client'], ['task_shared_with_client_at', 'Task Shared With Client At'],
         ['task_requested_at_assign_intimate_cu', 'Task Request Timestamp'], ['task_requested_accept_at_cu', 'Task Request Response Timestamp'], ['task_shared_with_cm_at', 'Task Output Shared with CM Timestamp'], ['task_respond_on_output_cm', 'Task Output Response by CM Timestamp'],
         ['task_output_client_responded_approved', 'Task Output Client Responded Approved'], ['assigned_user_id', 'Assigned User ID'], ['assigned_user_email', 'Assigned User Email'], ['assigned_user_phone', 'Assigned User Phone'],
@@ -54,14 +54,16 @@ document.addEventListener('DOMContentLoaded', function () {
         ['issue_requested_accept_at_cm', 'Project Acceptance Timestamp'], ['issue_requested_at_assign_intimate_cu', 'Change Request Timestamp'], ['issue_requested_accept_at_cu', 'Change Request Response Timestamp'], ['issue_shared_with_cm_at', 'Change Output Shared with CM Timestamp'],
         ['issue_respond_on_output_cm', 'Change Output Response by CM Timestamp'], ['issue_shared_with_client_at', 'Change Output Shared with Client Timestamp'], ['issue_output_client_responded_approve', 'Change Output Client Responded Approved'], ['issue_start_date', 'Change Start Date'],
         ['issue_end_date', 'Change End Date'], ['issue_deadline', 'Change Deadline'], ['issue_review', 'Change Review'], ['issue_review_stage', 'Change Review Stage'],
-        ['issue_status', 'Change Status'], ['issue_created_at', 'Change Created At'], ['issue_updated_at', 'Change Updated At'], ['issue_types', 'Change Types'],
+        ['issue_status', 'Change Step (old word)'], ['issue_current_status', 'Change Status'], ['issue_created_at', 'Change Created At'], ['issue_updated_at', 'Change Updated At'], ['issue_types', 'Change Types'],
         ['issue_register_ids', 'Change Register IDs'], ['issue_types_with_description', 'Change Types With Description'], ['issue_comments', 'Change Comments'], ['issue_description', 'Change Description'],
         ['issue_link', 'Change Link'], ['month', 'Month'], ['fy', 'FY'], ['task_description', 'task_description'],
         ['task_type_description', 'task_type_description'], ['issue_intimate_team', 'issue_intimate_team'], ['issue_intimate_client', 'issue_intimate_client'], ['issue_requester_id', 'issue_requester_id'],
         ['issue_requester_email', 'issue_requester_email'], ['issue_requester_phone', 'issue_requester_phone']
     ];
     const FILTER_ONLY = ['work_request_created_at', 'work_request_updated_at'];
-    const STATUS_OPTIONS = { work_request_status: 'work_request_statuses', task_status: 'task_statuses', issue_status: 'issue_statuses', project_review: 'review_statuses', task_review: 'review_statuses', issue_review: 'review_statuses', project_stage: 'review_stages', task_review_stage: 'review_stages', issue_review_stage: 'review_stages' };
+    const STATUS_OPTIONS = { work_request_current_status: D.PHASES, task_current_status: D.PHASES, issue_current_status: D.PHASES,
+        work_request_overdue: ['Yes', 'No'], task_overdue: ['Yes', 'No'], work_request_waiting_on: ['Manager', 'Requester', 'Artist', 'Nobody'], task_waiting_on: ['Manager', 'Requester', 'Artist', 'Nobody'],
+        work_request_status: 'work_request_statuses', task_status: 'task_statuses', issue_status: 'issue_statuses', project_review: 'review_statuses', task_review: 'review_statuses', issue_review: 'review_statuses', project_stage: 'review_stages', task_review_stage: 'review_stages', issue_review_stage: 'review_stages' };
     const SELECTS = { request_type_name: 'request_types', task_request_type_name: 'request_types', issue_request_type_name: 'request_types', project_type_name: 'project_types', task_type_name: 'task_types', request_creator_name: 'clients', assigned_user_name: 'creative_team', priority: 'priorities' };
 
     function typeOf(key) {
@@ -94,7 +96,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'workrequesttasks', title: 'Raw data', icon: 'table', subtitle: 'One row per request × task × assignee × change, with every field. Pick the columns you need and export.' });
 
     D.grid(body, {
-        id: 'raw', version: 4, title: 'Raw data', icon: 'table',
+        id: 'raw', version: 5, title: 'Raw data', icon: 'table',
         endpoint: 'workrequesttasks/data', exportName: 'raw_data', pinned: 0,
         searchPlaceholder: 'Search project, client, task, assignee, status or ID…',
         quick: ['work_request_status', 'task_status', 'request_type_name', 'requested_at'],

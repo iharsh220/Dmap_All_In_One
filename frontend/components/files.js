@@ -4,11 +4,12 @@ import { kind } from '../assets/js/core/session.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { api, get, post, download, uploadWithProgress } from '../assets/js/core/api.js';
 import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
+import { UPLOAD_MAX_MB } from '../assets/js/core/features.js';
 
 export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', multiple = true } = {}) {
   const input = h('input', { type: 'file', multiple, class: 'sr-only', tabindex: '-1' });
   const zone = h('div.dropzone', { role: 'button', tabindex: '0', 'aria-label': label }, icon('upload'), h('div', { style: { marginTop: '6px' } }, label),
-    h('div.small.light', 'PDF, images, video, Office, ZIP… up to the size your admin allows'), input);
+    h('div.small.light', `PDF, images, video, Office, ZIP… up to ${UPLOAD_MAX_MB} MB a file`), input);
   const pick = () => input.click();
   zone.addEventListener('click', (e) => { if (e.target !== input) pick(); });
   zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
@@ -20,17 +21,29 @@ export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', 
 }
 
 // item 105 (U17): a small window says which file is loading and how far it is
+// item 111: with the size of each file, how many MB are sent, and Cancel (one file, or all)
 let panel = null;
-function progressPanel(files) {
+const mbOf = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+function progressPanel(files, { onCancel, onCancelAll }) {
   if (!panel) { panel = h('div.up-panel', { role: 'status', 'aria-live': 'polite', 'aria-label': 'Files are loading' }); document.body.append(panel); }
-  const head = h('div.up-head', h('span.spinner'), h('b', files.length > 1 ? `Uploading ${files.length} files…` : 'Uploading…'), h('span.small.muted', 'Please keep this page open'));
-  const rows = files.map((f) => { const bar = h('i'); const pct = h('span.up-pct', 'Waiting'); return { bar, pct, el: h('div.up-row', h('span.up-nm', f.name), pct, h('div.up-bar', bar)) }; });
+  const total = files.reduce((s, f) => s + f.size, 0);
+  const all = files.length > 1 ? h('button.btn.btn-ghost.btn-sm.up-cancel-all', { type: 'button', onclick: () => onCancelAll() }, 'Cancel all') : null;
+  const head = h('div.up-head', h('span.spinner'), h('b', files.length > 1 ? `Uploading ${files.length} files (${mbOf(total)})…` : 'Uploading…'), all,
+    h('span.small.muted.up-keep', 'Please keep this page open'));
+  const rows = files.map((f, i) => {
+    const bar = h('i'); const pct = h('span.up-pct', 'Waiting');
+    const x = h('button.icon-btn.up-x', { type: 'button', 'aria-label': `Cancel ${f.name}`, title: 'Cancel this file', onclick: () => onCancel(i) }, icon('x'));
+    return { bar, pct, x, el: h('div.up-row', h('span.up-nm', { title: f.name }, f.name, h('span.up-size', ` · ${mbOf(f.size)}`)), h('span.up-right', pct, x), h('div.up-bar', bar)) };
+  });
   const box = h('div.up-box', head, rows.map((r) => r.el));
   panel.append(box);
+  const stop = (i, text, cls) => { rows[i].pct.textContent = text; rows[i].el.classList.add(cls); rows[i].x.remove(); };
   return {
-    set: (i, n) => { rows[i].bar.style.width = `${n}%`; rows[i].pct.textContent = n >= 100 ? 'Saving…' : `${n}%`; },
-    ok: (i) => { rows[i].bar.style.width = '100%'; rows[i].pct.textContent = 'Done'; rows[i].el.classList.add('ok'); },
-    bad: (i, msg) => { rows[i].pct.textContent = 'Not uploaded'; rows[i].el.classList.add('bad'); rows[i].el.title = msg; },
+    set: (i, n, sent, of) => { rows[i].bar.style.width = `${n}%`; rows[i].pct.textContent = n >= 100 ? 'Saving…' : sent ? `${mbOf(sent)} of ${mbOf(of)} · ${n}%` : `${n}%`; },
+    ok: (i) => { rows[i].bar.style.width = '100%'; stop(i, 'Done', 'ok'); },
+    bad: (i, msg) => { stop(i, 'Not uploaded', 'bad'); rows[i].el.title = msg; },
+    big: (i) => stop(i, `Too big: more than ${UPLOAD_MAX_MB} MB`, 'bad'),
+    cancelled: (i) => stop(i, 'Cancelled', 'cancelled'),
     end: () => { box.remove(); if (panel && !panel.childNodes.length) { panel.remove(); panel = null; } },
   };
 }
@@ -39,17 +52,30 @@ const leaveGuard = (e) => { e.preventDefault(); e.returnValue = ''; }; // closin
 // uploads one by one; returns the created rows. Failed files are reported, the rest continue.
 // each(file, row) = called for every file that arrived; quiet = no "n files uploaded" message
 export async function uploadFiles(path, files, fields = {}, { each, quiet = false } = {}) {
-  const done = []; const p = progressPanel(files);
+  const done = []; const skip = new Set(); let now = null; let current = -1; let stopped = 0;
+  const p = progressPanel(files, {
+    onCancel: (i) => { skip.add(i); if (i === current && now) now.abort(); else p.cancelled(i); },
+    onCancelAll: () => { files.forEach((_, i) => { if (!skip.has(i) && i >= current) { skip.add(i); if (i !== current) p.cancelled(i); } }); if (now) now.abort(); },
+  });
+  const max = UPLOAD_MAX_MB * 1024 * 1024;
   window.addEventListener('beforeunload', leaveGuard);
   try {
     for (const [i, f] of files.entries()) {
+      if (skip.has(i)) { stopped += 1; continue; }
+      if (f.size > max) { p.big(i); toast(`${f.name} is ${mbOf(f.size)}. A file can be at most ${UPLOAD_MAX_MB} MB.`, 'err'); continue; }
       const fd = new FormData();
       for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
       fd.append('file', f, f.name);
-      p.set(i, 0);
-      try { const row = await uploadWithProgress(path, fd, (n) => p.set(i, n)); done.push(row); p.ok(i); if (each) each(f, row); } catch (e) { p.bad(i, e.message); toast(`${f.name}: ${e.message}`, 'err'); }
+      p.set(i, 0); current = i;
+      try {
+        const row = await uploadWithProgress(path, fd, (n, sent, of) => p.set(i, n, sent, of), { onStart: (x) => { now = x; } });
+        done.push(row); p.ok(i); if (each) each(f, row);
+      } catch (e) {
+        if (e.cancelled) { p.cancelled(i); stopped += 1; } else { p.bad(i, e.message); toast(`${f.name}: ${e.message}`, 'err'); }
+      } finally { now = null; }
     }
-  } finally { window.removeEventListener('beforeunload', leaveGuard); p.end(); }
+  } finally { window.removeEventListener('beforeunload', leaveGuard); setTimeout(() => p.end(), stopped ? 1500 : 0); }
+  if (stopped) toast(`${stopped} file${stopped > 1 ? 's' : ''} not uploaded: cancelled`, 'info');
   if (done.length && !quiet) toast(`${done.length} file${done.length > 1 ? 's' : ''} uploaded`);
   return done;
 }

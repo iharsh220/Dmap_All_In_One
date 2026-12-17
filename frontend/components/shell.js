@@ -1,5 +1,6 @@
 // App frame: sidebar (PC), topbar, bottom navigation + "new request" button (phone),
 // notification bell and the profile menu. Menus follow the legacy app per role.
+import { BRAND_LIBRARY } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, token } from '../assets/js/core/api.js';
 import { canStartProject, newLabel, roles, session, kind, can, refreshSummary } from '../assets/js/core/session.js';
@@ -23,7 +24,7 @@ const fieldForce = { path: '/field', area: 'field', icon: 'flag', label: 'Field 
 // item 98: the team's task templates (managers / Creative Leads: who may add tasks)
 const templates = { path: '/task-templates', area: 'templates', icon: 'copy', label: 'Task templates', sideOnly: true, perm: 'task.create' };
 // item 87: logos, fonts, guidelines per brand (everyone who may see files)
-const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand library', sideOnly: true, perm: 'attachment.view' };
+const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand library', sideOnly: true, perm: 'attachment.view', off: !BRAND_LIBRARY }; // item 108: hidden for now
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'Requester', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
@@ -34,7 +35,7 @@ const NAV = {
   viewer: [home, requests(), tasks, team, profile],
 };
 
-const navItems = () => [...(NAV[kind()] || NAV.viewer), fieldForce].filter((it) => !it.perm || can(it.perm));
+const navItems = () => [...(NAV[kind()] || NAV.viewer), fieldForce].filter((it) => !it.off && (!it.perm || can(it.perm)));
 
 let frame = null;
 let off = () => {};

@@ -15,12 +15,22 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.79.0', date: '2026-12-17', title: 'One status everywhere',
+    items: [
+      { for: ALL, title: 'The same 9 statuses everywhere', text: 'Projects, tasks and changes show: Acceptance pending, More details needed, Accepted, Upcoming, In progress, Under review, Completed, Cancelled or On hold.' },
+      { for: ALL, title: 'Your turn and Overdue', text: 'Next to the status: "Your turn" when the next step is yours, and "Overdue" when the deadline has passed. Filter your lists by both.' },
+      { for: ALL, title: 'Change status on the task', text: 'The task page shows what happened to its latest change: on hold, cancelled, done and so on. A change on a held task shows "On hold".' },
+      { for: ALL, title: 'Uploads: size and Cancel', text: 'Each file can be up to 100 MB. While it loads you see its size and how much is sent, and you can cancel it.' },
+      { for: MGR, title: 'Turn a request down', text: 'On a new request, press "Cancel request" and write why. The "Do not accept" button is gone.' },
+      { for: ['admin'], title: 'Status, Waiting on and Overdue in the Dashboard', text: 'Every work table and every Excel file has the columns Status, Waiting on, Overdue and Days overdue, ready for pivots.' },
+    ],
+  },
+  {
     version: '0.78.0', date: '2026-12-17', title: 'Clear your bell, save a draft, see every log',
     items: [
       { for: ALL, title: 'Clear your notifications', text: 'Press "Clear all" in the bell to empty it, or the x to remove one.' },
       { for: ALL, title: 'The page keeps itself up to date', text: 'When someone does a step on the project you have open, the page shows it without a reload.' },
       { for: ALL, title: 'Better comments', text: 'Add a file to a comment and correct your own comment.' },
-      { for: ['pmt'], title: 'Save as draft', text: 'Start a request now and finish it later. The manager sees it only when you send it.', link: '/work-requests/new' },
       { for: MGR, title: 'Share a file with the requester', text: 'In the Files box, press "Share with requester". You can also stop sharing it.' },
       { for: MGR, title: 'Someone left?', text: 'When the admin switches a person off, you get one message with their open tasks.' },
       { for: ['admin'], title: 'Users and roles', text: 'Dashboard, Manage: add people, give or remove a role, send a password link.' },

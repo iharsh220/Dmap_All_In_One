@@ -15,6 +15,7 @@ const audit = require('./audit.service');
 const wrs = require('./workRequest.service');
 const dl = require('./deadline.service'); // item 105
 const lead = require('../utils/leadTime');
+const phase = require('../utils/phase'); // item 107
 
 const ARTIST_ACTIONS = new Set(['artist_accept', 'artist_decline', 'start', 'submit']);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -837,6 +838,10 @@ async function list(user, q = {}) {
   const where = ['t.tenant_id = ?', 't.deleted_at IS NULL', f.sql];
   const params = [user.tenantId, ...f.params];
   if (q.status) { where.push('t.status = ?'); params.push(String(q.status)); }
+  // item 107: the 9 statuses (comma list) and the second status
+  const ph = phase.keysOf(q.phase); if (ph.length) { where.push(`${phase.taskPhaseSql('t')} IN (${ph.map(() => '?').join(',')})`); params.push(...ph); }
+  if (q.overdue === 'true') where.push(phase.taskOverdueSql('t', dl.ROUND_SQL('t')));
+  if (['pmt', 'manager', 'artist', 'none'].includes(q.waiting)) { where.push("(SELECT ws2.waiting_on FROM workflow_states ws2 WHERE ws2.entity_type = 'task' AND ws2.code = t.status) = ?"); params.push(q.waiting); }
   if (q.workRequestId) { where.push('t.work_request_id = ?'); params.push(Number(q.workRequestId)); }
   if (q.mine === 'true') {
     where.push("t.id IN (SELECT task_id FROM task_assignments WHERE assignee_user_id = ? AND status IN ('PENDING','ACCEPTED'))");
@@ -860,6 +865,7 @@ async function list(user, q = {}) {
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${dl.ROUND_SQL('t')} AS deadline, t.row_version, t.complexity,
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
             ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change,
+            ${phase.taskPhaseSql('t')} AS phase, ${phase.taskOverdueSql('t', dl.ROUND_SQL('t'))} AS overdue,
             (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id, -- item 96
             IF(t.status = 'UNASSIGNED', (SELECT IF(da.status = 'DECLINED', JSON_OBJECT('name', du.name, 'reason', da.decline_reason, 'at', da.declined_at), NULL)
                FROM task_assignments da JOIN users du ON du.id = da.assignee_user_id WHERE da.task_id = t.id ORDER BY da.id DESC LIMIT 1), NULL) AS declined -- item 105 (U9)
@@ -875,6 +881,7 @@ async function list(user, q = {}) {
   const hide = await rbac.hidesArtists(user);
   const mgrs = hide ? await rbac.managersAmong(rows.map((r) => r.assignee_user_id)) : null; // item 105 (C16)
   const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)),
+    overdue: Boolean(Number(r.overdue)), phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.deadline) : 0,
     kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined,
     declined: hide || !r.declined ? null : typeof r.declined === 'string' ? JSON.parse(r.declined) : r.declined,
     ...(hide ? { assignee_user_id: null, assignee_name: !r.assignee_user_id ? null : mgrs.has(Number(r.assignee_user_id)) ? r.assignee_name : rbac.CREATIVE_TEAM } : {}) }));
@@ -998,10 +1005,18 @@ async function get(user, id) {
   const extra = { deadline: nowRev ? nowRev.dates.planned.deadline : task.deadline, held_by_requester: Boolean(held && held.transition_code === 'pmt_hold'),
     can_cancel_change: Boolean(openChange && !roundStart && ['CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'ASSIGNED', 'ARTIST_ACCEPTED'].includes(task.status)) };
   const waitsFor = await lk.waitsFor(task.id); const unlocksTasks = await lk.unlocks(task.id);
+  // item 112: each change's status (hold / cancel follow the task) + the latest change for the task page
+  for (const c of changes) { c.phase = phase.changePhase(c, task); c.phase_label = phase.LABEL[c.phase]; }
+  const lastCr = changes[0] || null; // newest first
+  extra.latest_change = lastCr ? { public_id: lastCr.public_id, change_no: lastCr.change_no, number: Number(lastCr.revision_no) - 1, revision_no: lastCr.revision_no,
+    phase: lastCr.phase, phase_label: lastCr.phase_label, current: lastCr.current, cancel_reason: lastCr.cancel_reason || null } : null;
   return { ...task, ...extra, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_public_id: wr.public_id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, pinned: Boolean(pinned), view_only: viewOnly,
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
+    // item 107: the one status (of the round it is in now) + the second status
+    phase: phase.taskPhase(task), phase_label: phase.LABEL[phase.taskPhase(task)],
+    overdue: phase.taskOverdue({ ...task, deadline: extra.deadline }), days_overdue: phase.taskOverdue({ ...task, deadline: extra.deadline }) ? phase.daysOver(extra.deadline) : 0,
     last_step: await wrs.lastStep(wr.id), dates: nowRev ? nowRev.dates : null, my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }
 

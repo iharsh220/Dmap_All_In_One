@@ -234,6 +234,9 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .turn-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11px; font-weight: 700;
   background: var(--review-bg); color: #c45a00; letter-spacing: .02em; white-space: nowrap; }
 .turn-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--review); animation: ping 1.6s var(--ease) infinite; }
+.overdue-pill, .wait-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.overdue-pill { background: #fde8e8; color: #c11414; } /* item 107 */
+.wait-pill { background: #eef0f4; color: #4b5563; }
 .prio { font-size: 12px; font-weight: 600; }
 .prio-high, .prio-urgent { color: var(--error); }
 .prio-medium { color: #a86b00; }
@@ -1039,6 +1042,11 @@ a.chain-step:hover { border-color: var(--change); }
 .chg-v { font-size: 12px; color: var(--muted); }
 .chg-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chg-row .cb-status.now { background: var(--change); color: #fff; border-color: var(--change); }
+/* item 112: a held or cancelled change is easy to tell apart */
+.cb-status.ph-on_hold, .chg-row .cb-status.now.ph-on_hold { background: #fff4e5; color: #9a4a00; border-color: #f5a623; }
+.cb-status.ph-cancelled, .chg-row .cb-status.now.ph-cancelled { background: #f1f3f5; color: #555; border-color: #ced4da; }
+.cb-status.ph-completed, .chg-row .cb-status.now.ph-completed { background: #e9f7ef; color: #1e7b45; border-color: #9fd8b5; }
+.latest-chg { margin-top: 6px; } .latest-chg a.cb-status { text-decoration: none; }
 @media (max-width: 640px) {
   .chg-row { grid-template-columns: auto 1fr auto; }
   .chg-row .chg-v, .chg-row .chg-meta { display: none; }
@@ -1352,6 +1360,14 @@ a.chain-step:hover { border-color: var(--change); }
 .up-row.ok .up-bar i { background: var(--success, #0f7a3d); }
 .up-row.bad .up-pct { color: var(--error); font-weight: 600; }
 .up-row.bad .up-bar i { background: var(--error); }
+/* item 111: size, sent MB, cancel */
+.up-size { color: var(--text-gray); font-size: 12px; }
+.up-right { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.up-x { width: 26px; height: 26px; }
+.up-cancel-all { margin-left: auto; }
+.up-keep { flex-basis: 100%; }
+.up-row.cancelled .up-pct { color: var(--text-gray); font-weight: 600; }
+.up-row.cancelled .up-bar i { background: var(--border-strong); }
 
 /* item 105: old version -> latest (U15), work that was declined (U9) */
 .latest-box { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--primary); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); }

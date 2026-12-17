@@ -7,7 +7,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
-import { statusBadge } from '../components/list.js';
+import { statusBadge, secondPills } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
@@ -18,7 +18,6 @@ import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
 
-const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 export default async function changeDetail({ el, params, title }) {
   const d = await get(`/changes/${encodeURIComponent(params.changeId)}`);
@@ -39,8 +38,8 @@ export default async function changeDetail({ el, params, title }) {
       h('h1', t.title),
       h('div.row',
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
-        d.is_current ? null : h('span.badge', { class: c.status === 'RESOLVED' ? 'b-green' : c.status === 'CANCELLED' ? 'b-gray' : 'b-blue' }, CR_STATUS[c.status] || c.status),
-        d.is_current ? statusBadge('task', t.status) : null,
+        // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)
+        statusBadge('change_request', c.status, null, c.phase), ...(d.is_current ? secondPills({ ...t, my_turn: false }) : []),
         h('span.small.muted', c.change_no)))));
 
   el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list

@@ -5,13 +5,27 @@ import { h, icon, clear } from '../assets/js/core/dom.js';
 import { put, del } from '../assets/js/core/api.js';
 import { go, href } from '../assets/js/core/router.js';
 import { skeletonRows, empty, errorBox, toast, toastError } from '../assets/js/core/ui.js';
-import { refreshSummary, stateOf } from '../assets/js/core/session.js';
+import { refreshSummary, stateOf, kind } from '../assets/js/core/session.js';
+import { phaseOf, phaseFromStep, waitingLabel } from '../assets/js/core/phase.js';
 
-export const statusBadge = (entity, code, label) => {
+// item 107: every status on the screens is one of the 9 (Acceptance pending ... On hold). The step code is mapped;
+// a row from the server carries its phase (with "Upcoming", which needs the start date).
+export const statusBadge = (entity, code, label, phaseKey) => {
+  const p = phaseOf(phaseKey) || phaseOf(phaseFromStep(entity, code));
+  if (p) return h('span.badge', { class: `b-${p.color}`, title: stateOf(entity, code).label }, p.label);
   const s = stateOf(entity, code);
   return h('span.badge', { class: `b-${s.badge_color || 'gray'}` }, label || s.label);
 };
-export const turnPill = (on) => (on ? h('span.turn-pill', 'Your turn') : null);
+export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null, row.phase);
+// second status: Your turn (whoever must act) or "Waiting on: ..." for the admin, and Overdue
+export const turnPill = (on) => (on && kind() !== 'admin' ? h('span.turn-pill', 'Your turn') : null);
+export function secondPills(row) {
+  const out = [];
+  if (kind() === 'admin') { const w = !['completed', 'cancelled'].includes(row.phase) && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `Waiting on: ${w}`)); }
+  else if (row.my_turn) out.push(h('span.turn-pill', 'Your turn'));
+  if (row.overdue) out.push(h('span.overdue-pill', { title: row.days_overdue ? `${row.days_overdue} day(s) past the deadline` : 'Past the deadline' }, 'Overdue'));
+  return out;
+}
 
 export function pinButton(type, row, onChange) {
   const b = h('button.pin-btn', { type: 'button', 'aria-pressed': row.pinned ? 'true' : 'false',

@@ -1,5 +1,6 @@
 // Boot: routes, sign-in gate, page rendering.
 // A page module exports default async ({ el, params, title }) and fills `el`.
+import { BRAND_LIBRARY } from './core/features.js';
 import { h, clear } from './core/dom.js';
 import { token, setAuthHandlers } from './core/api.js';
 import { route, onRender, start, go, appPath } from './core/router.js';
@@ -34,8 +35,9 @@ route('/tasks/:id/:version/changes/:changeId', page('changeDetail')); // item 96
 route('/changes/:changeId', page('changeDetail')); // short / old link -> swaps to the full URL
 route('/task-templates', page('taskTemplates')); // item 98
 route('/whats-new', page('whatsNew')); // item 101
-route('/brands', page('brands')); // item 87
-route('/brands/:brand', page('brands'));
+// item 87; item 108: hidden for now, an old link opens the home page
+route('/brands', BRAND_LIBRARY ? page('brands') : page('home'));
+route('/brands/:brand', BRAND_LIBRARY ? page('brands') : page('home'));
 route('/team', page('team'));
 route('/team/:id', page('teamMember'));
 route('/profile', page('profile'));

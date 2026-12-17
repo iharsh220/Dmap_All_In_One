@@ -57,6 +57,7 @@ function cleanBrief(v, errors) {
 
 // "How planned" -> earliest needed-by date (user 2026-12-08, utils/leadTime.js). Later dates are fine, earlier never.
 const lead = require('../utils/leadTime');
+const phase = require('../utils/phase'); // item 107
 const ymd = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 function dueCheck(priority, due, errors, hol = null, byManager = false) {
   const p = priority || 'medium';
@@ -363,6 +364,10 @@ async function list(user, q = {}) {
   // B-38: a draft is not sent yet: only the person who wrote it has it in the list
   where.push("(wr.status <> 'DRAFT' OR wr.requester_user_id = ? OR wr.created_by = ?)"); params.push(user.id, user.id);
   if (q.status) { where.push('wr.status = ?'); params.push(String(q.status)); }
+  // item 107: the 9 statuses (comma list) and the second status
+  const ph = phase.keysOf(q.phase); if (ph.length) { where.push(`${phase.wrPhaseSql('wr')} IN (${ph.map(() => '?').join(',')})`); params.push(...ph); }
+  if (q.overdue === 'true') where.push(phase.wrOverdueSql('wr'));
+  if (['pmt', 'manager', 'artist', 'none'].includes(q.waiting)) { where.push("(SELECT ws2.waiting_on FROM workflow_states ws2 WHERE ws2.entity_type = 'work_request' AND ws2.code = wr.status) = ?"); params.push(q.waiting); }
   if (q.mine === 'true') { where.push('(wr.requester_user_id = ? OR wr.created_by = ?)'); params.push(user.id, user.id); } // item 105 (T1): also started by me for someone
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
@@ -375,7 +380,8 @@ async function list(user, q = {}) {
     `SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.priority, wr.due_date, wr.row_version,
             wr.requester_user_id, u.name AS requester_name, wr.requester_division_id, wr.handling_division_id,
             hd.name AS handling_division, wr.request_type_id, rt.name AS request_type, wr.created_at, wr.updated_at,
-            ws.label AS status_label, ws.waiting_on, ${pinSql} AS pinned, ${turn.sql} AS my_turn
+            ws.label AS status_label, ws.waiting_on, ${pinSql} AS pinned, ${turn.sql} AS my_turn,
+            ${phase.wrPhaseSql('wr')} AS phase, ${phase.wrOverdueSql('wr')} AS overdue
        FROM work_requests wr
        LEFT JOIN users u ON u.id = wr.requester_user_id
        LEFT JOIN divisions hd ON hd.id = wr.handling_division_id
@@ -383,7 +389,8 @@ async function list(user, q = {}) {
        LEFT JOIN workflow_states ws ON ws.entity_type = 'work_request' AND ws.code = wr.status
       WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests wr WHERE ${where.join(' AND ')}`, params);
-  const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)) }));
+  const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)), overdue: Boolean(Number(r.overdue)),
+    phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.due_date) : 0 }));
   return { items, total: Number(n), limit, offset };
 }
 
@@ -506,7 +513,7 @@ async function get(user, id) {
   const [tasks, managers, history, [names], pinned] = await Promise.all([
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${require('./deadline.service').ROUND_SQL('t')} AS deadline, (SELECT re.expected_deadline FROM task_revisions re WHERE re.id = t.current_revision_id) AS expected_deadline,
                    (SELECT re.tat_days FROM task_revisions re WHERE re.id = t.current_revision_id) AS tat_days, t.row_version, t.complexity, au.name AS assignee_name, au.id AS assignee_user_id,
-                   t.task_type_id, t.quantity, t.description, t.created_at, -- item 78: "Save as template"
+                   t.task_type_id, t.quantity, t.description, t.created_at, t.start_date, -- item 78: "Save as template"; item 107: start date for "Upcoming"
                    IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
                    (t.handling_division_id <> ?) AS delegated,
@@ -560,7 +567,10 @@ async function get(user, id) {
      JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by LEFT JOIN users ua ON ua.id = c.accepted_by
     WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
-  for (const x of tasks) x.changes_count = changes.filter((c) => c.task_id === x.id).length;
+  for (const x of tasks) {
+    x.changes_count = changes.filter((c) => c.task_id === x.id).length;
+    x.phase = phase.taskPhase(x); x.phase_label = phase.LABEL[x.phase]; x.overdue = phase.taskOverdue(x); // item 107
+  }
   for (const x of tasks) { x.delegated = Boolean(Number(x.delegated)); x.links_total = Number(x.links_total); x.links_open = Number(x.links_open); }
   // user 2026-12-15: an artist sees every task of the project but opens only their own (is / was assigned)
   const myTaskIds = g.artistOnly && tasks.length ? new Set((await select(`SELECT DISTINCT task_id FROM task_assignments
@@ -585,6 +595,8 @@ async function get(user, id) {
     if (await rbac.allows(user, 'task.create', { ...scopeOf(wr), handling_division_id: d })) templateDivisions.push(d);
   }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
+    // item 107: the one status + the second status
+    phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr), days_overdue: phase.wrOverdue(wr) ? phase.daysOver(wr.due_date) : 0,
     last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 

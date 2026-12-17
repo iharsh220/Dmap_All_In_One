@@ -24,10 +24,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'projectsdetails', title: 'Projects', icon: 'folder2-open', subtitle: 'One row per work request: status, owners, volume of work, turnaround and reminders' });
 
     D.grid(body, {
-        id: 'projects', version: 4, title: 'Projects', icon: 'folder2-open',
+        id: 'projects', version: 5, title: 'Projects', icon: 'folder2-open',
         endpoint: 'projectsdetails/data', exportName: 'projects', pinned: 2, scopeable: true,
         searchPlaceholder: 'Search project, vertical, type, client, brand or ID…',
-        quick: ['project_request_status', 'request_type_name', 'project_priority', 'project_request_timestamp'],
+        quick: ['current_status', 'request_type_name', 'project_priority', 'project_request_timestamp'],
         kpis: [
             { label: 'Total projects', icon: 'folder2-open', tone: 'brand', value: s => s.total },
             { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => Number(s.completed), share: true, filter: { key: 'project_request_status', values: ['completed'] } },
@@ -35,9 +35,10 @@ document.addEventListener('DOMContentLoaded', function () {
             { label: 'Accepted / assigned', icon: 'person-check', tone: 'accent', value: s => sc(s, 'accepted') + sc(s, 'assigned'), share: true, hint: () => 'Accepted, waiting for work to start', filter: { key: 'project_request_status', values: ['accepted', 'assigned'] } },
             { label: 'Pending response', icon: 'hourglass-split', tone: 'warning', value: s => Number(s.pending), share: true, filter: { key: 'project_request_status', values: ['pending'] } }
         ],
-        statusBar: { column: 'project_request_status', title: 'Project status breakdown' },
+        statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Project status breakdown' },
         columns: [
-            C('project_request_status', 'Project Status', 'status', { options: 'work_request_statuses', labels: STAGE }),
+            C('project_request_status', 'Step (old Dashboard word)', 'status', { options: 'work_request_statuses', labels: STAGE , filterOnly: true }), // item 107: kept for the cards
+            ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
             C('project_name', 'Project Name', 'name'),
             C('request_type_name', 'Requested Vertical', 'text', { filter: 'select', options: 'request_types' }),

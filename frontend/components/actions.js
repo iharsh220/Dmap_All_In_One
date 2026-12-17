@@ -14,7 +14,7 @@ import { personDeadline, searchSelect, todayIndia } from './workForm.js';
 const META = {
   work_request: {
     submit_draft: ['Send request', 'primary', 1], accept: ['Accept request', 'success', 1], resubmit: ['Send again', 'primary', 1],
-    defer: ['Send back for details', 'warn', 1], reject: ['Do not accept', 'danger', 1], cancel: ['Cancel request', 'danger', 0],
+    defer: ['Send back for details', 'warn', 1], cancel: ['Cancel request', 'danger', 0], // item 109 (user 2026-12-17): no "Do not accept"; the manager uses Cancel request
     hold: ['Put project on hold', 'secondary', 0], resume: ['Start project again', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], // item 45
     manager_reopen: ['Open project again', 'secondary', 0], // item 97: manager / lead of the project's team
   },

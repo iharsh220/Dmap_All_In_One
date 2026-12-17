@@ -16,6 +16,17 @@ const { ist, hrs, day, fyOf, monthOf } = Mdl;
 const avg = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const NA = (v) => (v === null || v === undefined || v === '' ? 'N/A' : v);
 const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+// item 107: the one status + "Waiting on" + "Overdue" in every grid (and so in every Excel file), in words that pivot well
+const PH = require('../../utils/phase');
+const second = (entity, status, overdue, deadline, open = true) => ({ waiting_on: open ? PH.waitingOf(entity, status) : 'Nobody',
+  overdue: overdue ? 'Yes' : 'No', days_overdue: overdue ? PH.daysOver(deadline) : 0 });
+const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr.get(w.id) || [])], ...second('work_request', w.status, PH.wrOverdue(w), w.due_date) });
+// a task in the Dashboard = its first version: once a change was asked, version 1 is done
+const v1Now = (t) => (Number(t.current_revision_no) > 1 ? { current_status: t.status === 'CANCELLED' ? 'Cancelled' : 'Completed', ...second('task', t.status, false, null, false) }
+  : { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue(t), t.deadline) });
+const changeNow = (t, r) => (Number(t.current_revision_id) === Number(r.id)
+  ? { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue({ ...t, deadline: r.deadline || t.deadline }), r.deadline || t.deadline) }
+  : { current_status: r.lstatus === 'cancelled' || r.status === 'cancelled' ? 'Cancelled' : 'Completed', ...second('task', 'COMPLETED', false, null, false) });
 const metricRow = (m) => ({
   pages: 0, options: (m.options_provided || 0) + (m.options_submitted || 0), concept: m.concept_work ? 1 : 0, concepts: m.concepts || 0,
   resizes: m.resizes || 0, ai: m.media_files || 0, video: (m.duration_minutes || 0) + Math.round((m.duration_seconds || 0) / 60 * 100) / 100,
@@ -78,7 +89,7 @@ async function clients(user, q) {
   const rows = m.wrs.map((w) => {
     const x = wrInfo(m, w);
     return {
-      project_status: w.lstatus, work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
+      project_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       digi_vertical_manager_name: m.join(x.mgrs.map((u) => u.name)), project_count: 1, description: NA(w.description),
@@ -93,7 +104,7 @@ async function clients(user, q) {
     searchKeys: ['project_name', 'request_type_name', 'project_type_name', 'project_requester_name', 'client_division', 'digi_vertical_manager_name', 'description', 'work_request_id'],
     summary: (r) => ({
       total: r.length, clients: new Set(r.map((x) => x.project_requester_name)).size, pending: r.filter((x) => x.project_status === 'pending').length,
-      status_counts: G.statusCounts(r, 'project_status', WORK_REQUEST_STATUSES),
+      phase_counts: G.statusCounts(r, 'current_status', PH.PHASES.map((p) => p.label)), status_counts: G.statusCounts(r, 'project_status', WORK_REQUEST_STATUSES),
       avg_response_tat_hours: (() => { const v = avg(r.map((x) => x._resp_h)); return v == null ? null : Math.round(v * 10) / 10; })(),
     }),
   });
@@ -115,7 +126,7 @@ async function projects(user, q) {
     const taskIds = tasksLive.map(({ t }) => t.id);
     const remindTasks = (code) => taskIds.reduce((s, id) => s + m.remind(code, null, id), 0);
     return {
-      project_request_status: w.lstatus, work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
+      project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       request_accepted_by: m.join(x.mgrs.map((u) => u.name)), project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
@@ -145,7 +156,7 @@ async function projects(user, q) {
     searchKeys: ['project_name', 'request_type_name', 'project_type_name', 'project_requester_name', 'client_division', 'request_accepted_by', 'work_request_id'],
     summary: (r) => {
       const sc = G.statusCounts(r, 'project_request_status', WORK_REQUEST_STATUSES);
-      return { total: r.length, completed: sc.completed, in_progress: sc.in_progress, pending: sc.pending, status_counts: sc };
+      return { total: r.length, completed: sc.completed, in_progress: sc.in_progress, pending: sc.pending, status_counts: sc, phase_counts: G.statusCounts(r, 'current_status', PH.PHASES.map((p) => p.label)) };
     },
   });
   await log('projects', q, out.recordsFiltered);
@@ -176,7 +187,7 @@ async function tasks(user, q) {
     const changeCost = n2(i.changes.reduce((s2, r) => { const idx = i.revs.indexOf(r); const p = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, i.revs[idx + 1]); const cm = metricRow(m.metricBy.get(r.id) || {});
       return s2 + p * Number(rate.changes_rate || 0) + cm.concepts * Number(rate.concept_charge || 0) + cm.ai * Number(rate.ai_charges || 0) + cm.resizes * Number(rate.resize_page_rate || 0); }, 0));
     return {
-      task_status: t.lstatus, work_request_id: t.work_request_id, task_id: t.id,
+      task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id,
       change_id: i.changes.length ? i.changes.map((r) => r.id).join(', ') : 'N/A', task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       task_requester_name: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: m.join(pms.map((u) => u.name)), project_manager_vertical: m.join(pms.map((u) => m.divNames(u))),
@@ -206,7 +217,7 @@ async function tasks(user, q) {
     keys: Object.keys(rows[0] || { task_status: 1 }), defaultSort: ['task_id', 'DESC'], hide: isAdmin ? [] : TASK_COST_KEYS,
     searchKeys: ['task_name', 'task_type_name', 'task_requester_name', 'client_division', 'project_manager', 'task_manager', 'assigned_creative_user', 'cu_vertical', 'task_id', 'work_request_id', 'project_name'],
     summary: (r) => ({
-      total: r.length, projects: new Set(r.map((x) => x.work_request_id)).size, status_counts: G.statusCounts(r, 'task_status', TASK_STATUSES),
+      total: r.length, projects: new Set(r.map((x) => x.work_request_id)).size, status_counts: G.statusCounts(r, 'task_status', TASK_STATUSES), phase_counts: G.statusCounts(r, 'current_status', PH.PHASES.map((p) => p.label)),
       completed: r.filter((x) => x.task_status === 'completed').length,
       work_pages: G.sum(r, (x) => x.task_no_of_work_pages), completed_work_pages: G.sum(r.filter((x) => x.task_status === 'completed'), (x) => x.task_no_of_work_pages),
     }),
@@ -240,7 +251,7 @@ async function changes(user, q) {
     const chPages = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, revs[revs.indexOf(r) + 1]);
     const issueCost = n2(chPages * Number(rate.changes_rate || 0));
     return {
-      issue_status: r.lstatus, work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
+      issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: m.join(pms.map((u) => u.name)), project_manager_vertical: m.join(pms.map((u) => m.divNames(u))),
       task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? m.divNames(tm) || 'N/A' : 'N/A',
@@ -266,7 +277,7 @@ async function changes(user, q) {
     keys: Object.keys(rows[0] || { issue_status: 1 }), defaultSort: ['issue_id', 'DESC'], hide: isAdmin ? [] : ISSUE_COST_KEYS,
     searchKeys: ['task_name', 'task_type_name', 'issue_requester_name', 'client_division', 'project_manager', 'task_manager', 'assigned_creative_user', 'issue_id', 'task_id', 'work_request_id', 'project_name'],
     summary: (r) => ({
-      total: r.length, tasks: new Set(r.map((x) => x.task_id)).size, status_counts: G.statusCounts(r, 'issue_status', ISSUE_STATUSES),
+      total: r.length, tasks: new Set(r.map((x) => x.task_id)).size, status_counts: G.statusCounts(r, 'issue_status', ISSUE_STATUSES), phase_counts: G.statusCounts(r, 'current_status', PH.PHASES.map((p) => p.label)),
       completed: r.filter((x) => x.issue_status === 'completed').length,
       change_pages: G.sum(r, (x) => x.issue_no_of_work_pages), completed_change_pages: G.sum(r.filter((x) => x.issue_status === 'completed'), (x) => x.issue_no_of_work_pages),
     }),

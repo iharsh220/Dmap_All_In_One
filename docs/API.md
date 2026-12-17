@@ -140,6 +140,7 @@ Default order: **my pins → waiting for me → open → latest activity** (`upd
 |---|---|---|
 | GET | /me/summary | menu badges `{ myTurn: { workRequests, tasks }, pinned, unreadNotifications }` |
 | GET | /me/updates?afterId= | live check every 30 s (D-035): `{ summary, latestId, items }`. `items` = my in-app notifications with id > afterId (max 10, newest first); no afterId = `items: []`. Not logged when OK, does not refresh the idle timer |
+| GET | /work-requests, /tasks: `phase=<key>[,<key>]` `overdue=true` `waiting=pmt\|manager\|artist\|none` | item 107: filter by the one status and the second status. Rows (and the project / task page) have `phase`, `phase_label`, `overdue`, `days_overdue` |
 | GET | /me/updates?watch=<project id> | adds `watch: { id, step }`; `step` is the number of the last step of the project. Another number = something changed. Missing when the person may not see the project |
 | GET | /pins | `{ workRequests: [...], tasks: [...] }` (only what I can still see) |
 | PUT | /pins/:type/:id | type `work-requests` or `tasks`, id or public UUID; pin again = no change; max 50; 404 if you cannot see it |

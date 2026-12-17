@@ -21,17 +21,18 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'taskdetails', title: 'Tasks', icon: 'check2-square', subtitle: 'Every task across work requests: owners, schedule, effort, cost and turnaround' });
 
     const grid = D.grid(body, {
-        id: 'tasks', version: 4, title: 'Tasks', icon: 'check2-square',
+        id: 'tasks', version: 5, title: 'Tasks', icon: 'check2-square',
         endpoint: 'taskdetails/data', exportName: 'tasks', pinned: 3, scopeable: true,
         searchPlaceholder: 'Search task, type, client, status or request ID…',
-        quick: ['task_status', 'task_type_name', 'task_manager_vertical', 'assigned_creative_user', 'fy', 'task_deadline'],
+        quick: ['current_status', 'task_type_name', 'task_manager_vertical', 'assigned_creative_user', 'fy', 'task_deadline'],
         kpis: [
             { label: 'Total tasks', icon: 'check2-square', tone: 'brand', value: s => s.work_pages, hint: s => `${D.fmt.num(s.total)} tasks · ${D.fmt.num(s.projects)} projects` },
             { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => s.completed_work_pages, hint: s => `${D.fmt.pct(s.completed_work_pages, s.work_pages)} of ${D.fmt.num(s.work_pages)}`, filter: { key: 'task_status', values: ['completed'] } }
         ],
-        statusBar: { column: 'task_status', title: 'Task status breakdown' },
+        statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Task status breakdown' },
         columns: [
-            C('task_status', 'Task Status', 'status', { options: 'task_statuses' }),
+            C('task_status', 'Step (old Dashboard word)', 'status', { options: 'task_statuses' , filterOnly: true }), // item 107: kept for the cards
+            ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
             C('task_id', 'Task ID', 'id'),
             C('change_id', 'Change ID', 'text'),

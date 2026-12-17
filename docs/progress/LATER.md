@@ -18,3 +18,5 @@ When an item is done or decided, move it to "Done / decided" with the date.
 ## Done / decided
 - 2026-12-07: L6 Frontend brief given (cards on mobile / table on PC, pins, waiting-for-me first, max 5 devices, admin panel stays exactly like legacy) → docs/progress/PLAN-04-FRONTEND.md.
 - 2026-12-07: Activity SSO links: **dropped** (no single sign-on), see D-028.
+
+- **Brand library (item 87), hidden 2026-12-17 (item 108):** the user wants it later. Switch: `BRAND_LIBRARY` in `frontend/assets/js/core/features.js`. Do not ask until the user brings it up. Brand folders (103.5) belong to the same topic.

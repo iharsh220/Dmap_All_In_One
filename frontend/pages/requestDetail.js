@@ -1,11 +1,12 @@
 // One work request: what is needed, whose turn it is (one-tap actions), its tasks,
 // files, comments and the timeline.
+import { BRAND_LIBRARY } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, pinButton } from '../components/list.js';
+import { statusBadge, secondPills, pinButton } from '../components/list.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
@@ -34,7 +35,8 @@ export default async function requestDetail({ el, params, title }) {
     h('div.grow',
       h('div.crumb', h('a', { href: href('/work-requests') }, pmt ? 'Projects' : 'Requests'), icon('chevronRight'), h('span', wr.request_no || '')),
       h('h1', wr.title),
-      h('div.row', statusBadge('work_request', wr.status), prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
+      h('div.row', statusBadge('work_request', wr.status, null, wr.phase), ...secondPills({ ...wr, my_turn: false }),
+        wr.status === 'REJECTED' ? h('span.small.muted', 'Not accepted by the manager') : null, prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     h('div.row', { style: { gap: '8px' } },
       wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.public_id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Change and send again' : 'Edit') : null,
       // item 86: copy this project into a new request (same brand, type, brief)
@@ -68,7 +70,7 @@ export default async function requestDetail({ el, params, title }) {
     h('div.card-head', h('h2', 'Details')),
     h('div.card-body.stack',
       h('dl.kv',
-        kv('Type of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && can('attachment.view') // item 87: the brand's logos, fonts, guidelines
+        kv('Type of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && BRAND_LIBRARY && can('attachment.view') // item 87 (hidden for now: item 108): the brand's logos, fonts, guidelines
           ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
           : wr.brand),
         kv('Requested by', wr.requester_name), kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
@@ -89,7 +91,6 @@ export default async function requestDetail({ el, params, title }) {
   const canMakeTask = mayTasks && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status);
   // user 2026-12-14: templates only from my team's tasks (project team, or my team when tasks were given to us)
   const canTemplate = can('task.create') && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(wr.status) && (wr.template_divisions || []).length > 0;
-  const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
   const act = pmt && !wr.view_only; // approve here only on my own (or handed over) project
   // item 100: info cards open / close (closed by default, one thin line each); the work area stays open, right under the actions.
   // A link to a comment (#comment-N) opens the Comments box.
@@ -100,11 +101,7 @@ export default async function requestDetail({ el, params, title }) {
   const trk = wr.tracker ? section(trackerCard(wr.tracker, pmt), { key: 'project.tracker', open: pmt,
     hint: (wr.tracker.steps.find((x) => x.key === wr.tracker.now) || {}).label || '' }).el : null;
   section(details, { key: 'project.details', hint: [wr.request_type, wr.brand].filter(Boolean).join(' · ') });
-  const prog = live.length ? progressCard(live, wr.changes || [], pmt) : null;
-  if (prog) {
-    const dn = live.filter((t) => t.status === 'COMPLETED').length; const wt = live.filter((t) => t.status === 'PMT_REVIEW').length;
-    section(prog, { key: 'project.progress', hint: `${Math.round((dn / live.length) * 100)}% done${wt ? ` · ${wt} ${pmt ? 'waiting for you' : 'with the requester'}` : ''}` });
-  }
+  // item 110 (user 2026-12-17): no "Progress" card with a percentage ("kitne progress hua vo kaam ka nai hai"); the 5 steps above stay
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el));
   cSec = section(commentsCard, { key: 'project.comments', open: toComment, onOpen: () => comments.markRead() });
   if (toComment) cSec.open();
@@ -147,21 +144,6 @@ export default async function requestDetail({ el, params, title }) {
 }
 
 // progress: how much of the project is done (cancelled work left out)
-function progressCard(live, changes, pmt) {
-  const done = live.filter((t) => t.status === 'COMPLETED').length;
-  const waiting = live.filter((t) => t.status === 'PMT_REVIEW').length;
-  const running = changes.filter((c) => c.current && !['COMPLETED', 'CANCELLED'].includes(c.status)).length;
-  const pct = Math.round((done / live.length) * 100);
-  return h('div.card.progress-card', h('div.card-head', h('h2', 'Progress')), h('div.card-body',
-    h('div.pg-top', h('b', `${pct}% done`), h('span.small.muted', `${done} of ${live.length} task${live.length > 1 ? 's' : ''} finished`)),
-    h('div.pg-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Project progress' },
-      h('span', { style: { width: `${pct}%` } })),
-    h('div.row.pg-chips', { style: { gap: '6px', flexWrap: 'wrap' } },
-      waiting ? h('span.mchip.c-green', pmt ? `${waiting} waiting for your approval` : `${waiting} with the requester`) : null,
-      running ? h('span.mchip.c-change', `${running} change${running > 1 ? 's' : ''} running`) : null,
-      live.length - done - waiting > 0 ? h('span.mchip.c-task', `${live.length - done - waiting} in work`) : null)));
-}
-
 /*
  * Item 85: where the project is, in 5 steps (Request > Accepted > In work > Review > Delivered).
  * Done steps show the date it happened; the step now is marked; Delivered shows the expected date.
@@ -324,7 +306,7 @@ function taskRow(t, changes, act, pmt, reload) {
     h('div.top', h('div.t', locked ? h('span.nm', t.title) : h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
-    h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status),
+    h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status, null, t.phase), t.overdue ? h('span.overdue-pill', 'Overdue') : null,
       t.delegated ? h('span.dlg-tag', { title: 'With a sister vertical' }, icon('users'), ` ${t.handling_division || 'Sister vertical'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
       // item 73: linked work
       t.links_total ? (t.links_open ? h('span.mchip.c-change', { title: 'Waits for other tasks of this project' }, `Waiting for linked work (${t.links_total - t.links_open}/${t.links_total} done)`)
@@ -403,7 +385,7 @@ function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
         grp.append(h(`div.out-round.${r.c ? 'or-change' : 'or-task'}`,
           h('div.or-head', h(`span.kind-mark.km-${r.c ? 'change' : 'task'}`), h('b', r.c ? `Change ${r.c.revision_no - 1}` : 'First work'),
             r.c ? h('span.small.muted', ` “${r.c.reason}”`) : null,
-            h('span.grow'), current && t ? statusBadge('task', t.status) : h('span.badge.plain', 'Earlier round')),
+            h('span.grow'), current && t ? statusBadge('task', t.status, null, t.phase) : h('span.badge.plain', 'Earlier round')),
           h('div.files', r.files.map((f) => fileRow(f))),
           act && waits ? reviewButtons(t, reload, r.c ? 'Approve change' : 'Approve') : null));
       }

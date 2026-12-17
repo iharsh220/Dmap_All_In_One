@@ -4,7 +4,8 @@ import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind } from '../assets/js/core/session.js';
 import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
-import { itemList, statusBadge, turnPill } from '../components/list.js';
+import { itemList, phaseBadge, secondPills } from '../components/list.js';
+import { filterParams } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
 
@@ -17,7 +18,7 @@ const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
 export const requestColumns = () => [
   { label: 'Request', cell: (r) => h('div', h('span.cell-title', r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`), nextStep('work_request', r)) },
-  { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', r.status, r.status_label), turnPill(r.my_turn)) },
+  { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, phaseBadge('work_request', r), ...secondPills(r)) },
   { label: 'Requested by', cls: 'nowrap', cell: (r) => h('div', h('div', r.requester_name || '—'), h('span.cell-sub', r.handling_division || '')) },
   { label: 'Priority', cell: (r) => prio(r.priority) },
   { label: 'Due', cls: 'nowrap', cell: (r) => { const d = dueInfo(r.due_date, CLOSED.includes(r.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
@@ -29,7 +30,7 @@ export const requestCard = (r) => {
   return {
     title: r.title,
     sub: `${r.request_no || '—'} · ${r.requester_name || ''}`,
-    badges: [statusBadge('work_request', r.status, r.status_label), turnPill(r.my_turn)],
+    badges: [phaseBadge('work_request', r), ...secondPills(r)],
     note: nextStep('work_request', r),
     meta: [prio(r.priority), d ? h('span', { class: d.cls }, icon('calendar', 'small-ico'), ' ', d.text) : null, r.request_type ? h('span', r.request_type) : null],
   };
@@ -46,12 +47,12 @@ export default async function requests({ el, title }) {
     canStartProject() ? { id: 'mine', label: 'Raised by me' } : null,
     { id: 'pinned', label: 'Pinned', count: s.pinned },
   ].filter(Boolean);
-  const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), status: q.get('status') || '', q: q.get('q') || '' };
+  const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), phase: q.get('phase') || '', second: q.get('second') || '', q: q.get('q') || '' };
 
   const list = itemList({
     pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.public_id || r.id}`,
-    load: (p) => get('/work-requests', { ...p, status: state.status, q: state.q,
-      turn: state.view === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
+    load: (p) => get('/work-requests', { ...p, ...filterParams(state), q: state.q,
+      turn: state.view === 'turn' || state.second === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
     empty: () => ({
       icon: state.view === 'pinned' ? 'pin' : 'inbox',
       title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
@@ -59,7 +60,7 @@ export default async function requests({ el, title }) {
       action: canStartProject() ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null,
     }),
   });
-  const reload = () => { setQuery({ view: state.view, status: state.status, q: state.q }); list.reload(); };
+  const reload = () => { setQuery({ view: state.view, phase: state.phase, second: state.second, q: state.q }); list.reload(); };
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', pmt ? 'Projects' : 'Requests'),
