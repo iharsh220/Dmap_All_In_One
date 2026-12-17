@@ -31,7 +31,9 @@ test('LOG-03 Many wrong passwords in a row', async ({ page, P }) => {
 });
 test('LOG-04 First sign-in with a temporary password', async ({ page, P }) => {
   await q('UPDATE users SET must_change_password = 1 WHERE id = ?', [P.art3.id]); await signIn(page, P.art3, PW);
-  await expect(page, 'the app asks for a new password before anything else').toHaveURL(/change-password/);
+  // D-036 (the user's decision, B-40): no forced change at the first sign-in; the person can change it in Profile (LOG-08)
+  await page.locator('.user-chip').waitFor(); await expect(page).not.toHaveURL(/change-password/);
+  await q('UPDATE users SET must_change_password = 0 WHERE id = ?', [P.art3.id]);
 });
 let resetLink;
 const linkIn = (m) => { const raw = m.raw.replace(/=\n/g, '').replace(/=3D/g, '='); const b = raw.match(/https?:\/\/[^\s"'<>]*(?:password|token|set)[^\s"'<>]*/i); return b && b[0].replace(/&amp;/g, '&'); };

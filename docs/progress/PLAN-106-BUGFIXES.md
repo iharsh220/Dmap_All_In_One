@@ -48,5 +48,9 @@ See D-043 in `../DECISIONS.md`.
 ## 4. Tests
 - API tests: 1247 passed, 0 failed. Database tests: 52 passed, 0 failed.
 - The patch ran twice on a temporary MySQL 8.4: same result both times, and the database equals a new build.
-- **Not done: the E2E tests and a look at the new screens in a browser** (the user, 2026-12-17, does the testing). `tests/e2e/` still expects some old rules, so a few tests may fail on the new rules.
+- E2E tests (run by the user, 2026-12-17, local copy): 273 of 283 passed (version 0.77.0: 248). Seven of the 10 failures were fixed the same day and pass now:
+  - LOG-07: the expired link page says "expired" now. COM-01: the file button of a comment is inside the comment box.
+  - Tests updated to the new rules: ADM-11, CLK-06, CLK-07 (a delete needs a reason, B-28); OLD-15 (the task page shows version 1 with its own dates); LOG-04 (no forced password change, D-036).
+  - Still failing, on purpose: OLD-04 (B-27, six old tasks need a person), MIG-02 (one active user has no role), CONTROL (proves that the checks catch a wrong value).
+- The new screens of 0.78.0 have no browser test of their own: check them by hand.
 - To check by hand, on a laptop and a phone: bell "Clear all" and x; "Save as draft"; a comment with a file, edit, hide; "Share with requester"; Dashboard "Users and roles", "Logs", edit of a task, a change and a request, leave upload; icons and fonts on every page.

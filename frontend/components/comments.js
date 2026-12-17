@@ -25,7 +25,7 @@ export function commentsPanel(base, { peek = false, onInfo } = {}) {
   const paintChips = () => chips.replaceChildren(...add.map((f, i) => h('span.mchip.c-grey', f.name, ' ', h('button.linkish', { type: 'button', 'aria-label': `Remove ${f.name}`, onclick: () => { add.splice(i, 1); paintChips(); } }, '×'))));
   pick.addEventListener('change', () => { add.push(...pick.files); pick.value = ''; paintChips(); });
   const mayFile = can('attachment.upload');
-  const el = h('div', list, h('div.composer', text, mayFile ? clip : null, send), pick, chips, internalLbl, onlyTeam);
+  const el = h('div', list, h('div.composer', text, mayFile ? clip : null, mayFile ? pick : null, send), chips, internalLbl, onlyTeam);
   const upPath = /^\/(tasks|work-requests)\//.test(base) ? `${base}/attachments` : null; // a change: the server says its task
 
   function editOwn(c) {
