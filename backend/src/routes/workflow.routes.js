@@ -9,6 +9,7 @@ const { select, exec } = require('../utils/db');
 
 // --- work requests ------------------------------------------------------
 router.get('/work-requests', h((req) => wrs.list(req.user, req.query)));
+router.get('/work-requests/filter-options', h((req) => wrs.filterOptions(req.user))); // item 119 (D3)
 router.post('/work-requests', h(async (req, res) => { res.status(201); return wrs.create(req.user, req.body || {}); }));
 // item 105 (T1): a manager starts a project for a requester; the search of the form
 router.post('/work-requests/for-requester', h(async (req, res) => { res.status(201); return wrs.createFor(req.user, req.body || {}); }));

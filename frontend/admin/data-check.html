@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data check · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+    <style>
+.dc { display: grid; gap: 16px; max-width: 1200px; }
+.dc-sum { display: flex; flex-wrap: wrap; gap: 8px; }
+.dc-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 12.5px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.dc-chip b { color: var(--text-1); }
+.dc-chip.is-bad b { color: var(--danger); }
+.dc-chip.is-ok { color: var(--success); }
+.dc-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.dc-row { display: grid; grid-template-columns: minmax(120px, auto) minmax(200px, 2fr) minmax(140px, 1fr) minmax(120px, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.dc-row:last-child { border-bottom: 0; }
+.dc-no { font-weight: 700; white-space: nowrap; }
+.dc-sub { display: block; font-size: 12px; color: var(--text-3); }
+.dc-act { display: flex; gap: 6px; justify-content: flex-end; }
+.dc-ok { display: flex; gap: 8px; align-items: center; color: var(--success); font-weight: 600; font-size: 13.5px; }
+.dc-help { margin: 0; color: var(--text-3); font-size: 13px; }
+@media (max-width: 760px) { .dc-row { grid-template-columns: 1fr; } .dc-act { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// Item 119 (A8, user 2026-12-17): rows (mostly from the old D-Map) that do not fit the new flow. Each row opens the page where
+// the Super Admin fixes it; "Project status does not match its tasks" also has a one-click Fix (the app's own system step).
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const esc = D.esc;
+    const API = D.apiBase + 'admin/data-check';
+    let body;
+    try { body = D.shell({ page: 'data-check', title: 'Data check', icon: 'clipboard-check', subtitle: 'Old or broken rows that do not fit the new statuses: open each one and fix it' }); } catch (e) { return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'dc';
+    wrap.innerHTML = '<div class="dm-card"><div class="dm-card-body"><div class="dc-sum" data-sum><span class="dm-skel" style="width:60%"></span></div></div></div><div data-checks></div>';
+    body.appendChild(wrap);
+    const sumEl = wrap.querySelector('[data-sum]'); const listEl = wrap.querySelector('[data-checks]');
+    const appLink = (c, x) => c.entity === 'task' ? D.appUrl + 'tasks/' + encodeURIComponent(x.public_id || x.id)
+        : c.entity === 'work_request' ? D.appUrl + 'work-requests/' + encodeURIComponent(x.public_id || x.id) : 'users';
+    function paint(data) {
+        sumEl.innerHTML = data.checks.map(c => `<button type="button" class="dc-chip ${c.count ? 'is-bad' : 'is-ok'}" data-go="${esc(c.code)}">${c.count ? '' : '<i class="bi bi-check-circle"></i>'}${esc(c.title)} <b>${esc(c.count)}</b></button>`).join('');
+        listEl.innerHTML = data.checks.filter(c => c.count).map(c => `
+<section class="dm-card" id="chk-${esc(c.code)}" style="margin-bottom:16px"><div class="dm-card-head"><div><h3 class="dm-card-title">${esc(c.title)} · ${esc(c.count)}</h3>
+  <p class="dm-card-sub">${esc(c.help)}</p></div></div>
+  <div class="dm-card-body"><div class="dc-list">${c.items.map(x => `
+    <div class="dc-row"><span class="dc-no">${esc(x.no || x.id)}</span>
+      <span>${esc(x.title || '—')}${x.project ? `<span class="dc-sub">${esc(x.project)}</span>` : ''}</span>
+      <span>${x.status_label ? D.pill(x.status_label, x.status_label) : esc(x.status || '')}</span>
+      <span class="dc-sub">${esc(x.detail || '')}</span>
+      <span class="dc-act">${c.can_fix ? `<button type="button" class="dm-btn dm-btn-sm dm-btn-primary" data-fix="${esc(c.code)}" data-id="${esc(x.id)}">Fix</button>` : ''}
+        <a class="dm-btn dm-btn-sm" href="${esc(appLink(c, x))}" target="${c.entity === 'user' ? '_self' : '_blank'}" rel="noopener">Open</a></span></div>`).join('')}
+  </div>${c.more ? '<p class="dc-help" style="margin-top:8px">Only the first 200 are shown. Fix these, then reload.</p>' : ''}</div></section>`).join('')
+            || '<div class="dm-card"><div class="dm-card-body"><div class="dc-ok"><i class="bi bi-check-circle-fill"></i> All good: every row fits the new flow.</div></div></div>';
+    }
+    async function load() {
+        try { paint(await D.api(API)); } catch (e) { sumEl.textContent = e.message; }
+    }
+    wrap.addEventListener('click', async ev => {
+        const go = ev.target.closest('[data-go]');
+        if (go) { const t = document.getElementById('chk-' + go.dataset.go); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+        const f = ev.target.closest('[data-fix]');
+        if (!f) return;
+        f.disabled = true;
+        try { const r = await D.api(API + '/fix', { method: 'POST', body: { code: f.dataset.fix, id: Number(f.dataset.id) } }); D.toast('Fixed: the project now follows its tasks'); load(); }
+        catch (e) { D.toast(e.message, 'danger', 7000); f.disabled = false; }
+    });
+    load();
+});
+</script>
+
+</body>
+</html>

@@ -51,13 +51,13 @@ export default async function teamMember({ el, params, title }) {
     body.replaceChildren(h('div', t.id === 'proj'
       ? t.rows.map((p) => h('a.item-card', { href: href(`/work-requests/${p.public_id || p.id}`) },
         h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } }, `${p.request_no}${p.brand ? ` · ${p.brand}` : ''}`))),
-        h('div.meta', statusBadge('work_request', p.status), prio(p.priority), h('span.muted', ago(p.updated_at)))))
+        h('div.meta', statusBadge('work_request', p.status, null, p.phase), prio(p.priority), h('span.muted', ago(p.updated_at)))))
       : t.rows.map((x) => {
         const d = dueInfo(x.deadline, false);
         return h('a.item-card', { href: href(`/tasks/${x.public_id || x.id}`), class: `k-${t.id}` },
           h('div.top', h('div.t', x.title, h('div.small.light', { style: { fontWeight: 500 } },
             `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`))),
-          h('div.meta', statusBadge('task', x.status), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
+          h('div.meta', statusBadge('task', x.status, null, x.phase), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
       })));
   }
   if (tabs.length) {

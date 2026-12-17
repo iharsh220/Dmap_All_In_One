@@ -26,7 +26,12 @@ Version 0.80.0, 17 Dec 2026. One chart per role, followed by its edge cases. The
 | Cancelled | Cancelled or not accepted | Cancelled | Cancelled, or its task cancelled |
 | On hold | On hold, or every open task is on hold | On hold (by the team or the requester) | Its task is on hold |
 
-**Second status:** "Your turn" is shown to whoever must act next. The Admin sees "Waiting on: Requester / Manager / Artist" instead. "Overdue" appears when the deadline has passed (never for completed, cancelled or on-hold work).
+**Second status (0.82.0):** "Your turn" is shown to whoever must act next, also to the person who put the work on hold ("Your turn (on hold)": only they can start it again). Everyone else, the Admin included, sees **"With: name (role)"**, for example "With: Ravi (Artist)", "With: Priya (Manager)", "With: Asha (Requester, on hold)". The requester reads "Creative team (Creative)" instead of an artist's name. "Overdue" appears when the deadline has passed (never for completed, cancelled or on-hold work).
+
+**Upcoming:** a task or a change accepted by the artist with a start date after today. A change uses its own start date.
+**Versions:** a task shows V1, V2 ... each with its own status (V1 = the first work, V2 = change 1). The Dashboard Tasks page names its column "Task status (V1)".
+**Deadline on hold:** when the round on hold has no deadline (for example after a cancelled change), the last deadline that was set is shown as "Last deadline". If none was ever set, nothing is shown.
+**Month / FY in the Dashboard and Excel:** tasks by the task end date (V1), changes by the change end date, projects by the project end date. No end date yet: 00.
 
 ---
 
@@ -56,6 +61,8 @@ flowchart TD
   J2 -->|Start again| H
   H --> K{{"All tasks approved: project Completed"}}
   K --> L["Give feedback"]
+  J -.-> M["Home: 'On hold by you' box lists it.<br/>Open it, press Start again"]
+  J2 -.-> M
 ```
 
 **Edge cases for the requester**
@@ -63,6 +70,8 @@ flowchart TD
 - Drafts are no longer offered. An old draft is visible only to its writer.
 - A change can be cancelled only until the artist starts it. After that the message reads: "The artist has started this change. Talk to the creative manager."
 - On an old migrated task whose earlier work is not in D-Map, the change cannot be cancelled. The manager cancels the task instead.
+- Work the requester put on hold is not in "Waiting for you" (no clutter). It is in the Home box "On hold by you", and shows "Your turn (on hold)" in lists.
+- The project page card "Where is my project" shows the status in the same 9 words and who has it now ("With: ...").
 - The requester can resume only their own hold. A hold set by the creative team is resumed by the team ("NOT_YOUR_HOLD").
 - If the whole project is on hold, the manager has to resume it first.
 - The requester never sees artist names or internal notes, only the manager.
@@ -166,6 +175,7 @@ flowchart LR
 **Edge cases**
 - A Lead outside the project's vertical is like any sister-vertical manager: they can view it but cannot manage it.
 - When a Lead is given a task, the steps for the person doing it (Accept, Start, Send work) appear only on tasks given to them.
+- Like the CM, the Lead sees "With: ..." on every row, so stuck work (for example "With: Requester, on hold") is easy to spot.
 
 ---
 
@@ -176,10 +186,12 @@ flowchart LR
   H["Creative Head"] --> A["Every CM step in EVERY vertical"]
   H --> B["Overview: all teams and all people"]
   H --> C["Can take over or fix stuck work in any vertical"]
+  H --> D["Lists: filter by status, vertical and manager"]
 ```
 
 **Edge cases**
 - Because the Head acts everywhere, every step they take is logged with their name and role, as for anyone else.
+- The vertical and manager filters show only when there is more than one to choose (a CM with one vertical does not see them).
 
 ---
 
@@ -208,6 +220,7 @@ flowchart TD
 - A change cancelled by the requester before you started: you get a bell, and the task returns to where it was.
 - A file over 100 MB is refused when chosen. Each upload can be cancelled.
 - A task that waits for another task shows "waiting" until that one is done.
+- The Dashboard shows the artist only their own tasks and changes (not the whole team).
 
 ---
 
@@ -215,12 +228,13 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["Admin"] --> B["Dashboard: Overview with the status table, grids, Excel<br/>(Status, Waiting on, Overdue, Days overdue)"]
+  A["Admin"] --> B["Dashboard: Overview with the status table (rows: projects, tasks, changes; columns: the 9 statuses),<br/>grids, Excel (Status, With, Overdue, Days overdue)"]
   A --> C["Setup: users, roles, divisions, types, rate card, holidays, settings"]
   A --> D["Handover: move a leaving person's open work"]
   A --> E["Logs: every step, sign-in and security event"]
   A --> F["Delete a project or task (with a reason, logged)"]
-  B --> G["Sees 'Waiting on: Requester / Manager / Artist' instead of 'Your turn'"]
+  B --> G["Sees 'With: name (role)' instead of 'Your turn'"]
+  A --> H["Data check: old or broken rows (no person, no deadline,<br/>no project manager, status not matching the tasks, no role ...).<br/>Open each row and fix it; one-click Fix for the project status"]
 ```
 
 **Edge cases for the admin**
@@ -228,6 +242,7 @@ flowchart TD
 - Dashboard imports (Excel, rate card, highlight pictures) are limited to 10 MB.
 - Changing the upload setting above 100 MB has no effect: the server never accepts more than 100 MB.
 - No screen can change or delete logs.
+- Data check changes nothing by itself. Only "Fix" on "Project status does not match its tasks" runs the same system step the app runs after a task changes, and it is logged.
 
 ---
 
@@ -258,4 +273,12 @@ flowchart LR
 11. Same record changed in two tabs → the second gets "Reload and try again".
 12. 120 MB file → refused when chosen. 50 MB file → can be cancelled while loading.
 13. Task on hold → its latest change shows "On hold". Cancelled change → "Cancelled".
-14. Overview status table → each column adds up to all projects, tasks and changes.
+14. Overview status table → each row (projects, tasks, changes) adds up to its total; a number opens the list with that status.
+15. Requester holds a task → requester sees "Your turn (on hold)" and the Home box "On hold by you"; others see "With: <requester> (Requester, on hold)".
+16. Change accepted by the artist with a future start date → "Upcoming".
+17. Task with V1 approved and V2 cancelled → project page shows "V1 Completed · V2 Cancelled".
+18. Task held after a cancelled change, no deadline in this round → "Last deadline <date>".
+19. Dashboard Tasks: a task with no end date → Month 00, FY 00.
+20. Sister vertical accepts a moved project and has one type of work → it is filled and locked; the project type must be chosen.
+21. Artist opens the Dashboard → only their own tasks.
+22. Admin opens Data check → rows to fix; "Fix" on a project whose tasks are all done → project Completed.

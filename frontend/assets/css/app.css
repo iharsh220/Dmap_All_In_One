@@ -1427,3 +1427,9 @@ a.chain-step:hover { border-color: var(--change); }
 .ss-list li.req-new { border-top: 1px solid var(--border); border-radius: 0; font-weight: 600; color: var(--primary-dark); }
 .ss-list li.req-new .svg-icon { width: 15px; height: 15px; vertical-align: -2px; }
 .req-chosen .grow, .day-btn .grow { flex: 1; }
+
+/* item 119 (A2, A4): versions of a task with their own status; the status line of "Where is my project" */
+.ver-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ver-chip { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid rgba(0,0,0,.08); }
+.ver-chip.is-now { outline: 2px solid rgba(0,0,0,.18); outline-offset: 0; }
+.trk-now { gap: 8px; align-items: center; margin-bottom: 12px; }

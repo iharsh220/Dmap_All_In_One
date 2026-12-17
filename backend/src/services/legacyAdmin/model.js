@@ -40,6 +40,8 @@ async function scopeIds(user, q, isAdmin) {
   return { wr: new Set(w.map((x) => x.id)), task: new Set(t.map((x) => x.id)), change: new Set(c.map((x) => x.id)) };
 }
 
+const CLIENT_ACTS = ['pmt_approve', 'pmt_request_changes', 'pmt_hold', 'withdraw_change', 'post_completion_change'];
+
 async function load(user, q, isAdmin) {
   const tn = Number(user.tenantId);
   const scope = await scopeIds(user, q, isAdmin);
@@ -64,7 +66,9 @@ async function load(user, q, isAdmin) {
     select(`SELECT s.task_id, s.revision_id, md.code, sm.value_num FROM submissions s
       JOIN (SELECT revision_id, MAX(id) AS id FROM submissions WHERE tenant_id = ${tn} GROUP BY revision_id) l ON l.id = s.id
       JOIN submission_metrics sm ON sm.submission_id = s.id JOIN metric_definitions md ON md.id = sm.metric_id`),
-    select(`SELECT work_request_id, COUNT(*) AS n FROM work_request_deferrals WHERE tenant_id = ${tn} GROUP BY work_request_id`),
+    select(`SELECT d.work_request_id, COUNT(*) AS n, SUBSTRING_INDEX(GROUP_CONCAT(d.reason ORDER BY d.id DESC SEPARATOR '\n'), '\n', 1) AS reason,
+        SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(d.message, '') ORDER BY d.id DESC SEPARATOR '\n'), '\n', 1) AS message
+      FROM work_request_deferrals d WHERE d.tenant_id = ${tn} GROUP BY d.work_request_id`),
     select(`SELECT event_code, work_request_id, task_id, COUNT(DISTINCT dedupe_key) AS n FROM notifications
       WHERE tenant_id = ${tn} AND channel = 'email' AND event_code IN ('WORK_REQUEST.ACCEPT_REMINDER','TASK.ACCEPT_REMINDER','PMT.REVIEW_PENDING_REMINDER')
       GROUP BY event_code, work_request_id, task_id`),
@@ -86,6 +90,7 @@ async function load(user, q, isAdmin) {
   const mgrByWr = group(mgrs, 'work_request_id');
   const tasksByWr = group(tasks, 'work_request_id');
   const defBy = new Map(deferrals.map((d) => [d.work_request_id, Number(d.n)]));
+  const defLast = new Map(deferrals.map((d) => [d.work_request_id, { reason: d.reason, message: d.message || null }]));
   const remind = (code, wrId, taskId) => reminders.filter((r) => r.event_code === code && (wrId == null || r.work_request_id === wrId) && (taskId == null || r.task_id === taskId)).reduce((s, r) => s + Number(r.n), 0);
   const metricBy = new Map(); // revision_id -> { code: value }
   for (const m of metrics) { if (!metricBy.has(m.revision_id)) metricBy.set(m.revision_id, {}); metricBy.get(m.revision_id)[m.code] = Number(m.value_num); }
@@ -101,10 +106,16 @@ async function load(user, q, isAdmin) {
     const submitted = first(['submit'], accepted ? accepted.t : 0);
     const cmResp = submitted ? first(['manager_approve', 'manager_reject'], submitted.t) : null;
     const shared = first(['manager_approve']);
-    const clientResp = shared ? first(['pmt_approve', 'pmt_request_changes'], shared.t) : null;
+    // admin table (user 2026-12-17): the client's first reaction to the shared output, whatever it was (approve, ask changes,
+    // hold, cancel a change, ask after approving). Searched in the whole task history: "ask changes" opens the next round at the same moment.
+    const all = hBy.task.get(task.id) || [];
+    const clientResp = shared ? all.find((r) => CLIENT_ACTS.includes(r.code) && r.t >= shared.t) || null : null;
+    // the day the person really started (Start or automatic start); none for old rows without steps
+    const started = first(['start', 'auto_start']);
     const lastQty = [...h].reverse().find((x) => ['submit', 'manager_approve'].includes(x.code) && x.qty != null); // item 105 (U22): the approver's corrected number wins
     return {
       pages: lastQty ? lastQty.qty : null,
+      started: started && started.t,
       requested, accepted: accepted && accepted.t, submitted: submitted && submitted.t, cmResp: cmResp && cmResp.t, shared: shared && shared.t, clientResp: clientResp && clientResp.t,
       clientChanges: h.filter((x) => x.code === 'pmt_request_changes').length, cmChanges: h.filter((x) => x.code === 'manager_reject').length,
     };
@@ -119,6 +130,20 @@ async function load(user, q, isAdmin) {
     const cr = crBy.get(rev.id);
     return (cr && Number(cr.quantity)) || 0;
   };
+  // admin table: the person who has (or finished) this round = the last artist given it, not everyone it passed through
+  const lastArtist = (revId) => { const l = (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist'); return l.length ? U.get(l[l.length - 1].assignee_user_id) || null : null; };
+  // who accepted the project (the accept step); old rows: the first manager on it
+  const acceptorOf = (w) => { const a = (hBy.work_request.get(w.id) || []).find((x) => x.code === 'accept'); const r = (mgrByWr.get(w.id) || [])[0];
+    return U.get(a ? a.actor : r && r.manager_user_id) || null; };
+  // the project manager now: the manager on the project for its own vertical (after a handover: the new one), else the acceptor
+  const projectManagerOf = (w) => {
+    const rows = (mgrByWr.get(w.id) || []).filter((r) => !r.released_at);
+    const own = rows.find((r) => Number(r.division_id) === Number(w.handling_division_id)) || rows[0];
+    const u = own ? U.get(own.manager_user_id) : acceptorOf(w);
+    return u ? { user: u, vertical: (D.get(Number(own ? own.division_id : w.handling_division_id)) || {}).name || divNames(u) || null } : null;
+  };
+  // the vertical of a person for this work: the task's vertical if they are in it, else their first vertical
+  const verticalOf = (u, divId) => (!u ? null : u.divisions.includes(Number(divId)) ? (D.get(Number(divId)) || {}).name : (D.get(u.divisions[0]) || {}).name || null);
   const assignees = (revId) => (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist').map((a) => U.get(a.assignee_user_id)).filter(Boolean);
   const managersOf = (wrId) => (mgrByWr.get(wrId) || []).filter((m) => !m.released_at).map((m) => U.get(m.manager_user_id)).filter(Boolean);
   // task manager: delegated manager on the task, else the responsible manager
@@ -136,6 +161,7 @@ async function load(user, q, isAdmin) {
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
     name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
+    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf,
   };
 }
 

@@ -17,21 +17,22 @@
 document.addEventListener('DOMContentLoaded', function () {
     const D = window.DMap;
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
+    const pc = (s, k) => Number((s.phase_counts || {})[k] || 0); // item 119 (A5): counts per one of the 9 statuses
     // Client-facing names for the request stages
     const STAGE = { pending: 'Pending response', accepted: 'Awaiting assignment', assigned: 'Upcoming', in_progress: 'Ongoing', completed: 'Completed', deferred: 'Deferred', cancelled: 'Cancelled', rejected: 'Rejected', draft: 'Draft' };
 
     const body = D.shell({ page: 'clients', title: 'Client requests', icon: 'people', subtitle: 'Requests as the client sees them: who asked, which vertical, how fast Digilabs responded' });
 
     const grid = D.grid(body, {
-        id: 'clients', version: 5, title: 'Client requests', icon: 'people',
+        id: 'clients', version: 7, title: 'Client requests', icon: 'people',
         endpoint: 'clients/data', exportName: 'client_requests', pinned: 2,
         searchPlaceholder: 'Search project, vertical, client, status or ID…',
         quick: ['current_status', 'request_type_name', 'client_division', 'project_requested_at_client'],
         kpis: [
             { label: 'Clients', icon: 'people', tone: 'brand', value: s => s.clients, hint: () => 'Distinct requesters' },
             { label: 'Requests', icon: 'folder2-open', tone: 'info', value: s => s.total },
-            { label: 'Pending response', icon: 'hourglass-split', tone: 'warning', value: s => s.pending, share: true, filter: { key: 'project_status', values: ['pending'] } },
-            { label: 'Ongoing', icon: 'arrow-repeat', tone: 'accent', value: s => (s.status_counts || {}).in_progress, share: true, filter: { key: 'project_status', values: ['in_progress'] } },
+            { label: 'Acceptance pending', icon: 'hourglass-split', tone: 'warning', value: s => pc(s, 'Acceptance pending'), share: true, filter: { key: 'current_status', values: ['Acceptance pending'] } }, // item 119 (A5)
+            { label: 'In progress', icon: 'arrow-repeat', tone: 'accent', value: s => pc(s, 'In progress') + pc(s, 'Under review'), share: true, filter: { key: 'current_status', values: ['In progress', 'Under review'] } },
             { label: 'Avg response time', icon: 'speedometer2', tone: 'success', value: s => s.avg_response_tat_hours, format: v => D.fmt.hours(v), hint: () => 'Request → first response' }
         ],
         statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Request stage breakdown' },
@@ -45,13 +46,13 @@ document.addEventListener('DOMContentLoaded', function () {
             C('project_priority', 'Project Priority', 'enum', { options: 'priorities' }),
             C('project_requester_name', 'Client Name', 'text', { filter: 'select', options: 'clients' }),
             C('client_division', 'Client Division', 'text', { filter: 'select', options: 'divisions', match: 'contains' }),
-            C('digi_vertical_manager_name', 'Request Accepted By / Project Manager', 'text', { filter: 'select', options: 'managers', match: 'contains' }),
+            C('digi_vertical_manager_name', 'Request Accepted By', 'text', { filter: 'select', options: 'managers', match: 'contains' }),
             C('project_count', 'No. of Project', 'number'),
             C('description', 'Status Description', 'longtext'),
             C('project_requested_at_client', 'Request Timestamp', 'datetime'),
             C('response_timestamp', 'Response Timestamp', 'datetime'),
             C('request_to_response_tat', 'Request to Response TAT', 'tat'),
-            C('deferral_count', 'Deferral Count', 'number'),
+            C('deferral_count', 'Deferral Count', 'number', { filterOnly: true }),
             C('month', 'Month', 'text'),
             C('financial_year', 'Financial Year', 'text'),
             C('work_request_created_at', 'Created', 'date', { filterOnly: true })

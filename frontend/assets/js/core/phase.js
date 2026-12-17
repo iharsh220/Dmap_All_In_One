@@ -31,6 +31,7 @@ export const filterParams = (state) => ({
   phase: state.phase || undefined,
   overdue: state.second === 'overdue' ? 'true' : undefined,
   waiting: /^wait_/.test(state.second || '') ? state.second.slice(5) : undefined,
+  divisionId: state.divisionId || undefined, managerId: state.managerId || undefined, // item 119 (D3)
 });
 export const secondOptions = () => (kind() === 'admin'
   ? [{ value: 'overdue', label: 'Overdue' }, ...Object.entries(WAIT).map(([k, v]) => ({ value: `wait_${k}`, label: `Waiting on: ${v}` }))]

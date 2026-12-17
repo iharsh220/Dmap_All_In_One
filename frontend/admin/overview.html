@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', function () {
   <span class="muted" style="font-size:12.5px;margin-left:auto" data-range-label></span>
 </div>
 <div class="dm-scope" data-scope></div>
-<section class="dm-card" style="margin-bottom:16px" data-matrix-card><div class="dm-card-head"><div><h3 class="dm-card-title">Status at a glance</h3><p class="dm-card-sub">Projects, tasks and changes by status · same words as the Status column and the Excel</p></div></div>
+<section class="dm-card" style="margin-bottom:16px" data-matrix-card><div class="dm-card-head"><div><h3 class="dm-card-title">Status at a glance</h3><p class="dm-card-sub">Projects, tasks and changes by status · same words as the Status column and the Excel · click a number to open the list</p></div></div>
   <div class="dm-card-body" style="overflow-x:auto"><table class="dm-mini-table dm-matrix" data-matrix aria-label="Projects, tasks and changes by status"></table></div></section>
 <div class="dm-kpis is-overview" data-kpis></div>
 <section class="dm-card" data-person-card hidden style="margin-bottom:16px"><div class="dm-card-body"><div class="dm-person" data-person></div></div></section>
@@ -352,15 +352,21 @@ document.addEventListener('DOMContentLoaded', function () {
         table.tFoot.innerHTML = `<tr><td>${fmt.num(rows.length)} people</td>${PEOPLE_COLS.slice(1).map(c => `<td class="t-num">${c.key === 'projects' ? '<span class="muted" title="A project can involve several people">—</span>' : fmt.num(sum(c.key))}</td>`).join('')}</tr>`;
     }
 
-    // item 115: rows = status, columns = projects / tasks / changes
+    // item 115 + 119 (A6): rows = projects / tasks / changes, columns = the 9 statuses; a number opens the list with that status
+    const MATRIX_KINDS = [['projects', 'Projects', 'projectsdetails', 'work_request_created_at'], ['tasks', 'Tasks (V1)', 'taskdetails', 'task_created_at'], ['changes', 'Changes', 'issuedetails', 'issue_created_at']];
     function renderMatrix(m) {
         const host = q('[data-matrix]');
         if (!m) { q('[data-matrix-card]').hidden = true; return; }
-        const cell = n => n ? `<td class="num">${fmt.num(n)}</td>` : '<td class="num muted">0</td>';
-        host.innerHTML = '<thead><tr><th scope="col">Status</th><th scope="col" class="num">Projects</th><th scope="col" class="num">Tasks</th><th scope="col" class="num">Changes</th></tr></thead><tbody>'
-            + m.rows.map(r => `<tr><th scope="row">${esc(r.label)}</th>${cell(r.projects)}${cell(r.tasks)}${cell(r.changes)}</tr>`).join('')
-            + `</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><b>${fmt.num(m.totals.projects)}</b></td><td class="num"><b>${fmt.num(m.totals.tasks)}</b></td><td class="num"><b>${fmt.num(m.totals.changes)}</b></td></tr></tfoot>`;
+        const head = m.rows.map(r => `<th scope="col" class="num"><span class="mx-dot" data-slot="${D.statusSlot(r.label)}"></span>${esc(r.label)}</th>`).join('');
+        const cell = (k, r) => { const n = r[k[0]]; const url = link(k[2], k[3], { current_status: { type: 'exact', values: [r.label] } });
+            return n ? `<td class="num"><a class="mx-n" href="${esc(url)}" title="Open ${esc(k[1].toLowerCase())}: ${esc(r.label)}">${fmt.num(n)}</a></td>` : '<td class="num muted">0</td>'; };
+        host.innerHTML = `<thead><tr><th scope="col">Work</th>${head}<th scope="col" class="num">Total</th></tr></thead><tbody>`
+            + MATRIX_KINDS.map(k => `<tr><th scope="row">${esc(k[1])}</th>${m.rows.map(r => cell(k, r)).join('')}<td class="num"><b>${fmt.num(m.totals[k[0]])}</b></td></tr>`).join('')
+            + '</tbody>';
     }
+    // item 119 (A6): pipelines in the same 9 words (from the status table above)
+    const phasePipe = (host, m, key, page, dateCol) => D.barList(q(host), (m ? m.rows : []).filter(r => r[key] > 0)
+        .map(r => ({ label: r.label, value: r[key], parts: [{ name: r.label, value: r[key], slot: D.statusSlot(r.label) }], href: link(page, dateCol, { current_status: { type: 'exact', values: [r.label] } }), slot: D.statusSlot(r.label) })));
     function render(d) {
         renderMatrix(d.status_matrix);
         const wr = d.work_requests, t = d.tasks, ch = d.changes;
@@ -399,9 +405,15 @@ document.addEventListener('DOMContentLoaded', function () {
         const pipe = (host, sc, page, dateCol, statusCol) => D.barList(q(host), Object.keys(sc).filter(k => sc[k] > 0)
             .map(k => ({ label: D.statusLabel(k), value: sc[k], parts: [{ name: D.statusLabel(k), value: sc[k], slot: D.statusSlot(k) }], href: link(page, dateCol, { [statusCol]: { type: 'exact', values: [k] } }), slot: D.statusSlot(k) }))
             .sort((a, b) => a.slot - b.slot));
-        pipe('[data-pipeline]', wr.status_counts, 'projectsdetails', 'work_request_created_at', 'project_request_status');
-        pipe('[data-pipeline-tasks]', t.status_counts, 'taskdetails', 'task_created_at', 'task_status');
-        pipe('[data-pipeline-changes]', ch.status_counts, 'issuedetails', 'issue_created_at', 'issue_status');
+        if (d.status_matrix) {
+            phasePipe('[data-pipeline]', d.status_matrix, 'projects', 'projectsdetails', 'work_request_created_at');
+            phasePipe('[data-pipeline-tasks]', d.status_matrix, 'tasks', 'taskdetails', 'task_created_at');
+            phasePipe('[data-pipeline-changes]', d.status_matrix, 'changes', 'issuedetails', 'issue_created_at');
+        } else {
+            pipe('[data-pipeline]', wr.status_counts, 'projectsdetails', 'work_request_created_at', 'project_request_status');
+            pipe('[data-pipeline-tasks]', t.status_counts, 'taskdetails', 'task_created_at', 'task_status');
+            pipe('[data-pipeline-changes]', ch.status_counts, 'issuedetails', 'issue_created_at', 'issue_status');
+        }
 
         renderPeople(d);
 

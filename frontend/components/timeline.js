@@ -1,6 +1,7 @@
 // Status history as a vertical timeline (newest first).
 import { h } from '../assets/js/core/dom.js';
 import { stateOf } from '../assets/js/core/session.js';
+import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { fmtDate, fmtDateTime, modal } from '../assets/js/core/ui.js';
 
 const VERB = {
@@ -16,6 +17,8 @@ const VERB = {
 const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Time given', due_date: 'Needed by', remarks: 'Remarks', brief: 'Where used and who it is for',
   request_type_id: 'Type of work', project_type_id: 'Type of project', handling_division_id: 'Team', complexity: 'Difficulty', change_reason: 'What has to change', change_description: 'Details of the change' };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
+// item 119 (A1): every step shows one of the 9 statuses (the same words as the lists, pages, Dashboard and Excel)
+const word = (entity, code) => { const p = phaseOf(phaseFromStep(entity, code)); const s = stateOf(entity, code); return p ? { label: p.label, badge_color: p.color } : s; };
 
 // item 93 (user 2026-12-11): a long step list scrolls inside its own box after SCROLL_AFTER rows (newest stays on top)
 const SCROLL_AFTER = 10;
@@ -29,7 +32,7 @@ export function timeline(entity, history = []) {
   if (!history.length) return h('p.muted.small', 'No history yet.');
   const rows = [...history].reverse();
   return scrollBox(h('ul.timeline', rows.map((x) => {
-    const to = stateOf(entity, x.to_status);
+    const to = word(entity, x.to_status);
     const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
     return h('li',
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
@@ -78,7 +81,7 @@ function handOver(x) {
 export function activityFeed(items = []) {
   if (!items.length) return h('p.muted.small', 'No updates yet.');
   return scrollBox(h('ul.timeline.feed', items.map((x) => {
-    const to = stateOf(x.entity_type, x.to_status);
+    const to = word(x.entity_type, x.to_status);
     const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
     const about = x.entity_type === 'task'
       ? h('span.feed-tag', { class: Number(x.current_revision_no) > 1 ? 'k-change' : 'k-task' }, `${x.task_no || 'Task'} · ${x.task_title || ''}`)
@@ -111,7 +114,7 @@ export function timelineTable(entity, history = []) {
   const rows = [...history].sort((a, b) => tms(a.occurred_at) - tms(b.occurred_at));
   const start = tms(rows[0].occurred_at);
   const body = rows.map((x, i) => {
-    const to = stateOf(entity, x.to_status);
+    const to = word(entity, x.to_status);
     const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
     const gap = i ? tms(x.occurred_at) - tms(rows[i - 1].occurred_at) : null;
     return h('tr',

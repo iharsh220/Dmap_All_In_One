@@ -27,9 +27,25 @@ const v1Now = (t) => (Number(t.current_revision_no) > 1 ? { current_status: t.st
 const changeNow = (t, r) => (Number(t.current_revision_id) === Number(r.id)
   ? { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue({ ...t, deadline: r.deadline || t.deadline }), r.deadline || t.deadline) }
   : { current_status: r.lstatus === 'cancelled' || r.status === 'cancelled' ? 'Cancelled' : 'Completed', ...second('task', 'COMPLETED', false, null, false) });
+// item 119 (A9): "With" = who has it now, by name and role ("Ravi (Artist)"), instead of only the role. Closed work: Nobody.
+const HD = require('../holder.service');
+async function fillWith(m, rows, kind) {
+  const open = rows.filter((r) => r.waiting_on && r.waiting_on !== 'Nobody');
+  if (!open.length) return;
+  if (kind === 'project') {
+    const map = await HD.forProjects(open.map((r) => m.W.get(r.work_request_id)).filter(Boolean));
+    for (const r of open) { const w = map.get(Number(r.work_request_id)); if (w) r.waiting_on = w.text; }
+    return;
+  }
+  const all = new Map(m.tasks.map((t) => [t.id, t])); m.allTasksByWr.forEach((l) => l.forEach((t) => { if (!all.has(t.id)) all.set(t.id, t); }));
+  const key = kind === 'task' ? 'id' : 'task_id';
+  const map = await HD.forTasks([...new Set(open.map((r) => r[key]))].map((id) => all.get(id)).filter(Boolean));
+  for (const r of open) { const w = map.get(Number(r[key])); if (w) r.waiting_on = w.text; }
+}
 const metricRow = (m) => ({
   pages: 0, options: (m.options_provided || 0) + (m.options_submitted || 0), concept: m.concept_work ? 1 : 0, concepts: m.concepts || 0,
   resizes: m.resizes || 0, ai: m.media_files || 0, video: (m.duration_minutes || 0) + Math.round((m.duration_seconds || 0) / 60 * 100) / 100,
+  videoSec: Math.round((m.duration_minutes || 0) * 60 + (m.duration_seconds || 0)), // admin table: Video Duration in seconds
   products: m.products_shot || 0, words: m.words_written || 0, responsive: m.responsive_screens || 0, resize: m.resize_work ? 1 : 0,
   shoot: m.shoot_setup || m.product_shoot ? 1 : 0,
 });
@@ -68,19 +84,54 @@ function wrInfo(m, w) {
   const ends = []; const starts = [];
   tasks.forEach((t) => { (m.revByTask.get(t.id) || []).forEach((r) => { if (r.end_date) ends.push(day(r.end_date)); if (r.start_date) starts.push(day(r.start_date)); }); if (t.end_date) ends.push(day(t.end_date)); if (t.start_date) starts.push(day(t.start_date)); });
   const anyOpen = tasks.some((t) => !t.end_date && t.lstatus !== 'cancelled');
+  // admin table (user 2026-12-17): start = the first day a task / change was really started; end = the day the client approved
+  // the last task, blank while a task or change is still open; no approval at all -> the day it was marked completed
+  const live = tasks.filter((t) => t.status !== 'CANCELLED');
+  const realStarts = []; const approvals = []; const shares = [];
+  live.forEach((t) => {
+    const th = m.hBy.task.get(t.id) || [];
+    th.forEach((e) => { if (['start', 'auto_start'].includes(e.code)) realStarts.push(e.t); if (e.code === 'pmt_approve') approvals.push(e.t); if (e.code === 'manager_approve') shares.push(e.t); });
+    if (!th.length) (m.revByTask.get(t.id) || []).forEach((r) => { if (r.start_date) realStarts.push(Date.parse(`${day(r.start_date)}T00:00:00+05:30`)); }); // old rows without steps
+  });
+  const stillOpen = live.some((t) => t.status !== 'COMPLETED');
+  const firstStart = realStarts.length ? Math.min(...realStarts) : null;
   const requested = Mdl.ms(w.requested_at || w.created_at);
   const accepted = acc ? acc.t : Mdl.ms(w.accepted_at);
   const completed = done ? done.t : Mdl.ms(w.completed_at);
   // item 67 (user 2026-12-10): end = the last submission day of its tasks / changes (item 69 rule);
   // a completed project with no submit date (old rows) falls back to the day it was completed
-  const end = ends.length ? ends.sort().pop() : (w.lstatus === 'completed' || w.status === 'COMPLETED') && completed ? ist(completed).slice(0, 10) : null;
+  const lastApproval = approvals.length ? Math.max(...approvals) : null;
+  const end = stillOpen || !live.length ? null : lastApproval ? ist(lastApproval).slice(0, 10) : completed ? ist(completed).slice(0, 10) : null;
+  const closedAt = w.status === 'COMPLETED' ? (lastApproval || completed) : ['CANCELLED', 'REJECTED'].includes(w.status) ? Mdl.ms(w.cancelled_at) || (([...h].reverse().find((x) => ['cancel', 'reject'].includes(x.code)) || {}).t) : null;
+  const closedDay = closedAt ? ist(closedAt).slice(0, 10) : null;
   const mgrs = m.managersOf(w.id);
   const requester = m.U.get(w.requester_user_id);
   return {
     h, tasks, requested, accepted, completed, doneBy: done ? m.name(done.actor) : null, mgrs, requester,
-    start: starts.length ? starts.sort()[0] : null, end, fy: !tasks.length || anyOpen ? '00' : fyOf(end), month: !tasks.length || anyOpen ? '00' : monthOf(end),
+    start: firstStart ? ist(firstStart).slice(0, 10) : null, end, firstStart, lastApproval, lastShared: shares.length ? Math.max(...shares) : null,
+    // item 119 (B, user 2026-12-17): month / FY = the project end date (blank end -> 00)
+    fy: fyOf(end), month: monthOf(end), closedDay,
+    acceptor: m.acceptorOf(w), pm: m.projectManagerOf(w),
     clientDivision: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
   };
+}
+
+// admin table (user 2026-12-17), client requests: why it was sent back, moved or cancelled; first request; the manager's first answer
+const DEFER_WORDS = { insufficient_details: 'Insufficient details', incorrect_request_type: 'Incorrect work type', other: 'Other' };
+function requestFacts(m, w, x) {
+  const sent = x.h.find((e) => ['create', 'submit_draft'].includes(e.code));
+  const requested = sent ? sent.t : Mdl.ms(w.created_at);
+  const answer = x.h.find((e) => ['accept', 'defer', 'reject', 'transfer', 'cancel'].includes(e.code) && e.t >= requested && !(e.code === 'cancel' && Number(e.actor) === Number(w.requester_user_id)));
+  const d = m.defLast.get(w.id);
+  let text = null;
+  if (['CANCELLED', 'REJECTED'].includes(w.status)) text = `Cancelled${w.cancel_reason ? `: ${w.cancel_reason}` : ''}`;
+  else if (w.status === 'DEFERRED' && d) text = `${DEFER_WORDS[d.reason] || 'Sent back'}${d.message ? `: ${d.message}` : ''}`;
+  else if (x.h.some((e) => e.code === 'transfer')) text = 'Incorrect work type: moved to another vertical';
+  else if (d) text = `Sent back earlier: ${DEFER_WORDS[d.reason] || 'Other'}`;
+  // month / FY: when it closed by "send back", completion or cancel
+  const deferredAt = w.status === 'DEFERRED' ? ([...x.h].reverse().find((e) => e.code === 'defer') || {}).t : null;
+  const dd = deferredAt ? ist(deferredAt).slice(0, 10) : null;
+  return { requested, answered: answer ? answer.t : null, text, month: dd ? monthOf(dd) : x.month, fy: dd ? fyOf(dd) : x.fy };
 }
 
 // ---------------- Client requests ----------------
@@ -88,17 +139,19 @@ async function clients(user, q) {
   const { m } = await ctx(user, q);
   const rows = m.wrs.map((w) => {
     const x = wrInfo(m, w);
+    const f = requestFacts(m, w, x);
     return {
       project_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
-      digi_vertical_manager_name: m.join(x.mgrs.map((u) => u.name)), project_count: 1, description: NA(w.description),
-      project_requested_at_client: ist(x.requested), response_timestamp: ist(x.accepted), request_to_response_tat: tat(hrs(x.requested, x.accepted)),
-      deferral_count: m.defBy.get(w.id) || 0, month: x.month, financial_year: x.fy, project_end_date: x.end,
-      work_request_created_at: ist(Mdl.ms(w.created_at)), _resp_h: hrs(x.requested, x.accepted),
+      digi_vertical_manager_name: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, description: NA(f.text),
+      project_requested_at_client: ist(f.requested), response_timestamp: ist(f.answered), request_to_response_tat: tat(hrs(f.requested, f.answered)),
+      deferral_count: m.defBy.get(w.id) || 0, month: f.month, financial_year: f.fy, project_end_date: x.end,
+      work_request_created_at: ist(Mdl.ms(w.created_at)), _resp_h: hrs(f.requested, f.answered),
       id: w.id, client_name: x.requester ? x.requester.name : null, status: w.lstatus, requested_at: ist(x.requested),
     };
   });
+  await fillWith(m, rows, 'project'); // item 119 (A9)
   const out = G.run(rows, q, {
     keys: Object.keys(rows[0] || { project_status: 1 }), defaultSort: ['work_request_id', 'DESC'],
     searchKeys: ['project_name', 'request_type_name', 'project_type_name', 'project_requester_name', 'client_division', 'digi_vertical_manager_name', 'description', 'work_request_id'],
@@ -129,16 +182,19 @@ async function projects(user, q) {
       project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
-      request_accepted_by: m.join(x.mgrs.map((u) => u.name)), project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
+      request_accepted_by: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
       project_start_date: x.start, project_end_date: x.end,
       client_change_requested_counter: tasksLive.reduce((s, { i }) => s + i.clientChanges, 0), cm_change_requested_counter: tasksLive.reduce((s, { i }) => s + i.cmChanges, 0),
       task_no_of_work_pages: tasksLive.reduce((s, { i }) => s + i.pages, 0), issue_no_of_work_pages: tasksLive.reduce((s, { i }) => s + i.changePages, 0),
       task_no_of_options_provided: sumM('options'), task_concept_work: sumM('concepts'), task_no_of_resize: sumM('resizes'), task_no_of_ai_page: sumM('ai'),
-      video_duration: sumM('video'), task_no_of_products_shot: sumM('products'), task_no_of_words_written: sumM('words'), task_no_of_responsive_screen: sumM('responsive'),
+      video_duration: sumM('videoSec'), task_no_of_products_shot: sumM('products'), task_no_of_words_written: sumM('words'), task_no_of_responsive_screen: sumM('responsive'),
       task_resize_work: sumM('resize'), task_ai: sumM('ai') > 0 ? 1 : 0, task_shoot_setup: sumM('shoot'),
       project_request_timestamp: ist(x.requested), project_acceptance_timestamp: ist(x.accepted), project_completion_timestamp: ist(x.completed),
-      project_marked_completed_timestamp: ist(x.completed), project_marked_completed_by: NA(x.doneBy),
-      internal_project_tat: tat(hrs(x.accepted, x.completed)), project_tat: tat(hrs(x.requested, x.completed)), project_request_to_response_tat: tat(hrs(x.requested, x.accepted)),
+      project_marked_completed_timestamp: ist(w.status === 'COMPLETED' ? x.completed : null), project_marked_completed_by: w.status === 'COMPLETED' ? NA(x.doneBy) : 'N/A',
+      // admin table: both TATs start when the first task was really started; internal ends when the team shared the last output,
+      // the project TAT when the client approved the last task (or it was marked completed)
+      internal_project_tat: tat(w.status === 'COMPLETED' ? hrs(x.firstStart, x.lastShared) : null), project_tat: tat(w.status === 'COMPLETED' ? hrs(x.firstStart, x.lastApproval || x.completed) : null),
+      project_request_to_response_tat: tat(hrs(x.requested, x.accepted)),
       task_request_to_response_tat_avg: tAvg('reqResp'), task_acceptance_to_completion_tat_by_cu_avg: tAvg('accToSub'), task_output_shared_to_response_by_cm_tat_avg: tAvg('subToCm'),
       task_internal_tat_avg: tAvg('internal'), task_whole_tat_avg: tAvg('whole'),
       change_request_to_response_tat_avg: cAvg('reqResp'), change_acceptance_to_completion_tat_by_cu_avg: cAvg('accToSub'), change_output_shared_to_response_by_cm_tat_avg: cAvg('subToCm'),
@@ -151,6 +207,7 @@ async function projects(user, q) {
       month: x.month, fy: x.fy, work_request_created_at: ist(Mdl.ms(w.created_at)),
     };
   });
+  await fillWith(m, rows, 'project'); // item 119 (A9)
   const out = G.run(rows, q, {
     keys: Object.keys(rows[0] || { project_request_status: 1 }), defaultSort: ['work_request_id', 'DESC'],
     searchKeys: ['project_name', 'request_type_name', 'project_type_name', 'project_requester_name', 'client_division', 'request_accepted_by', 'work_request_id'],
@@ -175,7 +232,11 @@ async function tasks(user, q) {
     const pms = m.managersOf(w.id);
     // 103 (user 2026-12-16 "task ka start date end date"): the task = its first version (V1). tasks.start_date / end_date follow
     // the CURRENT round, so a task with a change showed the change's dates (empty while the change is open). V1 dates come from round 1.
-    const v1Start = day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
+    // admin table: start = the day the person really started V1 (Start / automatic start); old rows without steps keep the saved date
+    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0;
+    const v1Start = hasSteps ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
+    const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
+    const cu = m.lastArtist(i.r1.id);
     const end = day(i.r1.end_date) || (i.changes.length ? null : day(t.end_date));
     const fy = fyOf(end);
     const rate = m.rateOf(t, fy) || {};
@@ -190,12 +251,14 @@ async function tasks(user, q) {
       task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id,
       change_id: i.changes.length ? i.changes.map((r) => r.id).join(', ') : 'N/A', task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       task_requester_name: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
-      project_manager: m.join(pms.map((u) => u.name)), project_manager_vertical: m.join(pms.map((u) => m.divNames(u))),
-      task_manager: i.tm ? i.tm.name : 'N/A', task_manager_vertical: i.tm ? m.divNames(i.tm) || 'N/A' : 'N/A',
-      assigned_creative_user: m.join(i.art.map((u) => u.name)) || 'N/A', cu_vertical: m.join(i.art.map((u) => m.divNames(u))) || 'N/A',
+      // admin table (user 2026-12-17): the project's manager + their vertical; the task's manager + the task's vertical;
+      // the person who has / did V1 + their vertical
+      project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
+      task_manager: i.tm ? i.tm.name : 'N/A', task_manager_vertical: i.tm ? NA(m.verticalOf(i.tm, t.handling_division_id)) : 'N/A',
+      assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
       task_start_date: v1Start, task_end_date: end, task_deadline: day(i.r1.deadline) || day(t.deadline),
-      task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concept, task_no_of_concepts: i.mt.concepts,
-      task_no_of_resize: i.mt.resizes, task_no_of_ai_page: i.mt.ai, video_duration: i.mt.video, task_no_of_products_shot: i.mt.products,
+      task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concepts, task_no_of_concepts: i.mt.concepts,
+      task_no_of_resize: i.mt.resizes, task_no_of_ai_page: i.mt.ai, video_duration: i.mt.videoSec, task_no_of_products_shot: i.mt.products,
       task_no_of_words_written: i.mt.words, task_no_of_responsive_screen: i.mt.responsive, task_resize_work: i.mt.resize, task_ai: i.mt.ai > 0 ? 1 : 0, task_shoot_setup: i.mt.shoot,
       task_request_timestamp: ist(i.st.requested), task_request_response_timestamp: ist(i.st.accepted), task_request_to_response_tat: tat(x.reqResp),
       task_output_shared_with_cm_timestamp: ist(i.st.submitted), task_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
@@ -205,14 +268,15 @@ async function tasks(user, q) {
       task_request_response_reminder_counter_to_cu: m.remind('TASK.ACCEPT_REMINDER', null, t.id), task_output_response_reminder_counter_to_cm: 0,
       task_output_response_reminder_counter_to_client: m.remind('PMT.REVIEW_PENDING_REMINDER', null, t.id),
       client_change_requested_counter: i.clientChanges, cm_change_requested_counter: i.cmChanges,
-      change_version: i.changes.length ? i.changes.map((r) => `V${r.revision_no}`).join(', ') : 'N/A',
-      month: monthOf(end), fy,
+      change_version: 'N/A', // admin table: the task row = V1, the versions are on the Changes page
+      month: monthOf(end), fy: fyOf(end), // item 119 (B): by the task end date (V1); no end date -> 00
       task_cost: taskCost, change_cost: changeCost, concept_work_cost: concept, ai_charges_cost: ai, resize_work_cost: resize, total_cost: n2(taskCost + concept + ai + resize + changeCost),
       task_created_at: ist(Mdl.ms(t.created_at)),
       // edit / delete dialogs (legacy row fields)
       id: t.id, status: t.lstatus, issue_count: i.changes.length, start_date: day(t.start_date), end_date: end, deadline: day(t.deadline), project_name: w.title,
     };
   });
+  await fillWith(m, rows, 'task'); // item 119 (A9)
   const out = G.run(rows, q, {
     keys: Object.keys(rows[0] || { task_status: 1 }), defaultSort: ['task_id', 'DESC'], hide: isAdmin ? [] : TASK_COST_KEYS,
     searchKeys: ['task_name', 'task_type_name', 'task_requester_name', 'client_division', 'project_manager', 'task_manager', 'assigned_creative_user', 'cu_vertical', 'task_id', 'work_request_id', 'project_name'],
@@ -238,11 +302,12 @@ async function changes(user, q) {
     const revs = m.revByTask.get(t.id) || [];
     const st = m.steps(t, r, revs[revs.indexOf(r) + 1]);
     const x = tats(st);
-    const art = m.assignees(r.id);
+    const cu = m.lastArtist(r.id);
     const tm = m.taskManager(t);
     const mt = metricRow(m.metricBy.get(r.id) || {});
     const requester = m.U.get(w.requester_user_id);
-    const pms = m.managersOf(w.id);
+    const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
+    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0;
     const end = day(r.end_date);
     const rate = m.rateOf(t, fyOf(end)) || {};
     const concept = n2(mt.concepts * Number(rate.concept_charge || 0));
@@ -253,12 +318,12 @@ async function changes(user, q) {
     return {
       issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
-      project_manager: m.join(pms.map((u) => u.name)), project_manager_vertical: m.join(pms.map((u) => m.divNames(u))),
-      task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? m.divNames(tm) || 'N/A' : 'N/A',
-      assigned_creative_user: m.join(art.map((u) => u.name)) || 'N/A', cu_vertical: m.join(art.map((u) => m.divNames(u))) || 'N/A',
-      issue_start_date: day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
-      task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concept, issue_no_of_concepts: mt.concepts,
-      issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.video, issue_no_of_products_shot: mt.products,
+      project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
+      task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A',
+      assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
+      issue_start_date: hasSteps ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
+      task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,
+      issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.videoSec, issue_no_of_products_shot: mt.products,
       issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
       issue_request_timestamp: ist(st.requested), issue_request_response_timestamp: ist(st.accepted), issue_request_to_response_tat: tat(x.reqResp),
       issue_output_shared_with_cm_timestamp: ist(st.submitted), issue_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
@@ -266,13 +331,14 @@ async function changes(user, q) {
       issue_output_shared_with_client_timestamp: ist(st.shared), issue_internal_tat: tat(x.internal),
       issue_output_response_by_client_timestamp: ist(st.clientResp), issue_whole_tat: tat(x.whole),
       issue_request_response_reminder_counter_to_cu: 0, issue_output_response_reminder_counter_to_cm: 0, issue_output_response_reminder_counter_to_client: 0,
-      client_change_requested_counter: st.clientChanges, cm_change_requested_counter: st.cmChanges,
-      change_version: `V${r.revision_no}`, month: monthOf(end), fy: fyOf(end),
+      client_change_requested_counter: 'N/A', cm_change_requested_counter: 'N/A', // admin table: counted on the task and project pages
+      change_version: `V${r.revision_no}`, month: monthOf(end), fy: fyOf(end), // item 119 (B): by the change end date
       issue_cost: issueCost, concept_work_cost: concept, ai_charges_cost: ai, resize_work_cost: resize, total_cost: n2(issueCost + concept + ai + resize),
       issue_created_at: ist(Mdl.ms(r.opened_at)),
       id: r.id, status: r.lstatus, version: r.revision_no, assignment_type: 'mod', project_name: w.title, start_date: day(r.start_date), end_date: end, deadline: day(r.deadline),
     };
   });
+  await fillWith(m, rows, 'change'); // item 119 (A9)
   const out = G.run(rows, q, {
     keys: Object.keys(rows[0] || { issue_status: 1 }), defaultSort: ['issue_id', 'DESC'], hide: isAdmin ? [] : ISSUE_COST_KEYS,
     searchKeys: ['task_name', 'task_type_name', 'issue_requester_name', 'client_division', 'project_manager', 'task_manager', 'assigned_creative_user', 'issue_id', 'task_id', 'work_request_id', 'project_name'],

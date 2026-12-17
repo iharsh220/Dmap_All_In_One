@@ -84,6 +84,17 @@ export default async function home({ el, title }) {
     show();
   }
 
+  // item 119 (D1): what I put on hold myself, apart from "Waiting for you" (no clutter there): find it and start it again
+  const held = await get('/tasks', { held: 'mine', limit: 20 }).then((x) => x.items).catch(() => []);
+  if (held.length) {
+    el.append(h('div.section-title', h('h2', `On hold by you (${held.length})`), h('div.grow'),
+      h('span.small.muted', 'Open one and press "Start again" when it can go on')),
+    h('div.dc-list.held-list', held.map((t) => h('div.dc-row',
+      h('div.grow', h('b', t.title), h('div.small.muted', `${t.task_no} · ${t.request_no || ''}${t.kind === 'change' ? ' · change' : ''}`)),
+      statusBadge('task', t.status, null, t.phase),
+      h('a.btn.btn-sm.btn-secondary', { href: href(taskLink(t)) }, 'Open')))));
+  }
+
   // pins
   const pins = await get('/pins').catch(() => ({ workRequests: [], tasks: [] }));
   if (pins.workRequests.length || pins.tasks.length) {

@@ -4640,8 +4640,64 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       for (const [pg, key] of [['clients', 'work_request_id'], ['projectsdetails', 'work_request_id'], ['taskdetails', 'task_id']]) {
         x = await call('GET', `${D}${pg}/data?page=1&limit=-1`, { token: T.admin });
         const row = (x.body.data || []).find((rr) => rr[key] === (key === 'task_id' ? bt.id : bw.id));
-        ok(`107: Dashboard ${pg}: status, waiting on, overdue`, x.status === 200 && row && Object.values(PH.LABEL).includes(row.current_status) && ['Manager', 'Requester', 'Artist', 'Nobody'].includes(row.waiting_on)
+        ok(`107: Dashboard ${pg}: status, waiting on, overdue`, x.status === 200 && row && Object.values(PH.LABEL).includes(row.current_status) && (['Manager', 'Requester', 'Artist', 'Nobody'].includes(row.waiting_on) || /\((Artist|Manager|Requester)(, on hold)?\)|^Manager · /.test(row.waiting_on))
           && ['Yes', 'No'].includes(row.overdue) && x.body.summary.phase_counts, row && [row.current_status, row.waiting_on, row.overdue]);
+      }
+      {
+        // item 118: admin tables as per the "DMap Admin Table Format" sheet
+        const [[acc]] = await root.query("SELECT u.name FROM status_history sh JOIN users u ON u.id = sh.actor_user_id WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? AND sh.transition_code = 'accept' ORDER BY sh.id LIMIT 1", [bw.id]);
+        const pj = (await call('GET', `${D}projectsdetails/data?page=1&limit=-1`, { token: T.admin })).body.data.find((rr) => rr.work_request_id === bw.id);
+        const cl = (await call('GET', `${D}clients/data?page=1&limit=-1`, { token: T.admin })).body.data.find((rr) => rr.work_request_id === bw.id);
+        const tk = (await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin })).body.data;
+        const ch = (await call('GET', `${D}issuedetails/data?page=1&limit=-1`, { token: T.admin })).body.data;
+        const open = ['Acceptance pending', 'Accepted', 'Upcoming', 'In progress', 'Under review', 'On hold'];
+        ok('118: accepted by = the one who accepted; open project has no end date; status description is not the brief', acc && pj.request_accepted_by === acc.name && cl.digi_vertical_manager_name === acc.name
+          && (!open.includes(pj.current_status) || pj.project_end_date === null) && cl.description !== bw.description, { pj: [pj.request_accepted_by, pj.project_end_date, pj.current_status], acc, d: cl.description });
+        ok('118: one creative user + one project manager per task row, version N/A on tasks, N/A counters on changes, video in whole seconds',
+          tk.every((rr) => !String(rr.assigned_creative_user).includes(', ') && !String(rr.project_manager).includes(', ') && rr.change_version === 'N/A' && Number.isInteger(Number(rr.video_duration)))
+          && ch.every((rr) => rr.client_change_requested_counter === 'N/A' && /^V\d+$/.test(rr.change_version)), tk.slice(0, 2).map((rr) => [rr.assigned_creative_user, rr.project_manager, rr.change_version]));
+        const shared = tk.filter((rr) => rr.task_output_shared_with_client_timestamp && ['Completed'].includes(rr.current_status));
+        ok('118: every approved task has the client response time', shared.every((rr) => rr.task_output_response_by_client_timestamp), shared.filter((rr) => !rr.task_output_response_by_client_timestamp).map((rr) => rr.task_id));
+      }
+      {
+        // item 119: same status everywhere, "With", versions, month / FY by end date, data check, filters
+        const WITH = /\((Artist|Manager|Requester|Creative)(, on hold)?\)|^Manager · /;
+        let r = await call('GET', '/tasks?limit=200', { token: T.pm });
+        ok('119: task list rows say who has it ("With: name (role)") and carry the last deadline field', r.status === 200 && r.body.items.every((i) => 'with' in i && 'last_deadline' in i)
+          && r.body.items.filter((i) => i.with).every((i) => WITH.test(i.with)), r.body.items.slice(0, 3).map((i) => [i.status, i.with]));
+        r = await call('GET', '/tasks?limit=200', { token: T.pmt });
+        ok('119: the requester never reads an artist name in "With"', r.status === 200 && r.body.items.filter((i) => / \(Artist/.test(i.with || '')).length === 0, r.body.items.map((i) => i.with).filter(Boolean).slice(0, 5));
+        r = await call('GET', `/work-requests/${bw.id}`, { token: T.pm });
+        ok('119: project page: every task lists its versions (V1 ...) with a status, changes have a status', r.status === 200 && r.body.tasks.every((t) => Array.isArray(t.versions) && (t.versions.length === 0 || (t.versions[0].label === 'V1' && t.versions.every((v) => PH.KEYS.includes(v.phase)))))
+          && (r.body.changes || []).every((c) => PH.KEYS.includes(c.phase)), r.body.tasks.map((t) => t.versions));
+        r = await call('GET', '/work-requests?limit=200', { token: T.pm });
+        ok('119: project list rows say who has it', r.status === 200 && r.body.items.every((i) => 'with' in i) && r.body.items.filter((i) => i.with).every((i) => i.with.split(', ').every((w) => WITH.test(w))), r.body.items.slice(0, 3).map((i) => [i.status, i.with]));
+        r = await call('GET', '/tasks?held=mine&limit=200', { token: T.pmt });
+        ok('119: "On hold by you" lists only held work', r.status === 200 && r.body.items.every((i) => i.status === 'ON_HOLD'), r.body.items.map((i) => i.status));
+        r = await call('GET', '/work-requests/filter-options', { token: T.pm });
+        ok('119: filter options (verticals, managers) of what I may see', r.status === 200 && Array.isArray(r.body.divisions) && Array.isArray(r.body.managers), r.body);
+        const dv = r.body.divisions[0];
+        if (dv) { r = await call('GET', `/work-requests?divisionId=${dv.id}&limit=200`, { token: T.pm }); ok('119: vertical filter', r.status === 200 && r.body.items.every((i) => Number(i.handling_division_id) === Number(dv.id)), r.body.items.map((i) => i.handling_division_id)); }
+        ok('119: a change round is Upcoming by its own start date', PH.taskPhase({ status: 'ARTIST_ACCEPTED', start_date: '2020-01-01', round_start: '2099-01-01' }) === 'upcoming'
+          && PH.taskPhase({ status: 'ARTIST_ACCEPTED', start_date: '2099-01-01', round_start: null }) === 'accepted');
+        // month / FY: tasks by the task end date (V1), changes by the change end date, projects by the project end date; no end date -> 00
+        const MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+        const byEnd = (rows, k) => rows.every((rr) => (rr[k] ? rr.month === MO[Number(String(rr[k]).slice(5, 7)) - 1] && /^FY \d{4}-\d{2}$/.test(rr.fy) : rr.month === '00' && rr.fy === '00'));
+        const tk2 = (await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin })).body.data;
+        const ch2 = (await call('GET', `${D}issuedetails/data?page=1&limit=-1`, { token: T.admin })).body.data;
+        const pj2 = (await call('GET', `${D}projectsdetails/data?page=1&limit=-1`, { token: T.admin })).body.data;
+        ok('119: month / FY follow the end date (task, change, project)', byEnd(tk2, 'task_end_date') && byEnd(ch2, 'issue_end_date') && byEnd(pj2, 'project_end_date'),
+          [tk2.find((rr) => !byEnd([rr], 'task_end_date')), ch2.find((rr) => !byEnd([rr], 'issue_end_date')), pj2.find((rr) => !byEnd([rr], 'project_end_date'))].map((rr) => rr && [rr.month, rr.fy, rr.task_end_date || rr.issue_end_date || rr.project_end_date]));
+        // the creative team sees only their own work in the Dashboard
+        const mineT = new Set((await q('SELECT DISTINCT task_id FROM task_assignments WHERE assignee_user_id = ?', [PA])).map((z) => Number(z.task_id)));
+        r = await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.pa });
+        ok('119: artist Dashboard = only their own tasks', r.status === 200 && r.body.data.every((rr) => mineT.has(Number(rr.task_id))), r.body.data && r.body.data.filter((rr) => !mineT.has(Number(rr.task_id))).map((rr) => rr.task_id));
+        // data check (Super Admin)
+        r = await call('GET', '/admin/data-check', { token: T.admin });
+        ok('119: data check lists every check with rows to open', r.status === 200 && r.body.checks.length === 9 && r.body.checks.every((c) => c.title && c.help && Array.isArray(c.items)), r.body.checks && r.body.checks.map((c) => `${c.code}:${c.count}`));
+        ok('119: data check is for the Super Admin only', (await call('GET', '/admin/data-check', { token: T.pm })).status === 403);
+        r = await call('POST', '/admin/data-check/fix', { token: T.admin, body: { code: 'task_no_person', id: 1 } });
+        ok('119: only the project status check has a one-click fix', r.status === 400, r.body);
       }
       x = await call('GET', `${D}taskdetails/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ current_status: ['Upcoming'] }))}`, { token: T.admin });
       ok('107: Dashboard filter by the new status', x.status === 200 && x.body.data.length >= 1 && x.body.data.every((rr) => rr.current_status === 'Upcoming'), x.body.data && x.body.data.length);

@@ -21,6 +21,9 @@ const holiday = require('./holiday.service');
 const ROUND_SQL = (a) => `(CASE WHEN ${a}.current_revision_no > 1
   THEN (SELECT rdl.deadline FROM task_revisions rdl WHERE rdl.id = ${a}.current_revision_id) ELSE ${a}.deadline END)`;
 
+// item 119 (C): the last deadline ever set on the task (any round, newest first); shown only when the round has none
+const LAST_SQL = (a) => `(SELECT lrd.deadline FROM task_revisions lrd WHERE lrd.task_id = ${a}.id AND lrd.deadline IS NOT NULL ORDER BY lrd.revision_no DESC LIMIT 1)`;
+
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const MAX_TAT = 365;
 const day = (v) => (v ? String(v).slice(0, 10) : null);
@@ -166,4 +169,4 @@ async function startTat(t, task) {
   return d;
 }
 
-module.exports = { ROUND_SQL, isDate, nice, nextWorkingDay, assertDate, roundOf, current, require: require_, warnings, change, startTat };
+module.exports = { ROUND_SQL, LAST_SQL, isDate, nice, nextWorkingDay, assertDate, roundOf, current, require: require_, warnings, change, startTat };

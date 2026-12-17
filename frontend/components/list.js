@@ -21,8 +21,12 @@ export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null,
 export const turnPill = (on) => (on && kind() !== 'admin' ? h('span.turn-pill', 'Your turn') : null);
 export function secondPills(row) {
   const out = [];
-  if (kind() === 'admin') { const w = !['completed', 'cancelled'].includes(row.phase) && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `Waiting on: ${w}`)); }
-  else if (row.my_turn) out.push(h('span.turn-pill', 'Your turn'));
+  // item 119 (A9, A10): everyone sees who has it now ("With: Ravi (Artist)"); my own turn stays "Your turn"
+  // (also when I put it on hold myself: only I can start it again)
+  const closed = ['completed', 'cancelled'].includes(row.phase);
+  if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
+  else if (!closed && row.with) out.push(h('span.wait-pill', { title: 'Who has it now' }, `With: ${row.with}`));
+  else if (kind() === 'admin') { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }
   if (row.overdue) out.push(h('span.overdue-pill', { title: row.days_overdue ? `${row.days_overdue} day(s) past the deadline` : 'Past the deadline' }, 'Overdue'));
   return out;
 }

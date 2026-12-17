@@ -382,6 +382,20 @@ async function systemSync(t, user, wrId) {
 
 // Default order (D-031 / D-032): my pins, then waiting for me, then open, then latest activity.
 // ?sort=newest = plain newest first. Filters: status, mine (I raised it), turn=mine, pinned=true, q (search).
+// item 119 (D3): the verticals and managers of the projects I may see (Creative Head / admin filters; one vertical -> no filter shown)
+async function filterOptions(user) {
+  const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
+  const base = `FROM work_requests wr WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status <> 'DRAFT' AND ${f.sql}`;
+  const [divisions, managers] = await Promise.all([
+    select(`SELECT DISTINCT d.id, d.name FROM divisions d WHERE d.id IN (SELECT wr.handling_division_id ${base}) ORDER BY d.name`, [user.tenantId, ...f.params]),
+    select(`SELECT DISTINCT u.id, u.name FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
+             WHERE m.released_at IS NULL AND m.work_request_id IN (SELECT wr.id ${base}) ORDER BY u.name`, [user.tenantId, ...f.params]),
+  ]);
+  return { divisions, managers };
+}
+// item 119 (D1): who put it on hold last (the actor of the newest hold step)
+const HELD_BY = (entity, idSql) => `(SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = '${entity}' AND hb.entity_id = ${idSql}
+  AND hb.transition_code IN ('hold','pmt_hold') ORDER BY hb.id DESC LIMIT 1)`;
 async function list(user, q = {}) {
   const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const turn = await myTurn.workRequest(user, 'wr');
@@ -398,6 +412,14 @@ async function list(user, q = {}) {
   if (q.mine === 'true') { where.push('(wr.requester_user_id = ? OR wr.created_by = ?)'); params.push(user.id, user.id); } // item 105 (T1): also started by me for someone
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
+  // item 119 (D1): what I put on hold myself (the project, or a task of it), so I find it and can start it again
+  if (q.held === 'mine') {
+    where.push(`((wr.status = 'ON_HOLD' AND ${HELD_BY('work_request', 'wr.id')} = ?)
+      OR EXISTS (SELECT 1 FROM tasks hx WHERE hx.work_request_id = wr.id AND hx.deleted_at IS NULL AND hx.status = 'ON_HOLD' AND ${HELD_BY('task', 'hx.id')} = ?))`);
+    params.push(user.id, user.id);
+  }
+  if (q.managerId) { where.push('EXISTS (SELECT 1 FROM work_request_managers fm WHERE fm.work_request_id = wr.id AND fm.released_at IS NULL AND fm.manager_user_id = ?)'); params.push(Number(q.managerId)); } // item 119 (D3)
+  if (q.divisionId) { where.push('wr.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)
   if (q.q) { where.push('MATCH(wr.title, wr.brand, wr.description) AGAINST (? IN BOOLEAN MODE)'); params.push(String(q.q).slice(0, 100)); }
   const limit = Math.min(Number(q.limit) || 50, 200);
   const offset = Math.max(Number(q.offset) || 0, 0);
@@ -416,8 +438,10 @@ async function list(user, q = {}) {
        LEFT JOIN workflow_states ws ON ws.entity_type = 'work_request' AND ws.code = wr.status
       WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests wr WHERE ${where.join(' AND ')}`, params);
-  const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)), overdue: Boolean(Number(r.overdue)),
-    phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.due_date) : 0 }));
+  const withMap = await require('./holder.service').forProjects(rows, { pmtView: await rbac.hidesArtists(user) }); // item 119 (A9)
+  const items = rows.map((r) => { const w = withMap.get(Number(r.id)); return { ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)), overdue: Boolean(Number(r.overdue)),
+    phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.due_date) : 0,
+    with: w ? w.text : null, with_on_hold: Boolean(w && w.on_hold), with_me: Boolean(w && w.people.some((x) => Number(x.user_id) === Number(user.id))) }; });
   return { items, total: Number(n), limit, offset };
 }
 
@@ -540,7 +564,10 @@ async function get(user, id) {
   const [tasks, managers, history, [names], pinned] = await Promise.all([
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${require('./deadline.service').ROUND_SQL('t')} AS deadline, (SELECT re.expected_deadline FROM task_revisions re WHERE re.id = t.current_revision_id) AS expected_deadline,
                    (SELECT re.tat_days FROM task_revisions re WHERE re.id = t.current_revision_id) AS tat_days, t.row_version, t.complexity, au.name AS assignee_name, au.id AS assignee_user_id,
-                   t.task_type_id, t.quantity, t.description, t.created_at, t.start_date, -- item 78: "Save as template"; item 107: start date for "Upcoming"
+                   t.task_type_id, t.quantity, t.description, t.created_at, t.start_date, t.current_revision_id, t.work_request_id,
+                   IF(t.current_revision_no > 1, (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id),
+                      COALESCE(DATE_FORMAT(t.start_date, '%Y-%m-%d'), (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id))) AS round_start, -- item 119 (A3)
+                   ${require('./deadline.service').LAST_SQL('t')} AS last_deadline, -- item 119 (C) -- item 78: "Save as template"; item 107: start date for "Upcoming"
                    IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
                    (t.handling_division_id <> ?) AS delegated,
@@ -594,9 +621,31 @@ async function get(user, id) {
      JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by LEFT JOIN users ua ON ua.id = c.accepted_by
     WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
+  // item 119 (A2, A9): each task shows its versions (V1, V2 ...) with their status, and who has it now
+  const holders = await require('./holder.service').forTasks(tasks, { pmtView: hideNames });
+  const revs = tasks.length ? await select(`SELECT r.task_id, r.revision_no, r.status, DATE_FORMAT(r.deadline, '%Y-%m-%d') AS deadline,
+          c.status AS change_status FROM task_revisions r LEFT JOIN change_requests c ON c.revision_id = r.id AND c.deleted_at IS NULL
+         WHERE r.task_id IN (${tasks.map(() => '?').join(',')}) ORDER BY r.task_id, r.revision_no`, tasks.map((x) => x.id)) : [];
+  for (const x of tasks) {
+    const w = holders.get(Number(x.id));
+    Object.assign(x, { with: w ? w.text : null, with_on_hold: Boolean(w && w.on_hold), with_me: Boolean(w && Number(w.user_id) === Number(user.id)) });
+    if (x.deadline) x.last_deadline = null;
+    x.versions = revs.filter((r) => Number(r.task_id) === Number(x.id)).map((r) => {
+      const current = Number(r.revision_no) === Number(x.current_revision_no);
+      const p = current ? phase.taskPhase(x) : r.status === 'cancelled' ? 'cancelled'
+        : r.change_status ? phase.changePhase({ status: r.change_status, current: false }, x) : 'completed';
+      return { no: Number(r.revision_no), label: `V${r.revision_no}`, phase: p, phase_label: phase.LABEL[p], current, deadline: r.deadline };
+    });
+    delete x.current_revision_id;
+  }
   for (const x of tasks) {
     x.changes_count = changes.filter((c) => c.task_id === x.id).length;
     x.phase = phase.taskPhase(x); x.phase_label = phase.LABEL[x.phase]; x.overdue = phase.taskOverdue(x); // item 107
+  }
+  // item 119 (A2): the changes tab shows each change in the same words (hold / cancel follow the task)
+  for (const c of changes) {
+    const tk = tasks.find((x) => Number(x.id) === Number(c.task_id));
+    c.phase = tk ? phase.changePhase({ status: c.change_status, current: c.current }, tk) : null; c.phase_label = c.phase ? phase.LABEL[c.phase] : null;
   }
   for (const x of tasks) { x.delegated = Boolean(Number(x.delegated)); x.links_total = Number(x.links_total); x.links_open = Number(x.links_open); }
   // user 2026-12-15: an artist sees every task of the project but opens only their own (is / was assigned)
@@ -741,4 +790,4 @@ async function activity(user, id, q = {}) {
 const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
 async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
 
-module.exports = { lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

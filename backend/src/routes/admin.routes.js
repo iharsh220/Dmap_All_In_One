@@ -49,6 +49,10 @@ router.post('/admin/master/:type/:id/activate', h((req) => master.setStatus(req.
 router.post('/admin/master/:type/:id/deactivate', h((req) => master.setStatus(req.user, req.params.type, Number(req.params.id), 'deactivate', body(req))));
 router.get('/reference/:type', h((req) => master.reference(req.user, req.params.type)));
 
+// --- item 119 (A8): data check (rows that do not fit the new flow, mostly migrated) ---
+router.get('/admin/data-check', h((req) => require('../services/admin/dataCheck.service').list(req.user)));
+router.post('/admin/data-check/fix', h((req) => require('../services/admin/dataCheck.service').fix(req.user, body(req))));
+
 // --- handover -------------------------------------------------------------
 router.get('/admin/handovers', h((req) => handover.list(req.user, req.query)));
 // item 99: the Dashboard > Setup > Handover page

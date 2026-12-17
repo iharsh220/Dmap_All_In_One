@@ -18,22 +18,25 @@ document.addEventListener('DOMContentLoaded', function () {
     const D = window.DMap;
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
     const sc = (s, k) => Number((s.status_counts || {})[k] || 0);
+    const pc = (s, k) => Number((s.phase_counts || {})[k] || 0); // item 119 (A5): counts per one of the 9 statuses
     // the old page's names for the request stages
     const STAGE = { pending: 'Pending Response', accepted: 'Awaiting Assignment', assigned: 'Upcoming', in_progress: 'Ongoing', completed: 'Completed', deferred: 'Deferred', cancelled: 'Cancelled' };
 
     const body = D.shell({ page: 'projectsdetails', title: 'Projects', icon: 'folder2-open', subtitle: 'One row per work request: status, owners, volume of work, turnaround and reminders' });
 
     D.grid(body, {
-        id: 'projects', version: 5, title: 'Projects', icon: 'folder2-open',
+        id: 'projects', version: 7, title: 'Projects', icon: 'folder2-open',
         endpoint: 'projectsdetails/data', exportName: 'projects', pinned: 2, scopeable: true,
         searchPlaceholder: 'Search project, vertical, type, client, brand or ID…',
         quick: ['current_status', 'request_type_name', 'project_priority', 'project_request_timestamp'],
         kpis: [
             { label: 'Total projects', icon: 'folder2-open', tone: 'brand', value: s => s.total },
-            { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => Number(s.completed), share: true, filter: { key: 'project_request_status', values: ['completed'] } },
-            { label: 'In progress', icon: 'arrow-repeat', tone: 'info', value: s => Number(s.in_progress), share: true, filter: { key: 'project_request_status', values: ['in_progress'] } },
-            { label: 'Accepted / assigned', icon: 'person-check', tone: 'accent', value: s => sc(s, 'accepted') + sc(s, 'assigned'), share: true, hint: () => 'Accepted, waiting for work to start', filter: { key: 'project_request_status', values: ['accepted', 'assigned'] } },
-            { label: 'Pending response', icon: 'hourglass-split', tone: 'warning', value: s => Number(s.pending), share: true, filter: { key: 'project_request_status', values: ['pending'] } }
+            // item 119 (A5): the cards use the 9 statuses (same words as the status bar and the main app)
+            { label: 'In progress', icon: 'arrow-repeat', tone: 'info', value: s => pc(s, 'In progress') + pc(s, 'Under review'), share: true, hint: () => 'In progress + under review', filter: { key: 'current_status', values: ['In progress', 'Under review'] } },
+            { label: 'Accepted / upcoming', icon: 'person-check', tone: 'accent', value: s => pc(s, 'Accepted') + pc(s, 'Upcoming'), share: true, hint: () => 'Accepted, work not started yet', filter: { key: 'current_status', values: ['Accepted', 'Upcoming'] } },
+            { label: 'Acceptance pending', icon: 'hourglass-split', tone: 'warning', value: s => pc(s, 'Acceptance pending') + pc(s, 'More details needed'), share: true, hint: () => 'Incl. more details needed', filter: { key: 'current_status', values: ['Acceptance pending', 'More details needed'] } },
+            { label: 'On hold', icon: 'pause-circle', tone: 'warning', value: s => pc(s, 'On hold'), share: true, filter: { key: 'current_status', values: ['On hold'] } },
+            { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => pc(s, 'Completed'), share: true, filter: { key: 'current_status', values: ['Completed'] } }
         ],
         statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Project status breakdown' },
         columns: [
@@ -46,7 +49,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('project_priority', 'Project Priority', 'enum', { options: 'priorities' }),
             C('project_requester_name', 'Client Name', 'text', { filter: 'select', options: 'clients' }),
             C('client_division', 'Client Division', 'text', { filter: 'select', options: 'divisions', match: 'contains' }),
-            C('request_accepted_by', 'Request Accepted By / Project Manager', 'text', { filter: 'select', options: 'managers', match: 'contains' }),
+            C('request_accepted_by', 'Request Accepted By', 'text', { filter: 'select', options: 'managers', match: 'contains' }),
             C('project_count', 'No. of Project', 'number'),
             C('task_count', 'Task Count', 'number'),
             C('change_count', 'Change Count', 'number'),
@@ -69,10 +72,10 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_shoot_setup', 'Includes Shoot Setup', 'number'),
             C('project_request_timestamp', 'Project Request Timestamp', 'datetime'),
             C('project_acceptance_timestamp', 'Project Acceptance Timestamp', 'datetime'),
-            C('project_completion_timestamp', 'Project Completion Timestamp', 'datetime'),
+            C('project_completion_timestamp', 'Project Completion Timestamp', 'datetime', { filterOnly: true }),
             C('project_marked_completed_timestamp', 'Project Marked Completed Timestamp', 'datetime'),
             C('project_marked_completed_by', 'Project Marked Completed by', 'text'),
-            C('internal_project_tat', 'Internal Project TAT', 'tat'),
+            C('internal_project_tat', 'Project Internal TAT', 'tat'),
             C('project_tat', 'Project TAT', 'tat'),
             C('project_request_to_response_tat', 'Project Request to Response TAT', 'tat'),
             C('task_request_to_response_tat_avg', 'Task Request to Response TAT AVG', 'tat'),

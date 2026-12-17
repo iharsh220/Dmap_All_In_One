@@ -21,18 +21,18 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'taskdetails', title: 'Tasks', icon: 'check2-square', subtitle: 'Every task across work requests: owners, schedule, effort, cost and turnaround' });
 
     const grid = D.grid(body, {
-        id: 'tasks', version: 5, title: 'Tasks', icon: 'check2-square',
+        id: 'tasks', version: 7, title: 'Tasks', icon: 'check2-square',
         endpoint: 'taskdetails/data', exportName: 'tasks', pinned: 3, scopeable: true,
         searchPlaceholder: 'Search task, type, client, status or request ID…',
         quick: ['current_status', 'task_type_name', 'task_manager_vertical', 'assigned_creative_user', 'fy', 'task_deadline'],
         kpis: [
             { label: 'Total tasks', icon: 'check2-square', tone: 'brand', value: s => s.work_pages, hint: s => `${D.fmt.num(s.total)} tasks · ${D.fmt.num(s.projects)} projects` },
-            { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => s.completed_work_pages, hint: s => `${D.fmt.pct(s.completed_work_pages, s.work_pages)} of ${D.fmt.num(s.work_pages)}`, filter: { key: 'task_status', values: ['completed'] } }
+            { label: 'Completed', icon: 'check-circle', tone: 'success', value: s => s.completed_work_pages, hint: s => `${D.fmt.pct(s.completed_work_pages, s.work_pages)} of ${D.fmt.num(s.work_pages)}`, filter: { key: 'current_status', values: ['Completed'] } }
         ],
         statusBar: { column: 'current_status', counts: 'phase_counts', title: 'Task status breakdown' },
         columns: [
             C('task_status', 'Step (old Dashboard word)', 'status', { options: 'task_statuses' , filterOnly: true }), // item 107: kept for the cards
-            ...D.nowColumns(C),
+            ...D.nowColumns(C, 'Task status (V1)'),
             C('work_request_id', 'Project Request ID', 'id'),
             C('task_id', 'Task ID', 'id'),
             C('change_id', 'Change ID', 'text'),
@@ -52,8 +52,8 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_no_of_work_pages', 'No. of Work Pages', 'number'),
             C('issue_no_of_work_pages', 'No. of Change Pages', 'number'),
             C('task_no_of_options_provided', 'No. of Options', 'number'),
-            C('task_concept_work', 'No. of Concept Created', 'bool'),
-            C('task_no_of_concepts', 'No. of Concepts', 'number'),
+            C('task_concept_work', 'No. of Concept Created', 'number'),
+            C('task_no_of_concepts', 'No. of Concepts', 'number', { filterOnly: true }),
             C('task_no_of_resize', 'No. of Resize Pages', 'number'),
             C('task_no_of_ai_page', 'No. of AI Pages', 'number'),
             C('video_duration', 'Video Duration', 'number'),

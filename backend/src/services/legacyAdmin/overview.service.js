@@ -26,8 +26,11 @@ const JRID = (u) => `(SELECT COALESCE(MIN(CASE WHEN r.code IN ('PLATFORM_ADMIN',
 const parseId = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 
 async function resolveScope(user, q) {
-  const isAdmin = (await jobRoleId(user)) === 1;
+  const jr = await jobRoleId(user);
+  const isAdmin = jr === 1;
   const everyone = isAdmin || await isHead(user); // item 105 (T2)
+  // item 119 (D4, user 2026-12-17): the creative team (artists) see only their own work in the Dashboard; managers and leads their team
+  const selfOnly = !everyone && ![2, 3].includes(jr);
   const divisionId = q.division_id ? parseId(q.division_id) : null;
   const userId = q.user_id ? parseId(q.user_id) : null;
   if ((q.division_id && !divisionId) || (q.user_id && !userId)) throw E.badRequest('Invalid division_id or user_id');
@@ -39,7 +42,7 @@ async function resolveScope(user, q) {
   const roster = await select(`SELECT u.id, u.name, u.status, ${JRID('u')} AS jrid,
       (SELECT jr.title FROM job_roles jr WHERE jr.id = u.job_role_id) AS role,
       (SELECT GROUP_CONCAT(dm.division_id) FROM division_members dm WHERE dm.user_id = u.id AND dm.valid_to IS NULL) AS division_ids
-    FROM users u WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND ${everyone ? '1 = 1'
+    FROM users u WHERE u.tenant_id = ? AND u.deleted_at IS NULL AND ${everyone ? '1 = 1' : selfOnly ? `u.id = ${Number(user.id)}`
     : `(u.id = ${Number(user.id)} OR u.id IN (SELECT dm.user_id FROM division_members dm WHERE dm.valid_to IS NULL AND dm.division_id IN (${ids(divIds)})))`}
     ORDER BY u.name`, [t]);
   roster.forEach((u) => { u.division_ids = u.division_ids ? String(u.division_ids).split(',').map(Number) : []; });

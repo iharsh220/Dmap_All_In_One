@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.82.0 (2026-12-17): same status everywhere, "With", versions, Data check (item 119)
+No database change, no patch. Details: `docs/progress/PLAN-119-CONSISTENCY.md` (audit: `AUDIT-119-CONSISTENCY.md`).
+- Updates / timeline, the "Where is my project" card, Dashboard cards, Overview pipelines and the status table use the 9 statuses. Status table inverted: rows Projects / Tasks (V1) / Changes, columns = statuses, numbers open the list.
+- "With: name (role)" next to the status for everyone (requester: "Creative team" instead of artist names); Dashboard / Excel column "Waiting on" is now "With". The person who held work sees "Your turn (on hold)".
+- Project page: each task shows V1, V2 … with their own status; the Changes tab uses the change status. A change is "Upcoming" by its own start date.
+- Held task without a deadline in its round: "Last deadline" = the last one set (task 4099).
+- Month / FY: tasks by task end date (V1), changes by change end date, projects by project end date; blank → 00. Tasks grid: "Task status (V1)".
+- Home "On hold by you"; lists filter by vertical and manager (Creative Head); accept after a move fills the type of work from the vertical; artists see only their own work in the Dashboard.
+- New admin page "Data check" (9 checks, Open per row, one-click Fix for project status).
+- API tests: 1288 passed, 0 failed.
+
+## 0.81.0 (2026-12-17): admin tables as per the "DMap Admin Table Format" sheet (item 118)
+No database change. Details per column: `docs/progress/PLAN-118-ADMIN-TABLES.md`.
+- Request Accepted By = the manager who accepted. Project Manager = the project's manager now, with their vertical. Task Manager vertical = the task's vertical. Assigned Creative User = the person who has / did the work (one name).
+- Project Start Date = the first real start of a task; Project End Date = the client's last approval, blank while anything is open.
+- Task / Change Start Date = the day the person really started. Client response time = the client's first reaction (approve, changes, hold, cancel a change).
+- Client requests: Status Description (sent back / moved / cancelled + reason), first Request time, the manager's first Response, TAT.
+- Video Duration in seconds; No. of Concept Created = a number; Change Version N/A on tasks; change counters N/A on changes; Month / FY = when the project closed.
+- Column names as in the sheet ("Request Accepted By", "Project Internal TAT"); extra columns hidden but still filterable.
+
 ## 0.80.0 (2026-12-17): sister vertical types, Overview status table, workflow charts
 No database change, no patch. Old and migrated projects are not affected (the rule applies only to a project moved with "Send to sister vertical").
 - **Item 114:** a project moved to a sister vertical: its new manager must choose the type of work + project type of their team on "Accept request" (only their team's types; the server checks). The accept log keeps the old and new types. The old team's managers are released from the project; the accepting manager becomes the project manager.

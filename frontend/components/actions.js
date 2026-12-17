@@ -297,18 +297,21 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     try { [rts, pts] = await Promise.all([get('/reference/request-types'), get('/reference/project-types')]); } catch (e) { toast(e.message, 'err'); return undefined; }
     const ptName = Object.fromEntries((pts.items || []).map((p) => [Number(p.id), p.name]));
     const mine = (rts.items || []).filter((x) => (x.divisionIds || []).map(Number).includes(Number(row.handling_division_id)));
-    const work = h('select.select', h('option', { value: '' }, 'Choose the type of work'), mine.map((x) => h('option', { value: String(x.id), selected: Number(x.id) === Number(row.request_type_id) }, x.name)));
+    // item 119 (D2): the type of work comes from my vertical: only one -> filled and locked; more -> the first is chosen (can change).
+    // The project type is always chosen by hand (no old value carried over).
+    const work = h('select.select', mine.length > 1 ? null : h('option', { value: '' }, 'Choose the type of work'), mine.map((x, i) => h('option', { value: String(x.id), selected: i === 0 }, x.name)));
+    work.disabled = mine.length === 1;
     const proj = h('select.select');
     const fill = () => {
       const x = mine.find((y) => String(y.id) === work.value); const ids = x ? x.projectTypeIds || [] : [];
       proj.replaceChildren(h('option', { value: '' }, !x ? 'Choose the type of work first' : ids.length ? 'Choose the project type' : 'Not needed for this work'),
-        ...ids.map((id) => h('option', { value: String(id), selected: Number(id) === Number(row.project_type_id) }, ptName[Number(id)] || `#${id}`)));
+        ...ids.map((id) => h('option', { value: String(id) }, ptName[Number(id)] || `#${id}`)));
       proj.disabled = !ids.length;
     };
     work.addEventListener('change', fill); fill();
     return dlg(h('div.stack',
       h('p.muted', `This project came from another vertical. It still says "${row.request_type || 'the old type of work'}${row.project_type ? ` · ${row.project_type}` : ''}". Choose what it is for your team, so the reports stay right. You become its project manager.`),
-      field('Type of work', work, { required: true }), field('Project type', proj, { required: true })), () => {
+      field('Type of work', work, { required: true, hint: mine.length === 1 ? 'Your vertical has one type of work: it is filled in.' : null }), field('Project type', proj, { required: true })), () => {
       if (!work.value) { work.setAttribute('aria-invalid', 'true'); work.focus(); return false; }
       if (!proj.disabled && !proj.value) { proj.setAttribute('aria-invalid', 'true'); proj.focus(); return false; }
       return { requestTypeId: Number(work.value), projectTypeId: Number(proj.value) || null };

@@ -829,7 +829,17 @@ body.dm-collapsed .dm-ns-text { display: none; }
 }
 
 /* item 115: Overview "Status at a glance" (status rows x projects / tasks / changes) */
-.dm-matrix { max-width: 720px; }
+.dm-matrix { width: 100%; min-width: 860px; }
+/* item 119 (A6): one row per kind of work, one column per status */
+.dm-matrix thead th.num { white-space: nowrap; font-size: 11.5px; }
+.dm-matrix .mx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--series-7); }
+.dm-matrix .mx-dot[data-slot="1"] { background: var(--series-1); } .dm-matrix .mx-dot[data-slot="2"] { background: var(--series-2); }
+.dm-matrix .mx-dot[data-slot="3"] { background: var(--series-3); } .dm-matrix .mx-dot[data-slot="4"] { background: var(--series-4); }
+.dm-matrix .mx-dot[data-slot="5"] { background: var(--series-5); } .dm-matrix .mx-dot[data-slot="6"] { background: var(--series-6); }
+.dm-matrix .mx-dot[data-slot="8"] { background: var(--series-8); } .dm-matrix .mx-dot[data-slot="9"] { background: var(--text-3); }
+.dm-matrix a.mx-n { font-weight: 700; text-decoration: none; color: inherit; padding: 2px 6px; border-radius: 6px; }
+.dm-matrix a.mx-n:hover, .dm-matrix a.mx-n:focus-visible { background: var(--surface-2, #eef2ff); text-decoration: underline; }
+.dm-matrix tbody tr + tr th, .dm-matrix tbody tr + tr td { border-top: 1px solid var(--border); }
 .dm-matrix th.num, .dm-matrix td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dm-matrix tbody th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-1, inherit); font-weight: 600; padding: 9px 8px; }
 .dm-matrix td.muted { color: var(--text-3); }

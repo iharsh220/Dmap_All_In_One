@@ -57,7 +57,7 @@ function projectRow(p) {
   return h('a.item-card', { href: href(`/work-requests/${p.public_id || p.id}`) },
     h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } },
       [p.request_no, p.brand, p.requester_name, p.managers ? `Manager: ${p.managers}` : null].filter(Boolean).join(' · ')))),
-    h('div.meta', statusBadge('work_request', p.status), prio(p.priority),
+    h('div.meta', statusBadge('work_request', p.status, null, p.phase), prio(p.priority),
       chip(p.tasks_running, p.tasks_running === 1 ? 'task' : 'tasks', 'task'), chip(p.changes_running, p.changes_running === 1 ? 'change' : 'changes', 'change'),
       p.tasks_done ? chip(p.tasks_done, 'done', 'green') : null,
       d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : h('span.muted', ago(p.updated_at))));

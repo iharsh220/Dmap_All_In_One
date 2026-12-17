@@ -15,6 +15,24 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.82.0', date: '2026-12-17', title: 'Who has it, versions, on hold',
+    items: [
+      { for: ALL, title: 'See who has it', text: 'Next to the status you see who has the work now, for example "With: Priya (Manager)". When it is your turn it says "Your turn".' },
+      { for: ALL, title: 'Versions of a task', text: 'On the project page each task shows V1, V2 and so on, each with its own status.' },
+      { for: ['pmt'], title: 'On hold by you', text: 'Work you put on hold is in the "On hold by you" box on My work. Open it and press "Start again" when it can go on.', link: '/' },
+      { for: ALL, title: 'Deadline on hold', text: 'A task on hold shows its last deadline when the current round has none.' },
+      { for: MGR, title: 'Filters and faster accept', text: 'Filter requests and tasks by vertical and manager. When a project is moved to your team, the type of work is filled in for you.' },
+      { for: ['artist'], title: 'Your Dashboard', text: 'The Dashboard shows your own tasks and changes.' },
+      { for: ['admin'], title: 'Data check and status table', text: 'New page "Data check" lists old or broken rows to fix. The Overview status table now has a row each for projects, tasks and changes; Month and FY follow the end date.' },
+    ],
+  },
+  {
+    version: '0.81.0', date: '2026-12-17', title: 'Dashboard tables as agreed',
+    items: [
+      { for: ['admin'], title: 'Projects, tasks and changes tables', text: 'Accepted by, project manager, task manager, creative user and their verticals, real start and end dates, the client\'s response time and video in seconds now follow the agreed table format.' },
+    ],
+  },
+  {
     version: '0.80.0', date: '2026-12-17', title: 'Clean types after a move, status table',
     items: [
       { for: MGR, title: 'Project from another vertical', text: 'When a project is moved to your team, choose its type of work and project type when you accept it. You become its project manager.' },

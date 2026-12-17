@@ -7,6 +7,7 @@ import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, secondPills, pinButton } from '../components/list.js';
+import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
@@ -98,7 +99,7 @@ export default async function requestDetail({ el, params, title }) {
   let cSec = null;
   const comments = commentsPanel(`/work-requests/${wr.id}`, { peek: !toComment,
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  const trk = wr.tracker ? section(trackerCard(wr.tracker, pmt), { key: 'project.tracker', open: pmt,
+  const trk = wr.tracker ? section(trackerCard(wr.tracker, pmt, wr), { key: 'project.tracker', open: pmt,
     hint: (wr.tracker.steps.find((x) => x.key === wr.tracker.now) || {}).label || '' }).el : null;
   section(details, { key: 'project.details', hint: [wr.request_type, wr.brand].filter(Boolean).join(' · ') });
   // item 110 (user 2026-12-17): no "Progress" card with a percentage ("kitne progress hua vo kaam ka nai hai"); the 5 steps above stay
@@ -149,7 +150,7 @@ export default async function requestDetail({ el, params, title }) {
  * Done steps show the date it happened; the step now is marked; Delivered shows the expected date.
  * Wide screen = one row; phone = a list going down.
  */
-function trackerCard(tr, pmt) {
+function trackerCard(tr, pmt, wr = {}) {
   const LATE = { past_due: 'Late: the date you need it has passed', planned_after_due: 'Will be ready after the date it is needed' };
   const step = (x, i) => {
     let note = x.note;
@@ -160,7 +161,8 @@ function trackerCard(tr, pmt) {
       h('div.trk-txt', h('b', x.label), h('span.trk-when', when), note ? h('span.small.muted', note) : null));
   };
   const foot = [];
-  if (tr.stopped) foot.push(h('span.mchip.c-warn', tr.stopped));
+  // item 119 (A4): the status line above says on hold / cancelled in the 9 words; only a draft keeps its note
+  if (tr.stopped && wr.status === 'DRAFT') foot.push(h('span.mchip.c-warn', tr.stopped));
   if (tr.delivered_on) foot.push(h('span.mchip.c-green', `Delivered on ${fmtDate(tr.delivered_on)}`));
   else if (tr.expected_delivery) foot.push(h('span.mchip.c-task', `Expected delivery ${fmtDate(tr.expected_delivery)}`));
   if (tr.date_coming) foot.push(h('span.mchip.c-change', 'New date coming: the creative manager sets it')); // item 105 (U13)
@@ -169,6 +171,9 @@ function trackerCard(tr, pmt) {
   return h('div.card.trk-card', { id: 'tracker' },
     h('div.card-head', h('h2', 'Where is my project')),
     h('div.card-body',
+      // item 119 (A4): the same 9 statuses as everywhere, and whose turn it is now
+      h('div.row.trk-now', h('span.small.muted', 'Status'), statusBadge('work_request', wr.status, null, wr.phase),
+        wr.with_me ? h('span.turn-pill', 'Your turn') : wr.with ? h('span.wait-pill', `With: ${wr.with}`) : null),
       h('ol.trk', { 'aria-label': 'Project steps' }, tr.steps.map(step)),
       foot.length ? h('div.row.trk-foot', foot) : null));
 }
@@ -306,7 +311,7 @@ function taskRow(t, changes, act, pmt, reload) {
     h('div.top', h('div.t', locked ? h('span.nm', t.title) : h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
-    h('div.meta', mine.length ? h('span.badge.b-indigo', mine[mine.length - 1].origin === 'post_completion' ? 'Approved, then changes asked' : 'Sent back for changes') : statusBadge('task', t.status, null, t.phase), t.overdue ? h('span.overdue-pill', 'Overdue') : null,
+    h('div.meta', statusBadge('task', t.status, null, t.phase), versionChips(t), t.overdue ? h('span.overdue-pill', 'Overdue') : null,
       t.delegated ? h('span.dlg-tag', { title: 'With a sister vertical' }, icon('users'), ` ${t.handling_division || 'Sister vertical'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
       // item 73: linked work
       t.links_total ? (t.links_open ? h('span.mchip.c-change', { title: 'Waits for other tasks of this project' }, `Waiting for linked work (${t.links_total - t.links_open}/${t.links_total} done)`)
@@ -315,14 +320,25 @@ function taskRow(t, changes, act, pmt, reload) {
       t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Nobody yet'),
       dateOf(t),
       state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
-      !mine.length && t.status !== 'CANCELLED' ? h('span.light', waitingOn(t.status, pmt)) : null),
+      t.status !== 'CANCELLED' && t.status !== 'COMPLETED' ? h('span.light', t.with ? `With: ${t.with}` : waitingOn(t.status, pmt)) : null),
     act && firstRoundWaits && !locked ? reviewButtons(t, reload) : null], locked);
 }
 
 // item 105: the deadline; before it is set: the wished date (sister vertical) or the days after the linked work
 const dateOf = (t) => (t.deadline ? h('span', icon('calendar'), ' ', fmtDate(t.deadline))
+  : t.last_deadline ? h('span', { title: 'This round has no deadline yet: the last deadline that was set' }, icon('calendar'), ` Last deadline ${fmtDate(t.last_deadline)}`) // item 119 (C)
   : t.tat_days ? h('span', icon('calendar'), ` ${t.tat_days} working day${Number(t.tat_days) > 1 ? 's' : ''} after the work before it`)
     : t.expected_deadline ? h('span', icon('calendar'), ` Wanted by ${fmtDate(t.expected_deadline)}`) : null);
+
+// item 119 (A2): every version of the task with its own status: V1 Completed · V2 Cancelled · V3 In progress
+function versionChips(t) {
+  const v = t.versions || [];
+  if (v.length < 2) return null;
+  return h('span.ver-chips', { title: 'Each version of this task (V1 = the first work, V2 = change 1 ...)' }, v.map((x) => {
+    const p = phaseOf(x.phase);
+    return h('span.ver-chip', { class: `${p ? `b-${p.color}` : ''}${x.current ? ' is-now' : ''}` }, h('b', x.label), ` ${x.phase_label || ''}`);
+  }));
+}
 
 // a change round: what was asked, by whom, deadline, where it is now
 function changeRow(c, t, act, pmt, reload) {
@@ -334,10 +350,10 @@ function changeRow(c, t, act, pmt, reload) {
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
-    h('div.meta', statusBadge('task', c.status),
+    h('div.meta', statusBadge('task', c.status, null, c.phase),
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
       c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
-      h('span.light', waitingOn(c.status, pmt))),
+      c.current && t && t.with && !['completed', 'cancelled'].includes(c.phase) ? h('span.light', `With: ${t.with}`) : c.current ? h('span.light', waitingOn(c.status, pmt)) : null),
     // item 72 (user 2026-12-10): the approvals of this change, on the project page
     c.accepted_at || c.manager_approved_at || c.pmt_approved_at ? h('div.ch-steps',
       c.accepted_at ? h('span.mchip.c-blue', icon('check'), ` Accepted by ${c.accepted_by_name || 'manager'} · ${fmtDate(c.accepted_at)}`) : null,

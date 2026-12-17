@@ -4,7 +4,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
 import { session, can, isArtist, kind } from '../assets/js/core/session.js';
-import { dueInfo, ago, debounce } from '../assets/js/core/ui.js';
+import { dueInfo, ago, debounce, fmtDate } from '../assets/js/core/ui.js';
 import { itemList, phaseBadge, secondPills } from '../components/list.js';
 import { PHASES, filterParams, secondOptions } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
@@ -20,17 +20,19 @@ export const taskColumns = () => [
   { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
   { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Nobody yet')) },
-  { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
+  { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : lastDl(t) || h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (t) => h('span.muted', ago(t.updated_at)) },
 ];
 
+// item 119 (C): no deadline in this round (e.g. on hold after a cancelled change): the last one that was set, marked as such
+const lastDl = (t) => (t.last_deadline ? h('span.light', { title: 'The last deadline that was set' }, `Last: ${fmtDate(t.last_deadline)}`) : null);
 export const taskCard = (t) => {
   const d = dueInfo(t.deadline, CLOSED.includes(t.status));
   return {
     title: [kindMark(t), t.title],
     sub: `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`,
     badges: [phaseBadge('task', t), ...secondPills(t), complexityBadge(t.complexity)],
-    meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : null],
+    meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : lastDl(t)],
     note: nextStep('task', t),
   };
 };
@@ -84,7 +86,21 @@ export function toolbar({ entity, state, placeholder, search, onChange }) {
     input = h('input.input', { type: 'search', placeholder, value: state.q, 'aria-label': 'Search' });
     input.addEventListener('input', debounce(() => { state.q = input.value.trim(); onChange(); }, 350));
   }
-  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, sel, sec);
+  // item 119 (D3): Creative Head / admin / a manager of several verticals: filter by vertical and manager (only when there is a choice)
+  const more = h('span.toolbar-more', { style: { display: 'contents' } });
+  if (!['pmt', 'artist'].includes(kind())) {
+    get('/work-requests/filter-options').then((o) => {
+      const pick = (label, list, key) => {
+        if (!list || list.length < 2) return null;
+        const s = h('select.select', { 'aria-label': label }, h('option', { value: '' }, `All ${label.toLowerCase()}s`),
+          list.map((x) => h('option', { value: String(x.id), selected: String(x.id) === String(state[key] || '') }, x.name)));
+        s.addEventListener('change', () => { state[key] = s.value; onChange(); });
+        return s;
+      };
+      more.append(...[pick('Vertical', o.divisions, 'divisionId'), pick('Manager', o.managers, 'managerId')].filter(Boolean));
+    }).catch(() => { /* filters are extra: the list works without them */ });
+  }
+  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, sel, sec, more);
 }
 
 export default async function tasks({ el, title }) {

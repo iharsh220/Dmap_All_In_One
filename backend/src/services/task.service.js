@@ -849,6 +849,14 @@ async function list(user, q = {}) {
   }
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
+  // item 119 (D1): tasks I put on hold myself (Home "On hold" box: find them and start them again)
+  if (q.held === 'mine') {
+    where.push(`t.status = 'ON_HOLD' AND (SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = 'task' AND hb.entity_id = t.id
+      AND hb.transition_code IN ('hold','pmt_hold') ORDER BY hb.id DESC LIMIT 1) = ?`);
+    params.push(user.id);
+  }
+  if (q.managerId) { where.push('t.responsible_manager_id = ?'); params.push(Number(q.managerId)); } // item 119 (D3)
+  if (q.divisionId) { where.push('t.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)
   if (q.declined === 'true') { // item 105 (U9): the last person said no and nobody has it now
     where.push("t.status = 'UNASSIGNED' AND (SELECT da.status FROM task_assignments da WHERE da.task_id = t.id ORDER BY da.id DESC LIMIT 1) = 'DECLINED'");
   }
@@ -863,6 +871,7 @@ async function list(user, q = {}) {
     : "pinned DESC, my_turn DESC, t.status NOT IN ('COMPLETED','CANCELLED') DESC, t.updated_at DESC, t.id DESC";
   const rows = await select(
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${dl.ROUND_SQL('t')} AS deadline, t.row_version, t.complexity,
+            t.responsible_manager_id, t.current_revision_id, ${dl.LAST_SQL('t')} AS last_deadline, -- item 119 (A9, C)
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
             ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change,
             ${phase.taskPhaseSql('t')} AS phase, ${phase.taskOverdueSql('t', dl.ROUND_SQL('t'))} AS overdue,
@@ -885,6 +894,13 @@ async function list(user, q = {}) {
     kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined,
     declined: hide || !r.declined ? null : typeof r.declined === 'string' ? JSON.parse(r.declined) : r.declined,
     ...(hide ? { assignee_user_id: null, assignee_name: !r.assignee_user_id ? null : mgrs.has(Number(r.assignee_user_id)) ? r.assignee_name : rbac.CREATIVE_TEAM } : {}) }));
+  // item 119 (A9, A10): who has it now, by name and role ("With: ...")
+  const withMap = await require('./holder.service').forTasks(rows, { pmtView: hide });
+  for (const x of items) {
+    const w = withMap.get(Number(x.id));
+    Object.assign(x, { with: w ? w.text : null, with_on_hold: Boolean(w && w.on_hold), with_me: Boolean(w && Number(w.user_id) === Number(user.id)),
+      responsible_manager_id: undefined, current_revision_id: undefined, last_deadline: x.deadline ? null : x.last_deadline || null });
+  }
   return { items, total: Number(n), limit, offset,
     kinds: { task: Number(c.task), change: Number(c.change_), taskTurn: Number(c.task_turn), changeTurn: Number(c.change_turn) } };
 }
@@ -1006,7 +1022,16 @@ async function get(user, id) {
     can_cancel_change: Boolean(openChange && !roundStart && ['CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'ASSIGNED', 'ARTIST_ACCEPTED'].includes(task.status)) };
   const waitsFor = await lk.waitsFor(task.id); const unlocksTasks = await lk.unlocks(task.id);
   // item 112: each change's status (hold / cancel follow the task) + the latest change for the task page
-  for (const c of changes) { c.phase = phase.changePhase(c, task); c.phase_label = phase.LABEL[c.phase]; }
+  const roundTask = { ...task, round_start: nowRev ? nowRev.start_date : task.start_date }; // item 119 (A3): Upcoming of a change round
+  for (const c of changes) { c.phase = phase.changePhase(c, roundTask); c.phase_label = phase.LABEL[c.phase]; }
+  // item 119 (A9, C): who has it now; the last deadline that was set when this round has none (e.g. on hold after a cancelled change)
+  const holder = (await require('./holder.service').forTasks([task], { pmtView: hideNames })).get(Number(task.id));
+  extra.with = holder ? holder.text : null; extra.with_on_hold = Boolean(holder && holder.on_hold);
+  extra.with_me = Boolean(holder && Number(holder.user_id) === Number(user.id));
+  if (!extra.deadline) {
+    const lastSet = [...revisions].reverse().find((r) => r.deadline);
+    extra.last_deadline = lastSet ? String(lastSet.deadline).slice(0, 10) : null;
+  }
   const lastCr = changes[0] || null; // newest first
   extra.latest_change = lastCr ? { public_id: lastCr.public_id, change_no: lastCr.change_no, number: Number(lastCr.revision_no) - 1, revision_no: lastCr.revision_no,
     phase: lastCr.phase, phase_label: lastCr.phase_label, current: lastCr.current, cancel_reason: lastCr.cancel_reason || null } : null;
@@ -1015,7 +1040,7 @@ async function get(user, id) {
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
     // item 107: the one status (of the round it is in now) + the second status
-    phase: phase.taskPhase(task), phase_label: phase.LABEL[phase.taskPhase(task)],
+    phase: phase.taskPhase(roundTask), phase_label: phase.LABEL[phase.taskPhase(roundTask)],
     overdue: phase.taskOverdue({ ...task, deadline: extra.deadline }), days_overdue: phase.taskOverdue({ ...task, deadline: extra.deadline }) ? phase.daysOver(extra.deadline) : 0,
     last_step: await wrs.lastStep(wr.id), dates: nowRev ? nowRev.dates : null, my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }

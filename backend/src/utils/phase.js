@@ -33,12 +33,16 @@ const day = (v) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(
 const TASK = { UNASSIGNED: 'acceptance_pending', ASSIGNED: 'acceptance_pending', CHANGES_REQUESTED: 'acceptance_pending', CHANGE_ACCEPTED: 'accepted',
   ARTIST_ACCEPTED: 'accepted', IN_PROGRESS: 'in_progress', MANAGER_REWORK: 'in_progress', MANAGER_REVIEW: 'under_review', PMT_REVIEW: 'under_review',
   COMPLETED: 'completed', CANCELLED: 'cancelled', ON_HOLD: 'on_hold' };
+// item 119 (A3): a change round has its own planned start (task_revisions.start_date); callers pass it as round_start
+const startOf = (t) => day(t.round_start !== undefined ? t.round_start : t.start_date);
 function taskPhase(t, today = todayIndia()) {
-  if (t.status === 'ARTIST_ACCEPTED' && day(t.start_date) && day(t.start_date) > today) return 'upcoming';
+  if (t.status === 'ARTIST_ACCEPTED' && startOf(t) && startOf(t) > today) return 'upcoming';
   return TASK[t.status] || 'in_progress';
 }
+// the planned start of the round the task is in now (round 1: the task's start date; a change: its own round)
+const roundStartSql = (a = 't') => `IF(${a}.current_revision_no > 1, (SELECT rs.start_date FROM task_revisions rs WHERE rs.id = ${a}.current_revision_id), ${a}.start_date)`;
 const taskPhaseSql = (a = 't') => `(CASE
-  WHEN ${a}.status = 'ARTIST_ACCEPTED' AND ${a}.start_date IS NOT NULL AND ${a}.start_date > ${TODAY_SQL} THEN 'upcoming' -- NULL never counts
+  WHEN ${a}.status = 'ARTIST_ACCEPTED' AND ${roundStartSql(a)} IS NOT NULL AND ${roundStartSql(a)} > ${TODAY_SQL} THEN 'upcoming' -- NULL never counts
   ${Object.entries(TASK).map(([s, k]) => `WHEN ${a}.status = '${s}' THEN '${k}'`).join(' ')}
   ELSE 'in_progress' END)`;
 const TASK_OPEN = "('COMPLETED','CANCELLED','ON_HOLD')";
@@ -75,7 +79,7 @@ const ALL_HELD = (a) => `EXISTS (SELECT 1 ${OPEN_T(a, 'px')}) AND NOT EXISTS (SE
 const wrPhaseSql = (a = 'wr') => `(CASE
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND ${ALL_HELD(a)} THEN 'on_hold'
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
-       AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND NOT (px.status = 'ARTIST_ACCEPTED' AND px.start_date IS NOT NULL AND px.start_date > ${TODAY_SQL})) THEN 'upcoming'
+       AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND NOT (px.status = 'ARTIST_ACCEPTED' AND ${roundStartSql('px')} IS NOT NULL AND ${roundStartSql('px')} > ${TODAY_SQL})) THEN 'upcoming'
   WHEN ${a}.status = 'IN_PROGRESS' AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
        AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND px.status NOT IN ('MANAGER_REVIEW','PMT_REVIEW')) THEN 'under_review'
   ${Object.entries(WR).map(([s, k]) => `WHEN ${a}.status = '${s}' THEN '${k}'`).join(' ')}
@@ -97,5 +101,5 @@ const WAIT_TASK = { UNASSIGNED: 'manager', ASSIGNED: 'artist', ARTIST_ACCEPTED: 
 const waitingOf = (entity, status) => WAITING[(entity === 'work_request' ? WAIT_WR : WAIT_TASK)[status] || 'none'];
 const keysOf = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => KEYS.includes(x) || x === 'draft');
 
-module.exports = { PHASES, LABEL, KEYS, WAITING, TODAY_SQL, todayIndia, TASK, WR, CHANGE, changePhase, taskPhase, taskPhaseSql, taskOverdue, taskOverdueSql,
+module.exports = { PHASES, LABEL, KEYS, WAITING, TODAY_SQL, todayIndia, TASK, WR, CHANGE, changePhase, taskPhase, taskPhaseSql, roundStartSql, taskOverdue, taskOverdueSql,
   wrPhase, wrPhaseSql, wrOverdue, wrOverdueSql, daysOver, keysOf, waitingOf };
