@@ -623,7 +623,7 @@ async function get(user, id) {
   }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
     // item 107: the one status + the second status
-    phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr), days_overdue: phase.wrOverdue(wr) ? phase.daysOver(wr.due_date) : 0,
+    phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr, tasks), days_overdue: phase.wrOverdue(wr, tasks) ? phase.daysOver(wr.due_date) : 0,
     // item 114: accepting needs the type of work + project type of the new team
     needs_types: wr.status === 'REQUESTED' && await wasTransferred(wr.id),
     last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };

@@ -24,7 +24,7 @@ Version 0.80.0, 17 Dec 2026. One chart per role, followed by its edge cases. The
 | Under review | Every open task is being checked | Manager or requester is checking | Same as the task |
 | Completed | Every task approved | Requester approved it | Approved, or an older change |
 | Cancelled | Cancelled or not accepted | Cancelled | Cancelled, or its task cancelled |
-| On hold | On hold | On hold (by the team or the requester) | Its task is on hold |
+| On hold | On hold, or every open task is on hold | On hold (by the team or the requester) | Its task is on hold |
 
 **Second status:** "Your turn" is shown to whoever must act next. The Admin sees "Waiting on: Requester / Manager / Artist" instead. "Overdue" appears when the deadline has passed (never for completed, cancelled or on-hold work).
 

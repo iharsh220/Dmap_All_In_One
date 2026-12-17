@@ -2898,6 +2898,17 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && tv.latest_change.cancel_reason === 'Stop, not needed' && tv.changes.find((c) => c.public_id === tv.latest_change.public_id).phase_label === 'Cancelled', tv.latest_change);
       x = await go(a.id, T.pmt, 'pmt_hold', { reason: 'Budget check' });
       ok('C6: the PMT puts it on hold', x.status === 200 && x.body.to === 'ON_HOLD' && (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.held_by_requester === true, x.body);
+      {
+        // item 117 (task 4099): change asked + cancelled, then the requester holds the task -> the project shows "On hold" too
+        // (project page, project list, Dashboard) when it has no other open task
+        const hv = (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body;
+        const [[oth]] = await root.query("SELECT COUNT(*) AS n FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED','ON_HOLD')", [hv.request_id]);
+        const pg = (await call('GET', `/work-requests/${hv.request_id}`, { token: T.pmt })).body;
+        const ls = (await call('GET', '/work-requests?phase=on_hold&limit=200', { token: T.pm })).body;
+        const want = Number(oth.n) === 0;
+        ok('117: requester holds the only open task -> project "On hold" (page + list), not overdue', hv.phase === 'on_hold'
+          && (pg.phase === 'on_hold') === want && ls.items.some((i) => i.id === hv.request_id) === want && (!want || pg.overdue === false), { want, p: pg.phase, oth });
+      }
       x = await go(a.id, T.pmt, 'pmt_resume');
       ok('C6: ... and resumes it: back in the review', x.status === 200 && x.body.to === 'PMT_REVIEW', x.body);
       x = await go(a.id, T.pmt, 'pmt_approve');
@@ -4614,6 +4625,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && PH.wrPhase({ status: 'IN_PROGRESS' }, [{ status: 'MANAGER_REVIEW' }, { status: 'COMPLETED' }]) === 'under_review'
         && PH.wrPhase({ status: 'MANAGER_ACCEPTED' }, [{ status: 'ARTIST_ACCEPTED', start_date: '2099-01-01' }]) === 'upcoming'
         && PH.wrPhase({ status: 'MANAGER_ACCEPTED' }, [{ status: 'ARTIST_ACCEPTED', start_date: null }]) === 'accepted');
+      ok('117: project rules for held tasks', PH.wrPhase({ status: 'IN_PROGRESS' }, [{ status: 'ON_HOLD' }, { status: 'COMPLETED' }]) === 'on_hold'
+        && PH.wrPhase({ status: 'IN_PROGRESS' }, [{ status: 'ON_HOLD' }, { status: 'IN_PROGRESS' }]) === 'in_progress'
+        && PH.wrOverdue({ status: 'IN_PROGRESS', due_date: '2020-01-01' }, [{ status: 'ON_HOLD' }]) === false
+        && PH.wrOverdue({ status: 'IN_PROGRESS', due_date: '2020-01-01' }, [{ status: 'IN_PROGRESS' }]) === true);
       ok('112: change rules', PH.changePhase({ status: 'OPEN', current: true }, { status: 'ON_HOLD' }) === 'on_hold'
         && PH.changePhase({ status: 'CANCELLED', current: true }, { status: 'PMT_REVIEW' }) === 'cancelled'
         && PH.changePhase({ status: 'ACCEPTED', current: true }, { status: 'CANCELLED' }) === 'cancelled'

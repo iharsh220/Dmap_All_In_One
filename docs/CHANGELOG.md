@@ -4,6 +4,7 @@
 No database change, no patch. Old and migrated projects are not affected (the rule applies only to a project moved with "Send to sister vertical").
 - **Item 114:** a project moved to a sister vertical: its new manager must choose the type of work + project type of their team on "Accept request" (only their team's types; the server checks). The accept log keeps the old and new types. The old team's managers are released from the project; the accepting manager becomes the project manager.
 - **Item 115:** Dashboard Overview starts with "Status at a glance": the 9 statuses (rows) × Projects / Tasks / Changes (columns) + totals, for the chosen period and team. Same rule as the Status column (drafts left out).
+- **Item 117 (task 4099):** when every open task of a project is on hold (for example the requester held the only task), the project shows "On hold" too, and is not "Overdue". Same rule on the main pages, the project list filter, the Dashboard grids, the Overview table and Excel.
 - **Item 116:** `docs/WORKFLOW-BY-ROLE.md`: one chart per role (Requester, CM, CL, CH, CU, Admin, automatic steps) with edge cases and a quick test list.
 - API tests: 1270 passed, 0 failed.
 

@@ -20,7 +20,7 @@ const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const PH = require('../../utils/phase');
 const second = (entity, status, overdue, deadline, open = true) => ({ waiting_on: open ? PH.waitingOf(entity, status) : 'Nobody',
   overdue: overdue ? 'Yes' : 'No', days_overdue: overdue ? PH.daysOver(deadline) : 0 });
-const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr.get(w.id) || [])], ...second('work_request', w.status, PH.wrOverdue(w), w.due_date) });
+const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr.get(w.id) || [])], ...second('work_request', w.status, PH.wrOverdue(w, m.allTasksByWr.get(w.id) || []), w.due_date) });
 // a task in the Dashboard = its first version: once a change was asked, version 1 is done
 const v1Now = (t) => (Number(t.current_revision_no) > 1 ? { current_status: t.status === 'CANCELLED' ? 'Cancelled' : 'Completed', ...second('task', t.status, false, null, false) }
   : { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue(t), t.deadline) });

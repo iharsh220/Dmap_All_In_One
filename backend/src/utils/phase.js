@@ -64,12 +64,16 @@ function wrPhase(wr, tasks = [], today = todayIndia()) {
   const base = WR[wr.status] || 'in_progress';
   if (!['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status)) return base;
   const open = tasks.filter((t) => !['COMPLETED', 'CANCELLED'].includes(t.status) && !t.deleted_at);
+  // item 117 (user 2026-12-17, task 4099): every open task is on hold (e.g. the requester held it) -> the project is on hold too
+  if (open.length && open.every((t) => t.status === 'ON_HOLD')) return 'on_hold';
   if (open.length && open.every((t) => taskPhase(t, today) === 'upcoming')) return 'upcoming';
   if (wr.status === 'IN_PROGRESS' && open.length && open.every((t) => ['MANAGER_REVIEW', 'PMT_REVIEW'].includes(t.status))) return 'under_review';
   return base;
 }
 const OPEN_T = (a, x) => `FROM tasks ${x} WHERE ${x}.work_request_id = ${a}.id AND ${x}.deleted_at IS NULL AND ${x}.status NOT IN ('COMPLETED','CANCELLED')`;
+const ALL_HELD = (a) => `EXISTS (SELECT 1 ${OPEN_T(a, 'px')}) AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND px.status <> 'ON_HOLD')`;
 const wrPhaseSql = (a = 'wr') => `(CASE
+  WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND ${ALL_HELD(a)} THEN 'on_hold'
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
        AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND NOT (px.status = 'ARTIST_ACCEPTED' AND px.start_date IS NOT NULL AND px.start_date > ${TODAY_SQL})) THEN 'upcoming'
   WHEN ${a}.status = 'IN_PROGRESS' AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
@@ -77,8 +81,11 @@ const wrPhaseSql = (a = 'wr') => `(CASE
   ${Object.entries(WR).map(([s, k]) => `WHEN ${a}.status = '${s}' THEN '${k}'`).join(' ')}
   ELSE 'in_progress' END)`;
 const WR_SHUT = ['DRAFT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'ON_HOLD'];
-const wrOverdue = (wr, today = todayIndia()) => Boolean(day(wr.due_date) && day(wr.due_date) < today && !WR_SHUT.includes(wr.status));
-const wrOverdueSql = (a = 'wr') => `(${a}.due_date IS NOT NULL AND ${a}.due_date < ${TODAY_SQL} AND ${a}.status NOT IN (${WR_SHUT.map((s) => `'${s}'`).join(',')}))`;
+// item 117: a project whose open tasks are all on hold is not overdue either (tasks given = the project's tasks)
+const wrOverdue = (wr, tasks = null, today = todayIndia()) => Boolean(day(wr.due_date) && day(wr.due_date) < today && !WR_SHUT.includes(wr.status)
+  && !(tasks && wrPhase(wr, tasks, today) === 'on_hold'));
+const wrOverdueSql = (a = 'wr') => `(${a}.due_date IS NOT NULL AND ${a}.due_date < ${TODAY_SQL} AND ${a}.status NOT IN (${WR_SHUT.map((s) => `'${s}'`).join(',')})
+  AND NOT (${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND ${ALL_HELD(a)}))`;
 
 const daysOver = (deadline, today = todayIndia()) => (day(deadline) && day(deadline) < today
   ? Math.round((new Date(`${today}T00:00:00Z`) - new Date(`${day(deadline)}T00:00:00Z`)) / 864e5) : 0);
