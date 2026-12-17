@@ -969,7 +969,10 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 .cx-opt[aria-checked="true"].cx-high { background: #ea580c; border-color: #ea580c; color: #fff; }
 .cx-opt[aria-checked="true"].cx-ultra { background: #be123c; border-color: #be123c; color: #fff; }
 .cx-hint { margin-top: 6px; }
-@media (prefers-color-scheme: dark) { .cx-low { color: #4ade80; } .cx-medium { color: #93c5fd; } .cx-high { color: #fdba74; } .cx-ultra { color: #fda4af; } }
+[data-theme="dark"] .cx-low { color: #4ade80; }
+[data-theme="dark"] .cx-medium { color: #93c5fd; }
+[data-theme="dark"] .cx-high { color: #fdba74; }
+[data-theme="dark"] .cx-ultra { color: #fda4af; }
 /* item 47: QC questions */
 .qc-card .card-head { display: flex; align-items: center; gap: 10px; }
 .qc-q { padding: 10px 0; border-bottom: 1px dashed var(--border, rgba(0,0,0,.1)); }

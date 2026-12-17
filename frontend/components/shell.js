@@ -43,6 +43,19 @@ const navItems = () => [...(NAV[kind()] || NAV.viewer), fieldForce].filter((it) 
 let frame = null;
 let off = () => {};
 
+function themeButton(menu = false) {
+  const toggle = () => {
+    const root = document.documentElement;
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    try { localStorage.setItem('themePreference', theme); } catch (_) { /* session only */ }
+  };
+  const attrs = menu ? { role: 'menuitem' } : { title: 'Toggle light / dark', 'aria-label': 'Toggle theme' };
+  return h(menu ? 'button' : 'button.icon-btn.theme-toggle', { type: 'button', onclick: toggle, ...attrs },
+    h('span.to-dark', h('i.bi.bi-moon-stars', { 'aria-hidden': 'true' }), menu ? 'Dark theme' : null),
+    h('span.to-light', h('i.bi.bi-sun', { 'aria-hidden': 'true' }), menu ? 'Light theme' : null));
+}
+
 export function shell() {
   if (frame && document.body.contains(frame.root)) return frame;
   const items = navItems();
@@ -101,7 +114,7 @@ export function shell() {
   const gs = can('search.global') ? globalSearch() : null;
   // phone: the sidebar is hidden, so the Dashboard gets its own highlighted button in the top bar (user 2026-12-14)
   const dashTop = dash ? h('a.top-dash', { href: href(dash.path), title: 'Open the Dashboard (reports and admin)' }, icon('grid'), h('span', 'Dashboard')) : null;
-  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, dashTop, bellWrap, menuWrap);
+  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, dashTop, themeButton(), bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
@@ -162,6 +175,7 @@ function openMenu(wrap) {
     h('div.who', h('b', me.name), h('span.small.muted', me.email), h('div.small.light', roles)),
     h('hr'),
     h('a', { href: href('/profile'), role: 'menuitem' }, icon('user'), 'Profile'),
+    themeButton(true),
     items.includes(templates) ? h('a', { href: href('/task-templates'), role: 'menuitem' }, icon('copy'), 'Task templates') : null,
     items.includes(brands) ? h('a', { href: href('/brands'), role: 'menuitem' }, icon('folder'), 'Brand library') : null,
     items.includes(reports) ? h('a', { href: href('/reports'), role: 'menuitem' }, icon('history'), 'Reports (TAT)') : null,

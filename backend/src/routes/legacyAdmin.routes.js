@@ -30,7 +30,8 @@ function pageFile(file) {
   const stat = fs.statSync(full);
   const hit = cache.get(file);
   if (hit && hit.mtime === stat.mtimeMs) return hit;
-  const html = fs.readFileSync(full, 'utf8');
+  // HTML parsers normalize CRLF and lone CR to LF before checking inline script hashes.
+  const html = fs.readFileSync(full, 'utf8').replace(/\r\n?/g, '\n');
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => sha(m[1]));
   const csp = ["default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'", "form-action 'self'",
     `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')}`,
