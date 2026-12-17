@@ -169,6 +169,10 @@ async function toRow(actor, b, cur, ownerId, allIds) {
     v.int(taskTypeId, 'taskTypeId', { required: true });
     if (taskTypeId && Number(taskTypeId) > 0) v.need(await one("SELECT id FROM task_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [taskTypeId, actor.tenantId]), 'taskTypeId: unknown or inactive task type');
   }
+  // B-17 (user 2026-12-17): work that is done or going on cannot be in the future; "Upcoming" may
+  const today = require('../utils/leadTime').todayIndia();
+  if (row.status !== 'Upcoming' && day(row.start_date) > today) v.errors.push(`startDate cannot be in the future (today is ${today}); use the status "Upcoming"`);
+  if (row.status === 'Completed' && day(row.end_date) > today) v.errors.push(`endDate of completed work cannot be in the future (today is ${today})`);
   v.done();
   if (day(row.end_date) < day(row.start_date)) throw E.badRequest('Invalid work report', ['endDate must not be before startDate']);
   return { division_id: divisionId === undefined ? null : divisionId, vertical: String(vertical).slice(0, 100), task_type_id: taskTypeId ? Number(taskTypeId) : null,
@@ -196,6 +200,7 @@ async function create(actor, b = {}) {
 }
 
 async function update(actor, id, b = {}) {
+  if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw E.notFound('Work report');
   if (b.userId !== undefined && b.userId !== null) throw E.badRequest('Invalid work report', ['The employee of an entry cannot change']);
   const ids = await writable(actor);
   return tx(async (t) => {
@@ -214,6 +219,7 @@ async function update(actor, id, b = {}) {
 }
 
 async function remove(actor, id, b = {}) {
+  if (!(Number.isInteger(Number(id)) && Number(id) > 0)) throw E.notFound('Work report');
   const ids = await writable(actor);
   return tx(async (t) => {
     const cur = await one('SELECT * FROM work_reports WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE', [id, actor.tenantId], t);

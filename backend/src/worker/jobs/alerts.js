@@ -18,6 +18,13 @@ const cover = require('../../services/cover.service');
 const settings = require('../../services/settings.service');
 const { tenants, localDate, localHour, addDays, daysBetween, shortDate } = require('./common');
 
+// B-44 (user 2026-12-17): no single reminder about work that came from the old D-Map and that nobody has touched here.
+// It stays in the morning digest, the requester's review reminder and the artists' weekly list. As soon as one step is made in this
+// D-Map, the reminders start. tenant_settings notify.skip_old_items = false brings all of them back.
+const touched = (type, id) => `(NOT EXISTS (SELECT 1 FROM legacy_id_mappings lm WHERE lm.target_table = '${type === 'task' ? 'tasks' : 'work_requests'}' AND lm.target_id = ${id})
+   OR EXISTS (SELECT 1 FROM status_history sa WHERE sa.entity_type = '${type}' AND sa.entity_id = ${id} AND sa.source = 'app'))`;
+const skipOld = async (tenantId) => on(await settings.get(tenantId, 'notify.skip_old_items', true));
+
 const TZ = (job) => job.timezone || 'Asia/Kolkata';
 const on = (v) => v === true || v === 'true' || v === 1 || v === '1';
 const num = (v, dflt, min) => { const n = Number(v); return Number.isFinite(n) && n >= min ? n : dflt; };
@@ -104,12 +111,14 @@ async function deadlineAlerts({ job, now }) {
     const before = num(await settings.get(tn.id, 'notify.deadline_alert_days_before', 1), 1, 0);
     const ahead = addDays(today, before + (new Date(`${today}T00:00:00Z`).getUTCDay() === 6 ? 1 : 0));
 
+    const skip = await skipOld(tn.id); // a date that is still ahead is reminded, also for old work
     const tasks = await select(`SELECT ${TASK_COLS}, DATE_FORMAT(${ROUND}, '%Y-%m-%d') AS deadline
                                   FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                  WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
                                    AND ${ROUND} IS NOT NULL AND ${ROUND} <= ?
                                    AND tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW')
-                                 ORDER BY ${ROUND}, tk.id LIMIT 2000`, [tn.id, ahead]);
+                                   ${skip ? `AND (${ROUND} >= ? OR ${touched('task', 'tk.id')})` : ''}
+                                 ORDER BY ${ROUND}, tk.id LIMIT 2000`, [tn.id, ahead, ...(skip ? [today] : [])]);
     // item 75 (user 2026-12-11): overdue work reaches the artist ONCE A WEEK (job artist_overdue_weekly);
     // the daily overdue alert stays for the managers. tenant_settings notify.artist_overdue_daily = true brings back the daily one.
     const artistDaily = on(await settings.get(tn.id, 'notify.artist_overdue_daily', false));
@@ -126,7 +135,7 @@ async function deadlineAlerts({ job, now }) {
                                      DATE_FORMAT(wr.due_date, '%Y-%m-%d') AS due
                                 FROM work_requests wr
                                WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status IN ('MANAGER_ACCEPTED','IN_PROGRESS')
-                                 AND wr.due_date IS NOT NULL AND wr.due_date <= ? ORDER BY wr.due_date, wr.id LIMIT 1000`, [tn.id, ahead]);
+                                 AND wr.due_date IS NOT NULL AND wr.due_date <= ? ${skip ? `AND (wr.due_date >= ? OR ${touched('work_request', 'wr.id')})` : ''} ORDER BY wr.due_date, wr.id LIMIT 1000`, [tn.id, ahead, ...(skip ? [today] : [])]);
     for (const r of wrs) {
       const w = when(r.due); const wr = wrOf(r);
       const to = [...(await notify.recipients('pmt', { workRequest: wr })), ...(await notify.recipients('manager', { workRequest: wr }))];
@@ -152,12 +161,13 @@ async function pendingReminders({ job, now }) {
     const nowSql = sqlTime(now); const cutoff = sqlTime(new Date(now.getTime() - hours * 3600000));
     const ago = (h) => (h < 48 ? `${plural(h, 'hour')}` : `${plural(Math.floor(h / 24), 'day')}`);
 
+    const skip = await skipOld(tn.id); const onlyT = skip ? `AND ${touched('task', 'tk.id')}` : ''; const onlyW = skip ? `AND ${touched('work_request', 'wr.id')}` : '';
     // a) the artist has not accepted the task
     const notAccepted = await select(`SELECT ${TASK_COLS}, ta.assignee_user_id, TIMESTAMPDIFF(HOUR, ta.assigned_at, ?) AS hrs
                                         FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                         JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
                                        WHERE tk.tenant_id = ? AND tk.status = 'ASSIGNED' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
-                                         AND ta.assigned_at <= ? ORDER BY tk.id LIMIT 2000`, [nowSql, tn.id, cutoff]);
+                                         AND ta.assigned_at <= ? ${onlyT} ORDER BY tk.id LIMIT 2000`, [nowSql, tn.id, cutoff]);
     for (const r of notAccepted) {
       const task = taskOf(r); const wr = wrOf(r);
       const base = { tenantId: tn.id, eventCode: 'TASK.ACCEPT_REMINDER', entityType: 'task', entityId: r.id, version: today,
@@ -173,7 +183,7 @@ async function pendingReminders({ job, now }) {
                                          (SELECT MAX(sh.occurred_at) FROM status_history sh WHERE sh.entity_type = 'task' AND sh.entity_id = tk.id) AS since
                                     FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                    WHERE tk.tenant_id = ? AND tk.status IN ('MANAGER_REVIEW','CHANGES_REQUESTED')
-                                     AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL) x
+                                     AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL ${onlyT}) x
                                   WHERE x.since <= ? ORDER BY x.id LIMIT 2000`, [tn.id, cutoff]);
     for (const r of waiting) {
       const task = taskOf(r); const hrs = Math.floor((now.getTime() - Date.parse(`${String(r.since).replace(' ', 'T')}Z`)) / 3600000);
@@ -191,7 +201,7 @@ async function pendingReminders({ job, now }) {
                                          TIMESTAMPDIFF(HOUR, COALESCE(wr.requested_at, wr.created_at), ?) AS hrs
                                     FROM work_requests wr
                                    WHERE wr.tenant_id = ? AND wr.status = 'REQUESTED' AND wr.deleted_at IS NULL
-                                     AND COALESCE(wr.requested_at, wr.created_at) <= ? ORDER BY wr.id LIMIT 1000`, [nowSql, tn.id, cutoff]);
+                                     AND COALESCE(wr.requested_at, wr.created_at) <= ? ${onlyW} ORDER BY wr.id LIMIT 1000`, [nowSql, tn.id, cutoff]);
     for (const r of newReqs) {
       await st.send('request_manager', { tenantId: tn.id, userIds: await managersOf(r, null, r.hrs), eventCode: 'WORK_REQUEST.ACCEPT_REMINDER',
         entityType: 'work_request', entityId: r.wr_id, version: today, workRequest: wrOf(r), linkPath: `/work-requests/${r.wr_id}`,
@@ -376,11 +386,12 @@ async function slaAlerts({ job, now }) {
     const admins = withAdmin ? await adminsOf(tn.id) : [];
     const limitOf = (p) => num(limits[p] !== undefined ? limits[p] : limits.medium, 2, 1);
 
+    const skip = await skipOld(tn.id);
     // every waiting step: what, since when, the project's priority, who is next
     const steps = [];
     const reqs = await select(`SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title AS project, wr.priority,
                                       COALESCE(wr.requested_at, wr.created_at) AS since
-                                 FROM work_requests wr WHERE wr.tenant_id = ? AND wr.status = 'REQUESTED' AND wr.deleted_at IS NULL LIMIT 2000`, [tn.id]);
+                                 FROM work_requests wr WHERE wr.tenant_id = ? AND wr.status = 'REQUESTED' AND wr.deleted_at IS NULL ${skip ? `AND ${touched('work_request', 'wr.id')}` : ''} LIMIT 2000`, [tn.id]);
     for (const r of reqs) steps.push({ step: 'request_accept', r, task: null, what: `New request ${r.request_no} ${r.project} is not accepted by the manager`,
       next: async () => leadsOf(tn.id, r.wr_div), entityType: 'work_request', entityId: r.wr_id, link: `/work-requests/${r.wr_id}` });
     const tks = await select(`SELECT ${TASK_COLS}, wr.priority, ta.assignee_user_id, ta.assigned_at,
@@ -388,7 +399,7 @@ async function slaAlerts({ job, now }) {
                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                 LEFT JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
                                WHERE tk.tenant_id = ? AND tk.status IN ('ASSIGNED','MANAGER_REVIEW','CHANGES_REQUESTED')
-                                 AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL LIMIT 3000`, [tn.id]);
+                                 AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL ${skip ? `AND ${touched('task', 'tk.id')}` : ''} LIMIT 3000`, [tn.id]);
     for (const r of tks) {
       const task = taskOf(r);
       if (r.status === 'ASSIGNED') {

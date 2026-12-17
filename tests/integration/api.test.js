@@ -903,7 +903,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const awr = r.body;
     await call('POST', `/work-requests/${awr.id}/transitions/accept`, { token: tM2, body: { rowVersion: 1 } });
     r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, deadline: FAR, startDate: '2026-01-05' } });
+    ok('B-13: a start date in the past is refused (400)', r.status === 400 && /past/.test(JSON.stringify(r.body)), r.body);
+    r = await call('POST', `/work-requests/${awr.id}/tasks`, { token: tM2, body: { title: 'Starts by itself', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art3, deadline: FAR } });
     const atk = r.body;
+    await root.query("UPDATE tasks SET start_date = '2026-01-05' WHERE id = ?", [atk.id]); // a planned day that has passed
+    await root.query("UPDATE task_revisions SET start_date = '2026-01-05' WHERE task_id = ?", [atk.id]);
     r = await call('POST', `/tasks/${atk.id}/transitions/artist_accept`, { token: T.art3, body: { rowVersion: 1 } });
     ok('setup: task ARTIST_ACCEPTED with start date in the past', r.status === 200 && r.body.to === 'ARTIST_ACCEPTED', r.body);
     await root.query("UPDATE scheduled_jobs SET next_run_at = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE WHERE code = 'task_auto_start'");
@@ -4011,7 +4015,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       d = await call('GET', D + `leaves/${leaveId}/logs`, { token: T.admin });
       ok('leaves: admin sees added + email steps', d.status === 200 && d.body.data.some((l) => l.action === 'created'), d.body);
       d = await call('POST', D + 'leaves/upload', { token: T.admin, body: {} });
-      ok('leaves: bulk upload answers 422 (not in D-Map)', d.status === 422, d.status);
+      ok('leaves: upload without a file is refused (400)', d.status === 400, d.status);
       d = await call('DELETE', D + `leaves/${leaveId}`, { token: T.art });
       ok('leaves: delete own leave', d.status === 200, d.body);
       const [ld] = await q("SELECT COUNT(*) n FROM audit_logs WHERE entity_type = 'leave' AND entity_id = ? AND event_code IN ('LEAVE.CREATED','LEAVE.DELETED')", [leaveId]);
@@ -4020,19 +4024,24 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // daily report
       d = await call('GET', D + 'work-report/options', { token: T.admin });
       ok('daily report: admin options (Operational vertical, statuses)', d.status === 200 && d.body.data.admin && d.body.data.operationalWorkType === 'Operational', d.body && d.body.error);
+      const wrDay = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); // today in India: completed work cannot be in the future (B-17)
       d = await call('POST', D + 'work-report/data', { token: T.admin, body: { work_name: 'Dash test', work_type: 'Operational', task_type: 'Meeting', start_date: '2027-03-03', end_date: '2027-03-03', no_of_work: 2, status: 'Completed', division_id: 'operational', user_id: U.admin } });
+      ok('daily report: completed work in the future is refused', d.status === 400 || d.status === 422, d.status);
+      d = await call('POST', D + 'work-report/data', { token: T.admin, body: { work_name: 'Dash test', work_type: 'Operational', task_type: 'Meeting', start_date: wrDay, end_date: wrDay, no_of_work: 2, status: 'Completed', division_id: 'operational', user_id: U.admin } });
       const wrId = d.body && d.body.data && d.body.data.id;
       ok('daily report: admin adds an Operational entry', d.status === 201 && wrId, d.body);
       d = await call('GET', D + 'work-report/data?page=1&limit=25', { token: T.admin });
       ok('daily report: grid in legacy keys', d.status === 200 && d.body.data.some((x) => x.id === wrId && x.vertical === 'Operational' && x.no_of_work === 2 && x.task_type === 'Meeting'), d.body && d.body.data && d.body.data[0]);
       d = await call('GET', D + 'work-report/data?view=team', { token: T.art });
       ok('daily report: team view only for managers', d.status === 403, d.status);
-      let xr = await fetch(base + D + 'work-report/export-pivot?pivot_from=2027-03-01&pivot_to=2027-03-05', { headers: { Authorization: `Bearer ${T.admin}` } });
+      let xr = await fetch(base + D + `work-report/export-pivot?pivot_from=${wrDay}&pivot_to=${wrDay}`, { headers: { Authorization: `Bearer ${T.admin}` } });
       ok('daily report: pivot workbook (xlsx)', xr.status === 200 && /spreadsheetml/.test(xr.headers.get('content-type') || '') && (await xr.arrayBuffer()).byteLength > 5000, xr.status);
-      xr = await fetch(base + D + 'work-report/export-pivot?pivot_from=2027-03-01&pivot_to=2027-03-05', { headers: { Authorization: `Bearer ${T.dm}` } });
+      xr = await fetch(base + D + `work-report/export-pivot?pivot_from=${wrDay}&pivot_to=${wrDay}`, { headers: { Authorization: `Bearer ${T.dm}` } });
       ok('daily report: pivot is Super Admin only', xr.status === 403, xr.status);
       d = await call('DELETE', D + `work-report/data/${wrId}`, { token: T.admin });
       ok('daily report: delete', d.status === 200, d.body);
+      d = await call('DELETE', D + 'work-report/data/undefined', { token: T.admin });
+      ok('daily report: an id that is no number answers 404', d.status === 404, d.status);
 
       // master data
       d = await call('GET', D + 'master/meta', { token: T.art });
@@ -4419,6 +4428,161 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('a file that is there already cannot be replaced (409); the upload again is logged', x.status === 409 && lg.n === 1, [x.status, lg]);
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);
+    }
+
+    console.log('\n-- 0.78.0: clear notifications + the open bugs of BUGS-104');
+    {
+      const D = '/datatable/admin/';
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email LIKE 'pinartist@%' LIMIT 1");
+      const acts = async (code, id) => q('SELECT * FROM audit_logs WHERE event_code = ? AND entity_id = ? ORDER BY id DESC', [code, id]);
+      const J = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+
+      const rvOf = async (id) => (await q('SELECT row_version v FROM tasks WHERE id = ?', [id]))[0].v;
+
+      // B-18: the same request twice at the same moment = one project
+      const twice = { ...wrBody, title: 'Pressed twice' };
+      const [t1, t2] = await Promise.all([call('POST', '/work-requests', { token: T.pmt, body: { ...twice } }), call('POST', '/work-requests', { token: T.pmt, body: { ...twice } })]);
+      const [tw] = await q("SELECT COUNT(*) n FROM work_requests WHERE title = 'Pressed twice'");
+      ok('B-18: two requests at the same moment -> one project, both answers name it', t1.status === 201 && t2.status === 201 && t1.body.id === t2.body.id && tw.n === 1, [t1.body, t2.body, tw]);
+      const bw = t1.body;
+      let x = await call('GET', `/work-requests/${bw.id}`, { token: T.pmt });
+      ok('B-25: tracker waits at "Accepted"', x.body.tracker.now === 'accepted' && x.body.can_manage && !x.body.can_manage.hold, x.body.tracker);
+      await call('POST', `/work-requests/${bw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const mkT = (body) => call('POST', `/work-requests/${bw.id}/tasks`, { token: T.pm, body: { title: 'Bug task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR, ...body } });
+
+      // B-09 / B-10 / B-11 / B-13
+      for (const quantity of [0, -2, 1.5, 100000, 'many']) { x = await mkT({ quantity }); ok(`B-09: work count ${quantity} refused`, x.status === 400, x.body); }
+      x = await mkT({ startDate: '2026-01-05' }); ok('B-13: start date in the past refused', x.status === 400, x.body);
+      x = await mkT({ quantity: 3 }); const bt = x.body;
+      ok('a good count is taken', x.status === 201, x.body);
+
+      // B-20
+      x = await call('POST', `/tasks/${bt.id}/transitions/reassign`, { token: T.pm, body: { assigneeUserId: PA, reason: 'Same person', rowVersion: await rvOf(bt.id) } });
+      ok('B-20: giving it again to the same person -> 409 NO_CHANGE', x.status === 409 && x.body.error.code === 'NO_CHANGE', x.body);
+
+      // 103.8: the bell
+      const bell = async (token) => (await call('GET', '/notifications', { token })).body.items;
+      let items = await bell(T.pa);
+      ok('the artist has notifications', items.length > 1, items.length);
+      x = await call('POST', `/notifications/${items[0].id}/clear`, { token: T.pmt });
+      ok('nobody clears the bell of someone else', x.status === 200 && x.body.cleared === 0 && (await bell(T.pa)).length === items.length, x.body);
+      x = await call('POST', `/notifications/${items[0].id}/clear`, { token: T.pa });
+      ok('clear one', x.body.cleared === 1 && !(await bell(T.pa)).some((n) => n.id === items[0].id), x.body);
+      items = await bell(T.pa);
+      x = await call('POST', '/notifications/clear-all', { token: T.pa, body: { upToId: items[1].id } });
+      ok('clear all up to the one I saw: a newer one stays', (await bell(T.pa)).map((n) => n.id).join() === String(items[0].id), x.body);
+      const [{ n: nBefore }] = await q('SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ?', [PA]);
+      await call('POST', '/notifications/clear-all', { token: T.pa, body: {} });
+      const up = (await call('GET', '/me/updates', { token: T.pa })).body;
+      const [{ n: nAfter }] = await q('SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ?', [PA]);
+      ok('clear all: bell empty, count 0, no row deleted', (await bell(T.pa)).length === 0 && Number(up.summary.unread ?? up.summary.unreadNotifications ?? 0) === 0 && nBefore === nAfter, up.summary);
+      ok('NOTIFICATION.CLEARED logged with the person and the role', (await acts('NOTIFICATION.CLEARED', PA)).length === 3 && (await acts('NOTIFICATION.CLEARED', PA)).every((l) => l.actor_role_code), await acts('NOTIFICATION.CLEARED', PA));
+
+      // B-26: an open page learns that a step happened
+      x = await call('GET', `/work-requests/${bw.id}`, { token: T.pmt }); const step0 = x.body.last_step;
+      x = await call('GET', `/me/updates?watch=${bw.id}`, { token: T.pmt });
+      ok('B-26: nothing happened -> same step', step0 > 0 && x.body.watch.step === step0, [step0, x.body.watch]);
+      x = await call('POST', `/tasks/${bt.id}/transitions/artist_accept`, { token: T.pa, body: { rowVersion: await rvOf(bt.id) } });
+      ok('the artist accepts', x.status === 200, x.body);
+      x = await call('GET', `/me/updates?watch=${bw.id}`, { token: T.pmt });
+      ok('B-26: a step of a task -> another number', x.body.watch.step > step0, x.body.watch);
+      x = await call('GET', `/me/updates?watch=${bw.id}`, { token: T.other });
+      ok('B-26: someone who may not see the project gets nothing', x.status === 200 && !x.body.watch, x.body.watch);
+
+      // B-34: edit a task from the Dashboard
+      x = await call('GET', `${D}admin/edit/task/${bt.id}`.replace('admin/edit', 'edit'), { token: T.admin });
+      ok('B-34: task form answers', x.status === 200 && x.body.record.task_name === 'Bug task' && x.body.record.deadline === FAR, x.body);
+      x = await call('PUT', `${D}edit/task/${bt.id}`, { token: T.admin, body: { task_name: 'Bug task renamed', description: 'New text', complexity: 'high' } });
+      const tu = (await acts('TASK.UPDATED', bt.id))[0] || {};
+      ok('B-34: name, text, difficulty saved + logged with before / after', x.status === 200 && J(tu.before_data).title === 'Bug task' && J(tu.after_data).title === 'Bug task renamed' && tu.actor_role_code === 'TENANT_ADMIN', { b: x.body, tu });
+      const later = new Date(Date.parse(FAR) + 7 * 864e5).toISOString().slice(0, 10);
+      x = await call('PUT', `${D}edit/task/${bt.id}`, { token: T.admin, body: { deadline: later } });
+      ok('B-34: a new deadline needs a reason', x.status === 400, x.body);
+      x = await call('PUT', `${D}edit/task/${bt.id}`, { token: T.admin, body: { deadline: later, reason: 'Client asked' } });
+      const [tdl] = await q("SELECT DATE_FORMAT(deadline, '%Y-%m-%d') d FROM tasks WHERE id = ?", [bt.id]);
+      ok('B-34: deadline moved through the normal rule', x.status === 200 && tdl.d === later, [x.body, tdl]);
+      x = await call('PUT', `${D}edit/task/${bt.id}`, { token: T.pa, body: { task_name: 'Hacked' } });
+      ok('B-34: an artist cannot', x.status === 403, x.body);
+
+      // B-35 + B-30
+      x = await call('PUT', `${D}edit/client/${bw.id}`, { token: T.admin, body: { project_name: 'Pressed once', description: 'Text corrected by the admin' } });
+      const wu = (await acts('WORK_REQUEST.UPDATED', bw.id))[0] || {};
+      ok('B-35: the admin corrects an accepted request; old and new text in the log', x.status === 200 && J(wu.after_data).title === 'Pressed once' && J(wu.before_data).description === wrBody.description, { b: x.body, wu });
+      x = await call('PUT', `${D}edit/client/${bw.id}`, { token: T.pm, body: { project_name: 'By the manager' } });
+      ok('B-35: a manager still cannot', x.status === 403, x.body);
+      x = await call('GET', `/work-requests/${bw.id}/activity`, { token: T.pmt });
+      const pe = x.body.items.filter((i) => i.transition_code === 'edit');
+      ok('B-30: the requester sees the edit of the project, not the one of the task', pe.length === 1 && pe[0].entity_type === 'work_request', pe);
+      x = await call('GET', `/work-requests/${bw.id}/activity`, { token: T.pm });
+      ok('B-30: the manager sees both', x.body.items.filter((i) => i.transition_code === 'edit').length >= 2, x.body.items.length);
+
+      // B-32 + B-37 + B-38: files
+      const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(60)]);
+      x = await upload(`/tasks/${bt.id}/attachments`, T.pm, 'inside.png', PNG); const fid = x.body.publicId || x.body.public_id;
+      const [{ n: s0 }] = await q("SELECT COUNT(*) n FROM security_events WHERE event_code = 'SECURITY.SCOPE_VIOLATION' AND resource_type = 'attachment'");
+      x = await call('GET', `/attachments/${fid}/download`, { token: T.pmt });
+      const [{ n: s1 }] = await q("SELECT COUNT(*) n FROM security_events WHERE event_code = 'SECURITY.SCOPE_VIOLATION' AND resource_type = 'attachment'");
+      ok('B-32: a file not shared -> 404 and a security log row', x.status === 404 && s1 === s0 + 1, [x.status, s0, s1]);
+      x = await call('GET', `/tasks/${bt.id}/attachments`, { token: T.pm }); const xa = await call('GET', `/tasks/${bt.id}/attachments`, { token: T.pa });
+      ok('B-37: the manager may share, the artist not', x.body.canShare === true && xa.body.canShare === false, [x.body.canShare, xa.body.canShare]);
+      const cm = (await call('POST', `/tasks/${bt.id}/comments`, { token: T.pm, body: { body: 'Only for the team', visibility: 'internal' } })).body;
+      const cu = (await call('POST', `/tasks/${bt.id}/comments`, { token: T.pm, body: { body: 'For everyone' } })).body;
+      x = await upload(`/tasks/${bt.id}/attachments`, T.pm, 'secret.png', PNG, { purpose: 'comment', commentId: String(cm.id) });
+      const x2 = await upload(`/tasks/${bt.id}/attachments`, T.pm, 'open.png', PNG, { purpose: 'comment', commentId: String(cu.id) });
+      const seen = (await call('GET', `/tasks/${bt.id}/comments`, { token: T.pmt })).body.items; const teamSees = (await call('GET', `/tasks/${bt.id}/comments`, { token: T.pa })).body.items;
+      ok('B-38: files of a comment: the team sees both, the requester only the open one', x.status === 201 && x2.status === 201
+        && teamSees.flatMap((c) => c.files).length === 2 && seen.flatMap((c) => c.files).map((f) => f.original_name).join() === 'open.png', [x.body, x2.body, seen.map((c) => c.files)]);
+      x = await upload(`/tasks/${bt.id}/attachments`, T.pmt, 'steal.png', PNG, { purpose: 'comment', commentId: String(cm.id) });
+      ok('B-38: the requester cannot add a file to an internal comment', x.status === 400, x.body);
+
+      // B-38: draft
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'My draft', draft: true } }); const dr = x.body;
+      const inList = async (token) => (await call('GET', '/work-requests?limit=200&sort=newest', { token })).body.items.some((w) => w.id === dr.id);
+      ok('B-38: a draft is in my list, not in the list of the manager', dr.status === 'DRAFT' && await inList(T.pmt) && !(await inList(T.pm)), dr);
+      x = await call('POST', `/work-requests/${dr.id}/transitions/submit_draft`, { token: T.pmt, body: { rowVersion: dr.rowVersion } });
+      ok('B-38: sent -> the manager has it', x.status === 200 && await inList(T.pm), x.body);
+
+      // B-28
+      x = await call('DELETE', `${D}delete/client/${dr.id}`, { token: T.admin });
+      ok('B-28: deleting without a reason is refused', x.status === 400, x.body);
+      x = await call('DELETE', `${D}delete/client/${dr.id}`, { token: T.admin, body: { reason: 'Raised by mistake' } });
+      ok('B-28: with the reason it works and the reason is logged', x.status === 200 && (await acts('WORK_REQUEST.DELETED', dr.id)).some((l) => l.reason === 'Raised by mistake'), x.body);
+
+      // B-17
+      await root.query('INSERT INTO division_members (tenant_id, user_id, division_id, is_primary) VALUES (1, ?, ?, 1)', [PA, handling]);
+      const wrep = (b) => call('POST', '/work-reports', { token: T.pa, body: { workName: 'Future', workType: 'Operational', operationalTask: 'Meeting', quantity: 1, divisionId: handling, ...b } });
+      x = await wrep({ startDate: '2099-01-05', status: 'Completed' }); ok('B-17: completed work in the future refused', x.status === 400 && /future/.test(JSON.stringify(x.body)), x.body);
+      x = await wrep({ startDate: '2099-01-05', status: 'Upcoming' }); ok('B-17: upcoming work may be in the future', x.status === 201, x.body);
+
+      // B-36: leaves from a file
+      const csv = (rows) => Buffer.from(['email,from_date,to_date,day_type,leave_type,status,reason,remark', ...rows].join('\n'));
+      const [{ email: pe1 }] = await q('SELECT email FROM users WHERE id = ?', [PA]);
+      const mails0 = (await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'LEAVE.CREATED'"))[0].n;
+      const file = csv([`${pe1},2027-05-03,2027-05-04,Full day,Planned,Inform,Personal,trip`, `${pe1},06/05/2027,,half day,Planned,Inform,Personal,`, 'nobody@nowhere.test,2027-05-03,,,,,,', `${pe1},not a date,,,,,,`]);
+      x = await upload(`${D}leaves/upload`, T.admin, 'leaves.csv', file);
+      ok('B-36: 2 leaves added, 2 rows left out with the reason', x.status === 200 && x.body.added === 2 && x.body.skipped.map((k) => k.row).join() === '4,5', x.body);
+      x = await upload(`${D}leaves/upload`, T.admin, 'leaves.csv', file);
+      const mails1 = (await q("SELECT COUNT(*) n FROM notifications WHERE event_code = 'LEAVE.CREATED'"))[0].n;
+      ok('B-36: the same file again adds nothing; no message per row; logged', x.body.added === 0 && mails0 === mails1 && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'LEAVE.IMPORTED'"))[0].n === 2, [x.body, mails0, mails1]);
+      x = await upload(`${D}leaves/upload`, T.pmt, 'leaves.csv', file); ok('B-36: a requester cannot', x.status === 403, x.status);
+
+      // B-44 + B-02: work of the old D-Map
+      const alerts = require('../../backend/src/worker/jobs/alerts'); // eslint-disable-line global-require
+      ok('alerts module loads', Boolean(alerts), 1);
+
+      // B-01: log filters
+      x = await call('GET', `/admin/logs/audit?project=${bw.requestNo}&person=pinartist&limit=20`, { token: T.admin });
+      ok('B-01: logs of one person on one project', x.status === 200 && x.body.items.length > 0 && x.body.items.every((l) => Number(l.work_request_id) === bw.id && Number(l.actor_user_id) === PA), x.body.items && x.body.items.length);
+      x = await call('GET', '/admin/logs/auth?project=WR-1', { token: T.admin }); ok('B-01: project filter where there is no project -> 400', x.status === 400, x.status);
+
+      // B-08: last, because the person cannot sign in afterwards
+      x = await call('POST', `/admin/users/${PA}/deactivate`, { token: T.admin, body: { reason: 'Left' } });
+      const told = await q("SELECT recipient_user_id, title, body FROM notifications WHERE event_code = 'USER.DEACTIVATED' AND dedupe_key LIKE ?", [`%user:${PA}:%`]);
+      ok('B-08: the managers of the open tasks get one message each; the admin sees the tasks', x.status === 200 && x.body.openTasks.some((o) => o.id === bt.id) && told.length === x.body.managersTold && told.length >= 1
+        && new Set(told.map((n) => n.recipient_user_id)).size === told.length, [x.body, told]);
+      await call('POST', `/admin/users/${PA}/activate`, { token: T.admin, body: {} });
+      const [{ n: noRole }] = await q(`SELECT COUNT(*) n FROM audit_logs a WHERE a.actor_type = 'user' AND a.actor_role_code IS NULL AND EXISTS (SELECT 1 FROM user_role_scopes g WHERE g.user_id = a.actor_user_id AND g.revoked_at IS NULL) AND a.occurred_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE`);
+      ok('B-29: no log row of a person without the role', noRole === 0, noRole);
     }
 
     console.log('\n-- logout');

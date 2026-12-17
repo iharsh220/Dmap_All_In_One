@@ -15,14 +15,14 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((x) => String(x).trim()));
 }
 
-async function readRows(file, { maxRows = 50000, underscore = false } = {}) {
+async function readRows(file, { maxRows = 50000, underscore = false, dates = false } = {}) {
   const ext = String(file.originalname || '').toLowerCase().split('.').pop();
   let grid;
   if (ext === 'csv') grid = parseCsv(file.buffer.toString('utf8').replace(/^﻿/, ''));
   else if (ext === 'xlsx') {
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(file.buffer);
     const ws = wb.worksheets[0]; grid = [];
-    if (ws) ws.eachRow({ includeEmpty: false }, (r) => { grid.push(r.values.slice(1).map((v) => (v && typeof v === 'object' ? (v.result ?? v.text ?? '') : v))); });
+    if (ws) ws.eachRow({ includeEmpty: false }, (r) => { grid.push(r.values.slice(1).map((v) => (dates && v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : v && typeof v === 'object' ? (v.result ?? v.text ?? '') : v))); });
   } else throw E.badRequest('Only .xlsx and .csv files are allowed');
   if (grid.length < 2) return [];
   if (grid.length - 1 > maxRows) throw E.badRequest(`The file has more than ${maxRows} rows`);

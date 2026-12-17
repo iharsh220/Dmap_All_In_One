@@ -15,6 +15,20 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.78.0', date: '2026-12-17', title: 'Clear your bell, save a draft, see every log',
+    items: [
+      { for: ALL, title: 'Clear your notifications', text: 'Press "Clear all" in the bell to empty it, or the x to remove one.' },
+      { for: ALL, title: 'The page keeps itself up to date', text: 'When someone does a step on the project you have open, the page shows it without a reload.' },
+      { for: ALL, title: 'Better comments', text: 'Add a file to a comment and correct your own comment.' },
+      { for: ['pmt'], title: 'Save as draft', text: 'Start a request now and finish it later. The manager sees it only when you send it.', link: '/work-requests/new' },
+      { for: MGR, title: 'Share a file with the requester', text: 'In the Files box, press "Share with requester". You can also stop sharing it.' },
+      { for: MGR, title: 'Someone left?', text: 'When the admin switches a person off, you get one message with their open tasks.' },
+      { for: ['admin'], title: 'Users and roles', text: 'Dashboard, Manage: add people, give or remove a role, send a password link.' },
+      { for: ['admin'], title: 'Logs', text: 'Dashboard, Manage: who did what and when, sign-ins, refused actions, emails and daily jobs.' },
+      { for: ['admin'], title: 'Edit from the Dashboard', text: 'Change the name, text, difficulty and deadline of a task or change, and the details of a request. Upload leaves from a file.' },
+    ],
+  },
+  {
     version: '0.77.0', date: '2026-12-16', title: 'D-Map V03: simpler and clearer',
     items: [
       { for: ['pmt'], title: 'Easier request form', text: 'Simple questions. The calendar shows only the days you can choose: no weekends, no holidays.', link: '/work-requests/new' },

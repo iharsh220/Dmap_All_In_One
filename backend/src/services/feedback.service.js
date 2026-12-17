@@ -27,6 +27,10 @@ async function dueFor(user, t) {
                     AND w.requester_user_id IN (${owners.map(() => '?').join(',')})
                     -- user 2026-12-14 (item 97): once given, not asked again when the project is completed again after a reopen
                     AND NOT EXISTS (SELECT 1 FROM task_feedback f WHERE f.work_request_id = w.id AND f.deleted_at IS NULL)
+                    -- B-02 (user 2026-12-17): a project that was finished in the old D-Map is never asked; finished here = asked as always
+                    AND (NOT EXISTS (SELECT 1 FROM legacy_id_mappings lm WHERE lm.target_table = 'work_requests' AND lm.target_id = w.id)
+                         OR EXISTS (SELECT 1 FROM status_history sh WHERE sh.entity_type = 'work_request' AND sh.entity_id = w.id
+                                      AND sh.transition_code = 'complete' AND sh.source = 'app'))
                   ORDER BY w.completed_at DESC, w.id DESC LIMIT 50`, [user.tenantId, ...owners], t);
 }
 

@@ -76,7 +76,7 @@ const mails = (from = 0) => { const n = size() - from; if (n <= 0) return []; co
 // the mails produced by fn()
 async function mailsOf(fn) { await ctrl('/drain'); const n = size(); await fn(); await ctrl('/drain'); await new Promise((r) => setTimeout(r, 120)); await ctrl('/drain'); return mails(n); }
 
-// fonts and icons come from the internet: every page waits for them. Left out here, so a slow line does not decide a test.
+// fonts and icons are served by D-Map since 0.78.0 (B-43); nothing may be loaded from these servers
 const noFonts = (c) => c.route(/fonts\.(googleapis|gstatic)\.com|cdn\.jsdelivr\.net/, (r) => r.abort());
 const test = base.test.extend({
   context: async ({ context }, use) => { await noFonts(context); await use(context); },

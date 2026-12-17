@@ -236,7 +236,8 @@ async function ccFor(t, tenantId, emp) {
   return [...new Set([...mgrs.map((m) => String(m.email).toLowerCase()), ...env.mail.leaveCc])].filter((x) => x && x !== own);
 }
 
-async function create(actor, b = {}) {
+// quiet: an import sends no message per row (B-36)
+async function create(actor, b = {}, { quiet = false } = {}) {
   const userId = b.userId === undefined || b.userId === null || b.userId === '' ? Number(actor.id) : Number(b.userId);
   if (!Number.isInteger(userId) || userId < 1) throw E.badRequest('Invalid leave', ['userId must be a positive id']);
   let s;
@@ -256,7 +257,8 @@ async function create(actor, b = {}) {
     const after = { user_id: userId, ...pick(row) };
     const label = `${emp.name}: ${row.day_type} ${row.from_date === row.to_date ? row.from_date : `${row.from_date} to ${row.to_date}`}`.slice(0, 255);
     await audit.logEvent('LEAVE.CREATED', { entityType: 'leave', entityId: id, entityLabel: label, divisionId: emp.division_id,
-      roleCode: await roleOf(actor), after, metadata: { on_behalf: userId !== Number(actor.id) } }, t);
+      roleCode: await roleOf(actor), after, metadata: { on_behalf: userId !== Number(actor.id), ...(quiet ? { imported: true } : {}) } }, t);
+    if (quiet) return { id, ...shape({ ...row, user_id: userId, user_name: emp.name }) };
 
     const dateLabel = row.from_date === row.to_date ? fmt(row.from_date) : `${fmt(row.from_date)} to ${fmt(row.to_date)}`;
     const cc = await ccFor(t, actor.tenantId, emp);
@@ -360,4 +362,4 @@ async function exportLeaves(actor, q, res) {
 const options = () => ({ dayTypes: DAY_TYPES, multiDayTypes: MULTI_DAY, leaveTypes: LEAVE_TYPES, informStatus: INFORM, reasons: REASONS });
 
 // scope: also used by the legacy admin Leaves page (services/legacyAdmin/leaves.service.js)
-module.exports = { list, get, users, create, update, remove, kpis, exportLeaves, options, daysCount, scope, SELECT, shape };
+module.exports = { list, get, users, create, update, remove, kpis, exportLeaves, options, daysCount, scope, SELECT, shape, DAY_TYPES, LEAVE_TYPES, INFORM, REASONS };

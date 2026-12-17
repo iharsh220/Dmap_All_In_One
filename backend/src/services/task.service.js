@@ -76,13 +76,20 @@ async function formOf(t, task) {
   return require('../utils/submitForm').formFor(x && x.division, x && x.quantification);
 }
 
+// B-09 / B-10 / B-11 (user 2026-12-17): a work count is a whole number from 1 to 99999; nothing sent = not given
+const MAX_COUNT = 99999;
+function countOf(v, errors, name = 'quantity') {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (typeof v === 'boolean' || !Number.isInteger(n) || n < 1 || n > MAX_COUNT) { errors.push(`${name} must be a whole number from 1 to ${MAX_COUNT}`); return null; }
+  return n;
+}
+
 // validates body.quantity / body.metrics against the division's form and stores them; returns { code: value }
 async function saveMetrics(t, task, subId, body) {
   const out = {};
-  if (body.quantity !== undefined && body.quantity !== null && body.quantity !== '') {
-    const qn = Number(body.quantity);
-    if (!Number.isInteger(qn) || qn < 0 || qn > 100000) throw E.badRequest('quantity must be a whole number (0 or more)');
-  }
+  const bad0 = []; countOf(body.quantity, bad0);
+  if (bad0.length) throw E.badRequest('The work count must be a whole number, 1 or more', bad0);
   const m = body.metrics && typeof body.metrics === 'object' ? body.metrics : null;
   if (!m || !Object.keys(m).length) return out;
   const form = await formOf(t, task);
@@ -127,6 +134,7 @@ async function correctNumbers(t, { user, task, wr, subId, sentBy, corrections, w
     if (raw === '' || raw === null || !Number.isInteger(v) || v < 0 || v > 1000000) throw E.badRequest('Numbers must be whole numbers (0 or more)', [`${code}: whole number, 0 or more`]);
     let label = form.quantity.label; let old = null; let def = null;
     if (code === 'quantity') {
+      const low = []; countOf(raw, low); if (low.length) throw E.badRequest('The work count must be a whole number, 1 or more', low);
       const s = await one("SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.quantity')) AS q FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'submit' ORDER BY id DESC LIMIT 1", [task.id], t);
       old = s && s.q != null ? Number(s.q) : Number(task.quantity) || 0;
     } else {
@@ -190,9 +198,11 @@ function datesOf(task, revisions, rev, all) {
     .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
   const step = (codes) => steps.find((h) => codes.includes(h.transition_code)) || null;
   const started = step(['start', 'auto_start']);
-  const start = day(round === 1 ? task.start_date || rev.start_date : rev.start_date);
-  const end = day(round === 1 ? task.end_date || rev.end_date : rev.end_date);
-  const deadline = day(round === 1 ? task.deadline || rev.deadline : rev.deadline);
+  // B-07: an old task with changes holds the dates of its last change on the task row; the round keeps its own (as the Dashboard shows)
+  const own = round > 1 || !now;
+  const start = day(own ? rev.start_date || (round === 1 ? task.start_date : null) : task.start_date || rev.start_date);
+  const end = day(own ? rev.end_date || (round === 1 ? task.end_date : null) : task.end_date || rev.end_date);
+  const deadline = day(own ? rev.deadline || (round === 1 ? task.deadline : null) : task.deadline || rev.deadline);
   const accepted = assignments.filter((a) => mine(a) && a.accepted_at).map((a) => a.accepted_at).sort().pop() || null; // who has it now
   const subs = submissions.filter(mine);
   const finished = now ? (task.status === 'COMPLETED' || (task.status === 'ON_HOLD' && task.status_before_hold === 'COMPLETED')) : rev.status === 'completed';
@@ -228,6 +238,9 @@ function datesOf(task, revisions, rev, all) {
 function dateRules(b, errors) {
   const today = require('../utils/leadTime').todayIndia();
   if (b.deadline && b.deadline < today) errors.push(`deadline cannot be in the past (today is ${today})`);
+  // B-13 (user 2026-12-17): new work is not back-dated; the real start and end come from the steps
+  if (b.startDate && b.startDate < today) errors.push(`startDate cannot be in the past (today is ${today})`);
+  if (b.endDate && b.endDate < today) errors.push(`endDate cannot be in the past (today is ${today})`);
   if (b.startDate && b.endDate && b.endDate < b.startDate) errors.push('endDate cannot be before the start date');
   if (b.startDate && b.deadline && b.startDate > b.deadline) errors.push('startDate cannot be after the deadline');
 }
@@ -340,6 +353,7 @@ async function createOne(user, wrId, b, others) {
     if (!Number(b.assigneeUserId)) errors.push('assigneeUserId is required: choose who does the task');
     if (!b.deadline && !b.tatDays) errors.push('deadline is required');
   }
+  const count = countOf(b.quantity, errors);
   if (!errors.length) dateRules(b, errors);
   if (errors.length) throw E.badRequest('Invalid task', errors);
 
@@ -370,7 +384,7 @@ async function createOne(user, wrId, b, others) {
       tenant_id: user.tenantId, public_id: crypto.randomUUID(), task_no: taskNo, work_request_id: wr.id,
       handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId) || null,
       title: String(b.title).trim().slice(0, 255), description: b.description || null, status: tr.to_state,
-      current_revision_no: 1, responsible_manager_id: user.id, quantity: Number(b.quantity) || 0, complexity: b.complexity ? String(b.complexity).toLowerCase() : null, link: b.link || null,
+      current_revision_no: 1, responsible_manager_id: user.id, quantity: count || 0, complexity: b.complexity ? String(b.complexity).toLowerCase() : null, link: b.link || null,
       notify_team: b.notifyTeam ? 1 : 0, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
@@ -438,6 +452,8 @@ async function transition(user, id, code, body = {}) {
 
     // opens change request + revision R(n+1); used by pmt_request_changes and post_completion_change
     const openChange = async (origin, withDecision) => {
+      const wrong = []; const count = countOf(body.quantity, wrong);
+      if (wrong.length) throw E.badRequest('The work count must be a whole number, 1 or more', wrong);
       // item 105 (C4): the requester gives no deadline for a change; the manager sets it when the work is given
       // next round = highest round so far + 1 (a taken-back change leaves a cancelled round behind)
       const [{ mx }] = await select('SELECT COALESCE(MAX(revision_no), 0) AS mx FROM task_revisions WHERE task_id = ?', [task.id], t);
@@ -447,7 +463,7 @@ async function transition(user, id, code, body = {}) {
       const changeNo = await seq.next(t, task.tenant_id, 'change_request', 'CR');
       const crId = await insert('change_requests', { tenant_id: task.tenant_id, public_id: crypto.randomUUID(), change_no: changeNo,
         task_id: task.id, work_request_id: wr.id, revision_id: revId, origin, requested_by: user.id, reason,
-        description: body.description || null, link: body.link || null, quantity: Number(body.quantity) || 0,
+        description: body.description || null, link: body.link || null, quantity: count || 0,
         notify_team: body.notifyTeam ? 1 : 0, deadline: null, status: 'OPEN' }, t);
       for (const ct of [].concat(body.changeTypeIds || [])) {
         await exec('INSERT IGNORE INTO change_request_types (change_request_id, change_type_id) VALUES (?, ?)', [crId, Number(ct)], t);
@@ -475,6 +491,13 @@ async function transition(user, id, code, body = {}) {
 
     const assign = async () => {
       if (!body.assigneeUserId) throw E.badRequest('assigneeUserId is required');
+      // B-20: giving it again to the person who has it would throw their work back to "Assigned"
+      if (code === 'reassign') {
+        const has = await activeAssignment(t, task.id);
+        if (has && Number(has.assignee_user_id) === Number(body.assigneeUserId)) {
+          throw E.conflict('This person already has the task. Choose someone else. To move the date, use "Change deadline".', 'NO_CHANGE');
+        }
+      }
       // item 61: a task given to another team without a type: its manager picks the type with the artist
       const typePatch = {};
       if (!task.task_type_id) {
@@ -979,7 +1002,7 @@ async function get(user, id) {
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
-    dates: nowRev ? nowRev.dates : null, my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
+    last_step: await wrs.lastStep(wr.id), dates: nowRev ? nowRev.dates : null, my_part: myPart, now_with: nowWithName, revisions, submissions: shownSubs, decisions: shownDecisions, assignments, history, changes };
 }
 
 // people a manager can assign tasks of this work request to (same rule as checkAssignee:
@@ -1096,6 +1119,58 @@ async function remove(user, id, b = {}) {
   });
 }
 
+// B-34 (user 2026-12-17): name, instructions and difficulty of a task corrected from the Dashboard. The status never changes here.
+async function editDetails(user, id, b = {}) {
+  const reason = String(b.reason || '').trim().slice(0, 500) || null;
+  return tx(async (t) => {
+    const task = await lockTask(t, user, id);
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
+    const g = await rbac.authorize(user, 'task.update', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id, t });
+    if (task.status === 'CANCELLED') throw E.unprocessable('This task is cancelled. It cannot be changed.', 'TASK_CLOSED');
+    if (b.rowVersion !== undefined) wf.checkVersion('task', task, b.rowVersion);
+    const errors = []; const patch = {};
+    if (b.title !== undefined) { const v = String(b.title || '').trim(); if (!v) errors.push('title is required'); else patch.title = v.slice(0, 255); }
+    if (b.description !== undefined) patch.description = String(b.description || '').trim() || null;
+    if (b.complexity) { const v = String(b.complexity).toLowerCase(); if (!COMPLEXITY.includes(v)) errors.push('complexity must be low, medium, high or ultra'); else patch.complexity = v; }
+    if (errors.length) throw E.badRequest('Invalid task', errors);
+    const changed = Object.keys(patch).filter((k) => String(patch[k] ?? '') !== String(task[k] ?? ''));
+    if (!changed.length) return { id: task.id, changed: [], rowVersion: Number(task.row_version) };
+    await exec(`UPDATE tasks SET ${changed.map((k) => `${k} = ?`).join(', ')}, row_version = row_version + 1, updated_by = ? WHERE id = ?`, [...changed.map((k) => patch[k]), user.id, task.id], t);
+    const now = { ...task, ...patch };
+    await audit.logEvent('TASK.UPDATED', { action: 'update', entityType: 'task', entityId: task.id, entityPublicId: task.public_id, entityLabel: label(now), workRequestId: wr.id, taskId: task.id,
+      divisionId: task.handling_division_id, reason, roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed,
+      before: Object.fromEntries(changed.map((k) => [k, task[k]])), after: Object.fromEntries(changed.map((k) => [k, patch[k]])) }, t);
+    await require('./notify.service').tell(t, { user, workRequest: wr, task: now, to: ['manager', 'artist'], eventCode: 'TASK.UPDATED', version: `u${Number(task.row_version) + 1}`,
+      title: `Task details changed: ${label(now)}` });
+    return { id: task.id, changed, rowVersion: Number(task.row_version) + 1 };
+  });
+}
+
+// B-34: what was asked in one change (text only; its date goes through deadline.service, its status through the steps)
+async function editChange(user, revisionId, b = {}) {
+  return tx(async (t) => {
+    const cr = await one('SELECT * FROM change_requests WHERE revision_id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE', [revisionId, user.tenantId], t);
+    if (!cr) throw E.notFound('Change');
+    const task = await lockTask(t, user, cr.task_id);
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
+    const g = await rbac.authorize(user, 'task.update', wrs.taskScope(wr, task), { resourceType: 'change_request', resourceId: cr.id, t });
+    if (['REJECTED', 'CANCELLED'].includes(cr.status)) throw E.unprocessable('This change is closed. It cannot be changed.', 'CHANGE_CLOSED');
+    const patch = {};
+    if (b.changeReason !== undefined) { const v = String(b.changeReason || '').trim(); if (!v) throw E.badRequest('Write what has to change', ['changeReason is required']); patch.reason = v; }
+    if (b.description !== undefined) patch.description = String(b.description || '').trim() || null;
+    const changed = Object.keys(patch).filter((k) => String(patch[k] ?? '') !== String(cr[k] ?? ''));
+    if (!changed.length) return { id: cr.id, changed: [] };
+    await exec(`UPDATE change_requests SET ${changed.map((k) => `${k} = ?`).join(', ')}, row_version = row_version + 1 WHERE id = ?`, [...changed.map((k) => patch[k]), cr.id], t);
+    await audit.logEvent('TASK.UPDATED', { action: 'update_change', entityType: 'task', entityId: task.id, entityPublicId: task.public_id, entityLabel: `${cr.change_no} ${task.title}`.slice(0, 255),
+      workRequestId: wr.id, taskId: task.id, changeRequestId: cr.id, divisionId: task.handling_division_id, reason: String(b.reason || '').trim().slice(0, 500) || null,
+      roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed.map((k) => `change_${k}`),
+      before: Object.fromEntries(changed.map((k) => [k, cr[k]])), after: Object.fromEntries(changed.map((k) => [k, patch[k]])) }, t);
+    await require('./notify.service').tell(t, { user, workRequest: wr, task, to: ['manager', 'artist'], eventCode: 'TASK.UPDATED', version: `c${cr.id}.${Number(cr.row_version) + 1}`,
+      title: `The text of a change was corrected: ${label(task)}` });
+    return { id: cr.id, changed };
+  });
+}
+
 // item 25b (user 2026-12-08): the manager approves several tasks / changes of one project at once,
 // each with its own chosen outputs. Every task runs the normal manager_approve step on its own
 // (own transaction, own log, own notification); one that fails does not stop the others.
@@ -1125,4 +1200,4 @@ async function forwardMany(user, wrId, body = {}) {
   return { workRequestId: wr.id, done, failed };
 }
 
-module.exports = { taskTypes, divisionTaskTypes, roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, assigneeRows, taskManagers, forwardMany, submitForm };
+module.exports = { editDetails, editChange, countOf, taskTypes, divisionTaskTypes, roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, assigneeRows, taskManagers, forwardMany, submitForm };

@@ -140,6 +140,7 @@ Default order: **my pins → waiting for me → open → latest activity** (`upd
 |---|---|---|
 | GET | /me/summary | menu badges `{ myTurn: { workRequests, tasks }, pinned, unreadNotifications }` |
 | GET | /me/updates?afterId= | live check every 30 s (D-035): `{ summary, latestId, items }`. `items` = my in-app notifications with id > afterId (max 10, newest first); no afterId = `items: []`. Not logged when OK, does not refresh the idle timer |
+| GET | /me/updates?watch=<project id> | adds `watch: { id, step }`; `step` is the number of the last step of the project. Another number = something changed. Missing when the person may not see the project |
 | GET | /pins | `{ workRequests: [...], tasks: [...] }` (only what I can still see) |
 | PUT | /pins/:type/:id | type `work-requests` or `tasks`, id or public UUID; pin again = no change; max 50; 404 if you cannot see it |
 | DELETE | /pins/:type/:id | unpin |
@@ -183,6 +184,8 @@ PMT-only users never get artist names (task list / detail, request detail, comme
 | GET | /notifications?limit= | my bell |
 | POST | /notifications/:id/read | |
 | POST | /notifications/read-all | mark all my in-app notifications read → `{ marked }` |
+| POST | /notifications/:id/clear | removes one from my bell → `{ cleared }` (0 when it is not mine) |
+| POST | /notifications/clear-all | `{ upToId? }` clears my bell, up to this id → `{ cleared }`. Rows stay in the database (`cleared_at`) |
 | GET | /reference/:type | active rows for dropdowns (divisions, request-types, task-types, change-types, departments, ...). Any signed-in user |
 
 ## Admin

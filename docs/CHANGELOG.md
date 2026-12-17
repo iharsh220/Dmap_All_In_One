@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.78.0 (2026-12-17): clear notifications, open bugs fixed (item 106)
+**Before the new version starts: run `database/patches/2026-12-17_notification_clear.sql` (migration 026).** Decisions: D-043. Full list: `progress/PLAN-106-BUGFIXES.md`.
+- **Bell:** "Clear all" and an x per notification. Rows are kept for the admin (`cleared_at`), event `NOTIFICATION.CLEARED`.
+- **Dashboard:** new pages "Users and roles" and "Logs"; edit a task, a change and a request; upload leaves; deleting asks for a reason.
+- **Requests:** save as draft; a double click makes one project.
+- **Pages:** an open project, task or change page shows new steps without a reload. Comments can have files and can be corrected. Managers share a file with the requester by a button.
+- **Rules:** work count 1 to 99,999; no new task in the past; completed work not in the future; a task cannot be given again to the same person.
+- **Old projects:** no feedback forms, no reminders until somebody works on them.
+- **Numbers:** every version of a task shows its own dates on the task page, in the Dashboard and in the Main report.
+- **Logs:** role always filled, edits with old and new text, refused downloads, highlight pictures.
+- **Fonts and icons** are served by D-Map; the browser no longer loads them from other servers.
+
 ## 0.77.0 (2026-12-16): D-Map V03 (item 105)
 **Before the new version starts: run `database/patches/2026-12-16_v03_flow.sql` (migration 025, new role, steps and notices).** Decisions: D-042.
 - **Giving work:** person + deadline in one window, required. Warnings for a past date, leave, holiday and too much work, with a better suggestion. Search in the task types. A linked task can have a number of working days instead of a date.

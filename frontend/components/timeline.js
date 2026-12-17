@@ -11,8 +11,10 @@ const VERB = {
   pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked', post_completion_change: 'Change requested', accept_change: 'Change accepted',
   assign_change: 'Change given', withdraw_change: 'Change cancelled', hold: 'Put on hold', resume: 'Started again',
   pmt_hold: 'Put on hold', pmt_resume: 'Started again', change_deadline: 'Deadline changed', change_expected_deadline: 'Wanted date changed', keep_hold: 'Kept on hold', // item 105
-  delegate: 'Sent to a sister vertical', give_back: 'Given back to the project team',
+  delegate: 'Sent to a sister vertical', give_back: 'Given back to the project team', edit: 'Details changed',
 };
+const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Time given', due_date: 'Needed by', remarks: 'Remarks', brief: 'Where used and who it is for',
+  request_type_id: 'Type of work', project_type_id: 'Type of project', handling_division_id: 'Team', complexity: 'Difficulty', change_reason: 'What has to change', change_description: 'Details of the change' };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
 
 // item 93 (user 2026-12-11): a long step list scrolls inside its own box after SCROLL_AFTER rows (newest stays on top)
@@ -56,6 +58,12 @@ function handOver(x) {
   const js = (v) => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (_) { return v; } } return v || null; };
   const to = js(x.given_to); const from = js(x.taken_from); const first = js(x.first_by);
   const dl = js(x.delegated_to); const back = js(x.back_to); const fromDiv = js(x.from_division);
+  const tr = js(x.transferred_to);
+  if (x.transition_code === 'edit') {
+    const f = js(x.changed_fields);
+    return Array.isArray(f) && f.length ? h('div.tl-h', f.map((k) => FIELD[k] || String(k).replace(/_/g, ' ')).join(', ')) : null;
+  }
+  if (tr && tr.name) return h('div.tl-h', [tr.division ? `To ${tr.division}` : null, tr.name, fromDiv ? `from ${fromDiv}` : null].filter(Boolean).join(' · '));
   if (dl && dl.name) return h('div.tl-h', [`To ${dl.name}`, dl.division || null, fromDiv ? `from ${fromDiv}` : null].filter(Boolean).join(' · '));
   if (x.transition_code === 'give_back') return h('div.tl-h', [fromDiv ? `From the ${fromDiv} team` : null, back && back.name ? `back to ${back.name}` : 'back to the project team'].filter(Boolean).join(' · '));
   if (!to || !to.name) return null;
@@ -77,7 +85,7 @@ export function activityFeed(items = []) {
       : h('span.feed-tag.k-req', 'Project');
     return h('li',
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
-      h('div.tl-t', about, ' ', to.label),
+      h('div.tl-t', about, ' ', x.transition_code === 'edit' ? 'Details changed' : to.label),
       h('div.tl-s', `${what[0].toUpperCase()}${what.slice(1)}${x.actor_name ? ` by ${x.actor_name}` : ''} · ${fmtDateTime(x.occurred_at)}`),
       handOver(x), moved(x),
       x.reason ? h('div.tl-r', x.reason) : null);

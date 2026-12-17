@@ -16,7 +16,8 @@ export default async function setPassword({ el }) {
 
   let info;
   try { info = await post('/auth/password-link/check', { token: tok }); } catch (e) {
-    box.replaceChildren(h('h2', 'Link not valid'), h('div.error-box', icon('alert'), h('div', 'This link is used, expired or wrong. Ask your admin to send you a new one.')),
+    box.replaceChildren(h('h2', 'Link not valid'), h('div.error-box', icon('alert'), h('div', 'This link is used, too old or wrong. You can get a new one by email.')),
+      h('a.btn.btn-primary.btn-lg.btn-block', { href: document.baseURI + 'forgot-password' }, 'Ask for a new link'),
       h('a.btn.btn-secondary', { href: document.baseURI + 'login' }, 'Go to sign in'));
     return;
   }

@@ -30,6 +30,7 @@ INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description)
  (1, 'notify.deadline_alerts_enabled', 'true', 'Deadline close / overdue alerts (item 34)'),
  (1, 'notify.deadline_alert_days_before', '1', 'Alert this many days before a deadline (0 = only on the day)'),
  (1, 'notify.pending_reminders_enabled', 'true', 'Not accepted / not reviewed / new request reminders (item 35)'),
+ (1, 'notify.skip_old_items', 'true', 'No single reminder about old D-Map work that nobody has touched here (B-44)'),
  (1, 'notify.reminder_after_hours', '24', 'Remind when something waits longer than this'),
  (1, 'workflow.hold_max_days', '30', 'Alert when a task / project is on hold this long (item 45)'),
  (1, 'workflow.hold_max_extensions', '3', 'How many times "Keep on hold" may be used per item; then resume or cancel'),

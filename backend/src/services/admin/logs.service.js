@@ -144,6 +144,15 @@ function buildWhere(kind, k, acc, actor, q, { withWindow = true } = {}) {
     where.push(vals.length === 1 ? `x.${col} = ?` : `x.${col} IN (${vals.map(() => '?').join(',')})`);
     p.push(...vals.map((v) => (type === 'int' ? Number(v) : v)));
   }
+  // B-01 (Dashboard > Logs): a person by name or email, a project by its number
+  if (q.person) {
+    const s = `%${String(q.person).trim().slice(0, 100).replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    where.push(`x.${k.userCol} IN (SELECT pu.id FROM users pu WHERE pu.tenant_id = ? AND (pu.name LIKE ? OR pu.email LIKE ?))`); p.push(actor.tenantId, s, s);
+  }
+  if (q.project) {
+    if (!k.filters.workRequestId) errs.push('project: not possible for this log');
+    else { where.push('x.work_request_id IN (SELECT pw.id FROM work_requests pw WHERE pw.tenant_id = ? AND (pw.request_no = ? OR pw.public_id = ?))'); p.push(actor.tenantId, String(q.project).trim().slice(0, 60), String(q.project).trim().slice(0, 60)); }
+  }
   if (kind === 'api' && q.statusClass) {
     const c = String(q.statusClass).toLowerCase();
     if (!/^[1-5]xx$/.test(c)) errs.push('statusClass: 2xx / 3xx / 4xx / 5xx');
@@ -172,7 +181,7 @@ function buildWhere(kind, k, acc, actor, q, { withWindow = true } = {}) {
 // filters as stored in the "who viewed" row (short values only)
 function filtersOf(k, q, win) {
   const f = {};
-  for (const n of [...Object.keys(k.filters), 'q', 'statusClass', 'minMs', 'limit', 'offset', 'format']) {
+  for (const n of [...Object.keys(k.filters), 'q', 'person', 'project', 'statusClass', 'minMs', 'limit', 'offset', 'format']) {
     if (q[n] !== undefined && q[n] !== '') f[n] = String(q[n]).slice(0, 100);
   }
   if (win) { f.from = win.from.toISOString(); f.to = win.to.toISOString(); }

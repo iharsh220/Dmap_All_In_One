@@ -42,7 +42,7 @@ const NEVER_INLINE = new Set(['svg', 'html', 'htm']);
 // file preview in place (user 2026-12-08): only these types may be shown inline; everything else downloads
 const PREVIEW = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4' };
-const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference'], creative: ['other', 'submission', 'comment', 'change_reference', 'raw_file'] };
+const PURPOSES = { pmt: ['pmt_upload', 'request_brief', 'change_reference', 'comment'], creative: ['other', 'submission', 'comment', 'change_reference', 'raw_file'] };
 
 // --------------------------------------------------------------- sniffing
 const starts = (b, sig, at = 0) => b.length >= at + sig.length && sig.every((x, i) => b[at + i] === x);
@@ -149,10 +149,13 @@ async function upload(user, target, file, b = {}) {
         link.change_request_id = c.id;
       }
       if (b.commentId) {
-        const c = await one('SELECT id, visibility FROM comments WHERE id = ? AND work_request_id = ?', [b.commentId, a.wr.id], t);
-        if (!c) throw E.badRequest('Invalid upload', ['commentId: not a comment of this work request']);
+        const c = await one('SELECT id, visibility, author_user_id FROM comments WHERE id = ? AND work_request_id = ?', [b.commentId, a.wr.id], t);
+        if (!c || (!a.creative && c.visibility === 'internal')) throw E.badRequest('Invalid upload', ['commentId: not a comment of this work request']);
+        if (Number(c.author_user_id) !== Number(user.id)) throw E.badRequest('Invalid upload', ['commentId: only your own comment']);
+        link.comment_public = c.visibility === 'all_parties';
         link.comment_id = c.id;
       }
+      const withComment = Boolean(link.comment_public); delete link.comment_public;
       if (a.task && !link.revision_id) {
         const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = ?', [a.task.id, a.task.current_revision_no], t);
         link.revision_id = rev ? rev.id : null;
@@ -168,7 +171,7 @@ async function upload(user, target, file, b = {}) {
         tenant_id: user.tenantId, public_id: publicId, work_request_id: a.wr.id, task_id: a.task ? a.task.id : null, ...link,
         purpose, original_name: safeName(file.originalname), storage_driver: 'local', storage_key: key, mime_type: MIME[ext] || 'application/octet-stream',
         size_bytes: file.size, checksum_sha256: checksum, upload_status: 'UPLOADED', uploaded_by: user.id, uploader_side: side,
-        shared_with_pmt: side === 'pmt' || briefForOther ? 1 : 0,
+        shared_with_pmt: side === 'pmt' || briefForOther || withComment ? 1 : 0,
       };
       const id = await insert('attachments', row, t);
       await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
@@ -221,7 +224,8 @@ async function list(user, target, q = {}) {
   const missing = new Set();
   await Promise.all(items.filter((r) => r.source === 'migration' && !r.expired_at).map(async (r) => { if (!(await onDisk(r.storage_key))) missing.add(Number(r.id)); }));
   const canReupload = a.side !== 'artist';
-  return { canReupload, items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+  const canShare = a.creative && await rbac.allows(user, 'attachment.share_with_pmt', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr)); // B-37
+  return { canReupload, canShare, items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
     missing: missing.has(Number(r.id)),
     pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
@@ -233,7 +237,10 @@ async function load(user, publicId, permission, t) {
     [publicId, user.tenantId], t);
   if (!att) throw E.notFound('Attachment');
   const a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: att.task_id }, { t, resourceType: 'attachment' });
-  if (!a.creative && !(att.shared_with_pmt || att.uploader_side === 'pmt')) throw E.notFound('Attachment');
+  if (!a.creative && !(att.shared_with_pmt || att.uploader_side === 'pmt')) { // B-32: the answer says nothing about the file, the security log does
+    throw new AppError(404, 'NOT_FOUND', 'Attachment not found', { securityEvent: { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: permission,
+      resourceType: 'attachment', resourceId: att.id, details: { reason: 'not_shared_with_requester' } } });
+  }
   return { att, a };
 }
 

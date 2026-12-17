@@ -30,6 +30,18 @@ function eventType(code) {
   if (!ev) throw new Error(`Audit event code not in catalog: ${code}`);
   return ev;
 }
+// B-29: no log row without the role. A caller that does not name it: the role that allowed this request, else the person's highest role.
+async function roleFor(d, c) {
+  if (d.roleCode) return d.roleCode;
+  const id = d.actorUserId ?? c.userId;
+  if (!id || d.actorType === 'system') return null;
+  if (Number(id) === Number(c.userId) && c.roleCode) return c.roleCode;
+  try {
+    const [r] = await select(`SELECT r.code FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+        WHERE g.user_id = ? AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3)) ORDER BY r.priority LIMIT 1`, [id]);
+    return r ? r.code : null;
+  } catch (_) { return null; }
+}
 const j = (v) => (v === undefined || v === null ? null : redact(v));
 
 async function logEvent(code, d = {}, t) {
@@ -69,7 +81,7 @@ async function logEvent(code, d = {}, t) {
         outcome: d.outcome || 'success', severity: d.severity || ev.severity,
         actor_type: d.actorType || (c.userId ? 'user' : 'system'),
         actor_user_id: d.actorUserId ?? c.userId ?? null, actor_name: d.actorName ?? c.userName ?? null,
-        actor_role_code: d.roleCode || null, actor_scope_type: d.scopeType || null, actor_scope_id: d.scopeId ?? null,
+        actor_role_code: await roleFor(d, c), actor_scope_type: d.scopeType || null, actor_scope_id: d.scopeId ?? null,
         entity_type: d.entityType || null, entity_id: d.entityId ?? null, entity_public_id: d.entityPublicId || null,
         entity_label: d.entityLabel || null, division_id: d.divisionId || null, project_id: d.projectId || null,
         work_request_id: d.workRequestId || null, task_id: d.taskId || null, reason: d.reason || null,

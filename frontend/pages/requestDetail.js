@@ -6,6 +6,7 @@ import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, pinButton } from '../components/list.js';
+import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
@@ -25,6 +26,7 @@ export default async function requestDetail({ el, params, title }) {
   showPublicId('/work-requests', params.id, wr.public_id); // the URL shows the UUID
   const pmt = kind() === 'pmt';
   title(wr.request_no || 'Request');
+  watchPage(wr.id, wr.last_step);
   const reload = () => refreshPage();
   const due = dueInfo(wr.due_date, CLOSED.includes(wr.status));
 
@@ -140,7 +142,7 @@ export default async function requestDetail({ el, params, title }) {
     el.prepend(h('div.info-box.fx-gone', { style: { marginBottom: '12px' } }, icon('file'),
       h('div', h('b', 'Files expired.'), ` They were deleted ${fx.days} days after the project ended. Use "Request file" next to a file to ask the manager for it.`)));
   }
-  const delBtn = deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
+  const delBtn = wr.can_manage && !wr.can_manage.delete ? null : deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
   if (delBtn) el.append(h('div.danger-zone', delBtn));
 }
 

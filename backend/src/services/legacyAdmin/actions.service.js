@@ -2,8 +2,9 @@
 /*
  * Item 36 phase C: Edit / Delete / Cancel buttons of the admin Work grids (legacy URLs and JSON),
  * done through the new app's own services, so the same rules, permissions and logs apply:
- *   edit client / project  -> workRequest.update   (only the requester, before a manager accepts: new app rule)
- *   edit task / change     -> 422: tasks change through their steps on the task page in D-Map
+ *   edit client / project  -> workRequest.update   (the requester before a manager accepts; the Super Admin also later, B-35)
+ *   edit task / change     -> task.editDetails / editChange (texts, difficulty) + deadline.change (with a reason), B-34
+ *                             status, people and counts still change only through the steps on the task page
  *   delete client / project -> workRequest.remove  ; delete task -> task.remove ; delete change -> 422
  *   cancel project          -> workRequest transition "cancel" (open tasks are cancelled with it)
  * Status changes are never written directly (they go through the workflow).
@@ -12,9 +13,9 @@ const { select, one } = require('../../utils/db');
 const { E } = require('../../utils/errors');
 const wrs = require('../workRequest.service');
 const tasks = require('../task.service');
+const dl = require('../deadline.service');
 const M = require('./legacyMap');
 
-const STEPS_ONLY = 'In D-Map a task or change is changed through its steps on the task page (open it from the row). Editing it here is not available.';
 const idOf = (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw E.badRequest('Invalid id'); return n; };
 const ISO = (v) => (v ? String(v).replace(' ', 'T').slice(0, 19) + 'Z' : null);
 
@@ -26,6 +27,28 @@ async function wrRow(user, id) {
   return w;
 }
 
+const CLOSED = ['COMPLETED', 'CANCELLED'];
+async function taskRow(user, id) {
+  const t = await one(`SELECT t.*, ${M.taskStatus('t')} AS lstatus FROM tasks t WHERE t.id = ? AND t.tenant_id = ? AND t.deleted_at IS NULL`, [id, user.tenantId]);
+  if (!t) throw E.notFound('Task');
+  return t;
+}
+async function changeRow(user, revisionId) {
+  const c = await one(`SELECT c.*, r.revision_no, DATE_FORMAT(COALESCE(r.deadline, c.deadline), '%Y-%m-%d') AS deadline FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id
+     WHERE c.revision_id = ? AND c.tenant_id = ? AND c.deleted_at IS NULL`, [revisionId, user.tenantId]);
+  if (!c) throw E.notFound('Change');
+  return { c, t: await taskRow(user, c.task_id) };
+}
+const roundDate = async (t) => dl.current(t, await dl.roundOf(undefined, t)) || null;
+// the date moves only when another one was sent; the reason is then needed (same rule as on the task page)
+async function moveDate(user, t, had, b) {
+  const v = b.deadline === undefined || b.deadline === null ? '' : String(b.deadline).slice(0, 10);
+  if (!v || v === had) return false;
+  if (!String(b.reason || '').trim()) throw E.badRequest('Write why the deadline changes', ['reason is required']);
+  await dl.change(user, t.id, { deadline: v, reason: b.reason, rowVersion: t.row_version });
+  return true;
+}
+
 async function editGet(user, type, idRaw) {
   const id = idOf(idRaw);
   if (type === 'client' || type === 'project') {
@@ -34,7 +57,17 @@ async function editGet(user, type, idRaw) {
       client_name: w.client_name, client_email: w.client_email, client_division: w.client_division, user_id: w.requester_user_id, remarks: w.remarks,
       description: w.description, about_project: null }, clientUsers: [] };
   }
-  if (type === 'task' || type === 'issue' || type === 'change') throw E.unprocessable(STEPS_ONLY, 'USE_TASK_PAGE');
+  if (type === 'task') {
+    const t = await taskRow(user, id);
+    return { success: true, record: { id: t.id, task_no: t.task_no, task_name: t.title, description: t.description, complexity: t.complexity, status: t.lstatus,
+      deadline: await roundDate(t), can_move_deadline: !CLOSED.includes(t.status), round: Number(t.current_revision_no) } };
+  }
+  if (type === 'issue' || type === 'change') {
+    const { c, t } = await changeRow(user, id);
+    const now = Number(t.current_revision_id) === id;
+    return { success: true, record: { id, change_no: c.change_no, version: `V${c.revision_no}`, task_name: t.title, reason: c.reason, description: c.description, status: String(c.status).toLowerCase(),
+      deadline: c.deadline, can_move_deadline: now && !CLOSED.includes(t.status) } };
+  }
   if (type === 'request-types' || type === 'project-types' || type === 'creative-manager') return { success: true, data: [] };
   throw E.badRequest('Unknown record type');
 }
@@ -44,10 +77,22 @@ async function editPut(user, type, idRaw, b = {}) {
   if (type === 'client' || type === 'project') {
     const w = await wrRow(user, id);
     if (b.status && b.status !== w.lstatus) throw E.unprocessable('The status changes through the request steps in D-Map (accept, defer, cancel …), not here.', 'USE_STEPS');
-    const out = await wrs.update(user, id, { rowVersion: w.row_version, title: b.project_name, brand: b.brand, priority: b.priority, remarks: b.remarks, description: b.description || undefined });
+    const out = await wrs.update(user, id, { rowVersion: w.row_version, title: b.project_name, brand: b.brand, priority: b.priority, remarks: b.remarks, description: b.description || undefined }, { byAdmin: true });
     return { success: true, message: 'Updated', data: out };
   }
-  if (type === 'task' || type === 'issue' || type === 'change') throw E.unprocessable(STEPS_ONLY, 'USE_TASK_PAGE');
+  if (type === 'task') {
+    const t = await taskRow(user, id);
+    const moved = await moveDate(user, t, await roundDate(t), b);
+    const out = await tasks.editDetails(user, id, { title: b.task_name, description: b.description, complexity: b.complexity, reason: b.reason });
+    return { success: true, message: moved || out.changed.length ? 'Updated' : 'Nothing changed', data: { ...out, deadlineMoved: moved } };
+  }
+  if (type === 'issue' || type === 'change') {
+    const { c, t } = await changeRow(user, id);
+    if (Number(t.current_revision_id) !== id && b.deadline && String(b.deadline).slice(0, 10) !== c.deadline) throw E.unprocessable('This change is finished. Its deadline cannot be changed.', 'CHANGE_CLOSED');
+    const moved = await moveDate(user, t, c.deadline, b);
+    const out = await tasks.editChange(user, id, { changeReason: b.change_reason, description: b.description, reason: b.reason });
+    return { success: true, message: moved || out.changed.length ? 'Updated' : 'Nothing changed', data: { ...out, deadlineMoved: moved } };
+  }
   throw E.badRequest('Unknown record type');
 }
 
@@ -71,7 +116,8 @@ async function deletePreview(user, type, idRaw) {
 
 async function remove(user, type, idRaw, reason) {
   const id = idOf(idRaw);
-  const why = String(reason || '').trim() || 'Deleted from the dashboard';
+  const why = String(reason || '').trim(); // B-28: the reason the person wrote, never a made-up one
+  if (!why && ['client', 'project', 'task'].includes(type)) throw E.badRequest('Write why it is deleted', ['reason is required']);
   if (type === 'client' || type === 'project') { await wrs.remove(user, id, { reason: why }); return { success: true, message: 'Deleted' }; }
   if (type === 'task') { await tasks.remove(user, id, { reason: why }); return { success: true, message: 'Deleted' }; }
   if (type === 'issue' || type === 'change') throw E.unprocessable('A change is part of its task in D-Map: cancel it from the task page, or delete the whole task.', 'USE_TASK_PAGE');

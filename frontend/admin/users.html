@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Users and roles · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+<style>
+.dm-x-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+.dm-x-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.dm-x-bar .dm-input, .dm-x-bar .dm-select { min-width: 150px; }
+.dm-x-bar .grow { flex: 1 1 200px; }
+.dm-x-wrap { overflow-x: auto; }
+.dm-x { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dm-x th { text-align: left; padding: 10px 14px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dm-x td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.dm-x td.nw { white-space: nowrap; }
+.dm-x tr.is-link { cursor: pointer; }
+.dm-x tr.is-link:hover, .dm-x tr.is-link:focus { background: var(--surface-3); outline: none; }
+.dm-x .sub { color: var(--text-3); font-size: 12px; }
+.dm-x-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; font-size: 13px; color: var(--text-2); }
+.dm-x-empty { padding: 28px 14px; text-align: center; color: var(--text-3); }
+.dm-x-tabs { overflow-x: auto; max-width: 100%; margin-bottom: 14px; }
+@media (max-width: 640px) { .dm-x-bar label, .dm-x-bar .dm-input, .dm-x-bar .dm-select { width: 100%; } }
+h4 { margin: 18px 0 8px; font-size: 13px; }
+.sub { color: var(--text-3); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// B-01: people, their divisions and their rights. Every button uses the admin API, so the same rules and logs apply.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap; const esc = D.esc; const APP = D.apiBase; const SIZE = 50;
+    const body = D.shell({ page: 'users', title: 'Users and roles', icon: 'person-gear', subtitle: 'Who can sign in, their division and what they may do',
+        actions: [{ label: 'Add user', icon: 'person-plus', variant: 'primary', onClick: () => addUser() }] });
+    const when = v => { if (!v) return 'Never'; const s = String(v).replace(' ', 'T'); const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); return isNaN(d) ? '—' : d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }); };
+    const ROLE = { PMT: 'Requester (PMT)', MANAGER: 'Creative Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist', TENANT_ADMIN: 'Super Admin', CREATIVE_HEAD: 'Creative Head' };
+    let roles = []; let divisions = []; let departments = []; let offset = 0; let turn = 0;
+    const roleName = c => ROLE[c] || (roles.find(r => r.code === c) || {}).name || c;
+    const st = { q: '', role: '', divisionId: '', status: 'active' };
+    const bar = document.createElement('form'); bar.className = 'dm-x-bar'; bar.autocomplete = 'off';
+    const card = document.createElement('div'); card.className = 'dm-card'; body.append(bar, card);
+    const send = (path, method, b) => D.api(APP + path, { method, body: b });
+    const statusPill = u => (u.locked_until && u.status === 'active' ? '<span class="dm-pill no-dot tone-warning">Locked</span>' : `<span class="dm-pill no-dot tone-${u.status === 'active' ? 'success' : 'neutral'}">${u.status === 'active' ? 'Active' : 'Not active'}</span>`);
+
+    function drawBar() {
+        const opt = (list, all) => `<option value="">${all}</option>` + list.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+        bar.innerHTML = '<label class="grow">Name or email<input class="dm-input" type="search" name="q"></label>'
+            + `<label>Role<select class="dm-select" name="role">${opt(roles.map(r => ({ value: r.code, label: roleName(r.code) })), 'All roles')}</select></label>`
+            + `<label>Division<select class="dm-select" name="divisionId">${opt(divisions.map(d => ({ value: d.id, label: d.name })), 'All divisions')}</select></label>`
+            + `<label>Status<select class="dm-select" name="status">${opt([{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Not active' }], 'All')}</select></label>`;
+        Object.keys(st).forEach(k => { bar.elements[k].value = st[k]; });
+        const read = () => { Object.keys(st).forEach(k => { st[k] = bar.elements[k].value.trim(); }); offset = 0; load(); };
+        bar.elements.q.addEventListener('input', D.debounce(read, 350)); bar.querySelectorAll('select').forEach(s => s.addEventListener('change', read));
+    }
+    bar.addEventListener('submit', e => e.preventDefault());
+
+    async function load() {
+        const my = ++turn; const p = new URLSearchParams({ limit: SIZE, offset }); Object.entries(st).forEach(([k, v]) => v && p.set(k, v));
+        try {
+            const r = await D.api(APP + 'admin/users?' + p); if (my !== turn) return;
+            if (!r.items.length) { card.innerHTML = '<div class="dm-x-empty">Nobody found. Change the filters.</div>'; return; }
+            card.innerHTML = `<div class="dm-x-wrap"><table class="dm-x"><thead><tr><th>Name</th><th>Role</th><th>Division</th><th>Status</th><th>Last sign-in</th></tr></thead><tbody>${r.items.map(u => `<tr class="is-link" tabindex="0" data-id="${Number(u.id)}"><td>${esc(u.name)}<div class="sub">${esc(u.email)}</div></td><td>${u.roles.length ? esc(u.roles.map(roleName).join(', ')) : '<span class="dm-pill no-dot tone-danger">No role</span>'}</td><td>${esc(u.divisions || '—')}</td><td>${statusPill(u)}</td><td class="nw">${esc(when(u.last_login_at))}</td></tr>`).join('')}</tbody></table></div>`;
+            const foot = document.createElement('div'); foot.className = 'dm-x-foot'; foot.innerHTML = `<span>${offset + 1} to ${offset + r.items.length} of ${D.fmt.num(r.total)}</span>`;
+            const nav = document.createElement('span'); const prev = D.button({ label: 'Back', small: true, onClick: () => { offset = Math.max(0, offset - SIZE); load(); } }); const next = D.button({ label: 'Next', small: true, onClick: () => { offset += SIZE; load(); } });
+            prev.disabled = offset === 0; next.disabled = offset + r.items.length >= r.total; nav.append(prev, ' ', next); foot.append(nav); card.append(foot);
+        } catch (e) { if (my === turn) card.innerHTML = `<div class="dm-x-empty">${esc(e.message)}</div>`; }
+    }
+    card.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) openUser(tr.dataset.id); });
+    card.addEventListener('keydown', e => { const tr = e.target.closest('tr[data-id]'); if (tr && e.key === 'Enter') openUser(tr.dataset.id); });
+
+    // a window with a form; save(values) returns the text of the message
+    function ask({ title, icon, tone, fields, ok, save, note, setup }) {
+        const form = D.form(fields); const box = document.createElement('div');
+        if (note) { const p = document.createElement('p'); p.textContent = note; p.style.marginTop = 0; box.append(p); }
+        box.append(form.el);
+        D.modal({ title, icon, tone, body: box, actions: [{ label: 'Cancel' }, { label: ok, variant: tone === 'danger' ? 'danger' : 'primary', onClick: async (d, b) => {
+            const bad = Object.values(form.inputs).find(i => !i.closest('.dm-field').hidden && !i.checkValidity()); if (bad) { bad.reportValidity(); return; }
+            D.setBusy(b, true, 'Saving…');
+            try { const m = await save(form.values()); d.close(); if (m) D.toast(m); load(); } catch (e) { D.setBusy(b, false); const more = e.data && e.data.error && Array.isArray(e.data.error.details) ? ': ' + e.data.error.details.join('; ') : ''; D.toast(e.message + more, 'danger', 7000); }
+        } }] });
+        if (setup) setup(form);
+    }
+    // role + where it counts; the list of places follows the role
+    const giveable = () => roles.filter(r => r.code !== 'PLATFORM_ADMIN' && r.status === 'active');
+    const roleFields = () => [
+        { name: 'role', label: 'Role', type: 'select', required: true, options: [{ value: '', label: 'Choose a role' }, ...giveable().map(r => ({ value: r.code, label: roleName(r.code) }))] },
+        { name: 'scopeType', label: 'Where', type: 'select', options: [] }, { name: 'scopeId', label: 'Division / department', type: 'select', options: [] }];
+    function followRole(form) {
+        const i = form.inputs; const set = (el, list) => { el.innerHTML = ''; list.forEach(o => { const x = document.createElement('option'); x.value = o.value; x.textContent = o.label; el.append(x); }); };
+        const LABEL = { division: 'One division', department: 'One department', tenant: 'The whole company' };
+        const place = () => { const t = i.scopeType.value; const none = t === 'tenant' || !t; i.scopeId.closest('.dm-field').hidden = none; if (!none) set(i.scopeId, (t === 'department' ? departments : divisions).map(d => ({ value: d.id, label: d.name }))); };
+        const role = () => { const r = roles.find(x => x.code === i.role.value); const types = (r ? r.allowed_scope_types : []).filter(t => LABEL[t]); set(i.scopeType, types.map(t => ({ value: t, label: LABEL[t] }))); i.scopeType.closest('.dm-field').hidden = types.length < 2; place(); };
+        i.role.addEventListener('change', role); i.scopeType.addEventListener('change', place); role();
+    }
+    const grantOf = v => ({ role: v.role, scopeType: v.scopeType, ...(v.scopeType === 'tenant' ? {} : { scopeId: Number(v.scopeId) }) });
+
+    function addUser() {
+        ask({ title: 'Add a user', icon: 'person-plus', ok: 'Add user', note: 'The person gets an email with a link to choose a password.',
+            fields: [{ name: 'name', label: 'Name', required: true }, { name: 'email', label: 'Work email', type: 'email', required: true },
+                { name: 'divisionId', label: 'Division', type: 'select', required: true, options: [{ value: '', label: 'Choose a division' }, ...divisions.map(d => ({ value: d.id, label: d.name }))] }, ...roleFields()],
+            setup: form => { followRole(form); form.inputs.divisionId.addEventListener('change', () => { if (form.inputs.scopeType.value === 'division') form.inputs.scopeId.value = form.inputs.divisionId.value; }); },
+            save: async v => {
+                const div = divisions.find(d => String(d.id) === v.divisionId);
+                const r = await send('admin/users', 'POST', { name: v.name, email: v.email, divisionIds: [Number(v.divisionId)], departmentId: div && (div.department_id || div.departmentId) || undefined, grants: [grantOf(v)], sendInvite: true });
+                return r.invite && r.invite.sent === false ? 'User added. The email could not be sent: use "Send password link".' : 'User added. The email is on its way.';
+            } });
+    }
+
+    async function openUser(id) {
+        const box = document.createElement('div'); box.textContent = 'Loading…';
+        const dr = D.drawer({ title: 'User', icon: 'person', body: box });
+        const again = async () => { if (!document.body.contains(box)) return; await show(); };
+        async function show() {
+            let u; try { u = await D.api(APP + 'admin/users/' + id); } catch (e) { box.textContent = e.message; return; }
+            const me = D.user() || {}; const self = Number(me.id) === Number(u.id);
+            dr.root.querySelector('.dm-dialog-title').textContent = u.name;
+            box.innerHTML = `<p class="sub">${esc(u.email)}${u.phone ? ' · ' + esc(u.phone) : ''}</p><p>${statusPill(u)} <span class="sub">Last sign-in: ${esc(when(u.last_login_at))} · ${Number(u.activeSessions)} open session(s)</span></p>
+                <h4>Role</h4><div class="dm-list" data-roles></div><p data-role-btn></p><h4>Division</h4><div class="dm-list" data-divs></div><p data-div-btn></p><h4>Account</h4><div class="dm-x-bar" data-acc></div>`;
+            const line = (host, text, sub, btn) => { const l = document.createElement('div'); l.className = 'dm-list-item'; l.innerHTML = `<span>${esc(text)}${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</span>`; if (btn) l.append(btn); host.append(l); };
+            const rl = box.querySelector('[data-roles]'); const dl = box.querySelector('[data-divs]');
+            if (!u.grants.length) line(rl, 'No role: this person can sign in but cannot do anything.');
+            u.grants.forEach(g => line(rl, `${roleName(g.role)} · ${g.scope_type === 'tenant' ? 'whole company' : g.scope_name || g.scope_type}`, g.valid_to ? `until ${when(g.valid_to)}` : '', D.button({ label: 'Remove', small: true, onClick: () => ask({ title: `Remove the role ${roleName(g.role)}?`, icon: 'person-x', tone: 'danger', ok: 'Remove role', fields: [{ name: 'reason', label: 'Reason', required: true, span: 2 }], save: async v => { await send(`admin/grants/${g.id}/revoke`, 'POST', v); again(); return 'Role removed'; } }) })));
+            box.querySelector('[data-role-btn]').append(D.button({ label: 'Give a role', icon: 'plus-lg', small: true, onClick: () => ask({ title: `Give ${u.name} a role`, icon: 'person-gear', ok: 'Give role', fields: [...roleFields(), { name: 'validTo', label: 'Until (empty = no end)', type: 'date' }, { name: 'reason', label: 'Reason', span: 2 }], setup: followRole,
+                save: async v => { await send(`admin/users/${id}/grants`, 'POST', { ...grantOf(v), ...(v.validTo ? { validTo: v.validTo + 'T23:59:59+05:30' } : {}), reason: v.reason || undefined }); again(); return 'Role given. It works at once.'; } }) }));
+            if (!u.divisions.length) line(dl, 'No division');
+            u.divisions.forEach(d => line(dl, d.name, d.is_primary ? 'Main division' : '', D.button({ label: 'Remove', small: true, onClick: () => ask({ title: `Remove from ${d.name}?`, icon: 'diagram-3', tone: 'danger', ok: 'Remove', note: 'The role in this division is not removed: remove it above when it is not needed any more.', fields: [{ name: 'reason', label: 'Reason', required: true, span: 2 }], save: async v => { await send(`admin/users/${id}/divisions/${d.division_id}`, 'DELETE', v); again(); return 'Removed from the division'; } }) })));
+            box.querySelector('[data-div-btn]').append(D.button({ label: 'Add a division', icon: 'plus-lg', small: true, onClick: () => ask({ title: `Add ${u.name} to a division`, icon: 'diagram-3', ok: 'Add', fields: [{ name: 'divisionId', label: 'Division', type: 'select', required: true, options: divisions.filter(d => !u.divisions.some(x => Number(x.division_id) === Number(d.id))).map(d => ({ value: d.id, label: d.name })) }, { name: 'isPrimary', label: 'Main division', type: 'select', value: 'no', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }] }],
+                save: async v => { await send(`admin/users/${id}/divisions`, 'POST', { divisionId: Number(v.divisionId), isPrimary: v.isPrimary === 'yes' }); again(); return 'Added to the division'; } }) }));
+            const acc = box.querySelector('[data-acc]'); const btn = (label, icon, fn, variant) => acc.append(D.button({ label, icon, small: true, variant, onClick: fn }));
+            btn('Edit', 'pencil', () => ask({ title: 'Edit user', icon: 'pencil', ok: 'Save', fields: [{ name: 'name', label: 'Name', value: u.name, required: true }, { name: 'email', label: 'Work email', type: 'email', value: u.email, required: true }, { name: 'phone', label: 'Phone', value: u.phone }], save: async v => { await send('admin/users/' + id, 'PATCH', { name: v.name, email: v.email, phone: v.phone || null }); again(); return 'Saved'; } }));
+            if (u.status === 'active' && !self) btn('Send password link', 'envelope', async (e, b) => { if (!(await D.confirm({ title: 'Send a password link?', message: `${u.name} gets an email with a link to choose a password. The old password works until then.`, confirmLabel: 'Send' }))) return; D.setBusy(b, true, 'Sending…'); try { const r = await send(`admin/users/${id}/send-password-link`, 'POST', {}); D.toast(r.sent === false ? 'The email could not be sent.' : 'The email is on its way', r.sent === false ? 'danger' : undefined); } catch (x) { D.toast(x.message, 'danger'); } finally { D.setBusy(b, false); } });
+            if (u.locked_until) btn('Unlock', 'unlock', async () => { try { await send(`admin/users/${id}/unlock`, 'POST', {}); D.toast('Unlocked'); again(); load(); } catch (x) { D.toast(x.message, 'danger'); } });
+            if (Number(u.activeSessions) && !self) btn('Sign out everywhere', 'box-arrow-right', async () => { if (!(await D.confirm({ title: 'Sign out everywhere?', message: `${u.name} has to sign in again on every device.`, confirmLabel: 'Sign out' }))) return; try { await send(`admin/users/${id}/revoke-sessions`, 'POST', {}); D.toast('Signed out everywhere'); again(); } catch (x) { D.toast(x.message, 'danger'); } });
+            if (self) return;
+            if (u.status === 'active') btn('Deactivate', 'person-slash', () => ask({ title: `Deactivate ${u.name}?`, icon: 'person-slash', tone: 'danger', ok: 'Deactivate', note: 'The person cannot sign in any more. Their work stays. The managers of their open tasks are told at once.', fields: [{ name: 'reason', label: 'Reason', required: true, span: 2 }], save: async v => { const r = await send(`admin/users/${id}/deactivate`, 'POST', v); again(); left(u, r); return 'Deactivated'; } }), 'danger');
+            else btn('Activate', 'person-check', async () => { try { await send(`admin/users/${id}/activate`, 'POST', {}); D.toast('Active again'); again(); load(); } catch (x) { D.toast(x.message, 'danger'); } }, 'primary');
+        }
+        show();
+    }
+    // what is still open for someone who was switched off
+    function left(u, r) {
+        const n = (r.openTasks || []).length; if (!n && !r.openProjects) return;
+        const el = document.createElement('div');
+        el.innerHTML = `<p>${n ? `${n} open task(s) need someone else. ${Number(r.managersTold)} manager(s) were told.` : ''} ${r.openProjects ? `${Number(r.openProjects)} open project(s) need a new manager: use <a href="handover">Handover</a>.` : ''}</p><div class="dm-list">${(r.openTasks || []).slice(0, 100).map(t => `<div class="dm-list-item"><span>${esc(t.taskNo)} ${esc(t.title)}</span></div>`).join('')}</div>`;
+        D.modal({ title: `Open work of ${u.name}`, icon: 'exclamation-triangle', tone: 'warning', body: el, actions: [{ label: 'Close' }] });
+    }
+    (async () => {
+        card.innerHTML = '<div class="dm-x-empty"><i class="bi bi-arrow-repeat dm-spin"></i> Loading…</div>';
+        try { const [a, b, c] = await Promise.all([D.api(APP + 'admin/roles'), D.api(APP + 'reference/divisions'), D.api(APP + 'reference/departments')]); roles = a.items; divisions = b.items; departments = c.items; } catch (e) { card.innerHTML = `<div class="dm-x-empty">${esc(e.message)}</div>`; return; }
+        drawBar(); load();
+    })();
+});
+</script>
+</body>
+</html>

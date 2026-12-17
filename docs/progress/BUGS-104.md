@@ -9,6 +9,8 @@
 - Still open: all other numbers. The texts below describe version 0.76.0.
 - Tests with V03: 283 tests, 248 passed, 34 failed, 1 skipped (the control test). Every failed test belongs to an open number below.
 
+**After item 106 (version 0.78.0, 2026-12-17): all numbers are fixed or decided**, except B-27 (six old tasks need a person, the user chooses). B-40 stays as decided (D-036). Details per number: `PLAN-106-BUGFIXES.md`.
+
 Choose the numbers to fix; only those will be changed.
 The tests ran on a local copy of the new database (MySQL 8.4; production is MariaDB), with existing users and projects.
 

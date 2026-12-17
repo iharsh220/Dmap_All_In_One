@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logs · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+<style>
+.dm-x-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+.dm-x-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.dm-x-bar .dm-input, .dm-x-bar .dm-select { min-width: 150px; }
+.dm-x-bar .grow { flex: 1 1 200px; }
+.dm-x-wrap { overflow-x: auto; }
+.dm-x { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dm-x th { text-align: left; padding: 10px 14px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dm-x td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.dm-x td.nw { white-space: nowrap; }
+.dm-x tr.is-link { cursor: pointer; }
+.dm-x tr.is-link:hover, .dm-x tr.is-link:focus { background: var(--surface-3); outline: none; }
+.dm-x .sub { color: var(--text-3); font-size: 12px; }
+.dm-x-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; font-size: 13px; color: var(--text-2); }
+.dm-x-empty { padding: 28px 14px; text-align: center; color: var(--text-3); }
+.dm-x-tabs { overflow-x: auto; max-width: 100%; margin-bottom: 14px; }
+@media (max-width: 640px) { .dm-x-bar label, .dm-x-bar .dm-input, .dm-x-bar .dm-select { width: 100%; } }
+h4 { margin: 18px 0 8px; font-size: 13px; }
+.sub { color: var(--text-3); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// B-01: every log of D-Map on the screen (read only). Opening a log is itself logged by the API.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap; const esc = D.esc;
+    const body = D.shell({ page: 'logs', title: 'Logs', icon: 'journal-text', subtitle: 'Who did what and when. Nothing can be changed or deleted here.' });
+    const APP = D.apiBase; const SIZE = 50;
+    const when = v => { if (!v) return '—'; const s = String(v).replace(' ', 'T'); const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
+        return isNaN(d) ? '—' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+    const words = c => { const s = String(c || '').replace(/[._]/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+    const two = (a, b) => esc(a || '—') + (b ? `<div class="sub">${esc(b)}</div>` : '');
+    const tone = (v) => ({ success: 'success', SENT: 'success', SUCCEEDED: 'success', DONE: 'success', info: 'neutral', notice: 'info', warning: 'warning', failure: 'danger', denied: 'danger', critical: 'danger', error: 'danger', fatal: 'danger', FAILED: 'danger', DEAD: 'danger', PENDING: 'warning' }[v] || 'neutral');
+    const pill = v => (v ? `<span class="dm-pill no-dot tone-${tone(v)}">${esc(words(v))}</span>` : '—');
+    const who = r => two(r.actor_name || r.user_name || (r.actor_type && r.actor_type !== 'user' ? 'System' : r.email_attempted) || 'System', r.actor_role_code ? words(r.actor_role_code) : r.user_email);
+    const KINDS = {
+        audit: { label: 'Activity', icon: 'activity', path: 'admin/logs/audit', person: true, project: true, text: 'Project, task or reason', csv: true,
+            head: ['When', 'Who', 'What', 'On', 'Changed', 'Reason'],
+            row: r => [when(r.occurred_at), who(r), two(words(r.event_code), r.outcome !== 'success' ? words(r.outcome) : ''), two(r.entity_label, words(r.entity_type)), esc((r.changed_fields || []).map(words).join(', ') || '—'), esc(r.reason || '—')] },
+        security: { label: 'Refused actions', icon: 'shield-exclamation', path: 'admin/logs/security', person: true,
+            head: ['When', 'Who', 'What', 'Right that was missing', 'On', 'Address'],
+            row: r => [when(r.occurred_at), who(r), two(words(r.event_code), r.severity), esc(r.permission_code || '—'), two(r.resource_type ? `${words(r.resource_type)} ${r.resource_id || ''}` : '—', `${r.http_method || ''} ${r.http_route || ''}`), esc(r.ip_address || '—')] },
+        auth: { label: 'Sign-in', icon: 'box-arrow-in-right', path: 'admin/logs/auth', person: true, text: 'Email',
+            head: ['When', 'Who', 'What', 'Result', 'Why not', 'Address'],
+            row: r => [when(r.occurred_at), two(r.user_name || r.email_attempted, r.user_email), esc(words(r.event_code)), pill(r.outcome), esc(words(r.failure_reason) || '—'), esc(r.ip_address || '—')] },
+        'data-access': { label: 'Opened and downloaded', icon: 'eye', path: 'admin/logs/data-access', person: true, project: true,
+            head: ['When', 'Who', 'What', 'On', 'Rows', 'Address'],
+            row: r => [when(r.occurred_at), who(r), two(words(r.event_code), words(r.access_type)), esc(r.resource_type ? `${words(r.resource_type)} ${r.resource_id || ''}` : '—'), esc(r.record_count ?? '—'), esc(r.ip_address || '—')] },
+        errors: { label: 'System errors', icon: 'bug', path: 'admin/logs/errors', person: true, text: 'Message',
+            head: ['When', 'Level', 'Message', 'Where', 'Who'],
+            row: r => [when(r.occurred_at), pill(r.level), two(r.message, r.error_code), esc(`${r.http_method || ''} ${r.http_route || r.source || ''}`), who(r)] },
+        jobs: { label: 'Daily jobs', icon: 'clock-history', path: 'admin/jobs/scheduled', noFilter: true,
+            head: ['Job', 'Runs at', 'On', 'Last run', 'Result', 'Next run'],
+            row: r => [two(words(r.code), r.description), esc(r.cron_expression), r.is_enabled ? 'Yes' : 'No', when(r.last_run_at), two(words(r.last_status), r.last_error), when(r.next_run_at)] },
+        outbox: { label: 'Waiting work', icon: 'hourglass-split', path: 'admin/jobs/outbox', noDates: true, status: ['PENDING', 'PROCESSING', 'DONE', 'FAILED', 'DEAD'],
+            head: ['Made', 'Kind', 'Status', 'Tries', 'Last error'],
+            row: r => [when(r.createdAt), two(words(r.jobType), r.aggregateType ? `${words(r.aggregateType)} ${r.aggregateId || ''}` : ''), pill(r.status), esc(`${r.attempts} of ${r.maxAttempts}`), esc(r.lastError || '—')] },
+        mail: { label: 'Emails', icon: 'envelope', path: 'admin/jobs/deliveries', noDates: true, status: ['SENT', 'FAILED'],
+            head: ['When', 'To', 'About', 'Result', 'Error'],
+            row: r => [when(r.attempted_at), esc(r.recipient_masked || '—'), two(r.title, words(r.event_code)), pill(r.status), esc(r.error_message || '—')] }
+    };
+    let kind = KINDS[location.hash.slice(1)] ? location.hash.slice(1) : 'audit'; let offset = 0; let turn = 0;
+    const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return D.isoDay(d); };
+    const st = { person: '', project: '', q: '', status: '', from: ago(6), to: ago(0) };
+
+    const tabs = document.createElement('div'); tabs.className = 'dm-x-tabs';
+    const seg = document.createElement('div'); seg.className = 'dm-seg'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Kind of log'); tabs.append(seg);
+    Object.entries(KINDS).forEach(([k, d]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.k = k; b.innerHTML = `<i class="bi bi-${d.icon}"></i> ${esc(d.label)}`;
+        b.addEventListener('click', () => { kind = k; offset = 0; st.status = ''; history.replaceState(null, '', location.pathname + '#' + k); draw(); }); seg.append(b); });
+    const bar = document.createElement('form'); bar.className = 'dm-x-bar'; bar.autocomplete = 'off';
+    const card = document.createElement('div'); card.className = 'dm-card';
+    body.append(tabs, bar, card);
+
+    function query() {
+        const d = KINDS[kind]; const p = new URLSearchParams();
+        if (!d.noFilter) { p.set('limit', SIZE); p.set('offset', offset); }
+        if (!d.noFilter && !d.noDates) { // the days of the person in India; the API works in UTC
+            if (st.from) p.set('from', new Date(st.from + 'T00:00:00+05:30').toISOString());
+            if (st.to) p.set('to', new Date(st.to + 'T23:59:59+05:30').toISOString());
+        }
+        if (d.person && st.person) p.set('person', st.person);
+        if (d.project && st.project) p.set('project', st.project);
+        if (d.text && st.q) p.set('q', st.q);
+        if (d.status && st.status) p.set('status', st.status);
+        return p;
+    }
+    function drawBar() {
+        const d = KINDS[kind]; bar.innerHTML = ''; bar.hidden = Boolean(d.noFilter); if (d.noFilter) return;
+        const add = (name, label, html) => { const l = document.createElement('label'); l.textContent = label; l.insertAdjacentHTML('beforeend', html); const i = l.querySelector('input,select'); i.name = name; i.value = st[name]; bar.append(l); };
+        if (d.person) add('person', 'Person', '<input class="dm-input" placeholder="Name or email">');
+        if (d.project) add('project', 'Project number', '<input class="dm-input" placeholder="WR-…">');
+        if (d.text) add('q', d.text, '<input class="dm-input" type="search">');
+        if (!d.noDates) { add('from', 'From', '<input class="dm-input" type="date">'); add('to', 'To', '<input class="dm-input" type="date">'); }
+        if (d.status) add('status', 'Status', '<select class="dm-select"><option value="">All</option>' + d.status.map(s => `<option value="${s}">${esc(words(s))}</option>`).join('') + '</select>');
+        const go = D.button({ label: 'Show', icon: 'search', variant: 'primary' }); go.type = 'submit'; bar.append(go);
+        bar.append(D.button({ label: 'Clear', onClick: () => { Object.assign(st, { person: '', project: '', q: '', status: '', from: ago(6), to: ago(0) }); offset = 0; draw(); } }));
+        if (d.csv) bar.append(D.button({ label: 'Download CSV', icon: 'download', onClick: async (e, b) => {
+            D.setBusy(b, true, 'Making the file…');
+            try { const p = query(); p.delete('limit'); p.delete('offset'); const blob = await D.api(APP + 'admin/logs/audit/export?' + p, { responseType: 'blob' });
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dmap-activity-${st.from}-${st.to}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            } catch (err) { D.toast(err.message, 'danger'); } finally { D.setBusy(b, false); }
+        } }));
+    }
+    bar.addEventListener('submit', e => { e.preventDefault(); [...bar.elements].forEach(i => { if (i.name) st[i.name] = i.value.trim(); }); offset = 0; load(); });
+
+    async function load() {
+        const d = KINDS[kind]; const my = ++turn;
+        card.innerHTML = '<div class="dm-x-empty"><i class="bi bi-arrow-repeat dm-spin"></i> Loading…</div>';
+        try {
+            const r = await D.api(APP + d.path + '?' + query()); if (my !== turn) return;
+            const items = r.items || []; const total = Number(r.total ?? items.length);
+            if (!items.length) { card.innerHTML = '<div class="dm-x-empty">Nothing found. Choose other dates or clear the filters.</div>'; return; }
+            const open = /logs\//.test(d.path);
+            card.innerHTML = `<div class="dm-x-wrap"><table class="dm-x"><thead><tr>${d.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${items.map(x => `<tr${open ? ` class="is-link" tabindex="0" data-id="${Number(x.id)}"` : ''}>${d.row(x).map((c, i) => `<td${i === 0 ? ' class="nw"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+            const foot = document.createElement('div'); foot.className = 'dm-x-foot';
+            foot.innerHTML = `<span>${d.noFilter ? `${total} jobs` : `${offset + 1} to ${offset + items.length} of ${D.fmt.num(total)}`}</span>`;
+            if (!d.noFilter) { const nav = document.createElement('span'); const prev = D.button({ label: 'Newer', small: true, onClick: () => { offset = Math.max(0, offset - SIZE); load(); } }); const next = D.button({ label: 'Older', small: true, onClick: () => { offset += SIZE; load(); } });
+                prev.disabled = offset === 0; next.disabled = offset + items.length >= total; nav.append(prev, ' ', next); foot.append(nav); }
+            card.append(foot);
+        } catch (e) { if (my === turn) card.innerHTML = `<div class="dm-x-empty">${esc(e.message)}</div>`; }
+    }
+    async function details(id) {
+        const box = document.createElement('div'); box.textContent = 'Loading…';
+        D.drawer({ title: 'Log entry', icon: 'journal-text', body: box });
+        try {
+            const r = await D.api(APP + KINDS[kind].path + '/' + id);
+            const val = v => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+            const b = r.before_data || {}; const a = r.after_data || {}; const keys = [...new Set([...Object.keys(b), ...Object.keys(a)])];
+            const skip = new Set(['before_data', 'after_data', 'related', 'tenant_id', 'stack', 'stack_trace', 'prev_hash', 'row_hash', 'changed_fields']);
+            box.innerHTML = (keys.length ? `<h4>What changed</h4><div class="dm-x-wrap"><table class="dm-x"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>${keys.map(k => `<tr><td>${esc(words(k))}</td><td>${esc(val(b[k]))}</td><td>${esc(val(a[k]))}</td></tr>`).join('')}</tbody></table></div>` : '')
+                + `<h4>Details</h4><table class="dm-x"><tbody>${Object.keys(r).filter(k => !skip.has(k) && val(r[k]) !== '—').map(k => `<tr><td class="sub">${esc(words(k))}</td><td>${esc(/_at$/.test(k) ? when(r[k]) : val(r[k]))}</td></tr>`).join('')}</tbody></table>`
+                + ((r.related || []).length ? `<h4>In the same step</h4><table class="dm-x"><tbody>${r.related.map(x => `<tr><td>${esc(words(x.event_code))}</td><td>${esc(x.entity_label || '')}</td></tr>`).join('')}</tbody></table>` : '');
+        } catch (e) { box.textContent = e.message; }
+    }
+    card.addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) details(tr.dataset.id); });
+    card.addEventListener('keydown', e => { const tr = e.target.closest('tr[data-id]'); if (tr && e.key === 'Enter') details(tr.dataset.id); });
+    function draw() { seg.querySelectorAll('button').forEach(b => { const on = b.dataset.k === kind; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', String(on)); }); drawBar(); load(); }
+    draw();
+});
+</script>
+</body>
+</html>

@@ -93,6 +93,17 @@ function missingRow(f, { canReupload, onDone } = {}) {
     btn, input);
 }
 
+// B-37: the manager shows a file of the team to the requester, or takes it back (the old D-Map had this too)
+function shareButton(f, onDone) {
+  const on = Boolean(f.shared_with_pmt);
+  const b = h('button.btn.btn-sm', { type: 'button', class: on ? 'btn-ghost' : 'btn-secondary', title: on ? 'The requester can see this file. Click to hide it from them.' : 'The requester cannot see this file yet.',
+    onclick: async () => {
+      b.disabled = true;
+      try { await post(`/attachments/${f.public_id}/${on ? 'unshare' : 'share'}`, {}); toast(on ? 'The requester no longer sees this file' : 'Shared with the requester'); if (onDone) onDone(); } catch (e) { toastError(e); b.disabled = false; }
+    } }, on ? 'Stop sharing' : 'Share with requester');
+  return b;
+}
+
 // one file line: name (opens the preview when possible), details, preview + download buttons
 export function fileRow(f, opts = {}) {
   if (f.expired) return expiredRow(f);
@@ -104,6 +115,7 @@ export function fileRow(f, opts = {}) {
       h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}${f.expires_at ? ` · expires ${fmtDate(f.expires_at)}` : ''}`,
         f.pins ? h('button.mchip.pin-chip', { type: 'button', class: f.openPins ? 'c-orange' : 'c-green', title: 'Open the image with its pinned comments',
           onclick: () => openPreview(f) }, `${f.openPins ? `${f.openPins} open pin${f.openPins > 1 ? 's' : ''}` : `${f.pins} pin${f.pins > 1 ? 's' : ''} done`}`) : null)),
+    opts.canShare && f.uploader_side !== 'pmt' ? shareButton(f, opts.onDone) : null,
     pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
     h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
       try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
@@ -117,11 +129,11 @@ export function filesPanel(base, { canUpload = true, purpose, onCount } = {}) {
   async function load() {
     clear(listEl).append(h('div.center', h('div.spinner')));
     try {
-      const { items, canReupload } = await get(`${base}/attachments`);
+      const { items, canReupload, canShare } = await get(`${base}/attachments`);
       if (onCount) onCount(items.length); // item 100: hint of the closed Files box
       clear(listEl);
       if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
-      for (const f of items) listEl.append(fileRow(f, { canReupload, onDone: load }));
+      for (const f of items) listEl.append(fileRow(f, { canReupload, canShare, onDone: load }));
     } catch (e) { clear(listEl).append(errorBox(e, load)); }
   }
   if (canUpload) box.append(fileDrop(async (files) => { await uploadFiles(`${base}/attachments`, files, { purpose }); load(); }));

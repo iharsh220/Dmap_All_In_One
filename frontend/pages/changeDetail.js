@@ -16,6 +16,7 @@ import { timeline } from '../components/timeline.js';
 import { changeBox, deliveriesCard, datesCard, latestBox, extraCards, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
+import { watchPage } from '../components/live.js';
 
 const CR_STATUS = { OPEN: 'New', ACCEPTED: 'Accepted', IN_PROGRESS: 'In progress', RESOLVED: 'Done', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
@@ -27,6 +28,7 @@ export default async function changeDetail({ el, params, title }) {
   const now = window.location.pathname.replace(/\/+$/, '');
   if (!now.endsWith(want)) history.replaceState(history.state, '', href(want) + window.location.search + window.location.hash);
   title(`Change ${c.number} · ${t.task_no || 'Task'}`);
+  watchPage(t.request_id, t.last_step);
 
   el.append(h('div.detail-head',
     h('div.grow',

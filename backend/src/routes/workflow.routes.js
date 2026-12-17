@@ -77,7 +77,7 @@ router.get('/workflow', h(async () => ({
 // --- my notifications (bell) ----------------------------------------------
 router.get('/notifications', h(async (req) => ({
   items: await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, status, read_at, created_at
-                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' ORDER BY id DESC LIMIT ?`,
+                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND cleared_at IS NULL ORDER BY id DESC LIMIT ?`,
   [req.user.id, req.user.tenantId, Math.min(Number(req.query.limit) || 30, 100)]),
 })));
 router.post('/notifications/:id/read', h(async (req) => {
@@ -92,5 +92,22 @@ router.post('/notifications/read-all', h(async (req) => {
                          WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL`, [req.user.id, req.user.tenantId]);
   return { marked: r.affectedRows };
 }));
+
+// 103.8 (user 2026-12-17): "Clear all" / clear one. The row stays in the database (admin, logs, no second reminder); my bell no longer shows it.
+// upToId = the newest one the person saw: a notification that arrives in the same moment is not lost.
+const clearMine = async (req, where, params, meta) => {
+  const r = await exec(`UPDATE notifications SET cleared_at = UTC_TIMESTAMP(3), read_at = COALESCE(read_at, UTC_TIMESTAMP(3))
+                         WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND cleared_at IS NULL AND ${where}`, [req.user.id, req.user.tenantId, ...params]);
+  if (r.affectedRows) {
+    await require('../services/audit.service').logSafe('NOTIFICATION.CLEARED', { action: 'clear', entityType: 'user', entityId: req.user.id,
+      entityLabel: req.user.name, metadata: { cleared: r.affectedRows, ...meta } });
+  }
+  return { cleared: r.affectedRows };
+};
+router.post('/notifications/clear-all', h((req) => {
+  const upTo = Number((req.body || {}).upToId);
+  return Number.isInteger(upTo) && upTo > 0 ? clearMine(req, 'id <= ?', [upTo], { up_to_id: upTo }) : clearMine(req, '1 = 1', [], {});
+}));
+router.post('/notifications/:id/clear', h((req) => clearMine(req, 'id = ?', [Number(req.params.id) || 0], { notification_id: Number(req.params.id) || null })));
 
 module.exports = router;

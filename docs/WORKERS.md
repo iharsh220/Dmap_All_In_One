@@ -85,6 +85,7 @@ Alerts (items 33-35, `worker/jobs/alerts.js`):
 - In-app + email. Event codes `PMT.REVIEW_PENDING_REMINDER`, `TASK.DEADLINE_NEAR`, `TASK.OVERDUE`, `WORK_REQUEST.DEADLINE_NEAR`, `WORK_REQUEST.OVERDUE`, `TASK.ACCEPT_REMINDER`, `TASK.REVIEW_REMINDER`, `CHANGE_REQUEST.ACCEPT_REMINDER`, `WORK_REQUEST.ACCEPT_REMINDER` (a user can switch the email off per code in `notification_preferences`).
 - No duplicates: one alert per item per person per day (PMT reminder: per half day). Every alert is a `notifications` row; every run a `scheduled_job_runs` row with counts per kind.
 - Tenant settings: `notify.pmt_review_reminder_enabled`, `notify.deadline_alerts_enabled`, `notify.deadline_alert_days_before` (1), `notify.pending_reminders_enabled`, `notify.reminder_after_hours` (24), `notify.escalate_after_days` (3), `sla.enabled` (true), `sla.limit_days` (JSON, e.g. `{"critical":1,"high":1,"medium":2,"low":3}`), `sla.escalate_admin` (true). Times = the job cron.
+- `notify.skip_old_items` (true): old tasks and projects from the migration get no reminder until somebody works on them in the new D-Map (B-44).
 - PMT alerts never name an artist.
 
 Rules:

@@ -105,6 +105,17 @@ async function create(user, b, { requester = null } = {}) {
   // item 86: "Repeat" copies an old project into a new request; the old one must be visible to this user (get checks it)
   const repeatOf = b.repeatOf ? await get(user, String(b.repeatOf)) : null;
   return tx(async (t) => {
+    // B-18: one person's new requests are saved one after the other; the same request again within 15 seconds (double click,
+    // two tabs) is the one already saved. The person's row is the lock, so it must be the first statement.
+    await one('SELECT id FROM users WHERE id = ? FOR UPDATE', [user.id], t);
+    const twin = await one(`SELECT id, public_id, request_no, status, row_version, handling_division_id, description, due_date, requester_user_id FROM work_requests
+       WHERE created_by = ? AND tenant_id = ? AND title = ? AND request_type_id = ? AND deleted_at IS NULL
+         AND created_at >= UTC_TIMESTAMP(3) - INTERVAL 15 SECOND ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+    [user.id, user.tenantId, String(b.title).trim().slice(0, 255), Number(b.requestTypeId)], t);
+    if (twin && !forOther && String(twin.description) === String(b.description) && ymd(twin.due_date) === (b.dueDate || null) && (twin.status === 'DRAFT') === (b.draft === true)) {
+      return { id: twin.id, publicId: twin.public_id, requestNo: twin.request_no, status: twin.status, rowVersion: Number(twin.row_version),
+        team: await teamInfo(t, user.tenantId, twin.handling_division_id), repeatOf: null, alreadySaved: true };
+    }
     const rt = await one("SELECT id FROM request_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.requestTypeId, user.tenantId], t);
     if (!rt) throw E.badRequest('Unknown or inactive request type');
     const divs = (await select('SELECT division_id FROM request_type_divisions WHERE request_type_id = ? AND tenant_id = ?',
@@ -349,6 +360,8 @@ async function list(user, q = {}) {
   const pinSql = "EXISTS (SELECT 1 FROM user_pins up WHERE up.user_id = ? AND up.entity_type = 'work_request' AND up.entity_id = wr.id)";
   const where = ['wr.tenant_id = ?', 'wr.deleted_at IS NULL', f.sql];
   const params = [user.tenantId, ...f.params];
+  // B-38: a draft is not sent yet: only the person who wrote it has it in the list
+  where.push("(wr.status <> 'DRAFT' OR wr.requester_user_id = ? OR wr.created_by = ?)"); params.push(user.id, user.id);
   if (q.status) { where.push('wr.status = ?'); params.push(String(q.status)); }
   if (q.mine === 'true') { where.push('(wr.requester_user_id = ? OR wr.created_by = ?)'); params.push(user.id, user.id); } // item 105 (T1): also started by me for someone
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
@@ -382,12 +395,17 @@ async function list(user, q = {}) {
 const EDITABLE = ['DRAFT', 'REQUESTED', 'DEFERRED'];
 const mayEdit = async (user, wr) => Number(wr.requester_user_id) === Number(user.id)
   || (await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
-async function update(user, id, b = {}) {
+async function update(user, id, b = {}, { byAdmin = false } = {}) {
   return tx(async (t) => {
     const wr = await lock(t, user, id);
-    await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
-    if (!(await mayEdit(user, wr))) throw E.forbidden('Only the person who raised this request (or their leave backup) can edit it');
-    if (!EDITABLE.includes(wr.status)) throw E.unprocessable('This request can no longer be edited (a manager already accepted it)', 'NOT_EDITABLE');
+    const g = await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+    // B-35 (user 2026-12-17): the Super Admin corrects name, brand, time given, remarks and text from the Dashboard, also later
+    const admin = byAdmin && ['TENANT_ADMIN', 'PLATFORM_ADMIN'].includes(g.role_code);
+    if (admin) {
+      if (['CANCELLED', 'REJECTED'].includes(wr.status)) throw E.unprocessable('This project is closed. It cannot be changed.', 'NOT_EDITABLE');
+      b = { rowVersion: b.rowVersion, title: b.title, brand: b.brand, priority: b.priority, remarks: b.remarks, description: b.description };
+    } else if (!(await mayEdit(user, wr))) throw E.forbidden('Only the person who raised this request (or their leave backup) can edit it');
+    if (!admin && !EDITABLE.includes(wr.status)) throw E.unprocessable('This request can no longer be edited (a manager already accepted it)', 'NOT_EDITABLE');
     if (b.rowVersion !== undefined && Number(b.rowVersion) !== Number(wr.row_version)) {
       throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
     }
@@ -423,7 +441,7 @@ async function update(user, id, b = {}) {
       }
       patch.project_type_id = ptId;
     }
-    if (!errors.length && ('priority' in patch || 'due_date' in patch)) {
+    if (!admin && !errors.length && ('priority' in patch || 'due_date' in patch)) {
       patch.due_date = dueCheck(patch.priority || wr.priority, 'due_date' in patch ? patch.due_date : ymd(wr.due_date), errors, await require('./holiday.service').set(wr.tenant_id));
     }
     if (errors.length) throw E.badRequest('Invalid work request', errors);
@@ -435,13 +453,16 @@ async function update(user, id, b = {}) {
     const res = await exec(`UPDATE work_requests SET ${sets.join(', ')}, row_version = row_version + 1, updated_by = ?
                              WHERE id = ? AND row_version = ?`, [...vals, user.id, wr.id, wr.row_version], t);
     if (res.affectedRows !== 1) throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
-    const before = Object.fromEntries(changed.map((k) => [k, k === 'description' ? `(${String(wr[k] || '').length} chars)` : normal(wr[k])]));
-    const after = Object.fromEntries(changed.map((k) => [k, k === 'description' ? `(${String(patch[k] || '').length} chars)` : patch[k]]));
+    const before = Object.fromEntries(changed.map((k) => [k, normal(wr[k])])); // B-30: the old text too, not only its length
+    const after = Object.fromEntries(changed.map((k) => [k, patch[k]]));
     await audit.logEvent('WORK_REQUEST.UPDATED', { action: 'update', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
       entityLabel: label({ ...wr, ...patch }), workRequestId: wr.id, divisionId: patch.handling_division_id || wr.handling_division_id,
-      changedFields: changed, before, after, metadata: { status: wr.status } }, t);
+      roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed, before, after, metadata: { status: wr.status, ...(admin ? { by_admin: true } : {}) } }, t);
     // item 105 (T4): a request that waits for the manager was changed (a request sent back is told by "sent again")
-    if (wr.status === 'REQUESTED') {
+    if (admin) {
+      await require('./notify.service').tell(t, { user, workRequest: { ...wr, ...patch }, to: ['pmt', 'manager'], eventCode: 'WORK_REQUEST.UPDATED',
+        version: `e${Number(wr.row_version) + 1}`, title: `The admin changed the project details: ${label({ ...wr, ...patch })}` });
+    } else if (wr.status === 'REQUESTED') {
       await require('./notify.service').tell(t, { user, workRequest: { ...wr, handling_division_id: patch.handling_division_id || wr.handling_division_id }, to: ['manager'], eventCode: 'WORK_REQUEST.UPDATED',
         version: `e${Number(wr.row_version) + 1}`, title: `Request changed by the requester: ${label({ ...wr, ...patch })}` });
     }
@@ -556,13 +577,15 @@ async function get(user, id) {
   const tracker = await trackerOf(wr, tasks, history); // item 85
   // user 2026-12-14: Add task / templates only when this user may add tasks on THIS project (its team), not just anywhere
   const canAddTask = await rbac.allows(user, 'task.create', scopeOf(wr));
+  // B-22: hold, resume and delete only for the project's own managers (a sister vertical's manager sees the project, not these buttons)
+  const canManage = { hold: await rbac.allows(user, 'work_request.accept', scopeOf(wr)), delete: await rbac.allows(user, 'work_request.delete', scopeOf(wr)) };
   // user 2026-12-14: "Save as template" = only my team's tasks: the teams of this project's tasks where I may add tasks
   const templateDivisions = [];
   for (const d of [...new Set(tasks.filter((x) => x.status !== 'CANCELLED' && x.task_type_id).map((x) => Number(x.handling_division_id)))]) {
     if (await rbac.allows(user, 'task.create', { ...scopeOf(wr), handling_division_id: d })) templateDivisions.push(d);
   }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
-    can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
+    last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 
 /*
@@ -574,7 +597,7 @@ async function get(user, id) {
 async function trackerOf(wr, tasks, history) {
   const live = tasks.filter((t) => t.status !== 'CANCELLED');
   const first = (code) => { const x = history.find((h) => h.transition_code === code); return x ? x.occurred_at : null; };
-  const [tx] = live.length ? await select(`SELECT MIN(CASE WHEN sh.transition_code = 'start' THEN sh.occurred_at END) AS started,
+  const [tx] = live.length ? await select(`SELECT MIN(CASE WHEN sh.transition_code IN ('start','auto_start') THEN sh.occurred_at END) AS started,
                                                   MIN(CASE WHEN sh.transition_code = 'manager_approve' THEN sh.occurred_at END) AS first_review
                                              FROM status_history sh JOIN tasks t ON t.id = sh.entity_id AND sh.entity_type = 'task'
                                             WHERE t.work_request_id = ? AND t.deleted_at IS NULL AND t.status <> 'CANCELLED'`, [wr.id]) : [{}];
@@ -597,7 +620,9 @@ async function trackerOf(wr, tasks, history) {
   ];
   // the step where it is now = the first one not done (Review stays "now" while work waits for the requester)
   let now = steps.findIndex((x) => !x.done_at);
-  if (waitingYou && !completed) now = 3;
+  // B-25: while tasks are still worked on, the project is "In work", not "Review"; also when a change is made after a review
+  if (accepted && !completed && live.length) now = waitingYou ? 3 : done < live.length ? 2 : 4;
+  if (accepted && !completed && now < 3) steps[3].done_at = null;
   if (now === -1) now = steps.length - 1;
   const stopped = { DEFERRED: 'Sent back to the requester for more details', ON_HOLD: 'On hold', CANCELLED: 'Cancelled', REJECTED: 'Not taken (rejected)', DRAFT: 'Draft, not sent yet' }[wr.status] || null;
   const today = lt.todayIndia();
@@ -647,6 +672,7 @@ async function activity(user, id, q = {}) {
     `SELECT sh.id, sh.entity_type, sh.entity_id, sh.transition_code, sh.from_status, sh.to_status, sh.actor_user_id, u.name AS actor_name,
             sh.actor_role_code, sh.reason, sh.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no,
             JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to,
+            JSON_EXTRACT(sh.metadata, '$.transferred_to') AS transferred_to, JSON_EXTRACT(sh.metadata, '$.from_division') AS from_division,
             JSON_UNQUOTE(COALESCE(JSON_EXTRACT(sh.metadata, '$.old_deadline'), JSON_EXTRACT(sh.metadata, '$.old_expected_deadline'))) AS old_deadline,
             JSON_UNQUOTE(COALESCE(JSON_EXTRACT(sh.metadata, '$.new_deadline'), JSON_EXTRACT(sh.metadata, '$.new_expected_deadline'))) AS new_deadline
        FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
@@ -654,13 +680,24 @@ async function activity(user, id, q = {}) {
       WHERE (sh.entity_type = 'work_request' AND sh.entity_id = ?)
          OR (sh.entity_type = 'task' AND sh.entity_id IN (SELECT id FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL))
       ORDER BY sh.occurred_at DESC, sh.id DESC LIMIT ?`, [wr.id, wr.id, limit]);
-  let items = rows;
+  // B-30: edits of the details are no workflow step; they come from the log
+  const edits = await select(`SELECT a.id, a.entity_type, a.entity_id, 'edit' AS transition_code, NULL AS from_status, NULL AS to_status, a.actor_user_id, a.actor_name,
+            a.actor_role_code, a.reason, a.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no, a.changed_fields
+       FROM audit_logs a LEFT JOIN tasks t ON a.entity_type = 'task' AND t.id = a.entity_id
+      WHERE a.tenant_id = ? AND a.work_request_id = ? AND a.event_code IN ('WORK_REQUEST.UPDATED','TASK.UPDATED') AND (a.entity_type <> 'task' OR t.deleted_at IS NULL)
+      ORDER BY a.id DESC LIMIT ?`, [user.tenantId, wr.id, limit]);
+  const all = edits.length ? [...rows, ...edits].sort((x, y) => String(y.occurred_at).localeCompare(String(x.occurred_at))).slice(0, limit) : rows;
+  let items = all;
   if (await rbac.hidesArtists(user)) {
-    items = rows.filter((x) => !PMT_HIDDEN.has(x.transition_code)).map((x) => ({ ...x,
+    items = all.filter((x) => !PMT_HIDDEN.has(x.transition_code) && !(x.transition_code === 'edit' && x.entity_type === 'task')).map((x) => ({ ...x,
       ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null,
       ...(INTERNAL_REASON.has(x.transition_code) ? { reason: null } : {}) }));
   }
   return { items, total: items.length };
 }
 
-module.exports = { transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+// B-26: the number of the last step of a project (its own or of a task); an open page compares it and loads again when it changed
+const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
+async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
+
+module.exports = { lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

@@ -5,10 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tasks · D-Map Admin</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
     <link href="../admin/dmap-theme.css" rel="stylesheet">
     <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
     <script src="../admin/admin-app.js" defer></script>
@@ -108,40 +106,17 @@ document.addEventListener('DOMContentLoaded', function () {
         ]
     });
 
+    // B-34: texts, difficulty and the deadline (with a reason). Status, people and counts change on the task page.
     function editTask(row) {
-        const statuses = ['draft', 'pending', 'accepted', 'assigned', 'in_progress', 'completed', 'rejected', 'deferred'];
-        const yesNo = [{ value: '0', label: 'No' }, { value: '1', label: 'Yes' }];
         D.editRecord({
             type: 'task', id: row.task_id, title: 'Edit task', subtitle: `Task #${row.task_id}`,
             onDone: () => grid.reload(),
             fields: ({ record: r }) => [
-                { name: 'task_name', label: 'Task name', value: r.task_name, span: 2 },
-                { name: 'version', label: 'Version', value: r.version },
-                { name: 'status', label: 'Status', type: 'select', value: r.status, options: statuses, labeler: D.statusLabel },
-                { name: 'review', label: 'Review', type: 'select', value: r.review, options: ['pending', 'approved', 'change_request'], labeler: D.statusLabel },
-                { name: 'review_stage', label: 'Review stage', type: 'select', value: r.review_stage, options: ['not_started', 'manager_review', 'pm_review', 'change_requested', 'final_approved'], labeler: D.statusLabel },
-                { name: 'assignment_type', label: 'Assignment type', type: 'select', value: r.assignment_type, options: [{ value: 'new', label: 'New' }, { value: 'mod', label: 'Modification' }] },
-                { name: 'start_date', label: 'Start', type: 'datetime-local', value: D.toDateTimeLocal(r.start_date) },
-                { name: 'end_date', label: 'End', type: 'datetime-local', value: D.toDateTimeLocal(r.end_date) },
-                { name: 'deadline', label: 'Deadline', type: 'datetime-local', value: D.toDateTimeLocal(r.deadline) },
-                { name: 'task_count', label: 'Work pages', type: 'number', value: r.task_count, min: 0 },
-                { name: 'no_of_options_provided', label: 'Options provided', type: 'number', value: r.no_of_options_provided, min: 0 },
-                { name: 'no_of_concepts', label: 'Concepts', type: 'number', value: r.no_of_concepts, min: 0 },
-                { name: 'no_of_resize', label: 'Resize pages', type: 'number', value: r.no_of_resize, min: 0 },
-                { name: 'no_of_images_videos_audio', label: 'AI / images / videos / audio', type: 'number', value: r.no_of_images_videos_audio, min: 0 },
-                { name: 'duration_minutes', label: 'Duration (minutes)', type: 'number', value: r.duration_minutes, min: 0 },
-                { name: 'duration_seconds', label: 'Duration (seconds)', type: 'number', value: r.duration_seconds, min: 0 },
-                { name: 'no_of_products_shot', label: 'Products shot', type: 'number', value: r.no_of_products_shot, min: 0 },
-                { name: 'no_of_words_written', label: 'Words written', type: 'number', value: r.no_of_words_written, min: 0 },
-                { name: 'no_of_responsive_screen', label: 'Responsive screens', type: 'number', value: r.no_of_responsive_screen, min: 0 },
-                { name: 'concept_work', label: 'Concept work', type: 'select', value: String(r.concept_work ?? 0), options: yesNo },
-                { name: 'resize_work', label: 'Resize work', type: 'select', value: String(r.resize_work ?? 0), options: yesNo },
-                { name: 'shoot_setup', label: 'Shoot setup', type: 'select', value: String(r.shoot_setup ?? 0), options: yesNo },
-                { name: 'intimate_team', label: 'Intimate team', type: 'select', value: String(r.intimate_team ?? 0), options: yesNo },
-                { name: 'intimate_client', label: 'Intimate client', type: 'select', value: String(r.intimate_client ?? 0), options: yesNo },
-                { name: 'link', label: 'Link', value: r.link, span: 2 },
-                { name: 'comments', label: 'Comments', type: 'textarea', value: r.comments },
-                { name: 'description', label: 'Description', type: 'textarea', value: r.description }
+                { name: 'task_name', label: 'Task name', value: r.task_name, span: 2, required: true },
+                { name: 'complexity', label: 'Difficulty', type: 'select', value: r.complexity || '', options: [{ value: '', label: 'Not set' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }] },
+                { name: 'deadline', label: r.round > 1 ? `Deadline (version ${r.round})` : 'Deadline', type: 'date', value: r.deadline || '', disabled: !r.can_move_deadline, help: r.can_move_deadline ? '' : 'The task is finished.' },
+                { name: 'description', label: 'Instructions', type: 'textarea', rows: 6, value: r.description },
+                { name: 'reason', label: 'Reason', type: 'textarea', rows: 2, value: '', help: 'Needed when the deadline changes. The manager and the artist see it.' }
             ]
         });
     }

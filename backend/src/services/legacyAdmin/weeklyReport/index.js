@@ -203,7 +203,7 @@ async function upload(user, q, b, files) {
       st.highlight.images.push(name); st.highlight.enabled = true; saved.push(name);
     }
     await report.saveState(acc.division, st, user.id);
-    await log('DATA.REPORT_VIEWED', acc.division, { action: 'highlight-upload', files: saved.length });
+    await log('WEEKLY_REPORT.SAVED', acc.division, { action: 'highlight-upload', files: saved.length, names: saved }); // B-33: a change, so the activity log
     return payload(user, acc, st, ws, we);
   });
   return { success: true, data: out };

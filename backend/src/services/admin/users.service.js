@@ -214,6 +214,34 @@ async function update(actor, id, b = {}) {
   });
 }
 
+// B-08 (user 2026-12-17): someone with open work is switched off: allowed, but the managers of that work are told at once
+// (one message per manager, bell + email) and the admin sees what is still open.
+async function tellOpenWork(t, actor, u) {
+  const notify = require('../notify.service');
+  const open = await select(`SELECT tk.*, ta.assignee_user_id FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id JOIN work_requests wr ON wr.id = tk.work_request_id
+      WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+        AND tk.status NOT IN ('COMPLETED','CANCELLED') ORDER BY tk.id`, [u.id, actor.tenantId], t);
+  const by = new Map();
+  for (const task of open) {
+    const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
+    for (const m of await notify.recipients('manager', { workRequest: wr, task }, t)) {
+      if (Number(m) === Number(u.id)) continue;
+      if (!by.has(m)) by.set(m, []);
+      by.get(m).push(task);
+    }
+  }
+  const version = Date.now();
+  for (const [m, list] of by) {
+    const n = list.length;
+    await notify.toUsers(t, { tenantId: actor.tenantId, actorId: actor.id, includeActor: true, userIds: [m], eventCode: 'USER.DEACTIVATED', entityType: 'user', entityId: u.id, version,
+      title: `${u.name} is not active any more. ${n} task${n === 1 ? ' needs' : 's need'} someone else`,
+      body: list.slice(0, 20).map((x) => `${x.task_no} ${x.title}`).join('\n') + (n > 20 ? `\nand ${n - 20} more` : ''), linkPath: n === 1 ? `/tasks/${list[0].public_id}` : '/tasks' });
+  }
+  const projects = await one(`SELECT COUNT(*) AS n FROM work_request_managers m JOIN work_requests wr ON wr.id = m.work_request_id
+      WHERE m.manager_user_id = ? AND m.released_at IS NULL AND wr.deleted_at IS NULL AND wr.status IN ('REQUESTED','MANAGER_ACCEPTED','IN_PROGRESS','ON_HOLD')`, [u.id], t);
+  return { openTasks: open.map((x) => ({ id: x.id, publicId: x.public_id, taskNo: x.task_no, title: x.title, status: x.status })), managersTold: by.size, openProjects: Number(projects.n) };
+}
+
 async function setStatus(actor, id, action, b = {}) {
   const g = await rbac.requireTenantScope(actor, 'user.manage', { resourceType: 'user', resourceId: id });
   if (action === 'deactivate') {
@@ -233,10 +261,11 @@ async function setStatus(actor, id, action, b = {}) {
     if (await isLastAdmin(t, actor.tenantId, u.id)) throw E.unprocessable('This is the last active Admin of the organization', 'LAST_ADMIN');
     await exec(`UPDATE users SET status = 'inactive', updated_by = ? WHERE id = ?`, [actor.id, u.id], t);
     const n = await revokeSessions(t, u.id, 'user_disabled');
+    const work = await tellOpenWork(t, actor, u);
     await audit.logEvent('USER.DEACTIVATED', { ...actorFields(g), entityType: 'user', entityId: u.id, entityLabel: u.email,
       reason: String(b.reason).trim(), changedFields: ['status'], before: { status: u.status }, after: { status: 'inactive' },
-      metadata: { sessions_revoked: n } }, t);
-    return { id: u.id, status: 'inactive', sessionsRevoked: n };
+      metadata: { sessions_revoked: n, open_tasks: work.openTasks.length, open_projects: work.openProjects, managers_told: work.managersTold } }, t);
+    return { id: u.id, status: 'inactive', sessionsRevoked: n, openTasks: work.openTasks, openProjects: work.openProjects, managersTold: work.managersTold };
   });
 }
 
@@ -248,6 +277,7 @@ async function remove(actor, id, b = {}) {
   return tx(async (t) => {
     const u = await lockUser(t, actor, id);
     if (await isLastAdmin(t, actor.tenantId, u.id)) throw E.unprocessable('This is the last active Admin of the organization', 'LAST_ADMIN');
+    const work = await tellOpenWork(t, actor, u);
     const open = await select(`SELECT g.id FROM user_role_scopes g WHERE g.user_id = ? AND g.revoked_at IS NULL`, [u.id], t);
     for (const x of open) await access.revokeInTx(t, actor, g, x.id, `user deleted: ${reason}`.slice(0, 255), { force: true });
     await exec(`UPDATE division_members SET valid_to = UTC_TIMESTAMP(3), removed_by = ?, remove_reason = ?
@@ -255,8 +285,8 @@ async function remove(actor, id, b = {}) {
     await exec(`UPDATE users SET status = 'inactive', deleted_at = UTC_TIMESTAMP(3), updated_by = ? WHERE id = ?`, [actor.id, u.id], t);
     const n = await revokeSessions(t, u.id, 'user_disabled');
     await audit.logEvent('USER.DELETED', { ...actorFields(g), entityType: 'user', entityId: u.id, entityLabel: u.email, reason,
-      before: { status: u.status }, metadata: { grants_revoked: open.length, sessions_revoked: n } }, t);
-    return { id: u.id, deleted: true, grantsRevoked: open.length, sessionsRevoked: n };
+      before: { status: u.status }, metadata: { grants_revoked: open.length, sessions_revoked: n, open_tasks: work.openTasks.length, open_projects: work.openProjects, managers_told: work.managersTold } }, t);
+    return { id: u.id, deleted: true, grantsRevoked: open.length, sessionsRevoked: n, openTasks: work.openTasks, openProjects: work.openProjects, managersTold: work.managersTold };
   });
 }
 

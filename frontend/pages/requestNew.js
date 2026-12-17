@@ -178,8 +178,11 @@ export default async function requestNew({ el, params = {}, title }) {
   if (src && myDivs.includes(Number(src.requester_division_id))) rdSel.value = String(src.requester_division_id);
 
   const msg = h('div.error-box.hidden', { role: 'alert' });
-  const submit = h('button.btn.btn-primary.btn-lg', { type: 'submit', disabled: true }, icon('send'), editing && wr.status === 'DEFERRED' ? 'Save and send again' : editing ? 'Save changes' : forOther ? 'Start project' : 'Send request');
+  const submit = h('button.btn.btn-primary.btn-lg', { type: 'submit', disabled: true }, icon('send'), editing && wr.status === 'DEFERRED' ? 'Save and send again' : editing && wr.status === 'DRAFT' ? 'Send request' : editing ? 'Save changes' : forOther ? 'Start project' : 'Send request');
   const cancel = h('button.btn.btn-secondary.btn-lg', { type: 'button' }, 'Cancel');
+  // B-38: keep it and finish later; nobody is told, only the requester sees it
+  const isDraft = editing && wr.status === 'DRAFT';
+  const draftBtn = (!editing && !forOther) || isDraft ? h('button.btn.btn-secondary.btn-lg', { type: 'button' }, isDraft ? 'Save draft' : 'Save as draft') : null;
   const missing = h('div.small.muted', { style: { flex: '1' } });
 
   // Submit stays disabled until everything the legacy form required is there
@@ -224,7 +227,7 @@ export default async function requestNew({ el, params = {}, title }) {
       h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList),
       h('div.field', h('span.label.req', 'How much time is there?'), prioBox),
       h('div.field.due-field', field('When do you need it?', due.el, { required: true }), dueHint)),
-    h('div.row.form-foot', missing, cancel, submit));
+    h('div.row.form-foot', missing, cancel, draftBtn, submit));
 
   cancel.addEventListener('click', async () => {
     if (await confirmBox(editing ? 'Leave without saving?' : 'Leave this form?', 'What you wrote is not saved.', { okLabel: 'Yes, leave', cancelLabel: 'No, stay', kind: 'danger' })) {
@@ -232,25 +235,28 @@ export default async function requestNew({ el, params = {}, title }) {
     }
   });
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (problems().length) return;
-    const ok = await confirmBox(editing ? 'Save changes?' : forOther ? 'Start this project?' : 'Send this request?',
+  const send = async (draft) => {
+    if (draft) { // a draft needs only what the system cannot save without
+      const need = [!name.value.trim() && 'project name', !desc.value.trim() && 'a description', !workSel.value && 'type of work', !editing && !rdSel.value && 'your division'].filter(Boolean);
+      if (need.length) { toast(`For a draft, fill in: ${need.join(', ')}.`, 'err'); return; }
+    } else if (problems().length) return;
+    const ok = draft || await confirmBox(isDraft ? 'Send this request?' : editing ? 'Save changes?' : forOther ? 'Start this project?' : 'Send this request?',
       editing && wr.status === 'DEFERRED' ? 'Your changes are saved and the request goes back to the creative manager.'
-        : editing ? 'Your changes are saved on the request.' : forOther ? `The project is for ${who.name()}. It is accepted at once and you are its manager. ${who.name()} gets a message.` : 'The creative manager gets it now and will accept it or ask you a question.',
-      { okLabel: forOther ? 'Start project' : editing ? 'Save' : 'Send request', cancelLabel: 'Cancel' });
+        : isDraft ? 'The creative manager gets it now and will accept it or ask you a question.' : editing ? 'Your changes are saved on the request.' : forOther ? `The project is for ${who.name()}. It is accepted at once and you are its manager. ${who.name()} gets a message.` : 'The creative manager gets it now and will accept it or ask you a question.',
+      { okLabel: forOther ? 'Start project' : isDraft ? 'Send request' : editing ? 'Save' : 'Send request', cancelLabel: 'Cancel' });
     if (!ok) return;
     msg.classList.add('hidden');
-    const stop = busy(submit);
+    const stop = busy(draft ? draftBtn : submit);
     const body = { title: name.value.trim(), description: desc.value.trim(), brand: brand.value.trim(), requestTypeId: Number(workSel.value),
-      projectTypeId: Number(projSel.value) || null, priority: prioValue, dueDate: due.value || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
+      projectTypeId: Number(projSel.value) || null, priority: prioValue || undefined, dueDate: (prioValue && due.value) || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
     try {
       if (!editing) {
-        const res = await post(forOther ? '/work-requests/for-requester' : '/work-requests', { ...body, ...(forOther ? { requester: who.value() } : { requesterDivisionId: Number(rdSel.value) }), projectTypeId: body.projectTypeId || undefined,
+        const res = await post(forOther ? '/work-requests/for-requester' : '/work-requests', { ...body, ...(draft ? { draft: true } : {}), ...(forOther ? { requester: who.value() } : { requesterDivisionId: Number(rdSel.value) }), projectTypeId: body.projectTypeId || undefined,
           handlingDivisionId: Number(teamSel.value) || undefined, repeatOf: src ? src.public_id : undefined });
         // the project exists now: a file that fails must not bring the form back (a second click would make it twice)
         let fileError = null;
         if (st.files.length) { try { await uploadFiles(`/work-requests/${res.id}/attachments`, st.files, { purpose: 'request_brief' }); } catch (x) { fileError = x; } }
+        if (draft) { toast(fileError ? `The draft is saved, but a file did not upload: ${fileError.message}` : 'Draft saved. It is not sent yet.', fileError ? 'err' : undefined); go(`/work-requests/${res.publicId}`, { replace: true }); return; }
         clear(el).append(forOther ? started(res) : submitted(res));
         title(forOther ? 'Project started' : 'Request sent');
         if (fileError) toast(`The project is saved, but a file did not upload: ${fileError.message} Add it on the project page.`, 'err');
@@ -262,13 +268,16 @@ export default async function requestNew({ el, params = {}, title }) {
       }
       if (st.files.length) await uploadFiles(`/work-requests/${wr.id}/attachments`, st.files, { purpose: 'request_brief' });
       if (wr.status === 'DEFERRED') await post(`/work-requests/${wr.id}/transitions/resubmit`, { rowVersion: res.rowVersion });
-      toast(wr.status === 'DEFERRED' ? 'Saved and sent again' : 'Your changes are saved.');
+      if (isDraft && !draft) await post(`/work-requests/${wr.id}/transitions/submit_draft`, { rowVersion: res.rowVersion });
+      toast(wr.status === 'DEFERRED' ? 'Saved and sent again' : isDraft && !draft ? 'Your request is sent' : isDraft ? 'Draft saved' : 'Your changes are saved.');
       go(`/work-requests/${wr.public_id || wr.id}`, { replace: true });
     } catch (x) {
       msg.replaceChildren(icon('alert'), h('div', x.message, x.details && Array.isArray(x.details) ? `: ${x.details.join(', ')}` : ''));
       msg.classList.remove('hidden'); msg.scrollIntoView({ block: 'center' });
     } finally { stop(); }
-  });
+  };
+  form.addEventListener('submit', (e) => { e.preventDefault(); send(false); });
+  if (draftBtn) draftBtn.addEventListener('click', () => send(true));
 
   check();
   el.append(...[h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : src ? 'Repeat a project' : forOther ? 'Start a project' : 'New request'),

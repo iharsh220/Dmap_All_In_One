@@ -20,7 +20,7 @@ const legacy = require('../services/legacyAdmin');
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
 ['overview', 'powerbi', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays', 'first-time-right', 'handover'].forEach((p) => { PAGES[p] = `${p}.html`; });
+  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs'].forEach((p) => { PAGES[p] = `${p}.html`; });
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
@@ -34,8 +34,8 @@ function pageFile(file) {
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => sha(m[1]));
   const csp = ["default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'", "form-action 'self'",
     `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
-    "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
     "img-src 'self' data: blob: https:", "connect-src 'self'", "frame-src 'self' https://app.powerbi.com"].join('; ');
   const out = { html, csp, mtime: stat.mtimeMs };
   cache.set(file, out);
@@ -46,6 +46,8 @@ function pageFile(file) {
 const pages = express.Router();
 pages.get('/datatable/admin/admin-app.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'admin-app.js')));
 pages.get('/datatable/admin/dmap-theme.css', (req, res) => res.type('text/css').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'dmap-theme.css')));
+// B-43: the font and the icons come from our own server (networks that block the internet showed empty squares)
+pages.use('/datatable/admin/fonts', express.static(path.join(DIR, '..', 'assets', 'fonts'), { index: false, maxAge: '7d' }));
 // item 105 (U20): zip helper of the Excel export, from our own server (admin-app.js loadZip); it comes with exceljs
 pages.get('/datatable/admin/jszip.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'public, max-age=86400').sendFile(require.resolve('jszip/dist/jszip.min.js')));
 // sign in happens in the new app; it comes back to /admin, which opens the overview
@@ -61,7 +63,7 @@ pages.get('/datatable/admin/:page', (req, res, next) => {
 });
 
 // upload progress for the page's EventSource (it cannot send a token): only a percentage + message, by the
-// random job id the page made; unknown ids get nothing. Leaves upload has no import (answers 422), so it stays empty.
+// random job id the page made; unknown ids get nothing (the leave import is short and sends no steps).
 pages.get(['/datatable/admin/master-card/upload/progress/:jobId', '/datatable/admin/leaves/upload/progress/:jobId'], (req, res) => {
   if (!/^job_\d{10,16}_[a-z0-9]{1,10}$/.test(req.params.jobId)) return res.status(404).end();
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
@@ -106,7 +108,7 @@ data.post('/datatable/admin/projects/:id/cancel', h((req) => legacy.actions.canc
 data.get('/datatable/admin/leaves/data', h((req) => legacy.leaves.data(req.user, req.query)));
 data.get('/datatable/admin/leaves/users', h((req) => legacy.leaves.users(req.user)));
 data.get('/datatable/admin/leaves/users/:id/division', h((req) => legacy.leaves.division(req.user, req.params.id)));
-data.post('/datatable/admin/leaves/upload', h(() => legacy.leaves.upload()));
+data.post('/datatable/admin/leaves/upload', (req, res, next) => rateUpload(req, res, next), h((req) => legacy.leaves.upload(req.user, req.file)));
 data.get('/datatable/admin/leaves/:id/logs', h((req) => legacy.leaves.logs(req.user, req.params.id)));
 data.get('/datatable/admin/leaves/:id', h((req) => legacy.leaves.get(req.user, req.params.id)));
 data.post('/datatable/admin/leaves', h(async (req, res) => { res.status(201); return legacy.leaves.create(req.user, req.body || {}); }));

@@ -395,6 +395,17 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .notif-list { width: min(380px, calc(100vw - 24px)); max-height: 460px; overflow: auto; padding: 0; }
 .notif { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .notif:hover { background: var(--primary-bg); }
+.notif-row { position: relative; }
+.notif-row .notif { padding-right: 44px; }
+.notif-row .notif-x { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; }
+.notif-head .btn { white-space: nowrap; }
+.live-changed { position: sticky; top: calc(var(--topbar) + 8px); z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--primary); border-radius: var(--radius, 10px); background: var(--surface); color: var(--text-strong); }
+.live-changed .grow { flex: 1; }
+.bubble .c-tools { display: flex; gap: 4px; margin-top: 4px; }
+.bubble .c-tools .btn { padding: 2px 8px; min-height: 28px; font-size: 12px; }
+.bubble .c-files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.bubble .c-files button { text-align: left; overflow-wrap: anywhere; }
+.composer-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .notif.unread { background: #f7f4ff; }
 .notif.unread .t::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); margin-right: 6px; vertical-align: middle; }
 .notif .t { font-weight: 600; color: var(--text-strong); font-size: 13px; }

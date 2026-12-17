@@ -8,6 +8,20 @@ import { go, appPath } from '../assets/js/core/router.js';
 import { session } from '../assets/js/core/session.js';
 import { ago, setTitleCount, refreshPage } from '../assets/js/core/ui.js';
 
+// B-26: an open project / task / change page tells which project it shows and the last step it knows
+let seen = null;
+export function watchPage(id, step) { seen = { id: Number(id), step: Number(step) || 0, path: appPath() }; const b = document.querySelector('.live-changed'); if (b) b.remove(); }
+function pageChanged(w) {
+  if (!seen || !w || seen.path !== appPath() || Number(w.id) !== seen.id || Number(w.step) === seen.step) return;
+  const el = document.activeElement;
+  const draft = [...document.querySelectorAll('main textarea, main input:not([type=checkbox]):not([type=radio]):not([type=search]):not([type=file])')].some((x) => x.value && x.value !== x.defaultValue);
+  if (!draft && !document.querySelector('.modal-backdrop') && !(el && /INPUT|TEXTAREA|SELECT/.test(el.tagName))) { seen = null; refreshPage(); return; }
+  if (document.querySelector('.live-changed')) return; // somebody is writing: never take it away, only say it
+  const bar = h('div.live-changed', { role: 'status' }, icon('info'), h('div.grow', 'Something changed on this project.'),
+    h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => { bar.remove(); seen = null; refreshPage(); } }, 'Show the latest'));
+  const main = document.querySelector('main'); if (main) main.prepend(bar);
+}
+
 const EVERY = 30000;
 const SHOW_MS = 7000;
 let lastId = null; let timer = null; let running = false; let busy = false; let gen = 0; let hooked = false;
@@ -64,6 +78,7 @@ export async function poll() {
   const my = gen;
   try {
     const q = lastId === null ? {} : { afterId: lastId };
+    if (seen && seen.path === appPath()) q.watch = seen.id;
     const res = await get('/me/updates', q);
     if (my !== gen) return; // signed out while we were asking
     session.summary = res.summary;
@@ -80,6 +95,7 @@ export async function poll() {
       if (onList && !typing) refreshPage();
     }
     lastId = Math.max(lastId || 0, res.latestId || 0);
+    pageChanged(res.watch);
   } catch (_) { /* offline or signed out: the next tick tries again */ } finally { busy = false; }
 }
 
@@ -97,7 +113,7 @@ export function startLive() {
 }
 
 export function stopLive() {
-  running = false; lastId = null; gen += 1; clearTimeout(timer);
+  running = false; lastId = null; seen = null; gen += 1; clearTimeout(timer);
   const s = document.getElementById('live-stack'); if (s) s.remove();
   setTitleCount(0);
 }

@@ -67,7 +67,12 @@ async function list(user, target, q = {}) {
   if (hide) for (const c of rows) if (c.author_role_code === 'ARTIST') { c.author_user_id = null; c.author_name = 'Creative team'; }
   // item 58: reading the thread clears its unread comments (whole project thread, or one task)
   if (thread !== null && rows.length && !q.peek) await require('./commentFeed.service').markThread(user, a.wr.id, thread, Math.max(...rows.map((c) => Number(c.id))));
-  return { items: rows.map((c) => shape(c, { moderator })), unread, canPostInternal: a.creative, internalOnly: a.side === 'artist', canModerate: moderator };
+  // B-38: files sent with a comment (same audience as the comment)
+  const att = rows.length ? await select(`SELECT public_id, comment_id, original_name, mime_type, size_bytes, shared_with_pmt, uploader_side FROM attachments
+      WHERE comment_id IN (${rows.map(() => '?').join(',')}) AND deleted_at IS NULL AND upload_status = 'UPLOADED' AND expired_at IS NULL ORDER BY id`, rows.map((c) => c.id)) : [];
+  const filesOf = (c) => (c.hidden_at && !moderator ? [] : att.filter((f) => Number(f.comment_id) === Number(c.id) && (a.creative || Number(f.shared_with_pmt) || f.uploader_side === 'pmt'))
+    .map((f) => ({ public_id: f.public_id, original_name: f.original_name, mime_type: f.mime_type, size_bytes: f.size_bytes, downloadPath: `/attachments/${f.public_id}/download` })));
+  return { items: rows.map((c) => ({ ...shape(c, { moderator }), files: filesOf(c) })), unread, canPostInternal: a.creative, internalOnly: a.side === 'artist', canModerate: moderator };
 }
 
 async function create(user, target, b = {}) {
@@ -119,7 +124,7 @@ async function create(user, target, b = {}) {
       entityId: id, version: 1, workRequest: a.wr, task: a.task, title: `${user.name || 'Someone'} commented on ${where}`,
       changeRequestId: cr ? cr.id : null,
       linkPath: cr ? `/changes/${cr.id}#comment-${id}` : a.task ? `/tasks/${a.task.id}#comment-${id}` : `/work-requests/${a.wr.id}#comment-${id}` });
-    return { id, publicId: row.public_id, visibility: row.visibility };
+    return { id, publicId: row.public_id, visibility: row.visibility, taskId: row.task_id };
   });
 }
 

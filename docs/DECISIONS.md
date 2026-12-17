@@ -232,6 +232,18 @@ Decided by the user, point by point (C1 to C16 in `progress/PLAN-105-V03.md`).
 - **Creative Head:** manager rights in every vertical; notices only for late work, "Say no" and work given to them.
 - **Words:** simple English in the main D-Map; "sister vertical" everywhere. Replaces the D-033 / D-037 wording for the request form. The Dashboard keeps its words.
 
+## D-043 Choices made while fixing the open bugs (2026-12-17)
+The user asked to fix all open bugs; where a rule was open, the suggested option was taken. The user can change each one.
+- **Feedback (B-02):** projects finished in the old D-Map are never asked.
+- **Work count (B-09 to B-11):** whole number from 1 to 99,999.
+- **Double request (B-18):** the same request of the same person within 15 seconds is one project.
+- **Person switched off (B-08):** allowed, but the managers are told; the tasks stay with the person until a manager gives them to someone else.
+- **Admin edits (B-34, B-35):** the admin may correct a task, change or request after work has started. Every edit is logged; a new deadline needs a reason.
+- **Change delete:** the delete button of a change was removed from the Dashboard. A change is cancelled on the task page, so that its history stays.
+- **Old tasks (B-44):** no daily reminder until somebody works on them here (`notify.skip_old_items`, on by default).
+- **Drafts (B-38):** only the writer has a draft in the list.
+- **Clear notifications:** hides them for that person; the rows stay for the admin.
+
 ## Open questions (business must confirm)
 
 | # | Question | Current default in DB |

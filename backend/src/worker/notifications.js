@@ -32,7 +32,7 @@ const PMT_EMAIL_EVENTS = [
   'TASK.DEADLINE_CHANGED', 'RAW_FILE.SHARED']; // item 105 (C9): a new delivery date, the raw file they asked for
 // artist accepted the task: the manager sees it in the bell, no email (item 94); a pin on an image: bell only (item 84)
 // item 105 (C9, user 2026-12-16): the bell for every action, an email only when someone has to act or a plan changes
-const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED', 'TASK.STARTED', 'TASK.ADDED', 'TASK.COMPLEXITY_CHANGED', 'TASK.DELETED', 'TASK.RESUMED', 'TASK.HOLD_EXTENDED',
+const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED', 'TASK.STARTED', 'TASK.ADDED', 'TASK.COMPLEXITY_CHANGED', 'TASK.UPDATED', 'TASK.DELETED', 'TASK.RESUMED', 'TASK.HOLD_EXTENDED',
   'WORK_REQUEST.UPDATED', 'WORK_REQUEST.RESUMED', 'WORK_REQUEST.HOLD_EXTENDED', 'CHANGE_REQUEST.ACCEPTED', 'ATTACHMENT.UPLOADED', 'SUBMISSION.CORRECTED', 'FEEDBACK.SUBMITTED',
   'RAW_FILE.OFFERED', 'RAW_FILE.OPENED', 'QC.ASKED'];
 const settings = require('../services/settings.service');

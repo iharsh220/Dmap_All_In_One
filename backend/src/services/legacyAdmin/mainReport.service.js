@@ -53,7 +53,7 @@ async function data(user, q) {
         artist: m.join(art.map((u) => u.name)) || null,
         work_pages: pages,
         start_date: start, end_date: end,
-        deadline: day(first ? t.deadline : r.deadline || t.deadline),
+        deadline: day(r.deadline || t.deadline), // B-06: every version its own deadline (old tasks: the task row holds the one of the last change)
         status: first ? t.lstatus : (r.lstatus || r.status),
         month: end ? `${monthOf(end)} ${end.slice(0, 4)}` : null, fy: end ? fyOf(end) : null,
       });

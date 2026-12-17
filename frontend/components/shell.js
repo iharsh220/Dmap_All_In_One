@@ -195,8 +195,16 @@ async function openNotifications(wrap) {
         refreshSummary();
       } catch (x) { toastError(x); }
     } }, icon('check'), 'Mark all read');
-    list.append(h('div.notif-head', h('b', 'Notifications'), allRead));
-    if (!items.length) { list.append(h('div.empty', h('h3', 'All caught up'), h('p', 'No notifications yet.'))); return; }
+    const nothing = () => { list.querySelectorAll('.notif-row').forEach((x) => x.remove()); allRead.remove(); clearAll.remove();
+      if (!list.querySelector('.empty')) list.append(h('div.empty', h('h3', 'All caught up'), h('p', 'No notifications.'))); };
+    // 103.8: empties the bell. Only what is there now: one that arrives in this moment stays.
+    const clearAll = h('button.btn.btn-sm.btn-ghost.notif-clear', { type: 'button', title: 'Remove all notifications from this list', onclick: async (e) => {
+      e.stopPropagation();
+      clearAll.disabled = true;
+      try { await post('/notifications/clear-all', { upToId: Math.max(...items.map((n) => Number(n.id))) }); nothing(); toast('Notifications cleared'); refreshSummary(); } catch (x) { clearAll.disabled = false; toastError(x); }
+    } }, icon('trash'), 'Clear all');
+    list.append(h('div.notif-head', h('b', 'Notifications'), items.length ? allRead : null, items.length ? clearAll : null));
+    if (!items.length) { nothing(); return; }
     for (const n of items) {
       const k = kindOf(n.event_code);
       const row = h('button.notif', { type: 'button', class: n.read_at ? '' : 'unread', style: { textAlign: 'left', border: 0, width: '100%', background: undefined } },
@@ -207,7 +215,12 @@ async function openNotifications(wrap) {
         if (!n.read_at) { try { await post(`/notifications/${n.id}/read`); poll(); } catch (_) { /* ignore */ } }
         if (n.link_path) go(n.link_path.split('#')[0]);
       });
-      list.append(row);
+      const x = h('button.icon-btn.notif-x', { type: 'button', 'aria-label': `Clear: ${n.title}`, title: 'Clear', onclick: async (e) => {
+        e.stopPropagation(); x.disabled = true;
+        try { await post(`/notifications/${n.id}/clear`); line.remove(); if (!list.querySelector('.notif-row')) nothing(); refreshSummary(); } catch (err) { x.disabled = false; toastError(err); }
+      } }, icon('x'));
+      const line = h('div.notif-row', row, x);
+      list.append(line);
     }
   } catch (e) { list.remove(); toastError(e); }
 }

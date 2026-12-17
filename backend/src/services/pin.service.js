@@ -86,7 +86,7 @@ async function summary(user) {
     select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND ${tf.sql} AND ${tt.sql} = 1`, [user.tenantId, ...tf.params, ...tt.params]),
     select('SELECT COUNT(*) AS n FROM user_pins WHERE user_id = ?', [user.id]),
-    select("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL", [user.id, user.tenantId]),
+    select("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL AND cleared_at IS NULL", [user.id, user.tenantId]),
   ]);
   // item 58: unread comments on my work (badge on Profile / Comments)
   const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
@@ -106,7 +106,14 @@ async function updates(user, q = {}) {
     ? await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, read_at, created_at FROM notifications
                      WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND id > ? ORDER BY id DESC LIMIT 10`, [user.id, user.tenantId, after])
     : [];
-  return { summary: s, latestId: Number(latest), items };
+  // B-26: an open project / task page asks "did a step happen here?" (watch = id of the project); only a number, and only when I may see it
+  let watch;
+  if (Number(q.watch) > 0) {
+    const wr = await require('../utils/db').one('SELECT * FROM work_requests WHERE id = ? AND tenant_id = ?', [Number(q.watch), user.tenantId]);
+    const wrs = require('./workRequest.service');
+    if (wr && await wrs.maySee(user, wr)) watch = { id: wr.id, step: wr.deleted_at ? 0 : await wrs.lastStep(wr.id) };
+  }
+  return { summary: s, latestId: Number(latest), items, ...(watch ? { watch } : {}) };
 }
 
 module.exports = { pin, unpin, list, summary, updates, MAX_PINS };

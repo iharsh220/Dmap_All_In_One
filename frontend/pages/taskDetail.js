@@ -19,6 +19,7 @@ import { canPreview, openPreview } from '../components/preview.js';
 import { linksCard } from '../components/links.js';
 import { changeChain } from '../components/changeChain.js';
 import { compareButton } from '../components/compare.js';
+import { watchPage } from '../components/live.js';
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
@@ -27,6 +28,7 @@ export default async function taskDetail({ el, params, title }) {
   const t = await get(`/tasks/${encodeURIComponent(params.id)}`);
   showPublicId('/tasks', params.id, t.public_id); // the URL shows the UUID
   title(t.task_no || 'Task');
+  watchPage(t.request_id, t.last_step);
   // item 105 (U4, U15): after a change was asked this page is version 1: only its data, its own dates, no buttons
   const cur = (t.changes || []).find((c) => c.current);
   const old = Boolean(cur && cur.public_id);

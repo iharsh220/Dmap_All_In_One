@@ -251,7 +251,9 @@
         // Manage pages (and Raw data above) are for the super admin only (their APIs are role-checked too)
         { section: 'Manage', adminOnly: true, items: [
             { page: 'cost-report', label: 'Project cost', icon: 'currency-rupee' }, // item 79
-            { page: 'master-card', label: 'Rate card', icon: 'credit-card-2-front' }
+            { page: 'master-card', label: 'Rate card', icon: 'credit-card-2-front' },
+            { page: 'users', label: 'Users and roles', icon: 'person-gear' }, // B-01
+            { page: 'logs', label: 'Logs', icon: 'journal-text' } // B-01
         ] }
     ];
 
@@ -1825,14 +1827,17 @@ ${share !== null ? `<div class="dm-kpi-meter fg-${esc(k.tone || 'brand')}"><span
     /** Opens the delete preview (GET delete/preview/:type/:id) and deletes on confirm. */
     D.confirmDelete = async function (opts) {
         if (!D.canEditWork()) { D.toast('You have view-only access.', 'warning'); return; }
+        let form = null;
         const body = document.createElement('div');
         body.innerHTML = '<div class="dm-state" style="padding:24px"><i class="bi bi-arrow-repeat dm-spin" style="font-size:22px"></i></div>';
         const dlg = D.modal({
-            title: opts.title, subtitle: 'This cannot be undone', icon: 'trash3', tone: 'danger', body,
+            title: opts.title, subtitle: 'It leaves every list. It stays in the records and the logs.', icon: 'trash3', tone: 'danger', body,
             actions: [{ label: 'Cancel' }, { id: 'go', label: opts.confirmLabel || 'Delete', icon: 'trash3', variant: 'danger', onClick: async (d, btn) => {
+                const why = form ? form.values().reason.trim() : ''; // B-28
+                if (!why) { D.toast('Write why it is deleted.', 'warning'); if (form) form.inputs.reason.focus(); return; }
                 D.setBusy(btn, true, 'Deleting…');
                 try {
-                    await api(`delete/${opts.type}/${encodeURIComponent(opts.id)}`, { method: 'DELETE' });
+                    await api(`delete/${opts.type}/${encodeURIComponent(opts.id)}`, { method: 'DELETE', body: { reason: why } });
                     d.close();
                     D.toast(opts.doneMessage || 'Deleted');
                     if (opts.onDone) opts.onDone();
@@ -1847,6 +1852,8 @@ ${share !== null ? `<div class="dm-kpi-meter fg-${esc(k.tone || 'brand')}"><span
             const res = await api(`delete/preview/${opts.type}/${encodeURIComponent(opts.id)}`);
             body.innerHTML = '';
             body.appendChild(opts.renderPreview(res.preview || {}));
+            form = D.form([{ name: 'reason', label: 'Why is it deleted?', type: 'textarea', required: true, rows: 2 }]);
+            form.el.style.marginTop = '14px'; body.appendChild(form.el);
             dlg.buttons.go.disabled = false;
         } catch (err) {
             body.innerHTML = '<div class="dm-callout tone-danger"><i class="bi bi-exclamation-octagon"></i><div></div></div>';

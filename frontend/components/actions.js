@@ -102,6 +102,8 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
   if (entity === 'work_request') list = list.filter((t) => t.transition_code !== 'manager_reopen' || row.can_add_task !== false); // item 97: own team only
+  // B-22: hold / resume of a project only for its own managers (a sister vertical's manager only sees it)
+  if (entity === 'work_request' && row.can_manage && !row.can_manage.hold) list = list.filter((t) => !['hold', 'resume', 'keep_hold'].includes(t.transition_code));
   const main = list.filter((t) => meta[t.transition_code][2]);
   const side = list.filter((t) => !meta[t.transition_code][2]);
   const st = (session.workflow.states || []).find((s) => s.entity_type === entity && s.code === row.status) || {};
@@ -185,7 +187,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     let form = null;
     try { form = await get(`/tasks/${row.id}/submit-form`); } catch (_) { /* the rest still works */ }
     const num = (ph) => h('input.input', { type: 'number', min: '0', step: '1', inputmode: 'numeric', placeholder: ph || '0' });
-    const qty = form ? num() : null;
+    const qty = form ? num() : null; if (qty) { qty.min = '1'; qty.max = '99999'; }
     const fieldInputs = form ? form.fields.map((f) => ({ f, el: num() })) : [];
     const checkInputs = form ? form.checks.map((c) => {
       const cb = h('input', { type: 'checkbox' }); const cnt = c.count ? num('More than 0') : null;
@@ -203,7 +205,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
       checkInputs.length ? h('div.sf-checks', checkInputs.map((x) => x.el)) : null) : null;
     const collectTeam = () => {
       if (!form) return {};
-      if (qty.value === '' || Number(qty.value) < 0) { qty.setAttribute('aria-invalid', 'true'); qty.focus(); toast(`Enter ${form.quantity.label}`, 'err'); return false; }
+      if (!Number.isInteger(Number(qty.value)) || Number(qty.value) < 1 || Number(qty.value) > 99999) { qty.setAttribute('aria-invalid', 'true'); qty.focus(); toast(`Enter ${form.quantity.label}: a whole number, 1 or more`, 'err'); return false; }
       const metrics = {};
       for (const x of fieldInputs) if (x.el.value !== '') metrics[x.f.code] = Number(x.el.value);
       for (const x of checkInputs) {

@@ -14,9 +14,9 @@ const env = require('./config/env');
 const DIR = path.join(__dirname, '..', '..', 'frontend');
 const BASE = env.appBasePath.replace(/\/$/, '');
 
-const CSP = ["default-src 'self'", "base-uri 'self'", "font-src 'self' https: data:", "form-action 'self'", "frame-ancestors 'self'",
+const CSP = ["default-src 'self'", "base-uri 'self'", "font-src 'self' data:", "form-action 'self'", "frame-ancestors 'self'",
   "img-src 'self' data: blob:", "media-src 'self' blob:", "frame-src 'self' blob:", "object-src 'none'", "script-src 'self'",
-  "script-src-attr 'none'", "style-src 'self' https: 'unsafe-inline'", 'upgrade-insecure-requests'].join('; ');
+  "script-src-attr 'none'", "style-src 'self' 'unsafe-inline'", 'upgrade-insecure-requests'].join('; ');
 
 let html = null;
 function indexHtml() {

@@ -13,6 +13,7 @@ const { E } = require('../../utils/errors');
 const audit = require('../audit.service');
 const leaves = require('../leave.service');
 const G = require('./grid');
+const { readRows } = require('../../utils/sheet');
 const { jobRoleId } = require('./common.service');
 
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -137,9 +138,43 @@ async function logs(user, id) {
   return { success: true, data: out };
 }
 
-// bulk import is not in the new app (leaves are added one by one)
-function upload() {
-  throw E.unprocessable('Bulk leave upload is not available in D-Map yet. Please add leaves one by one.', 'NOT_AVAILABLE');
+// B-36 (user 2026-12-17): leaves from a .xlsx / .csv file. Every row goes through leave.service.create (same rules and log) but sends
+// no message; a row that is already there or not right is left out and listed with its row number.
+const MAX_ROWS = 2000;
+function toDay(v) {
+  const s = String(v ?? '').trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/); // day first, as used in India
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s;
+}
+async function upload(user, file) {
+  await leaves.scope(user, 'write'); // 403 for someone who may not add leaves for others
+  if (!file) throw E.badRequest('Choose a .xlsx or .csv file', ['file is required']);
+  let rows;
+  try { rows = await readRows(file, { maxRows: MAX_ROWS, underscore: true, dates: true }); } catch (e) { if (e.status) throw e; throw E.badRequest('The file cannot be read. Save it again as .xlsx or .csv.'); }
+  const emails = new Map((await select("SELECT id, LOWER(email) AS email FROM users WHERE tenant_id = ? AND deleted_at IS NULL", [user.tenantId])).map((u) => [u.email, u.id]));
+  const pick = (r, ...ks) => { for (const k of ks) if (r[k] !== undefined && String(r[k]).trim() !== '') return String(r[k]).trim(); return undefined; };
+  const same = (v, list) => (v === undefined ? undefined : list.find((x) => x.toLowerCase() === v.toLowerCase()) || v);
+  let added = 0; const skipped = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i]; const skip = (reason) => skipped.push({ row: i + 2, reason });
+    const email = pick(r, 'email', 'employee_email'); const from = toDay(pick(r, 'from_date', 'from')); const to = toDay(pick(r, 'to_date', 'to')) || from;
+    if (!email) { skip('no email'); continue; }
+    const uid = emails.get(email.toLowerCase());
+    if (!uid) { skip(`no user with the email "${email.slice(0, 80)}"`); continue; }
+    const dayType = same(pick(r, 'day_type', 'leave_day_type'), leaves.DAY_TYPES) || 'Full day';
+    const [dup] = await select(`SELECT id FROM leaves WHERE tenant_id = ? AND user_id = ? AND deleted_at IS NULL AND day_type = ? AND DATE_FORMAT(from_date, '%Y-%m-%d') = ? LIMIT 1`, [user.tenantId, uid, dayType, from]);
+    if (dup) { skip('this leave is already there'); continue; }
+    try {
+      await leaves.create(user, { userId: uid, fromDate: from, toDate: to, dayType, leaveType: same(pick(r, 'leave_type'), leaves.LEAVE_TYPES),
+        informStatus: same(pick(r, 'status', 'inform_status'), leaves.INFORM), leaveReason: same(pick(r, 'reason', 'leave_reason'), leaves.REASONS), remark: pick(r, 'remark') }, { quiet: true });
+      added += 1;
+    } catch (e) { if (!e.status || e.status >= 500) throw e; skip([].concat(e.details || e.message).join('; ').slice(0, 200)); }
+  }
+  await audit.logEvent('LEAVE.IMPORTED', { entityType: 'leave', entityLabel: String(file.originalname || 'leaves').slice(0, 255),
+    metadata: { rows: rows.length, added, skipped: skipped.length, skipped_rows: skipped.slice(0, 50) } });
+  return { success: true, message: `${added} leave${added === 1 ? '' : 's'} added${skipped.length ? `, ${skipped.length} row${skipped.length === 1 ? '' : 's'} left out` : ''}`, rows: rows.length, added, skipped };
 }
 
 module.exports = { data, users, division, get, create, update, remove, logs, upload };

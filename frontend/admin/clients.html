@@ -5,10 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Client requests · D-Map Admin</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
     <link href="../admin/dmap-theme.css" rel="stylesheet">
     <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
     <script src="../admin/admin-app.js" defer></script>
@@ -67,30 +65,21 @@ document.addEventListener('DOMContentLoaded', function () {
         ]
     });
 
+    // B-35: only what can really be changed here; the status changes through the steps on the project page
     function editClient(row) {
         D.editRecord({
             type: 'client', id: row.work_request_id, title: 'Edit client request', subtitle: `Request #${row.work_request_id}`,
             onDone: () => grid.reload(),
-            fields: ({ record: r, clientUsers }) => {
-                const users = (clientUsers || []).map(u => ({ value: u.id, label: `${u.name} – ${u.email}` }));
-                return [
-                    { name: 'work_request_id', label: 'Request ID', type: 'readonly', value: r.id },
-                    { name: 'requested_at', label: 'Requested at', type: 'datetime-local', value: r.requested_at ? D.toDateTimeLocal(r.requested_at) : '' },
-                    { name: 'project_name', label: 'Project name', value: r.project_name, span: 2 },
-                    { name: 'brand', label: 'Brand', value: r.brand },
-                    { name: 'priority', label: 'Priority', type: 'select', value: r.priority, options: ['low', 'medium', 'high', 'critical'], labeler: D.statusLabel },
-                    { name: 'status', label: 'Status', type: 'select', value: r.status, options: ['draft', 'pending', 'accepted', 'assigned', 'in_progress', 'completed', 'rejected', 'deferred'], labeler: s => STAGE[s] || D.statusLabel(s) },
-                    { name: 'client_name', label: 'Client', type: 'readonly', value: r.client_name },
-                    { name: 'client_email', label: 'Client email', type: 'readonly', value: r.client_email },
-                    { name: 'client_division', label: 'Client division', type: 'readonly', value: r.client_division },
-                    users.length
-                        ? { name: 'user_id', label: 'Reassign to client user', type: 'select', value: r.user_id, options: users, span: 2, help: 'Users in the same client division' }
-                        : { name: 'user_id', label: 'Reassign to client user', type: 'select', value: '', options: [{ value: '', label: 'No users in this client division' }], span: 2 },
-                    { name: 'remarks', label: 'Remarks', type: 'textarea', value: r.remarks },
-                    { name: 'description', label: 'Description', type: 'textarea', value: r.description },
-                    { name: 'about_project', label: 'About the project', type: 'textarea', value: r.about_project }
-                ];
-            }
+            fields: ({ record: r }) => [
+                { name: 'client_name', label: 'Client', type: 'readonly', value: [r.client_name, r.client_division].filter(Boolean).join(' · ') },
+                { name: 'status_now', label: 'Status', type: 'readonly', value: STAGE[r.status] || D.statusLabel(r.status) },
+                { name: 'project_name', label: 'Project name', value: r.project_name, span: 2, required: true },
+                { name: 'brand', label: 'Brand', value: r.brand },
+                { name: 'priority', label: 'Priority', type: 'select', value: r.priority, options: ['low', 'medium', 'high', 'critical'], labeler: D.statusLabel },
+                { name: 'remarks', label: 'Remarks', type: 'textarea', value: r.remarks },
+                { name: 'description', label: 'Description', type: 'textarea', rows: 6, value: r.description, help: 'The requester and the manager see a message that the details changed.' }
+            ],
+            payload: v => ({ project_name: v.project_name, brand: v.brand, priority: v.priority, remarks: v.remarks, description: v.description })
         });
     }
 

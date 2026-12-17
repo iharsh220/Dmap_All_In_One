@@ -82,17 +82,23 @@ function covers(g, rec, depts) {
 
 // Returns the grant used (role + scope, for the audit trail) or throws 403.
 // rec = null means "has the permission anywhere" (e.g. list endpoints).
+// B-29: the role that allowed this request, so every log row of it can name the role
+function remember(user, g) {
+  const c = require('../utils/context').get();
+  if (c.userId && Number(c.userId) === Number(user.id)) c.roleCode = g.role_code;
+}
+
 async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {
   const list = await grants(user, permissionCode, t);
   const deny = (code) => E.forbidden(`You do not have permission: ${permissionCode}`, {
     code, permissionCode, resourceType, resourceId, details: { scopes: list.map((g) => `${g.role_code}@${g.scope_type}:${g.scope_id}`) },
   });
   if (!list.length) throw deny('SECURITY.PERMISSION_DENIED');
-  if (!rec) return list[0];
+  if (!rec) { remember(user, list[0]); return list[0]; }
   const depts = list.some((g) => g.scope_type === 'department')
     ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
   const g = list.find((x) => covers(x, rec, depts));
-  if (g) return g;
+  if (g) { remember(user, g); return g; }
   // item 57: an artist reaches a task they are / were assigned to even when it belongs to a division
   // where they hold no ARTIST grant (legacy assignments across divisions, or the artist moved division).
   // Same rule as the task lists ("artists: only tasks they are / were assigned to"); only that task, nothing else.
