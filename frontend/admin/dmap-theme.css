@@ -827,3 +827,10 @@ body.dm-collapsed .dm-ns-text { display: none; }
     .dm-tag { font-size: 11.5px; }
     .dm-ptable-tools .dm-search { flex: 1 1 100%; }
 }
+
+/* item 115: Overview "Status at a glance" (status rows x projects / tasks / changes) */
+.dm-matrix { max-width: 720px; }
+.dm-matrix th.num, .dm-matrix td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dm-matrix tbody th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-1, inherit); font-weight: 600; padding: 9px 8px; }
+.dm-matrix td.muted { color: var(--text-3); }
+.dm-matrix tfoot th, .dm-matrix tfoot td { border-top: 2px solid var(--border); border-bottom: 0; padding: 9px 8px; text-transform: none; letter-spacing: 0; font-size: 13px; }

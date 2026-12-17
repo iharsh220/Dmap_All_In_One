@@ -11,6 +11,7 @@ const { select } = require('../../utils/db');
 const { E } = require('../../utils/errors');
 const audit = require('../audit.service');
 const M = require('./legacyMap');
+const PH = require('../../utils/phase');
 const { jobRoleId, isHead, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES } = require('./common.service');
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -141,6 +142,14 @@ async function data(user, q) {
       FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1${and('change')})`;
   const open = "t.lstatus NOT IN ('completed','cancelled','rejected','draft')";
 
+  // item 115: the table on top: the 9 statuses (rows) x projects / tasks / changes (columns), same rule as the "Status" column
+  // a change = round 2+ of a task: cancelled stays cancelled, the round the task is on now follows the task, an older round is completed
+  const matrixP = Promise.all([
+    select(`SELECT ${PH.wrPhaseSql('wr')} AS k, COUNT(*) AS n FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL AND wr.status <> 'DRAFT'${range('wr.created_at')}${and('wr')} GROUP BY k`),
+    select(`SELECT ${PH.taskPhaseSql('t')} AS k, COUNT(*) AS n FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL${range('t.created_at')}${and('task')} GROUP BY k`),
+    select(`SELECT CASE WHEN r.status = 'cancelled' THEN 'cancelled' WHEN r.id = t.current_revision_id THEN ${PH.taskPhaseSql('t')} ELSE 'completed' END AS k, COUNT(*) AS n
+      FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1${and('change')}${range('r.opened_at')} GROUP BY k`),
+  ]);
   const [wrRow, taskRow, chRow, pg, clientRow, fbRow, monthly, byVertical, byTaskType, workload, topClients, peopleRows] = await Promise.all([
     select(`SELECT COUNT(*) AS total, ${counts('wr.lstatus', WORK_REQUEST_STATUSES)} FROM ${W} wr WHERE 1 = 1${range('wr.created_at')}${and('wr')}`),
     select(`SELECT COUNT(*) AS total, ${counts('t.lstatus', TASK_STATUSES)},
@@ -209,12 +218,20 @@ async function data(user, q) {
       ORDER BY projects DESC, tasks DESC, u.name`),
   ]);
 
+  const [mw, mt, mc] = await matrixP;
+  const by = (rows) => Object.fromEntries(rows.map((r) => [r.k, num(r.n)]));
+  const [cw, ct, cc] = [by(mw), by(mt), by(mc)];
+  const statusMatrix = {
+    rows: PH.PHASES.map((p) => ({ key: p.key, label: p.label, projects: cw[p.key] || 0, tasks: ct[p.key] || 0, changes: cc[p.key] || 0 })),
+    totals: { projects: mw.reduce((s, r) => s + (r.k === 'draft' ? 0 : num(r.n)), 0), tasks: mt.reduce((s, r) => s + num(r.n), 0), changes: mc.reduce((s, r) => s + num(r.n), 0) },
+  };
   await audit.logSafe('DATA.REPORT_VIEWED', { entityType: 'report', entityLabel: 'Admin overview', details: { from, to, division_id: s.divisionId, user_id: s.userId } });
   const fb = fbRow[0] || {};
   return {
     success: true,
     data: {
       range: { from, to },
+      status_matrix: statusMatrix,
       scope: {
         mode: s.everyone ? 'all' : 'team', me: s.me, division_id: s.divisionId, user_id: s.userId,
         divisions: s.divisions.map((d) => ({ id: d.id, title: d.title })),

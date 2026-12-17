@@ -291,6 +291,29 @@ async function run(entity, row, t, { workRequestId, onDone }) {
       return { startDate: v };
     }, 'Accept');
   }
+  // item 114: a project moved from another vertical: the new manager sets the type of work + project type of their team
+  if (code === 'accept' && entity === 'work_request' && row.needs_types) {
+    let rts; let pts;
+    try { [rts, pts] = await Promise.all([get('/reference/request-types'), get('/reference/project-types')]); } catch (e) { toast(e.message, 'err'); return undefined; }
+    const ptName = Object.fromEntries((pts.items || []).map((p) => [Number(p.id), p.name]));
+    const mine = (rts.items || []).filter((x) => (x.divisionIds || []).map(Number).includes(Number(row.handling_division_id)));
+    const work = h('select.select', h('option', { value: '' }, 'Choose the type of work'), mine.map((x) => h('option', { value: String(x.id), selected: Number(x.id) === Number(row.request_type_id) }, x.name)));
+    const proj = h('select.select');
+    const fill = () => {
+      const x = mine.find((y) => String(y.id) === work.value); const ids = x ? x.projectTypeIds || [] : [];
+      proj.replaceChildren(h('option', { value: '' }, !x ? 'Choose the type of work first' : ids.length ? 'Choose the project type' : 'Not needed for this work'),
+        ...ids.map((id) => h('option', { value: String(id), selected: Number(id) === Number(row.project_type_id) }, ptName[Number(id)] || `#${id}`)));
+      proj.disabled = !ids.length;
+    };
+    work.addEventListener('change', fill); fill();
+    return dlg(h('div.stack',
+      h('p.muted', `This project came from another vertical. It still says "${row.request_type || 'the old type of work'}${row.project_type ? ` · ${row.project_type}` : ''}". Choose what it is for your team, so the reports stay right. You become its project manager.`),
+      field('Type of work', work, { required: true }), field('Project type', proj, { required: true })), () => {
+      if (!work.value) { work.setAttribute('aria-invalid', 'true'); work.focus(); return false; }
+      if (!proj.disabled && !proj.value) { proj.setAttribute('aria-invalid', 'true'); proj.focus(); return false; }
+      return { requestTypeId: Number(work.value), projectTypeId: Number(proj.value) || null };
+    }, 'Accept request');
+  }
   if (['accept', 'artist_accept', 'start', 'resume', 'pmt_resume', 'submit_draft', 'resubmit'].includes(code)) {
     try { await send(); } catch (e) { toast(e.message, 'err'); }
     return undefined;

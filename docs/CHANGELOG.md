@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.80.0 (2026-12-17): sister vertical types, Overview status table, workflow charts
+No database change, no patch. Old and migrated projects are not affected (the rule applies only to a project moved with "Send to sister vertical").
+- **Item 114:** a project moved to a sister vertical: its new manager must choose the type of work + project type of their team on "Accept request" (only their team's types; the server checks). The accept log keeps the old and new types. The old team's managers are released from the project; the accepting manager becomes the project manager.
+- **Item 115:** Dashboard Overview starts with "Status at a glance": the 9 statuses (rows) × Projects / Tasks / Changes (columns) + totals, for the chosen period and team. Same rule as the Status column (drafts left out).
+- **Item 116:** `docs/WORKFLOW-BY-ROLE.md`: one chart per role (Requester, CM, CL, CH, CU, Admin, automatic steps) with edge cases and a quick test list.
+- API tests: 1270 passed, 0 failed.
+
 ## 0.79.1 (2026-12-17): upload limit, Say no removed, project page fix
 No database change. The patch `2026-12-17_upload_100mb.sql` is still advised (setting = 100).
 - **Upload fixes (item 111, after the user's check on 0.79.0):** a file over 100 MB is now refused when it is chosen (forms keep files until Send, so the old check came too late); the server never takes more than 100 MB even if the setting still says 500 (patch not run); Cancel is a clear "Cancel" button on each file.

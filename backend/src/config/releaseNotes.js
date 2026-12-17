@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.80.0', date: '2026-12-17', title: 'Clean types after a move, status table',
+    items: [
+      { for: MGR, title: 'Project from another vertical', text: 'When a project is moved to your team, choose its type of work and project type when you accept it. You become its project manager.' },
+      { for: MGR, title: 'Status at a glance', text: 'The Dashboard Overview starts with a table: each status, with the number of projects, tasks and changes.' },
+    ],
+  },
+  {
     version: '0.79.1', date: '2026-12-17', title: 'Uploads: 100 MB and Cancel',
     items: [
       { for: ALL, title: 'Files up to 100 MB', text: 'A file over 100 MB is refused as soon as you choose it, with a message.' },

@@ -31,6 +31,8 @@ document.addEventListener('DOMContentLoaded', function () {
   <span class="muted" style="font-size:12.5px;margin-left:auto" data-range-label></span>
 </div>
 <div class="dm-scope" data-scope></div>
+<section class="dm-card" style="margin-bottom:16px" data-matrix-card><div class="dm-card-head"><div><h3 class="dm-card-title">Status at a glance</h3><p class="dm-card-sub">Projects, tasks and changes by status · same words as the Status column and the Excel</p></div></div>
+  <div class="dm-card-body" style="overflow-x:auto"><table class="dm-mini-table dm-matrix" data-matrix aria-label="Projects, tasks and changes by status"></table></div></section>
 <div class="dm-kpis is-overview" data-kpis></div>
 <section class="dm-card" data-person-card hidden style="margin-bottom:16px"><div class="dm-card-body"><div class="dm-person" data-person></div></div></section>
 <div class="dm-grid-2" data-charts style="transition:opacity .15s">
@@ -350,7 +352,17 @@ document.addEventListener('DOMContentLoaded', function () {
         table.tFoot.innerHTML = `<tr><td>${fmt.num(rows.length)} people</td>${PEOPLE_COLS.slice(1).map(c => `<td class="t-num">${c.key === 'projects' ? '<span class="muted" title="A project can involve several people">—</span>' : fmt.num(sum(c.key))}</td>`).join('')}</tr>`;
     }
 
+    // item 115: rows = status, columns = projects / tasks / changes
+    function renderMatrix(m) {
+        const host = q('[data-matrix]');
+        if (!m) { q('[data-matrix-card]').hidden = true; return; }
+        const cell = n => n ? `<td class="num">${fmt.num(n)}</td>` : '<td class="num muted">0</td>';
+        host.innerHTML = '<thead><tr><th scope="col">Status</th><th scope="col" class="num">Projects</th><th scope="col" class="num">Tasks</th><th scope="col" class="num">Changes</th></tr></thead><tbody>'
+            + m.rows.map(r => `<tr><th scope="row">${esc(r.label)}</th>${cell(r.projects)}${cell(r.tasks)}${cell(r.changes)}</tr>`).join('')
+            + `</tbody><tfoot><tr><th scope="row">Total</th><td class="num"><b>${fmt.num(m.totals.projects)}</b></td><td class="num"><b>${fmt.num(m.totals.tasks)}</b></td><td class="num"><b>${fmt.num(m.totals.changes)}</b></td></tr></tfoot>`;
+    }
     function render(d) {
+        renderMatrix(d.status_matrix);
         const wr = d.work_requests, t = d.tasks, ch = d.changes;
         const s = d.scope;
         linkScope = scopeForLinks(s);

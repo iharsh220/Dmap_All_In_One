@@ -259,9 +259,12 @@ async function transition(user, id, code, body = {}) {
     const handlers = {
       submit_draft: async () => ({ patch: { requested_at: new Date() } }),
       accept: async () => {
+        // item 114: a project moved from another vertical: its manager sets the right type of work + project type
+        const types = await transferTypes(t, user, wr, body);
         await exec(`INSERT IGNORE INTO work_request_managers (tenant_id, work_request_id, manager_user_id, division_id, assigned_by)
                     VALUES (?, ?, ?, ?, ?)`, [wr.tenant_id, wr.id, user.id, wr.handling_division_id, user.id], t);
-        return { patch: { accepted_at: new Date() }, after: { manager_user_id: user.id } };
+        return { patch: { accepted_at: new Date(), ...(types ? types.patch : {}) }, after: { manager_user_id: user.id, ...(types ? types.after : {}) },
+          ...(types ? { metadata: { types_set_after_transfer: types.after, types_before: types.before } } : {}) };
       },
       defer: async () => {
         const r = DEFER_REASONS.includes(body.deferReason) ? body.deferReason : 'other';
@@ -294,6 +297,27 @@ async function transition(user, id, code, body = {}) {
   });
 }
 
+// item 114 (user 2026-12-17): a project moved to a sister vertical carries the first team's type of work
+// (e.g. "Artwork" done by the web team). Its new manager must set the type of work + project type when accepting.
+const wasTransferred = async (wrId, t) => Boolean(await one("SELECT 1 AS x FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'transfer' LIMIT 1", [wrId], t));
+async function transferTypes(t, user, wr, body) {
+  if (wr.status !== 'REQUESTED' || !(await wasTransferred(wr.id, t))) return null;
+  const rtId = Number(body.requestTypeId); const ptId = Number(body.projectTypeId) || null;
+  if (!rtId) throw E.badRequest('Choose the type of work', ['This project came from another vertical: choose the type of work and the project type for your team']);
+  const rt = await one(`SELECT rt.id, rt.name FROM request_types rt JOIN request_type_divisions d ON d.request_type_id = rt.id AND d.division_id = ?
+                         WHERE rt.id = ? AND rt.tenant_id = ? AND rt.status = 'active'`, [wr.handling_division_id, rtId, wr.tenant_id], t);
+  if (!rt) throw E.badRequest('Choose the type of work', ['This type of work is not done by your team']);
+  const allowed = (await select(`SELECT p.id FROM request_type_project_types x JOIN project_types p ON p.id = x.project_type_id AND p.status = 'active'
+                                  WHERE x.request_type_id = ?`, [rtId], t)).map((r) => Number(r.id));
+  if (allowed.length && !ptId) throw E.badRequest('Choose the project type', ['Choose the project type for this type of work']);
+  if (ptId && !allowed.includes(ptId)) throw E.badRequest('Choose the project type', ['This project type does not belong to the type of work']);
+  const pt = ptId ? await one('SELECT name FROM project_types WHERE id = ?', [ptId], t) : null;
+  const old = await one(`SELECT rt.name AS rt, pt.name AS pt FROM request_types rt LEFT JOIN project_types pt ON pt.id = ? WHERE rt.id = ?`, [wr.project_type_id, wr.request_type_id], t);
+  return { patch: { request_type_id: rtId, project_type_id: ptId },
+    before: { request_type_id: wr.request_type_id, request_type: old ? old.rt : null, project_type_id: wr.project_type_id, project_type: old ? old.pt : null },
+    after: { request_type_id: rtId, request_type: rt.name, project_type_id: ptId, project_type: pt ? pt.name : null } };
+}
+
 // item 65 (user 2026-12-10): "Wrong kind of work selected" -> the manager moves a NEW request to a manager of another
 // Digilabs division (same list as "give a task to another team"). The request stays REQUESTED, now with that division;
 // that manager accepts it as usual. The PMT and the new manager are told (bell + email). Logged as WORK_REQUEST.TRANSFERRED.
@@ -314,6 +338,9 @@ async function transfer(user, id, body = {}) {
     const from = await one('SELECT name FROM divisions WHERE id = ?', [wr.handling_division_id], t);
     const version = Number(wr.row_version) + 1;
     await exec('UPDATE work_requests SET handling_division_id = ?, row_version = ?, updated_by = ? WHERE id = ?', [toDiv, version, user.id, wr.id], t);
+    // item 114: the project manager becomes the new vertical's manager (the one who accepts); nobody of the old team stays on it
+    await exec(`UPDATE work_request_managers SET released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = 'moved to a sister vertical'
+                 WHERE work_request_id = ? AND released_at IS NULL`, [user.id, wr.id], t);
     const moved = { ...wr, handling_division_id: toDiv, row_version: version };
     const meta = { transferred_to: { id: to.id, name: to.name, division: to.division }, from_division: from ? from.name : null,
       to_division: to.division, why: 'incorrect_request_type' };
@@ -597,6 +624,8 @@ async function get(user, id) {
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
     // item 107: the one status + the second status
     phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr), days_overdue: phase.wrOverdue(wr) ? phase.daysOver(wr.due_date) : 0,
+    // item 114: accepting needs the type of work + project type of the new team
+    needs_types: wr.status === 'REQUESTED' && await wasTransferred(wr.id),
     last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 

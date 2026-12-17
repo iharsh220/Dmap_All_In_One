@@ -2621,8 +2621,21 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 65: request moved to the other division, still REQUESTED; PMT + new manager told; logged',
           y.status === 200 && nr.handling_division_id === webDiv.id && nr.status === 'REQUESTED' && nr.row_version === 2
           && nn2.map((r) => r.recipient_user_id).sort().join() === [U.pmt, WM].sort().join() && sh2.n === 1 && al2.n === 1, { b: y.body, nr, nn2, sh2, al2 });
+        // item 114: the new manager must set the type of work + project type of their team
+        ok('114: the page asks for the types', (await call('GET', `/work-requests/${nw.id}`, { token: T.wm })).body.needs_types === true);
         y = await call('POST', `/work-requests/${nw.id}/transitions/accept`, { token: T.wm, body: { rowVersion: 2 } });
+        ok('114: accept without the type of work -> 400', y.status === 400, y.body);
+        const [notWeb] = await q(`SELECT rt.id FROM request_types rt WHERE rt.status = 'active' AND NOT EXISTS (SELECT 1 FROM request_type_divisions d WHERE d.request_type_id = rt.id AND d.division_id = ?) LIMIT 1`, [webDiv.id]);
+        if (notWeb) { y = await call('POST', `/work-requests/${nw.id}/transitions/accept`, { token: T.wm, body: { rowVersion: 2, requestTypeId: notWeb.id } }); ok('114: another team\'s type of work -> 400', y.status === 400, y.body); }
+        const [webRt] = await q(`SELECT d.request_type_id AS id, (SELECT x.project_type_id FROM request_type_project_types x JOIN project_types p ON p.id = x.project_type_id AND p.status = 'active' WHERE x.request_type_id = d.request_type_id LIMIT 1) AS pt
+                                   FROM request_type_divisions d JOIN request_types rt ON rt.id = d.request_type_id AND rt.status = 'active' WHERE d.division_id = ? LIMIT 1`, [webDiv.id]);
+        y = await call('POST', `/work-requests/${nw.id}/transitions/accept`, { token: T.wm, body: { rowVersion: 2, requestTypeId: webRt.id, projectTypeId: webRt.pt } });
         ok('item 65: the new manager can accept it', y.status === 200 && y.body.to === 'MANAGER_ACCEPTED', y.body);
+        const [nt] = await q('SELECT request_type_id AS rt, project_type_id AS pt FROM work_requests WHERE id = ?', [nw.id]);
+        const pm2 = await q('SELECT manager_user_id AS m FROM work_request_managers WHERE work_request_id = ? AND released_at IS NULL', [nw.id]);
+        const [lg] = await q("SELECT JSON_EXTRACT(metadata, '$.types_set_after_transfer.request_type_id') AS rt FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'accept'", [nw.id]);
+        ok('114: saved type of work + project type, the new manager is the project manager, logged', Number(nt.rt) === Number(webRt.id) && Number(nt.pt || 0) === Number(webRt.pt || 0)
+          && pm2.length === 1 && pm2[0].m === WM && Number(lg.rt) === Number(webRt.id), { nt, webRt, pm2, lg });
         y = await call('POST', `/work-requests/${nw.id}/transfer`, { token: T.wm, body: { rowVersion: y.body.rowVersion, managerUserId: U.mgr, divisionId: handling } });
         ok('item 65: an accepted request cannot be moved (422)', y.status === 422, y.body);
         await call('DELETE', `/work-requests/${nw.id}`, { token: T.admin, body: { reason: 'Test data' } });
@@ -3919,6 +3932,13 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('PMT: dashboard data 403 (coming soon)', d.status === 403, d.body);
       d = await call('GET', D + 'overview/data', { token: T.admin });
       ok('admin: overview data', d.status === 200 && d.body.success, d.body && d.body.error);
+      {
+        // item 115: the status table on top = the same counts as the Status column (projects without drafts, tasks, changes)
+        const m = d.body.data.status_matrix; const sum = (k) => m.rows.reduce((x, r) => x + r[k], 0);
+        const [[cnt]] = await root.query("SELECT (SELECT COUNT(*) FROM work_requests WHERE tenant_id = 1 AND deleted_at IS NULL AND status <> 'DRAFT') AS p, (SELECT COUNT(*) FROM tasks WHERE tenant_id = 1 AND deleted_at IS NULL) AS t, (SELECT COUNT(*) FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = 1 AND r.revision_no > 1) AS c");
+        ok('115: Overview status table: 9 rows, columns add up to all projects / tasks / changes', m && m.rows.length === 9 && m.rows.map((r) => r.label).includes('On hold')
+          && sum('projects') === Number(cnt.p) && sum('tasks') === Number(cnt.t) && sum('changes') === Number(cnt.c) && m.totals.tasks === Number(cnt.t), { m, cnt });
+      }
       d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin });
       const at = d.body && d.body.data;
       ok('admin: task grid rows with cost columns', d.status === 200 && at.length > 0 && 'task_cost' in at[0] && 'total_cost' in at[0], d.body && (d.body.error || Object.keys(at[0] || {})));
