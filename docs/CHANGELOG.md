@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.83.0 (2026-12-17): clear pages, type icons, My team tables (item 120)
+No database change, no patch. Details: `docs/progress/PLAN-120-PAGES.md`.
+- Home = what needs my attention; new **My work** (Open / Done, only my own tasks and changes, Done = 90 days + search); **Requests** tabs Acceptance pending / Accepted / All / Pinned (filters only on All; the requester's is "My requests"); new **Projects** page with Projects / Tasks / Changes tabs, search, filters, Status + With columns. `/tasks` opens Projects › Tasks.
+- One icon per kind of work (project folder, task tick box, change arrows) in lists, titles and breadcrumbs.
+- My team: scorecards filter the table; members and team projects as sortable tables (cards on phones).
+- API: `/tasks?assigned=open|done`, `/tasks?q=`; team projects carry status, overdue and With.
+- API tests: 1293 passed, 0 failed.
+
 ## 0.82.0 (2026-12-17): same status everywhere, "With", versions, Data check (item 119)
 No database change, no patch. Details: `docs/progress/PLAN-119-CONSISTENCY.md` (audit: `AUDIT-119-CONSISTENCY.md`).
 - Updates / timeline, the "Where is my project" card, Dashboard cards, Overview pipelines and the status table use the 9 statuses. Status table inverted: rows Projects / Tasks (V1) / Changes, columns = statuses, numbers open the list.

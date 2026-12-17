@@ -5,7 +5,7 @@ import { get, put, download } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, pinButton } from '../components/list.js';
+import { statusBadge, secondPills, pinButton, typeMark } from '../components/list.js';
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel, fileRow } from '../components/files.js';
@@ -44,8 +44,8 @@ export default async function taskDetail({ el, params, title }) {
 
   el.append(h('div.detail-head',
     h('div.grow',
-      h('div.crumb', h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'), h('span', t.task_no || '')),
-      h('h1', t.title),
+      h('div.crumb', h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, typeMark('project'), t.request_no || 'Request'), icon('chevronRight'), h('span', typeMark('task'), t.task_no || '')),
+      h('h1', typeMark(Number(t.current_revision_no) > 1 ? 'change' : 'task'), t.title), // item 120
       h('div.row', old ? h('span.badge.b-gray', 'Earlier version') : statusBadge('task', t.status, null, t.phase), ...(old ? [] : secondPills({ ...t, my_turn: false })), h('span.badge.plain.b-indigo', `Version ${old ? 1 : t.current_revision_no}`),
         complexityBadge(t.complexity, { withLabel: true }) || (kind() !== 'pmt' ? h('span.cx.cx-none', 'Difficulty: not set') : null),
         can('task.create') && kind() !== 'pmt' && !t.view_only && !old && !['CANCELLED'].includes(t.status)

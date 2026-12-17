@@ -2,10 +2,10 @@
 // (user 2026-12-08). Then the tabs: Waiting for me / All / Assigned to me / Pinned. Artists only see their own tasks.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
-import { query, setQuery } from '../assets/js/core/router.js';
-import { session, can, isArtist, kind } from '../assets/js/core/session.js';
+import { query, go } from '../assets/js/core/router.js';
+import { kind } from '../assets/js/core/session.js';
 import { dueInfo, ago, debounce, fmtDate } from '../assets/js/core/ui.js';
-import { itemList, phaseBadge, secondPills } from '../components/list.js';
+import { itemList, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
 import { PHASES, filterParams, secondOptions } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
 import { complexityBadge } from '../components/complexity.js';
@@ -14,15 +14,16 @@ const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 
-export const taskColumns = () => [
+export const taskColumns = ({ withCol = false } = {}) => [
   { label: 'Task', cell: (t) => h('div', h('span.cell-title', kindMark(t), t.title), h('span.cell-sub', `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`), nextStep('task', t)) },
-  { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, phaseBadge('task', t), ...secondPills(t)) },
+  { label: 'Status', cell: (t) => h('div.row', { style: { gap: '6px' } }, phaseBadge('task', t), ...secondPills(t, { withCol })) },
+  withCol ? { label: 'With', cell: withCell } : null, // item 120: who has it now, in its own column
   { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
   { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Nobody yet')) },
   { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : lastDl(t) || h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (t) => h('span.muted', ago(t.updated_at)) },
-];
+].filter(Boolean);
 
 // item 119 (C): no deadline in this round (e.g. on hold after a cancelled change): the last one that was set, marked as such
 const lastDl = (t) => (t.last_deadline ? h('span.light', { title: 'The last deadline that was set' }, `Last: ${fmtDate(t.last_deadline)}`) : null);
@@ -38,7 +39,7 @@ export const taskCard = (t) => {
 };
 
 // small coloured mark: blue = task, orange = change (colour only, no "new / mod" words)
-export const kindMark = (t) => h('span.kind-mark', { class: `km-${t.kind || 'task'}`, title: t.kind === 'change' ? 'Change' : 'Task', 'aria-hidden': 'true' });
+export const kindMark = (t) => typeMark(t.kind === 'change' ? 'change' : 'task'); // item 120: icon + colour + label
 export const kindClass = (t) => `k-${t.kind || 'task'}`;
 
 // Tasks | Changes switch with counts; a dot when something there waits for me
@@ -73,7 +74,7 @@ export function tabsBar(tabs, active, onPick) {
   return bar;
 }
 
-export function toolbar({ entity, state, placeholder, search, onChange }) {
+export function toolbar({ entity, state, placeholder, search, onChange, filters = true }) {
   void entity; // item 107: the same 9 statuses for projects, tasks and changes, plus the second status
   const sel = h('select.select', { 'aria-label': 'Status' }, h('option', { value: '' }, 'All statuses'),
     PHASES.map((p) => h('option', { value: p.key, selected: p.key === state.phase }, p.label)));
@@ -88,7 +89,7 @@ export function toolbar({ entity, state, placeholder, search, onChange }) {
   }
   // item 119 (D3): Creative Head / admin / a manager of several verticals: filter by vertical and manager (only when there is a choice)
   const more = h('span.toolbar-more', { style: { display: 'contents' } });
-  if (!['pmt', 'artist'].includes(kind())) {
+  if (filters && !['pmt', 'artist'].includes(kind())) {
     get('/work-requests/filter-options').then((o) => {
       const pick = (label, list, key) => {
         if (!list || list.length < 2) return null;
@@ -100,34 +101,15 @@ export function toolbar({ entity, state, placeholder, search, onChange }) {
       more.append(...[pick('Vertical', o.divisions, 'divisionId'), pick('Manager', o.managers, 'managerId')].filter(Boolean));
     }).catch(() => { /* filters are extra: the list works without them */ });
   }
-  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, sel, sec, more);
+  // item 120: a tab that already says what it holds (e.g. "Acceptance pending") shows only the search box
+  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, filters ? sel : null, filters ? sec : null, filters ? more : null);
 }
 
-export default async function tasks({ el, title }) {
-  title('Tasks');
+// item 120 (user 2026-12-17): the Tasks list moved into Projects (tabs Projects / Tasks / Changes); old links still work
+export default async function tasks() {
   const q = query();
-  const s = session.summary || { myTurn: {}, pinned: 0 };
-  const tabs = [
-    { id: 'turn', label: isArtist() ? 'To do' : 'Waiting for me', count: s.myTurn.tasks, turn: true },
-    { id: 'all', label: 'All' },
-    can('task.accept') && !isArtist() ? { id: 'mine', label: 'Assigned to me' } : null,
-    { id: 'pinned', label: 'Pinned' },
-  ].filter(Boolean);
-  const state = { kind: q.get('kind') === 'change' ? 'change' : 'task', view: q.get('view') || (s.myTurn.tasks ? 'turn' : 'all'), phase: q.get('phase') || '', second: q.get('second') || '' };
-  const ks = kindSwitch(state.kind, (k) => { state.kind = k; reload(); });
-  const list = itemList({
-    pinType: 'tasks', columns: taskColumns(), card: taskCard, link: taskLink, rowClass: kindClass,
-    onLoad: (res) => ks.set(res.kinds),
-    load: (p) => get('/tasks', { ...p, kind: state.kind, ...filterParams(state), turn: state.view === 'turn' || state.second === 'turn' ? 'mine' : undefined,
-      mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
-    empty: () => ({ icon: state.view === 'pinned' ? 'pin' : 'tasks', title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? `No ${state.kind === 'change' ? 'change' : 'task'} waits for you right now.` : 'Try another tab or remove the filter.' }),
-  });
-  const reload = () => { setQuery({ kind: state.kind, view: state.view, phase: state.phase, second: state.second }); list.reload(); };
-  el.append(
-    h('div.page-head', h('div.grow', h('h1', 'Tasks'), h('p', 'Tasks = new work. Changes = work sent back for changes. Your next step is always on top.'))),
-    ks.el,
-    tabsBar(tabs, state.view, (id) => { state.view = id; reload(); }),
-    toolbar({ entity: 'task', state, onChange: reload }),
-    list.el);
+  const kindKey = q.get('kind') === 'change' ? 'change' : 'task';
+  const keep = ['phase', 'second', 'q'].filter((k) => q.get(k)).map((k) => `&${k}=${encodeURIComponent(q.get(k))}`).join('');
+  const turn = q.get('view') === 'turn' && !q.get('second') ? '&second=turn' : '';
+  return go(`/projects?tab=${kindKey}${keep}${turn}`, { replace: true });
 }

@@ -1,10 +1,10 @@
-// Work requests ("Projects" for PMT). Tabs: Waiting for me / All / Raised by me / Pinned.
+// Requests ("My requests" for the requester). Item 120: tabs Acceptance pending / Accepted / All / Pinned; filters only on All.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind } from '../assets/js/core/session.js';
 import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
-import { itemList, phaseBadge, secondPills } from '../components/list.js';
+import { itemList, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
@@ -16,19 +16,20 @@ export const repeatAction = (r) => (canStartProject() && r.status !== 'DRAFT' &&
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
-export const requestColumns = () => [
-  { label: 'Request', cell: (r) => h('div', h('span.cell-title', r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`), nextStep('work_request', r)) },
-  { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, phaseBadge('work_request', r), ...secondPills(r)) },
+export const requestColumns = ({ withCol = false } = {}) => [
+  { label: 'Request', cell: (r) => h('div', h('span.cell-title', typeMark('project'), r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`), nextStep('work_request', r)) },
+  { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, phaseBadge('work_request', r), ...secondPills(r, { withCol })) },
+  withCol ? { label: 'With', cell: withCell } : null, // item 120
   { label: 'Requested by', cls: 'nowrap', cell: (r) => h('div', h('div', r.requester_name || '—'), h('span.cell-sub', r.handling_division || '')) },
   { label: 'Priority', cell: (r) => prio(r.priority) },
   { label: 'Due', cls: 'nowrap', cell: (r) => { const d = dueInfo(r.due_date, CLOSED.includes(r.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (r) => h('span.muted', ago(r.updated_at || r.created_at)) },
-];
+].filter(Boolean);
 
 export const requestCard = (r) => {
   const d = dueInfo(r.due_date, CLOSED.includes(r.status));
   return {
-    title: r.title,
+    title: [typeMark('project'), r.title],
     sub: `${r.request_no || '—'} · ${r.requester_name || ''}`,
     badges: [phaseBadge('work_request', r), ...secondPills(r)],
     note: nextStep('work_request', r),
@@ -36,37 +37,54 @@ export const requestCard = (r) => {
   };
 };
 
+// item 120 (user 2026-12-17): the tab says what is in it, so the status filters show only on "All"
+const PENDING = 'acceptance_pending,details_needed';
+const ACCEPTED = 'accepted,upcoming,in_progress,under_review,on_hold';
 export default async function requests({ el, title }) {
   const pmt = kind() === 'pmt';
-  title(pmt ? 'Projects' : 'Requests');
+  title(pmt ? 'My requests' : 'Requests');
   const q = query();
   const s = session.summary || { myTurn: {}, pinned: 0 };
   const tabs = [
-    { id: 'turn', label: 'Waiting for me', count: s.myTurn.workRequests, turn: true },
+    { id: 'pending', label: 'Acceptance pending', turn: !pmt && s.myTurn.workRequests > 0, count: pmt ? 0 : s.myTurn.workRequests },
+    { id: 'accepted', label: 'Accepted' },
     { id: 'all', label: 'All' },
-    canStartProject() ? { id: 'mine', label: 'Raised by me' } : null,
     { id: 'pinned', label: 'Pinned', count: s.pinned },
-  ].filter(Boolean);
-  const state = { view: q.get('view') || (s.myTurn.workRequests ? 'turn' : 'all'), phase: q.get('phase') || '', second: q.get('second') || '', q: q.get('q') || '' };
+  ];
+  const old = { turn: 'pending', mine: 'all' }[q.get('view')] || q.get('view');
+  const state = { view: tabs.some((t) => t.id === old) ? old : 'pending', phase: q.get('phase') || '', second: q.get('second') || '', q: q.get('q') || '',
+    divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '' };
 
+  const params = () => {
+    const base = { q: state.q, divisionId: state.divisionId || undefined, managerId: state.managerId || undefined };
+    if (state.view === 'pending') return { ...base, phase: PENDING };
+    if (state.view === 'accepted') return { ...base, phase: ACCEPTED };
+    if (state.view === 'pinned') return { ...base, pinned: 'true' };
+    return { ...base, ...filterParams(state), turn: state.second === 'turn' ? 'mine' : undefined };
+  };
   const list = itemList({
     pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns(), card: requestCard, link: (r) => `/work-requests/${r.public_id || r.id}`,
-    load: (p) => get('/work-requests', { ...p, ...filterParams(state), q: state.q,
-      turn: state.view === 'turn' || state.second === 'turn' ? 'mine' : undefined, mine: state.view === 'mine' ? 'true' : undefined, pinned: state.view === 'pinned' ? 'true' : undefined }),
+    load: (p) => get('/work-requests', { ...p, ...params() }),
     empty: () => ({
       icon: state.view === 'pinned' ? 'pin' : 'inbox',
-      title: state.view === 'turn' ? 'All clear 🎉' : 'Nothing here',
-      text: state.view === 'turn' ? 'Nothing to do here right now.' : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or remove the filters.',
+      title: state.view === 'pending' ? 'All clear 🎉' : 'Nothing here',
+      text: state.view === 'pending' ? (pmt ? 'Nothing of yours waits for a manager.' : 'No new request waits for acceptance.')
+        : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or remove the filters.',
       action: canStartProject() ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null,
     }),
   });
-  const reload = () => { setQuery({ view: state.view, phase: state.phase, second: state.second, q: state.q }); list.reload(); };
+  const bar = h('div');
+  const paintBar = () => bar.replaceChildren(toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload, filters: state.view === 'all' }));
+  const reload = () => {
+    setQuery({ view: state.view, phase: state.view === 'all' ? state.phase : '', second: state.view === 'all' ? state.second : '', q: state.q });
+    list.reload();
+  };
 
   el.append(
-    h('div.page-head', h('div.grow', h('h1', pmt ? 'Projects' : 'Requests'),
-      h('p', 'What waits for you is always on top. Press the pin to keep something at the top.')),
+    h('div.page-head', h('div.grow', h('h1', pmt ? 'My requests' : 'Requests'),
+      h('p', pmt ? 'Projects you asked for. Acceptance pending = a manager still has to take it on.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
     canStartProject() ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null),
-    tabsBar(tabs, state.view, (id) => { state.view = id; reload(); }),
-    toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload }),
-    list.el);
+    tabsBar(tabs, state.view, (id) => { state.view = id; paintBar(); reload(); }),
+    bar, list.el);
+  paintBar();
 }

@@ -10,11 +10,14 @@ import { startLive, stopLive, poll, kindOf } from './live.js';
 import { globalSearch } from './search.js';
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
-const home = { path: '/', area: 'home', icon: 'home', label: 'My work', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
-const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'projects', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
-const tasks = { path: '/tasks', area: 'tasks', icon: 'tasks', label: 'Tasks', badge: (s) => s.myTurn.tasks };
+// item 120 (user 2026-12-17): Home = what needs my attention; My work = what is given to me; Requests = what comes in;
+// Projects = find any project / task / change. The Dashboard stays as it is.
+const home = { path: '/', area: 'home', icon: 'home', label: 'Home', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
+const myWork = { path: '/my-work', area: 'mywork', icon: 'briefcase', label: 'My work' };
+const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'requests', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
+const projects = { path: '/projects', area: 'projects', icon: 'folder', label: 'Projects' };
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
-const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account', badge: (s) => s.unreadComments || 0 }; // item 58: unread comments
+const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account', sideOnly: true, badge: (s) => s.unreadComments || 0 }; // item 58: unread comments
 const reports = { path: '/reports', area: 'reports', icon: 'history', label: 'Reports', sideOnly: true, section: 'Insights' }; // TAT report (phone: avatar menu)
 // item 36: the admin dashboard (legacy admin panel copy); PMT: "coming soon" page (user 2026-12-09)
 const myFeedback = { path: '/feedback', area: 'feedback', icon: 'star', label: 'My feedback', sideOnly: true, section: 'Insights', badge: (s) => s.feedbackDue || 0 }; // item 90
@@ -28,11 +31,11 @@ const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand 
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'Requester', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
-  pmt: [home, requests('Projects'), { ...tasks, label: 'Reviews' }, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
-  artist: [home, tasks, requests(), brands, team, profile, adminDash],
-  manager: [home, requests(), tasks, templates, brands, team, reports, profile, adminDash],
-  admin: [home, requests(), tasks, templates, brands, team, reports, profile, adminDash],
-  viewer: [home, requests(), tasks, team, profile],
+  pmt: [home, requests('My requests'), projects, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
+  artist: [home, myWork, projects, brands, team, profile, adminDash],
+  manager: [home, myWork, requests(), projects, templates, brands, team, reports, profile, adminDash],
+  admin: [home, requests(), projects, templates, brands, team, reports, profile, adminDash],
+  viewer: [home, requests(), projects, team, profile],
 };
 
 const navItems = () => [...(NAV[kind()] || NAV.viewer), fieldForce].filter((it) => !it.off && (!it.perm || can(it.perm)));

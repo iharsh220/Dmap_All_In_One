@@ -35,6 +35,11 @@ Version 0.80.0, 17 Dec 2026. One chart per role, followed by its edge cases. The
 
 ---
 
+## Pages (0.83.0)
+- **Home**: what needs my attention (managers: their whole vertical). **My work**: only what is given to me (Open / Done).
+- **Requests** (requester: **My requests**): Acceptance pending · Accepted · All · Pinned. **Projects**: find any project / task / change (tabs), with Status and With.
+- Icons: folder = project, tick box = task, arrows = change.
+
 ## 1. Requester (PMT)
 
 ```mermaid

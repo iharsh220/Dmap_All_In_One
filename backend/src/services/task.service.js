@@ -856,6 +856,16 @@ async function list(user, q = {}) {
     params.push(user.id);
   }
   if (q.managerId) { where.push('t.responsible_manager_id = ?'); params.push(Number(q.managerId)); } // item 119 (D3)
+  // item 120 (My work): Open = given to me now; Done = I finished it (last 90 days; a search looks further back)
+  if (q.assigned === 'open') { where.push("t.id IN (SELECT task_id FROM task_assignments WHERE assignee_user_id = ? AND status IN ('PENDING','ACCEPTED'))"); params.push(user.id); }
+  if (q.assigned === 'done') {
+    where.push(`NOT EXISTS (SELECT 1 FROM task_assignments oa WHERE oa.task_id = t.id AND oa.assignee_user_id = ? AND oa.status IN ('PENDING','ACCEPTED'))
+      AND EXISTS (SELECT 1 FROM task_assignments da JOIN task_revisions dr ON dr.id = da.revision_id WHERE da.task_id = t.id AND da.assignee_user_id = ?
+        AND da.status = 'COMPLETED'${q.q ? '' : ' AND COALESCE(dr.closed_at, t.updated_at) >= UTC_TIMESTAMP() - INTERVAL 90 DAY'})`);
+    params.push(user.id, user.id);
+  }
+  // item 120: search by task, task number, project number or project name
+  if (q.q) { const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`; where.push('(t.title LIKE ? OR t.task_no LIKE ? OR wr.request_no LIKE ? OR wr.title LIKE ?)'); params.push(like, like, like, like); }
   if (q.divisionId) { where.push('t.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)
   if (q.declined === 'true') { // item 105 (U9): the last person said no and nobody has it now
     where.push("t.status = 'UNASSIGNED' AND (SELECT da.status FROM task_assignments da WHERE da.task_id = t.id ORDER BY da.id DESC LIMIT 1) = 'DECLINED'");

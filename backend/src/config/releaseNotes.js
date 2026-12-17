@@ -15,6 +15,17 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.83.0', date: '2026-12-17', title: 'Clearer pages',
+    items: [
+      { for: ALL, title: 'Home, My work, Projects', text: 'Home shows what needs your attention. "Projects" finds any project, task or change, with its status and who has it. The old Tasks page is now the Tasks tab in Projects.', link: '/projects' },
+      { for: ['manager', 'artist', 'admin'], title: 'My work', text: 'Only the tasks and changes given to you: Open and Done (last 90 days, search for older).', link: '/my-work' },
+      { for: ['manager', 'admin'], title: 'Requests tabs', text: 'Requests now has Acceptance pending, Accepted, All and Pinned. Filters show only on All.', link: '/work-requests' },
+      { for: ['pmt'], title: 'My requests', text: 'Your projects, by Acceptance pending, Accepted, All and Pinned.', link: '/work-requests' },
+      { for: ALL, title: 'Icons for project, task and change', text: 'A folder is a project, a tick box is a task, arrows are a change. The same everywhere.' },
+      { for: ALL, title: 'My team as tables', text: 'Members and team projects are tables you can sort. Click a number at the top to show only those people.', link: '/team' },
+    ],
+  },
+  {
     version: '0.82.0', date: '2026-12-17', title: 'Who has it, versions, on hold',
     items: [
       { for: ALL, title: 'See who has it', text: 'Next to the status you see who has the work now, for example "With: Priya (Manager)". When it is your turn it says "Your turn".' },

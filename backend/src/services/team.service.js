@@ -212,7 +212,9 @@ async function projects(user, q = {}) {
   if (q.q) { where.push('(w.title LIKE ? OR w.request_no LIKE ? OR w.brand LIKE ?)'); const k = `%${String(q.q).slice(0, 80)}%`; params.push(k, k, k); }
   const limit = Math.min(Number(q.limit) || 50, 200);
   const offset = Math.max(Number(q.offset) || 0, 0);
+  const PH = require('../utils/phase');
   const items = await select(`SELECT w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date,
+          w.requester_user_id, w.handling_division_id, ${PH.wrPhaseSql('w')} AS phase, ${PH.wrOverdueSql('w')} AS overdue, -- item 120: table with status + With
           w.updated_at, ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
           (SELECT GROUP_CONCAT(DISTINCT mu.name ORDER BY mu.name SEPARATOR ', ') FROM work_request_managers m JOIN users mu ON mu.id = m.manager_user_id
             WHERE m.work_request_id = w.id AND m.released_at IS NULL) AS managers,
@@ -223,7 +225,9 @@ async function projects(user, q = {}) {
      LEFT JOIN divisions rd ON rd.id = w.requester_division_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
     WHERE ${where.join(' AND ')} ORDER BY w.updated_at DESC, w.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests w WHERE ${where.join(' AND ')}`, params);
-  return { items: items.map((x) => ({ ...x, tasks_running: Number(x.tasks_running), changes_running: Number(x.changes_running), tasks_done: Number(x.tasks_done) })),
+  const withMap = await require('./holder.service').forProjects(items, { pmtView: await require('./rbac.service').hidesArtists(user) });
+  return { items: items.map((x) => { const w = withMap.get(Number(x.id)); return { ...x, tasks_running: Number(x.tasks_running), changes_running: Number(x.changes_running), tasks_done: Number(x.tasks_done),
+    overdue: Boolean(Number(x.overdue)), phase_label: PH.LABEL[x.phase], with: w ? w.text : null, with_on_hold: Boolean(w && w.on_hold), requester_user_id: undefined, handling_division_id: undefined }; }),
     total: Number(n), limit, offset };
 }
 

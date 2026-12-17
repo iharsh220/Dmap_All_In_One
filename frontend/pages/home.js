@@ -5,7 +5,7 @@ import { href } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind, refreshSummary } from '../assets/js/core/session.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
-import { itemList, statusBadge } from '../components/list.js';
+import { itemList, statusBadge, typeMark } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
 import { giveAgain } from '../components/actions.js';
 import { modal, toastError, ago, fmtDate, refreshPage } from '../assets/js/core/ui.js';
@@ -15,7 +15,7 @@ const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id
 const hello = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
 
 export default async function home({ el, title }) {
-  title('My work');
+  title('Home'); // item 120: Home = what needs my attention; My work = only what is given to me
   const me = session.me;
   const s = (await refreshSummary()) || { myTurn: { workRequests: 0, tasks: 0 }, pinned: 0, unreadNotifications: 0 };
   const waiting = s.myTurn.workRequests + s.myTurn.tasks;
@@ -67,7 +67,7 @@ export default async function home({ el, title }) {
     : itemList({ pageSize: 10, pinType: 'tasks', load: (p) => get('/tasks', { ...p, turn: 'mine', kind: id }), columns: taskColumns(), card: taskCard,
       rowClass: kindClass, link: taskLink,
       empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change waits for you.' : 'No task waits for you.' } }));
-  const seeAll = { requests: '/work-requests?view=turn', task: '/tasks?kind=task&view=turn', change: '/tasks?kind=change&view=turn' };
+  const seeAll = { requests: '/work-requests?view=pending', task: '/projects?tab=task&second=turn', change: '/projects?tab=change&second=turn' }; // item 120
   if (tabs.length) {
     let active = (tabs.find((t) => t.n > 0) || tabs[0]).id;
     const box = h('div');
@@ -90,7 +90,7 @@ export default async function home({ el, title }) {
     el.append(h('div.section-title', h('h2', `On hold by you (${held.length})`), h('div.grow'),
       h('span.small.muted', 'Open one and press "Start again" when it can go on')),
     h('div.dc-list.held-list', held.map((t) => h('div.dc-row',
-      h('div.grow', h('b', t.title), h('div.small.muted', `${t.task_no} · ${t.request_no || ''}${t.kind === 'change' ? ' · change' : ''}`)),
+      typeMark(t.kind === 'change' ? 'change' : 'task'), h('div.grow', h('b', t.title), h('div.small.muted', `${t.task_no} · ${t.request_no || ''}`)),
       statusBadge('task', t.status, null, t.phase),
       h('a.btn.btn-sm.btn-secondary', { href: href(taskLink(t)) }, 'Open')))));
   }
@@ -100,8 +100,8 @@ export default async function home({ el, title }) {
   if (pins.workRequests.length || pins.tasks.length) {
     const box = h('div.list-wrap');
     const cards = [
-      ...pins.workRequests.map((r) => pinRow(`/work-requests/${r.public_id || r.id}`, r.title, r.request_no, 'work_request', r.status)),
-      ...pins.tasks.map((t) => pinRow(`/tasks/${t.public_id || t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status)),
+      ...pins.workRequests.map((r) => pinRow(`/work-requests/${r.public_id || r.id}`, r.title, r.request_no, 'work_request', r.status, r.phase, 'project')),
+      ...pins.tasks.map((t) => pinRow(`/tasks/${t.public_id || t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status, t.phase, Number(t.current_revision_no) > 1 ? 'change' : 'task')),
     ];
     box.append(...cards);
     el.append(h('div.section-title.pin-title', icon('pin'), h('h2', 'Pinned'), h('div.grow')), box);
@@ -129,9 +129,9 @@ async function declinedBox() {
     h('div.dc-list', items.map((t) => row(t))));
 }
 
-function pinRow(link, t, sub, entity, status) {
+function pinRow(link, t, sub, entity, status, phaseKey, mark) {
   return h('a.item-card.is-pinned', { href: href(link), style: { display: 'flex', gap: '10px', alignItems: 'center' } },
-    h('span.pin-mark', icon('pin')),
+    h('span.pin-mark', icon('pin')), typeMark(mark),
     h('div', { style: { flex: '1', minWidth: '0' } }, h('div.t', t), h('div.small.light', sub)),
-    statusBadge(entity, status));
+    statusBadge(entity, status, null, phaseKey));
 }

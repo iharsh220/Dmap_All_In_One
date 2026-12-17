@@ -7,7 +7,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills } from '../components/list.js';
+import { statusBadge, secondPills, typeMark } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
@@ -35,7 +35,7 @@ export default async function changeDetail({ el, params, title }) {
         h('a', { href: href(`/work-requests/${t.request_public_id || t.request_id}`) }, t.request_no || 'Request'), icon('chevronRight'),
         h('a', { href: href(`/tasks/${t.public_id}`) }, t.task_no || 'Task'), icon('chevronRight'),
         h('span', `Change ${c.number}`)),
-      h('h1', t.title),
+      h('h1', typeMark('change'), t.title), // item 120
       h('div.row',
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
         // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)

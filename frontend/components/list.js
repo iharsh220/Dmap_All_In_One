@@ -19,14 +19,24 @@ export const statusBadge = (entity, code, label, phaseKey) => {
 export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null, row.phase);
 // second status: Your turn (whoever must act) or "Waiting on: ..." for the admin, and Overdue
 export const turnPill = (on) => (on && kind() !== 'admin' ? h('span.turn-pill', 'Your turn') : null);
-export function secondPills(row) {
+// item 120 (user 2026-12-17): one mark per kind of work, the same everywhere: project = folder, task = tick box, change = arrows
+const TYPE = { project: ['folder', 'Project'], work_request: ['folder', 'Project'], task: ['checkSquare', 'Task'], change: ['refresh', 'Change'] };
+export const typeMark = (kindKey, { text = false } = {}) => {
+  const [ic, label] = TYPE[kindKey] || TYPE.task;
+  const k = kindKey === 'work_request' ? 'project' : kindKey;
+  return h('span.type-mark', { class: `tm-${k}`, title: label, role: 'img', 'aria-label': label }, icon(ic), text ? h('span.tm-text', label) : null);
+};
+// item 120: "With" in its own column (Projects page); the status cell then shows only Your turn / Overdue
+export const withCell = (row) => (row.with && !['completed', 'cancelled'].includes(row.phase) ? h('span.with-cell', { class: row.with_on_hold ? 'is-hold' : '' }, row.with) : h('span.light', '—'));
+
+export function secondPills(row, { withCol = false } = {}) {
   const out = [];
   // item 119 (A9, A10): everyone sees who has it now ("With: Ravi (Artist)"); my own turn stays "Your turn"
   // (also when I put it on hold myself: only I can start it again)
   const closed = ['completed', 'cancelled'].includes(row.phase);
   if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
-  else if (!closed && row.with) out.push(h('span.wait-pill', { title: 'Who has it now' }, `With: ${row.with}`));
-  else if (kind() === 'admin') { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }
+  else if (!closed && row.with && !withCol) out.push(h('span.wait-pill', { title: 'Who has it now' }, `With: ${row.with}`));
+  else if (kind() === 'admin' && !withCol) { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }
   if (row.overdue) out.push(h('span.overdue-pill', { title: row.days_overdue ? `${row.days_overdue} day(s) past the deadline` : 'Past the deadline' }, 'Overdue'));
   return out;
 }

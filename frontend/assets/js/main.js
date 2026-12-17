@@ -29,7 +29,9 @@ route('/work-requests', page('requests'));
 route('/work-requests/new', page('requestNew'));
 route('/work-requests/:id/edit', page('requestNew'));
 route('/work-requests/:id', page('requestDetail'));
-route('/tasks', page('tasks'));
+route('/tasks', page('tasks')); // item 120: opens Projects > Tasks
+route('/projects', page('projects')); // item 120
+route('/my-work', page('myWork')); // item 120
 route('/tasks/:id', page('taskDetail'));
 route('/tasks/:id/:version/changes/:changeId', page('changeDetail')); // item 96: one change
 route('/changes/:changeId', page('changeDetail')); // short / old link -> swaps to the full URL

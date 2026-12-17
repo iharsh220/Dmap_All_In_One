@@ -4699,6 +4699,27 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         r = await call('POST', '/admin/data-check/fix', { token: T.admin, body: { code: 'task_no_person', id: 1 } });
         ok('119: only the project status check has a one-click fix', r.status === 400, r.body);
       }
+      {
+        // item 120: My work (Open / Done), search, team projects with status and "With"
+        const act = new Set((await q("SELECT DISTINCT ta.task_id FROM task_assignments ta JOIN tasks tt ON tt.id = ta.task_id AND tt.deleted_at IS NULL WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED')", [PA])).map((z) => Number(z.task_id)));
+        let r = await call('GET', '/tasks?assigned=open&limit=200', { token: T.pa });
+        const mineOld = await call('GET', '/tasks?mine=true&limit=200', { token: T.pa }); // the same rule as "Assigned to me" before
+        ok('120: My work Open = only work given to me now (same rows as "Assigned to me")', r.status === 200 && r.body.items.every((i) => act.has(Number(i.id)))
+          && r.body.total === mineOld.body.total, [r.body.total, mineOld.body.total, act.size]);
+        r = await call('GET', '/tasks?assigned=done&limit=200', { token: T.pa });
+        const doneOk = r.status === 200 && r.body.items.every((i) => !act.has(Number(i.id)));
+        const doneIds = new Set((await q("SELECT DISTINCT task_id FROM task_assignments WHERE assignee_user_id = ? AND status = 'COMPLETED'", [PA])).map((z) => Number(z.task_id)));
+        ok('120: My work Done = finished by me, nothing still open for me', doneOk && r.body.items.every((i) => doneIds.has(Number(i.id))), r.body.items.map((i) => i.id));
+        const one = (await call('GET', '/tasks?limit=1', { token: T.pm })).body.items[0];
+        if (one) {
+          r = await call('GET', `/tasks?q=${encodeURIComponent(one.task_no)}&limit=50`, { token: T.pm });
+          ok('120: search finds a task by its number', r.status === 200 && r.body.items.some((i) => i.id === one.id) && r.body.items.length <= 50, r.body.items.length);
+        }
+        r = await call('GET', '/tasks?q=%25%25zz_no_such_thing%25&limit=5', { token: T.pm });
+        ok('120: search with % finds nothing (no wildcard trick)', r.status === 200 && r.body.items.length === 0, r.body.items.length);
+        r = await call('GET', '/team/projects?limit=50', { token: T.pm });
+        ok('120: team projects carry status words, overdue and "With"', r.status === 200 && r.body.items.every((i) => PH.KEYS.includes(i.phase) && 'with' in i && typeof i.overdue === 'boolean'), r.body.items.slice(0, 2));
+      }
       x = await call('GET', `${D}taskdetails/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ current_status: ['Upcoming'] }))}`, { token: T.admin });
       ok('107: Dashboard filter by the new status', x.status === 200 && x.body.data.length >= 1 && x.body.data.every((rr) => rr.current_status === 'Upcoming'), x.body.data && x.body.data.length);
 
