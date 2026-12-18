@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.93.0 (2026-12-18): Dashboard artist on cancelled work (item 130)
+No database change, no patch. Details: `docs/progress/PLAN-130-DASHBOARD-ARTIST.md`.
+- Dashboard Tasks and Changes: "Assigned creative user" and "CU vertical" show the last person who had a cancelled task or change (also after "Correct data"). Before, they were blank.
+- API tests: 1315 passed, 0 failed.
+
 ## 0.92.0 (2026-12-18): "Correct data" artist shows on the page (item 129)
 No database change, no patch. Details: `docs/progress/PLAN-129-CORRECT-ARTIST.md`.
 - The artist set with "Correct data" now shows on the task and change page:

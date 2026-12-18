@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.93.0', date: '2026-12-18', title: 'Artist on cancelled work',
+    items: [
+      { for: MGR, title: 'Artist on cancelled work in the Dashboard', text: 'The Dashboard Tasks and Changes pages now show the artist and their vertical also for cancelled work, and the artist you set with "Correct data".' },
+    ],
+  },
+  {
     version: '0.92.0', date: '2026-12-18', title: 'Artist shown after a correction',
     items: [
       { for: ['admin'], title: 'Corrected artist shows on the page', text: 'When you change the artist with "Correct data", the task and change pages now show that person, also on finished or cancelled work ("(done)" or "(stopped)").' },

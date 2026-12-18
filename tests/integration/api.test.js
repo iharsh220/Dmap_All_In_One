@@ -4792,6 +4792,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           const shown = ((dv.body && dv.body.assignments) || []).filter((x) => x.status === 'RELEASED' && x.assignment_role === 'artist' && Number(x.revision_id) === Number(ctr.rid));
           ok('129: artist corrected on a cancelled task: kept as the stopped artist, shown on the task page', r.status === 200 && shown.length > 0
             && Number(shown[shown.length - 1].assignee_user_id) === Number(pick.id), [r.body, shown]);
+          // item 130: the Dashboard Tasks page shows that person too (Assigned creative user)
+          const drow = (await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin })).body.data.find((x) => Number(x.task_id) === Number(ct.id));
+          ok('130: Dashboard Tasks: the corrected artist of a cancelled task is the assigned creative user', drow && drow.assigned_creative_user === pick.name && drow.cu_vertical !== undefined, drow && [drow.assigned_creative_user, pick.name]);
           // put the rows back as they were
           await q("DELETE FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' AND id NOT IN (" + (before129.map((x) => Number(x.id)).join(',') || '0') + ')', [ctr.rid]);
           for (const x of before129) await q('UPDATE task_assignments SET assignee_user_id = ?, status = ?, released_at = ? WHERE id = ?', [x.assignee_user_id, x.status, x.released_at, x.id]);

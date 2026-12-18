@@ -52,7 +52,8 @@ async function load(user, q, isAdmin) {
     select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL`),
     select(`SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
     select(`SELECT r.*, ${M.changeStatus('r', 't')} AS lstatus FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} ORDER BY r.task_id, r.revision_no`),
-    select(`SELECT ta.* FROM task_assignments ta WHERE ta.tenant_id = ${tn} AND ${M.ASSIGNED} ORDER BY ta.assigned_at, ta.id`),
+    // item 130: also the released artist rows (cancelled work keeps who had it); "said no" rows are left out
+    select(`SELECT ta.* FROM task_assignments ta WHERE ta.tenant_id = ${tn} AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED' ORDER BY ta.assigned_at, ta.id`),
     select(`SELECT entity_type, entity_id, transition_code, actor_user_id, occurred_at, JSON_EXTRACT(metadata, '$.quantity') AS qty FROM status_history
       WHERE tenant_id = ${tn} AND entity_type IN ('work_request','task') AND transition_code <> 'admin_correct' ORDER BY occurred_at, id`),
     select(`SELECT work_request_id, manager_user_id, division_id, released_at FROM work_request_managers WHERE tenant_id = ${tn} ORDER BY assigned_at, id`),
@@ -143,7 +144,10 @@ async function load(user, q, isAdmin) {
     return (cr && Number(cr.quantity)) || 0;
   };
   // admin table: the person who has (or finished) this round = the last artist given it, not everyone it passed through
-  const lastArtist = (revId) => { const l = (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist'); return l.length ? U.get(l[l.length - 1].assignee_user_id) || null : null; };
+  // item 130 (user 2026-12-18): the person who has / did the round; a cancelled round (only released rows): the last one who had it
+  const DID = ['PENDING', 'ACCEPTED', 'COMPLETED'];
+  const lastArtist = (revId) => { const all = (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist'); const did = all.filter((a) => DID.includes(a.status)); const l = did.length ? did : all;
+    return l.length ? U.get(l[l.length - 1].assignee_user_id) || null : null; };
   // who accepted the project (the accept step); old rows: the first manager on it
   const acceptorOf = (w) => { const a = (hBy.work_request.get(w.id) || []).find((x) => x.code === 'accept'); const r = (mgrByWr.get(w.id) || [])[0];
     return U.get(a ? a.actor : r && r.manager_user_id) || null; };
@@ -156,7 +160,7 @@ async function load(user, q, isAdmin) {
   };
   // the vertical of a person for this work: the task's vertical if they are in it, else their first vertical
   const verticalOf = (u, divId) => (!u ? null : u.divisions.includes(Number(divId)) ? (D.get(Number(divId)) || {}).name : (D.get(u.divisions[0]) || {}).name || null);
-  const assignees = (revId) => (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist').map((a) => U.get(a.assignee_user_id)).filter(Boolean);
+  const assignees = (revId) => (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist' && DID.includes(a.status)).map((a) => U.get(a.assignee_user_id)).filter(Boolean);
   const managersOf = (wrId) => (mgrByWr.get(wrId) || []).filter((m) => !m.released_at).map((m) => U.get(m.manager_user_id)).filter(Boolean);
   // task manager: delegated manager on the task, else the responsible manager
   const taskManager = (task) => { const d = (asgByRev.get(task.current_revision_id) || []).find((a) => a.assignment_role === 'delegated_manager'); return U.get(d ? d.assignee_user_id : task.responsible_manager_id) || null; };
