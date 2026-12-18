@@ -77,10 +77,14 @@ export function itemList(cfg) {
   const pageSize = cfg.pageSize || 25;
   let offset = 0; let seq = 0;
   const el = h('div.list-wrap');
+  // item 126 (user 2026-12-18): no Prev / Next: the next items load by themselves while scrolling (table and cards, every screen)
+  let more = null; // { observer, sentinel, tbody, cards, shown, total, busy }
 
   async function reload({ keepPage = false, quiet = false } = {}) {
-    if (!keepPage) offset = 0;
+    offset = 0; // the list always starts from the top and grows (keepPage kept for callers)
+    void keepPage;
     const my = ++seq;
+    stopMore();
     if (!quiet) { clear(el).append(skeletonRows(Math.min(pageSize, 6))); el.setAttribute('aria-busy', 'true'); }
     try {
       const res = await cfg.load({ limit: pageSize, offset });
@@ -93,37 +97,72 @@ export function itemList(cfg) {
     } finally { if (my === seq) el.removeAttribute('aria-busy'); }
   }
 
+  // a pin only flips its button (a reload would jump back to the top of a long list); it moves to the top on the next visit
+  const onPin = () => {};
+  const pinCell = (row) => (cfg.rowAction ? h('div.pin-acts', pinButton(cfg.pinType, row, onPin), cfg.rowAction(row)) : pinButton(cfg.pinType, row, onPin));
+  const rowEl = (row) => {
+    const tr = h('tr', { class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' '), tabindex: '0' },
+      cfg.pinType ? h('td.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, pinCell(row)) : null,
+      cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
+    const open = () => go(cfg.link(row));
+    tr.addEventListener('click', (e) => { if (!e.target.closest('button, a')) open(); });
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === tr) open(); });
+    return tr;
+  };
+  const cardEl = (row) => {
+    const c = cfg.card(row);
+    return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' ') },
+      h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
+        cfg.pinType ? pinCell(row) : null),
+      h('div.meta', c.badges || [], c.meta || []), c.note || null);
+  };
+
   function draw({ items, total }) {
     clear(el);
     if (!items.length) { el.append(empty((typeof cfg.empty === 'function' ? cfg.empty() : cfg.empty) || { title: 'Nothing here' })); return; }
-    const onPin = () => reload({ keepPage: true, quiet: true });
-    const pinCell = (row) => (cfg.rowAction ? h('div.pin-acts', pinButton(cfg.pinType, row, onPin), cfg.rowAction(row)) : pinButton(cfg.pinType, row, onPin));
     const thead = h('thead', h('tr', cfg.pinType ? h('th.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, h('span.sr-only', 'Pin')) : null, cfg.columns.map((c) => h('th', { class: c.cls || '' }, c.label))));
-    const tbody = h('tbody', items.map((row) => {
-      const tr = h('tr', { class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' '), tabindex: '0' },
-        cfg.pinType ? h('td.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, pinCell(row)) : null,
-        cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
-      const open = () => go(cfg.link(row));
-      tr.addEventListener('click', (e) => { if (!e.target.closest('button, a')) open(); });
-      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === tr) open(); });
-      return tr;
-    }));
-    const cards = h('div.cards', items.map((row) => {
-      const c = cfg.card(row);
-      return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' ') },
-        h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
-          cfg.pinType ? pinCell(row) : null),
-        h('div.meta', c.badges || [], c.meta || []), c.note || null);
-    }));
+    const tbody = h('tbody', items.map(rowEl));
+    const cards = h('div.cards', items.map(cardEl));
     el.append(h('table.table', thead, tbody), cards);
-    if (total > pageSize) {
-      const from = offset + 1; const to = Math.min(offset + items.length, total);
-      el.append(h('div.pager', h('span', `${from}–${to} of ${total}`), h('div.row',
-        h('button.btn.btn-sm.btn-secondary', { type: 'button', disabled: offset === 0, onclick: () => { offset = Math.max(0, offset - pageSize); reload({ keepPage: true }); el.scrollIntoView({ block: 'start' }); } }, icon('chevronLeft'), 'Prev'),
-        h('button.btn.btn-sm.btn-secondary', { type: 'button', disabled: to >= total, onclick: () => { offset += pageSize; reload({ keepPage: true }); el.scrollIntoView({ block: 'start' }); } }, 'Next', icon('chevronRight')))));
-    }
+    if (total > items.length) startMore(tbody, cards, items.length, total);
   }
 
+  // ---- load the next items when the end of the list comes into view ----
+  function stopMore() { if (more && more.observer) more.observer.disconnect(); more = null; }
+  function startMore(tbody, cards, shown, total) {
+    const label = h('span');
+    const retry = h('button.btn.btn-sm.btn-secondary', { type: 'button', onclick: () => loadMore() }, 'Try again');
+    retry.style.display = 'none';
+    const sentinel = h('div.more-load', { role: 'status', 'aria-live': 'polite' }, h('span.spinner'), label, retry);
+    el.append(sentinel);
+    more = { tbody, cards, shown, total, busy: false, sentinel, label, retry, seq };
+    setLabel();
+    if ('IntersectionObserver' in window) {
+      more.observer = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) loadMore(); }, { rootMargin: '400px 0px' });
+      more.observer.observe(sentinel);
+    } else { retry.style.display = ''; retry.textContent = 'Show more'; }
+  }
+  function setLabel() { if (more) more.label.textContent = ` ${more.shown} of ${more.total} · loading more…`; }
+  async function loadMore() {
+    const m = more;
+    if (!m || m.busy || m.shown >= m.total) return;
+    m.busy = true; m.retry.style.display = 'none'; m.sentinel.classList.remove('is-error');
+    try {
+      const res = await cfg.load({ limit: pageSize, offset: m.shown });
+      if (m !== more || m.seq !== seq) return; // the list was reloaded meanwhile
+      const items = res.items || [];
+      m.total = res.total ?? m.total;
+      items.forEach((row) => { m.tbody.append(rowEl(row)); m.cards.append(cardEl(row)); });
+      m.shown += items.length;
+      if (!items.length || m.shown >= m.total) { stopMore(); m.sentinel.replaceChildren(h('span.light', `All ${m.shown} shown`)); return; }
+      setLabel();
+    } catch (e) {
+      if (m !== more) return;
+      m.sentinel.classList.add('is-error'); m.label.textContent = ' Could not load more.'; m.retry.style.display = '';
+    } finally { m.busy = false; }
+    // still at the bottom (short screen): keep going
+    if (m === more && m.sentinel.getBoundingClientRect().top < window.innerHeight + 400) loadMore();
+  }
   reload();
   return { el, reload };
 }

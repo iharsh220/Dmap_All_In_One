@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.89.0', date: '2026-12-18', title: 'Lists load as you scroll',
+    items: [
+      { for: ALL, title: 'No more Next button', text: 'Lists now load the next items by themselves when you scroll down, on the computer and on the phone. At the end you see "All shown".' },
+    ],
+  },
+  {
     version: '0.88.0', date: '2026-12-18', title: 'Correct everything',
     items: [
       { for: ['admin'], title: 'Correct data: names, types and people', text: '"Correct data" now also fixes names, descriptions, task type, type of work, vertical, requester, project manager, task manager and the artist, also on finished or cancelled work. Every change keeps your name, the reason and the old and new values.' },

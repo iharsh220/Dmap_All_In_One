@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.89.0 (2026-12-18): Lists load more on scroll (item 126)
+No database change, no patch. Details: `docs/progress/PLAN-126-AUTO-LOAD.md`.
+- App lists (Home, My work, Requests, Projects, tasks, changes) have no Prev / Next any more. Scrolling down loads the next items by themselves, on desktop (table) and phone (cards).
+- At the end of the list: "All N shown". If loading fails: "Could not load more." with **Try again**.
+- Pin / Unpin only flips the button; the list does not jump back to the top. The pinned item moves to the top on the next visit.
+- The Dashboard (admin panel) tables keep their own pages.
+- API tests: 1311 passed, 0 failed.
+
 ## 0.88.0 (2026-12-18): "Correct data" for everything (item 125)
 No database change, no patch. Details: `docs/progress/PLAN-123-ADMIN-CORRECT.md` (section "Item 125").
 - The Super Admin's **Correct data** now also changes:
