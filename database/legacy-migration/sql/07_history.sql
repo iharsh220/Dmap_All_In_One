@@ -7,6 +7,14 @@
 --     legacy statuses / review stages / changes in metadata.
 --   * rows where the (mapped) status changed -> status_history too (the timeline in the app):
 --     statuses mapped like parts 02-04, transition_code 'legacy_<action>'.
+--   * item 127 (user 2026-12-18 "admin panel par sara data chahiye"): the legacy WORK STEPS get the
+--     new app's step codes (accept, artist_accept, submit, manager_approve, manager_reject, pmt_approve,
+--     pmt_request_changes, complete, ...), also when the status did not change, so the Dashboard,
+--     reports and timelines read their times, TATs, counters and people like new work.
+--     Change (issue) steps are written on their task (as the new app does); the round is found by time.
+--     Not mapped (kept as legacy_<action>): edits, deletes, restores, "shared for client review"
+--     (same moment as manager_approved), the V3+ "child change" row (the task row has it already).
+--     Tasks / changes with no step rows: the legacy "shared with client" date -> manager_approve.
 -- Passwords / tokens that users typed into comments or descriptions ("password: xyz") are
 -- replaced by [redacted] in these logs (logs must never hold secrets).
 -- Logs are append-only (DB triggers), so each row gets a fixed correlation_id derived from a
@@ -34,6 +42,7 @@ CREATE TEMPORARY TABLE mig_hist (
   from_status VARCHAR(40) NULL, to_status VARCHAR(40) NULL,
   prev_data LONGTEXT NULL, next_data LONGTEXT NULL, changes LONGTEXT NULL, comments TEXT NULL, extra JSON NULL,
   at DATETIME(3) NOT NULL, corr CHAR(36) NULL,
+  code VARCHAR(50) NULL, step_status VARCHAR(40) NULL,
   PRIMARY KEY (src, legacy_id), KEY (corr)
 );
 
@@ -107,6 +116,34 @@ UPDATE mig_hist h LEFT JOIN legacy_id_mappings mu ON mu.tenant_id = 1 AND mu.leg
                                      CONCAT('8', SUBSTRING(MD5(CONCAT(@salt, '|', h.src, '|', h.legacy_id)), 18, 3)),
                                      SUBSTRING(MD5(CONCAT(@salt, '|', h.src, '|', h.legacy_id)), 21, 12)));
 
+-- item 127: the new app's step code of each legacy work step (NULL = not a step, stays legacy_<action>)
+UPDATE mig_hist h
+   SET h.code = CASE h.src
+         WHEN 'work_request_history' THEN CASE h.action
+           WHEN 'created' THEN 'create' WHEN 'manager_accepted' THEN 'accept' WHEN 'completed' THEN 'complete'
+           WHEN 'auto_completed' THEN 'auto_complete' WHEN 'cancelled' THEN 'cancel' WHEN 'manager_deferred' THEN 'defer'
+           WHEN 'manager_deferred_reassigned' THEN 'transfer' WHEN 'work_started' THEN 'start' WHEN 'resubmitted' THEN 'resubmit'
+           WHEN 'reopened' THEN 'reopen' END
+         WHEN 'task_history' THEN CASE h.action
+           WHEN 'created' THEN 'create_assign' WHEN 'assigned' THEN 'assign' WHEN 'accepted' THEN 'artist_accept'
+           WHEN 'submitted' THEN 'submit' WHEN 'manager_approved' THEN 'manager_approve' WHEN 'manager_change_requested' THEN 'manager_reject'
+           WHEN 'pm_approved' THEN 'pmt_approve' WHEN 'change_request_created' THEN 'pmt_request_changes'
+           WHEN 'cancelled' THEN 'cancel' WHEN 'cancelled_with_project' THEN 'cancel' END
+         ELSE CASE h.action
+           WHEN 'manager_accepted' THEN 'accept_change' WHEN 'assigned' THEN 'assign_change'
+           WHEN 'accepted' THEN IF(JSON_UNQUOTE(JSON_EXTRACT(h.extra, '$.legacy_actor_type')) = 'manager', 'accept_change', 'artist_accept')
+           WHEN 'submitted' THEN 'submit' WHEN 'manager_approved' THEN 'manager_approve' WHEN 'manager_change_requested' THEN 'manager_reject'
+           WHEN 'pm_approved' THEN 'pmt_approve' END
+       END;
+-- the task status after the step (change steps are written on the task; a task step keeps its mapped status)
+UPDATE mig_hist h
+   SET h.step_status = CASE h.code
+         WHEN 'create_assign' THEN 'ASSIGNED' WHEN 'assign' THEN 'ASSIGNED' WHEN 'assign_change' THEN 'ASSIGNED'
+         WHEN 'artist_accept' THEN 'ARTIST_ACCEPTED' WHEN 'accept_change' THEN 'CHANGE_ACCEPTED' WHEN 'submit' THEN 'MANAGER_REVIEW'
+         WHEN 'manager_approve' THEN 'PMT_REVIEW' WHEN 'manager_reject' THEN 'MANAGER_REWORK' WHEN 'pmt_approve' THEN 'COMPLETED'
+         WHEN 'pmt_request_changes' THEN 'CHANGES_REQUESTED' WHEN 'cancel' THEN 'CANCELLED' END
+ WHERE h.code IS NOT NULL AND h.src <> 'work_request_history';
+
 -- ---------------------------------------------------------------- audit_logs (every row)
 INSERT INTO audit_logs (tenant_id, occurred_at, event_code, category, action, outcome, severity, actor_type, actor_user_id, actor_name,
                         entity_type, entity_id, entity_label, division_id, work_request_id, task_id, reason,
@@ -123,16 +160,53 @@ SELECT 1, h.at, 'MIGRATION.LEGACY_EVENT', 'MIGRATION', h.action, 'success', 'inf
   FROM mig_hist h
  WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.correlation_id = h.corr AND a.event_code = 'MIGRATION.LEGACY_EVENT');
 
--- ---------------------------------------------------------------- status_history (status changes only)
+-- ---------------------------------------------------------------- status_history (status changes + work steps)
+-- item 127: a work step (code set) is always written, with the new app's code; a change step on its task
 INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, division_id, from_status, to_status, transition_code,
                             actor_user_id, actor_type, actor_role_code, reason, metadata, correlation_id, source, occurred_at)
-SELECT 1, h.entity_type, h.entity_id, h.work_request_id, h.task_id, h.division_id, h.from_status, h.to_status,
-       LEFT(CONCAT('legacy_', h.action), 50), h.actor_id, IF(h.actor_id IS NULL, 'migration', 'user'), 'LEGACY',
-       NULLIF(TRIM(h.comments), ''), JSON_OBJECT('legacy_table', h.src, 'legacy_id', h.legacy_id, 'actor_name', h.actor_name),
+SELECT 1, IF(h.code IS NOT NULL AND h.entity_type = 'change_request', 'task', h.entity_type),
+       IF(h.code IS NOT NULL AND h.entity_type = 'change_request', h.task_id, h.entity_id),
+       h.work_request_id, h.task_id, h.division_id,
+       IF(h.code IS NOT NULL AND h.entity_type = 'change_request', NULL, h.from_status),
+       COALESCE(IF(h.entity_type = 'change_request', h.step_status, NULL), h.to_status, h.step_status, 'UNKNOWN'),
+       COALESCE(h.code, LEFT(CONCAT('legacy_', h.action), 50)), h.actor_id, IF(h.actor_id IS NULL, 'migration', 'user'), 'LEGACY',
+       NULLIF(TRIM(h.comments), ''),
+       JSON_OBJECT('legacy_table', h.src, 'legacy_id', h.legacy_id, 'actor_name', h.actor_name, 'legacy_action', h.action,
+                   'change_request_id', IF(h.entity_type = 'change_request', h.entity_id, NULL)),
        h.corr, 'migration', h.at
   FROM mig_hist h
- WHERE h.to_status IS NOT NULL AND NOT (h.from_status <=> h.to_status)
+ WHERE (h.code IS NOT NULL OR (h.to_status IS NOT NULL AND NOT (h.from_status <=> h.to_status)))
    AND NOT EXISTS (SELECT 1 FROM status_history s WHERE s.correlation_id = h.corr AND s.source = 'migration');
+
+-- item 127: tasks (round 1) and changes with no "approved" step: the legacy "shared with client" date is that step
+-- (the old admin panel showed this date too). Fixed correlation ids: a second run skips them.
+INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, division_id, from_status, to_status, transition_code,
+                            actor_user_id, actor_type, actor_role_code, reason, metadata, correlation_id, source, occurred_at)
+SELECT 1, 'task', x.task_id, x.work_request_id, x.task_id, x.division_id, NULL, 'PMT_REVIEW', 'manager_approve', NULL, 'migration', 'LEGACY',
+       'Shared with the client (date from the old D-Map)', JSON_OBJECT('legacy_table', x.lt, 'legacy_id', x.lid, 'legacy_field', 'shared_with_client_at', 'change_request_id', x.cr_id),
+       LOWER(CONCAT_WS('-', SUBSTRING(MD5(CONCAT(@salt, '|shared|', x.lt, '|', x.lid)), 1, 8), SUBSTRING(MD5(CONCAT(@salt, '|shared|', x.lt, '|', x.lid)), 9, 4),
+                       CONCAT('4', SUBSTRING(MD5(CONCAT(@salt, '|shared|', x.lt, '|', x.lid)), 14, 3)), CONCAT('8', SUBSTRING(MD5(CONCAT(@salt, '|shared|', x.lt, '|', x.lid)), 18, 3)),
+                       SUBSTRING(MD5(CONCAT(@salt, '|shared|', x.lt, '|', x.lid)), 21, 12))),
+       'migration', x.at
+  FROM (SELECT 'tasks' lt, lt.id lid, n.id task_id, n.work_request_id, n.handling_division_id division_id, NULL cr_id,
+               IF(lt.shared_with_client_at < @ist_cut, lt.shared_with_client_at, lt.shared_with_client_at - INTERVAL 330 MINUTE) at,
+               (SELECT r2.opened_at FROM task_revisions r2 WHERE r2.task_id = n.id AND r2.revision_no = 2) until_at, NULL from_at
+          FROM alembicdigilabs_Digi_dmap.tasks lt
+          JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.legacy_id = lt.id AND mt.target_table = 'tasks'
+          JOIN tasks n ON n.id = mt.target_id
+         WHERE lt.shared_with_client_at IS NOT NULL
+        UNION ALL
+        SELECT 'issue_assignments', i.id, c.task_id, c.work_request_id, n.handling_division_id, c.id,
+               IF(i.shared_with_client_at < @ist_cut, i.shared_with_client_at, i.shared_with_client_at - INTERVAL 330 MINUTE),
+               (SELECT r2.opened_at FROM task_revisions r2 WHERE r2.task_id = r.task_id AND r2.revision_no = r.revision_no + 1), r.opened_at
+          FROM alembicdigilabs_Digi_dmap.issue_assignments i
+          JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.legacy_id = i.id AND mc.target_table = 'change_requests'
+          JOIN change_requests c ON c.id = mc.target_id
+          JOIN task_revisions r ON r.id = c.revision_id
+          JOIN tasks n ON n.id = c.task_id
+         WHERE i.shared_with_client_at IS NOT NULL) x
+ WHERE NOT EXISTS (SELECT 1 FROM status_history s WHERE s.entity_type = 'task' AND s.entity_id = x.task_id AND s.transition_code = 'manager_approve'
+                      AND s.occurred_at >= COALESCE(x.from_at, '1000-01-01') AND s.occurred_at < COALESCE(x.until_at, '9999-12-31'));
 
 -- ---------------------------------------------------------------- report
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
@@ -169,6 +243,7 @@ UPDATE migration_runs
        summary = JSON_OBJECT(
          'legacy_events',   (SELECT COUNT(*) FROM audit_logs WHERE event_code = 'MIGRATION.LEGACY_EVENT'),
          'status_history',  (SELECT COUNT(*) FROM status_history WHERE source = 'migration'),
+         'work_steps',      (SELECT COUNT(*) FROM status_history WHERE source = 'migration' AND transition_code NOT LIKE 'legacy\_%'),
          'issues_this_run', (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))
  WHERE id = @run;
 

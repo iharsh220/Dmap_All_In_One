@@ -72,11 +72,11 @@ async function load(user, q, isAdmin) {
     select(`SELECT d.work_request_id, COUNT(*) AS n, SUBSTRING_INDEX(GROUP_CONCAT(d.reason ORDER BY d.id DESC SEPARATOR '\n'), '\n', 1) AS reason,
         SUBSTRING_INDEX(GROUP_CONCAT(COALESCE(d.message, '') ORDER BY d.id DESC SEPARATOR '\n'), '\n', 1) AS message
       FROM work_request_deferrals d WHERE d.tenant_id = ${tn} GROUP BY d.work_request_id`),
-    select(`SELECT event_code, work_request_id, task_id, COUNT(DISTINCT dedupe_key) AS n FROM notifications
+    select(`SELECT event_code, work_request_id, task_id, change_request_id, COUNT(DISTINCT dedupe_key) AS n FROM notifications
       WHERE tenant_id = ${tn} AND channel = 'email' AND event_code IN ('WORK_REQUEST.ACCEPT_REMINDER','TASK.ACCEPT_REMINDER','PMT.REVIEW_PENDING_REMINDER')
-      GROUP BY event_code, work_request_id, task_id`),
+      GROUP BY event_code, work_request_id, task_id, change_request_id`),
     select(`SELECT * FROM rate_cards WHERE tenant_id = ${tn}`),
-    select(`SELECT revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
+    select(`SELECT id, revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
     // item 123: the Super Admin's corrections (per round): their work pages and start date win over the steps
     select(`SELECT JSON_EXTRACT(metadata, '$.revision_id') AS rev_id, JSON_EXTRACT(metadata, '$.quantity') AS qty, JSON_EXTRACT(metadata, '$.start_fixed') AS sf
       FROM status_history WHERE tenant_id = ${tn} AND transition_code = 'admin_correct' AND entity_type = 'task' ORDER BY occurred_at, id`),
@@ -97,7 +97,9 @@ async function load(user, q, isAdmin) {
   const tasksByWr = group(tasks, 'work_request_id');
   const defBy = new Map(deferrals.map((d) => [d.work_request_id, Number(d.n)]));
   const defLast = new Map(deferrals.map((d) => [d.work_request_id, { reason: d.reason, message: d.message || null }]));
-  const remind = (code, wrId, taskId) => reminders.filter((r) => r.event_code === code && (wrId == null || r.work_request_id === wrId) && (taskId == null || r.task_id === taskId)).reduce((s, r) => s + Number(r.n), 0);
+  // cr (item 127): undefined = any row, null = not about a change, 'any' = about some change, a number = that change
+  const crOk = (r, cr) => cr === undefined || (cr === null ? r.change_request_id == null : cr === 'any' ? r.change_request_id != null : Number(r.change_request_id) === Number(cr));
+  const remind = (code, wrId, taskId, cr) => reminders.filter((r) => r.event_code === code && (wrId == null || r.work_request_id === wrId) && (taskId == null || r.task_id === taskId) && crOk(r, cr)).reduce((s, r) => s + Number(r.n), 0);
   const metricBy = new Map(); // revision_id -> { code: value }
   for (const m of metrics) { if (!metricBy.has(m.revision_id)) metricBy.set(m.revision_id, {}); metricBy.get(m.revision_id)[m.code] = Number(m.value_num); }
 

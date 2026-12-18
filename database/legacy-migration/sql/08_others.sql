@@ -199,7 +199,8 @@ SELECT 1, 'master_data_requests', l.id, 'master_data_requests', n.id, @run FROM
 -- ================================================================ PMT review reminder emails -> notifications (history only)
 INSERT INTO notifications (tenant_id, recipient_user_id, event_code, channel, template_code, title, body, link_path, work_request_id, task_id,
                            change_request_id, payload, dedupe_key, status, skip_reason, sent_at, read_at, source, created_at)
-SELECT 1, mu.target_id, 'REMINDER.PMT_REVIEW_PENDING', 'email', NULL,
+-- item 127: the same event code as the new app's reminder, so the Dashboard reminder counters count the old ones too
+SELECT 1, mu.target_id, 'PMT.REVIEW_PENDING_REMINDER', 'email', NULL,
        CONCAT('Reminder: ', GREATEST(COALESCE(r.items_count, 1), 1), ' item(s) waiting for your review'), NULL, NULL,
        mw.target_id, mt.target_id, mc.target_id,
        JSON_OBJECT('legacy_table', 'pm_review_reminder_history', 'legacy_id', r.id, 'reminder_type', r.reminder_type,

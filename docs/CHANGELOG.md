@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.0 (2026-12-18): Old D-Map steps in the Dashboard (item 127)
+No database change, no patch. The migration changed: run `--apply` again (tonight's real run does that). Details: `docs/progress/PLAN-127-OLD-STEPS.md`.
+- Migration: the old history's work steps (accepted, submitted, manager approved / sent back, PM approved, change asked, project accepted / completed) are saved with the new app's step codes. Change steps go on their task. The old "shared with client" date fills that step where no step exists. Old review reminders get the new reminder code.
+- Dashboard: old Projects, Tasks and Changes now show step times, TATs, start dates, change counters, "completed by" and reminder counters. Old rows without a Start step use the saved start date.
+- Work from before 2026-07 has no history in the old D-Map, so those cells stay empty (the old admin panel showed N/A too).
+- Checked on the 2 Dec dump: the migration succeeded and the fixes and checks are the same as before. API tests: 1311 passed, 0 failed.
+
 ## 0.89.0 (2026-12-18): Lists load more on scroll (item 126)
 No database change, no patch. Details: `docs/progress/PLAN-126-AUTO-LOAD.md`.
 - App lists (Home, My work, Requests, Projects, tasks, changes) have no Prev / Next any more. Scrolling down loads the next items by themselves, on desktop (table) and phone (cards).

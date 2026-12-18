@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.90.0', date: '2026-12-18', title: 'Old work in the Dashboard',
+    items: [
+      { for: MGR, title: 'Old D-Map steps in the Dashboard', text: 'Old projects, tasks and changes now show when they were accepted, sent, approved and shared, their TATs, start dates, change counts and reminders, taken from the old D-Map history.' },
+    ],
+  },
+  {
     version: '0.89.0', date: '2026-12-18', title: 'Lists load as you scroll',
     items: [
       { for: ALL, title: 'No more Next button', text: 'Lists now load the next items by themselves when you scroll down, on the computer and on the phone. At the end you see "All shown".' },

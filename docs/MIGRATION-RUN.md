@@ -10,6 +10,7 @@ Naya kya hai (part 09 apne aap karta hai, details `docs/progress/PLAN-122-MIGRAT
 - **Start date > end date** → start = end (T07), har purane task aur round par.
 - **Excel** `storage/migration-reports/missing-dates-count-<date>.xlsx`: sheet Tasks (V1), Changes (V2+), Fixes done. Jisme start / end / work pages nahi hai.
 - **Old / New**: Dashboard me "Data source" column, app me "Old D-Map" tag.
+- **v0.90.0 (item 127)**: purani history ke steps (accepted, submitted, approved, change asked...) naye step codes ke saath save hote hain, to Dashboard me old rows ke times / TAT / counters dikhte hain. Report me part 07 ka `work_steps` (2 Dec dump: 21649). Details `docs/progress/PLAN-127-OLD-STEPS.md`.
 - Cancelled task / round jaise hai waise rehte hai.
 
 Steps:

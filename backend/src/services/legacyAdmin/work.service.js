@@ -13,6 +13,9 @@ const { jobRoleId, WORK_REQUEST_STATUSES, TASK_STATUSES, ISSUE_STATUSES } = requ
 
 const { tat } = G;
 const { ist, hrs, day, fyOf, monthOf } = Mdl;
+// item 127: old D-Map work (migrated) has its steps, but no "Start" step: its saved start date counts
+const START = ['start', 'auto_start'];
+const oldRow = (no) => /-LEG-/.test(String(no || ''));
 const avg = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const NA = (v) => (v === null || v === undefined || v === '' ? 'N/A' : v);
 const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -91,7 +94,8 @@ function wrInfo(m, w) {
   live.forEach((t) => {
     const th = m.hBy.task.get(t.id) || [];
     th.forEach((e) => { if (['start', 'auto_start'].includes(e.code)) realStarts.push(e.t); if (e.code === 'pmt_approve') approvals.push(e.t); if (e.code === 'manager_approve') shares.push(e.t); });
-    if (!th.length) (m.revByTask.get(t.id) || []).forEach((r) => { if (r.start_date) realStarts.push(Date.parse(`${day(r.start_date)}T00:00:00+05:30`)); }); // old rows without steps
+    // old rows without a Start step (item 127: old D-Map work has its other steps, but never "Start"): the saved start date
+    if (!th.length || (oldRow(t.task_no) && !th.some((e) => START.includes(e.code)))) (m.revByTask.get(t.id) || []).forEach((r) => { if (r.start_date) realStarts.push(Date.parse(`${day(r.start_date)}T00:00:00+05:30`)); });
   });
   const stillOpen = live.some((t) => t.status !== 'COMPLETED');
   const firstStart = realStarts.length ? Math.min(...realStarts) : null;
@@ -177,7 +181,7 @@ async function projects(user, q) {
     const tAvg = (k) => tat(avg(tasksLive.map(({ i }) => tats(i.st)[k])));
     const cAvg = (k) => tat(avg(chInfos.map((c) => tats(c.st)[k])));
     const taskIds = tasksLive.map(({ t }) => t.id);
-    const remindTasks = (code) => taskIds.reduce((s, id) => s + m.remind(code, null, id), 0);
+    const remindTasks = (code) => taskIds.reduce((s, id) => s + m.remind(code, null, id, null), 0);
     return {
       project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, data_source: m.source(w.request_no), project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
@@ -202,7 +206,7 @@ async function projects(user, q) {
       project_request_response_reminder_counter_to_cm: m.remind('WORK_REQUEST.ACCEPT_REMINDER', w.id, null),
       task_request_response_reminder_counter_to_cu: remindTasks('TASK.ACCEPT_REMINDER'), task_output_response_reminder_counter_to_cm: 0,
       task_output_response_reminder_counter_to_client: remindTasks('PMT.REVIEW_PENDING_REMINDER'),
-      change_request_response_reminder_counter_to_cu: 0, chnage_output_response_reminder_counter_to_cm: 0, change_output_response_reminder_counter_to_client: 0,
+      change_request_response_reminder_counter_to_cu: 0, chnage_output_response_reminder_counter_to_cm: 0, change_output_response_reminder_counter_to_client: chInfos.reduce((s2, c) => s2 + (m.crBy.get(c.r.id) ? m.remind('PMT.REVIEW_PENDING_REMINDER', null, null, m.crBy.get(c.r.id).id) : 0), 0),
       project_closure_reminder_counter_to_client: 0,
       month: x.month, fy: x.fy, work_request_created_at: ist(Mdl.ms(w.created_at)),
     };
@@ -233,7 +237,7 @@ async function tasks(user, q) {
     // 103 (user 2026-12-16 "task ka start date end date"): the task = its first version (V1). tasks.start_date / end_date follow
     // the CURRENT round, so a task with a change showed the change's dates (empty while the change is open). V1 dates come from round 1.
     // admin table: start = the day the person really started V1 (Start / automatic start); old rows without steps keep the saved date
-    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0;
+    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0 && !(oldRow(t.task_no) && !i.st.started);
     const v1Start = hasSteps && !m.startFixed(i.r1.id) ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
     const cu = m.lastArtist(i.r1.id);
@@ -266,7 +270,7 @@ async function tasks(user, q) {
       task_output_shared_with_client_timestamp: ist(i.st.shared), task_internal_tat: tat(x.internal),
       task_output_response_by_client_timestamp: ist(i.st.clientResp), task_whole_tat: tat(x.whole),
       task_request_response_reminder_counter_to_cu: m.remind('TASK.ACCEPT_REMINDER', null, t.id), task_output_response_reminder_counter_to_cm: 0,
-      task_output_response_reminder_counter_to_client: m.remind('PMT.REVIEW_PENDING_REMINDER', null, t.id),
+      task_output_response_reminder_counter_to_client: m.remind('PMT.REVIEW_PENDING_REMINDER', null, t.id, null),
       client_change_requested_counter: i.clientChanges, cm_change_requested_counter: i.cmChanges,
       change_version: 'N/A', // admin table: the task row = V1, the versions are on the Changes page
       month: monthOf(end), fy: fyOf(end), // item 119 (B): by the task end date (V1); no end date -> 00
@@ -307,7 +311,7 @@ async function changes(user, q) {
     const mt = metricRow(m.metricBy.get(r.id) || {});
     const requester = m.U.get(w.requester_user_id);
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
-    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0;
+    const hasSteps = (m.hBy.task.get(t.id) || []).length > 0 && !(oldRow(t.task_no) && !st.started);
     const end = day(r.end_date);
     const rate = m.rateOf(t, fyOf(end)) || {};
     const concept = n2(mt.concepts * Number(rate.concept_charge || 0));
@@ -330,7 +334,7 @@ async function changes(user, q) {
       issue_output_response_by_cm_timestamp: ist(st.cmResp), issue_output_shared_to_response_by_cm_tat: tat(x.subToCm),
       issue_output_shared_with_client_timestamp: ist(st.shared), issue_internal_tat: tat(x.internal),
       issue_output_response_by_client_timestamp: ist(st.clientResp), issue_whole_tat: tat(x.whole),
-      issue_request_response_reminder_counter_to_cu: 0, issue_output_response_reminder_counter_to_cm: 0, issue_output_response_reminder_counter_to_client: 0,
+      issue_request_response_reminder_counter_to_cu: 0, issue_output_response_reminder_counter_to_cm: 0, issue_output_response_reminder_counter_to_client: m.crBy.get(r.id) ? m.remind('PMT.REVIEW_PENDING_REMINDER', null, null, m.crBy.get(r.id).id) : 0,
       client_change_requested_counter: 'N/A', cm_change_requested_counter: 'N/A', // admin table: counted on the task and project pages
       change_version: `V${r.revision_no}`, month: monthOf(end), fy: fyOf(end), // item 119 (B): by the change end date
       issue_cost: issueCost, concept_work_cost: concept, ai_charges_cost: ai, resize_work_cost: resize, total_cost: n2(issueCost + concept + ai + resize),
