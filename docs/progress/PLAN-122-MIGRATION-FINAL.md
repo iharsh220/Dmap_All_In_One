@@ -40,7 +40,7 @@ Cancelled or deleted tasks, cancelled rounds and changes, and cancelled / reject
 Columns: Data source, Project no, Project, Project status, Vertical, Manager, Task no, Task, Task status, Version, Change no, Round status, Start date, End date, Deadline, Work pages, Missing, Gap now?, Old D-Map id.
 
 "Gap now?":
-- **Yes** = the work is already at the step where it should have the value. A start date is due once the work has started, an end date once it has been submitted, and work pages always.
+- **Yes** = the work is already at the step where it should have the value. A start date is due once the work has started, an end date and the work pages once it has been submitted (the count is typed on submit). Changed after the 2026-12-18 test run, which first counted work pages as always due.
 - **Not yet** = the work has not reached that step.
 
 ## 3. Old / New marker (point 5)

@@ -2,6 +2,7 @@
 /*
  * Item 122 (user 2026-12-18): after the legacy migration, an Excel list of every task and change
  * that has no start date, no end date or no work-page count (legacy task_count = quantity).
+ * "Gap now?" = Yes only when the work is at the step where the value is due (start: started; end + work pages: submitted).
  *   Sheet "Tasks"   = the first version (V1) of each task
  *   Sheet "Changes" = every later version (V2, V3 ...)
  *   Sheet "Fixes done" = what part 09 changed (old value -> new value), from migration_issues
@@ -44,7 +45,7 @@ function stage(x) {
   const miss = [];
   if (!x.start_date) miss.push(['Start date', started]);
   if (!x.end_date) miss.push(['End date', submitted]);
-  if (!Number(x.work_count)) miss.push(['Work pages', true]);
+  if (!Number(x.work_count)) miss.push(['Work pages', submitted]); // typed on submit: due once the work is sent
   return { missing: miss.map((m) => m[0]).join(', '), should: miss.some((m) => m[1]) ? 'Yes' : 'Not yet' };
 }
 
