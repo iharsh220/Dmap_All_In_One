@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.95.0', date: '2026-12-18', title: 'Tasks of your vertical',
+    items: [
+      { for: MGR, title: 'Your vertical, cancelled tasks too', text: 'The Dashboard now counts every task of your vertical (by the person who did it), also cancelled ones, in "Status at a glance", the Tasks page and the Excel.' },
+    ],
+  },
+  {
     version: '0.94.0', date: '2026-12-18', title: 'Task manager of the artist',
     items: [
       { for: MGR, title: 'Task manager = the manager of the artist', text: 'In the Dashboard Tasks and Changes pages, "Task manager" now shows the manager of the person who did the work, with their vertical. Where a vertical has several managers, the senior one is shown.' },

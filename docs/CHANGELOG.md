@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.95.0 (2026-12-18): Manager counts the tasks of their vertical, cancelled too (item 132)
+No database change, no patch. Details: `docs/progress/PLAN-132-MANAGER-TASK-SCOPE.md`.
+- Dashboard for a manager or lead: a task belongs to them by its Task manager vertical (the vertical of its creative user). Cancelled tasks (artist released) are no longer missed in "Status at a glance", the Tasks page and the Excel.
+- MariaDB-safe SQL (`FIND_IN_SET`).
+- Checked on the 2 Dec dump: every manager's tasks = the tasks of their vertical (missing 0, extra 0). API tests: 1317 passed, 0 failed.
+
 ## 0.94.1 (2026-12-18): Task manager fix (item 131)
 No database change, no patch.
 - Dashboard "Task manager" = the top manager of the creative user's vertical, also when that is the creative user themself. Before, a vertical's only manager who did the work showed another vertical's manager (for example "Kiran Thekootu, Web Application" for "Bhagwan Parab, Graphic").

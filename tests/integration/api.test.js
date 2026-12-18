@@ -4814,6 +4814,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           // item 130: the Dashboard Tasks page shows that person too (Assigned creative user)
           const drow = (await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin })).body.data.find((x) => Number(x.task_id) === Number(ct.id));
           ok('130: Dashboard Tasks: the corrected artist of a cancelled task is the assigned creative user', drow && drow.assigned_creative_user === pick.name && drow.cu_vertical !== undefined, drow && [drow.assigned_creative_user, pick.name]);
+          {
+            // item 132: a manager counts a cancelled task of their vertical (its creative user is released, still in their vertical)
+            const [mg132] = await q("SELECT id FROM users WHERE email LIKE 'mgr@%' LIMIT 1");
+            const [hd] = await q('SELECT handling_division_id AS d FROM tasks WHERE id = ?', [ct.id]);
+            const added = [];
+            for (const uid of [mg132.id, pick.id]) {
+              const [has] = await q('SELECT id FROM division_members WHERE user_id = ? AND division_id = ? AND valid_to IS NULL', [uid, hd.d]);
+              if (!has) { const [ins] = await root.query('INSERT INTO division_members (tenant_id, user_id, division_id, is_primary) VALUES (1, ?, ?, 0)', [uid, hd.d]); added.push(ins.insertId); }
+            }
+            const mt = (await login('mgr')).body.token;
+            const mrows = (await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: mt })).body.data || [];
+            const ov = (await call('GET', `${D}overview/data`, { token: mt })).body.data;
+            const canc = ov && ov.status_matrix ? (ov.status_matrix.rows.find((x) => x.key === 'cancelled') || {}).tasks : null;
+            ok('132: manager: a cancelled task of their vertical is in their Tasks page and in the Cancelled count', mrows.some((x) => Number(x.task_id) === Number(ct.id))
+              && canc === mrows.filter((x) => x.current_status === 'Cancelled').length, [mrows.length, canc]);
+            if (added.length) await q(`DELETE FROM division_members WHERE id IN (${added.join(',')})`);
+          }
           // put the rows back as they were
           await q("DELETE FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' AND id NOT IN (" + (before129.map((x) => Number(x.id)).join(',') || '0') + ')', [ctr.rid]);
           for (const x of before129) await q('UPDATE task_assignments SET assignee_user_id = ?, status = ?, released_at = ? WHERE id = ?', [x.assignee_user_id, x.status, x.released_at, x.id]);

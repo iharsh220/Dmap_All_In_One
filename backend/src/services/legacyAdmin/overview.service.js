@@ -58,7 +58,38 @@ async function resolveScope(user, q) {
       team = roster.filter((u) => u.id === userId || u.division_ids.some((d) => mine.includes(d))).map((u) => u.id);
     }
   }
-  return { isAdmin, everyone, me: user.id, divisionId, userId, divisions, own, roster, people, team, jobRole: isAdmin ? 1 : 0 };
+  // item 132 (user 2026-12-18): a manager / lead counts a task by its Task manager vertical (= the vertical of its creative user,
+  // the Dashboard rule), also when it was cancelled (the artist was released); one person (user_id) keeps the person rule
+  const verts = everyone || selfOnly || userId ? null : (divisionId ? [divisionId] : own.map((d) => Number(d.id)));
+  const vertTasks = verts && verts.length ? await tasksOfVerticals(t, verts) : null;
+  return { isAdmin, everyone, me: user.id, divisionId, userId, divisions, own, roster, people, team, verts, vertTasks, jobRole: isAdmin ? 1 : 0 };
+}
+
+// item 132: the tasks whose Task manager vertical (= the vertical of their creative user) is one of these verticals.
+// Worked out here in plain queries (the live database is MariaDB: nested subqueries in the scope SQL failed there).
+//   creative user = the last artist of round 1: who has / did it, else the released one (never a "said no")
+//   their vertical = the task's vertical when they are in it, else their first vertical (primary first)
+async function tasksOfVerticals(tn, verts) {
+  const [tasks, rows, dms] = await Promise.all([
+    select('SELECT id, handling_division_id FROM tasks WHERE tenant_id = ? AND deleted_at IS NULL', [tn]),
+    select(`SELECT ta.task_id, ta.assignee_user_id, ta.status FROM task_assignments ta JOIN task_revisions r ON r.id = ta.revision_id AND r.revision_no = 1
+      WHERE ta.tenant_id = ? AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED' ORDER BY ta.assigned_at, ta.id`, [tn]),
+    select('SELECT user_id, division_id FROM division_members WHERE valid_to IS NULL ORDER BY is_primary DESC, id'),
+  ]);
+  const DID = ['PENDING', 'ACCEPTED', 'COMPLETED'];
+  const byTask = new Map(); rows.forEach((r) => { if (!byTask.has(r.task_id)) byTask.set(r.task_id, []); byTask.get(r.task_id).push(r); });
+  const divsOf = new Map(); dms.forEach((d) => { if (!divsOf.has(d.user_id)) divsOf.set(d.user_id, []); divsOf.get(d.user_id).push(Number(d.division_id)); });
+  const want = new Set(verts.map(Number));
+  const out = [];
+  for (const t of tasks) {
+    const l = byTask.get(t.id); if (!l) continue;
+    const did = l.filter((r) => DID.includes(r.status));
+    const cu = (did.length ? did : l)[(did.length ? did : l).length - 1].assignee_user_id;
+    const ds = divsOf.get(cu) || [];
+    const div = ds.includes(Number(t.handling_division_id)) ? Number(t.handling_division_id) : ds[0];
+    if (div && want.has(div)) out.push(Number(t.id));
+  }
+  return out;
 }
 
 // scope conditions for tasks (alias t), requests (wr), changes (r + its task t), feedback (f); null = everything
@@ -68,8 +99,13 @@ function scopeSql(s) {
   const assigned = (a, list) => `EXISTS (SELECT 1 FROM task_assignments ta WHERE ta.task_id = ${a}.id AND ${M.ASSIGNED} AND ta.assignee_user_id IN (${list}))`;
   const unassigned = (a) => `NOT EXISTS (SELECT 1 FROM task_assignments ta WHERE ta.task_id = ${a}.id AND ${M.ASSIGNED})`;
   const managed = (w) => `EXISTS (SELECT 1 FROM work_request_managers m WHERE m.work_request_id = ${w} AND m.released_at IS NULL AND m.manager_user_id IN (${P}))`;
-  const task = (a) => `(${assigned(a, P)} OR EXISTS (SELECT 1 FROM work_requests sw WHERE sw.id = ${a}.work_request_id
+  const byPerson = (a) => `(${assigned(a, P)} OR EXISTS (SELECT 1 FROM work_requests sw WHERE sw.id = ${a}.work_request_id
       AND (sw.requester_user_id IN (${P}) OR (${managed('sw.id')} AND (${unassigned(a)} OR ${assigned(a, T)})))))`;
+  // item 132: a manager / lead: the tasks of their verticals (worked out in tasksOfVerticals); a task with no artist yet: the person rule
+  const noArtist = (a) => `NOT EXISTS (SELECT 1 FROM task_assignments na WHERE na.task_id = ${a}.id AND na.assignment_role = 'artist' AND na.status <> 'DECLINED')`;
+  const task = s.vertTasks
+    ? (a) => `(${a}.id IN (${ids(s.vertTasks)}) OR (${noArtist(a)} AND ${byPerson(a)}))`
+    : byPerson;
   return {
     task: task('t'),
     change: `(r.opened_by IN (${P}) OR ${task('t')})`,
