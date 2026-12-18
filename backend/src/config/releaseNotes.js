@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.92.0', date: '2026-12-18', title: 'Artist shown after a correction',
+    items: [
+      { for: ['admin'], title: 'Corrected artist shows on the page', text: 'When you change the artist with "Correct data", the task and change pages now show that person, also on finished or cancelled work ("(done)" or "(stopped)").' },
+    ],
+  },
+  {
     version: '0.91.0', date: '2026-12-18', title: 'Status at a glance',
     items: [
       { for: MGR, title: 'Tasks and changes counted apart', text: 'In "Status at a glance" the Tasks column now shows only the tasks themselves. A task\'s changes are counted only in the Changes column, the same as the Tasks and Changes pages.' },

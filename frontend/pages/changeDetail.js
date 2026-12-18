@@ -72,7 +72,7 @@ export default async function changeDetail({ el, params, title }) {
   const details = h('div.card', h('div.card-head', h('h2', 'This change')), h('div.card-body.stack',
     h('dl.kv',
       kv('Asked by', c.requested_by_name), kv('Asked on', c.requested_at ? fmtDateTime(c.requested_at) : null),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : ''}` : 'Nobody yet'),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : d.artist_stopped ? ' (stopped)' : ''}` : 'Nobody yet'),
       kv('Deadline', c.deadline ? fmtDate(c.deadline) : rev.deadline ? fmtDate(rev.deadline) : null),
       kv('Work pages', c.quantity || null),
       kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),

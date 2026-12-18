@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.92.0 (2026-12-18): "Correct data" artist shows on the page (item 129)
+No database change, no patch. Details: `docs/progress/PLAN-129-CORRECT-ARTIST.md`.
+- The artist set with "Correct data" now shows on the task and change page:
+  - done work: the row becomes Completed ("Name (done)");
+  - cancelled work: the row stays Released and shows as "Name (stopped)".
+- Before, a released or "said no" row hid the name ("Nobody yet").
+- Cancelled tasks and changes show who had them ("Name (stopped)").
+- API tests: 1314 passed, 0 failed.
+
 ## 0.91.0 (2026-12-18): "Status at a glance": tasks without their changes (item 128)
 No database change, no patch. Details: `docs/progress/PLAN-128-GLANCE-TASKS.md`.
 - Dashboard Overview, "Status at a glance": the Tasks column counts the task itself (V1), like the Tasks grid. A task with a change counts as Completed (or Cancelled), and its change counts only in the Changes column.

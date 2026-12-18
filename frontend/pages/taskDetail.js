@@ -41,6 +41,8 @@ export default async function taskDetail({ el, params, title }) {
   const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status) && (!old || Number(a.revision_id) === Number(r1.id)));
   const isAssignee = Boolean(active && Number(active.assignee_user_id) === Number(session.me.id));
   const doneBy = !active ? [...t.assignments].reverse().find((a) => a.status === 'COMPLETED' && (!old || Number(a.revision_id) === Number(r1.id))) : null; // completed task: who did it
+  // item 129: a cancelled task still shows who had it
+  const stoppedBy = !active && !doneBy ? [...t.assignments].reverse().find((a) => a.status === 'RELEASED' && a.assignment_role !== 'delegated_manager' && (!old || Number(a.revision_id) === Number(r1.id))) : null;
   const due = old ? null : dueInfo(t.deadline, CLOSED.includes(t.status));
 
   el.append(h('div.detail-head',
@@ -93,7 +95,7 @@ export default async function taskDetail({ el, params, title }) {
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : stoppedBy ? `${stoppedBy.assignee_name} (stopped)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
       kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));

@@ -48,10 +48,12 @@ async function get(user, id) {
       current: Boolean(x.current), selected: Number(x.id) === Number(c.id), path: pathOf(t.public_id, x.revision_no, x.public_id) }))];
   const active = assignments.filter((a) => ['PENDING', 'ACCEPTED'].includes(a.status)).pop() || null;
   const doneBy = !active ? [...assignments].reverse().find((a) => a.status === 'COMPLETED') || null : null;
+  // item 129: a stopped (cancelled) change still shows who had it
+  const stoppedBy = !active && !doneBy ? [...assignments].reverse().find((a) => a.status === 'RELEASED' && a.assignment_role !== 'delegated_manager') || null : null;
   return {
     change: { ...c, number: Number(rev.revision_no) - 1, version: `v${rev.revision_no}`, path: pathOf(t.public_id, rev.revision_no, c.public_id) },
     revision: rev, submissions, decisions, assignments, history, chain,
-    artist: active ? active.assignee_name : doneBy ? doneBy.assignee_name : null, artist_done: Boolean(doneBy),
+    artist: active ? active.assignee_name : doneBy ? doneBy.assignee_name : stoppedBy ? stoppedBy.assignee_name : null, artist_done: Boolean(doneBy), artist_stopped: Boolean(stoppedBy),
     // actions only while this change is the task's current round; older changes are read-only
     is_current: Boolean(c.current),
     task: t,

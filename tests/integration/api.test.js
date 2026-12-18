@@ -4783,6 +4783,18 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           const [nt] = await q('SELECT title FROM tasks WHERE id = ?', [ct.id]);
           ok('125: a cancelled task can be renamed by the admin', r.status === 200 && nt.title === 'Renamed by admin 125', [r.body, nt]);
           await call('PUT', `/admin/correct/task/${ct.id}`, { token: T.admin, body: { title: ct.title, reason: 'put back after the test' } });
+          // item 129: the artist set on a cancelled task is shown on the task page ("<name> (stopped)"), not "Nobody yet"
+          const [ctr] = await q('SELECT r.id AS rid, t.public_id FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision_no = 1 WHERE t.id = ?', [ct.id]);
+          const before129 = await q("SELECT id, assignee_user_id, status, released_at FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist'", [ctr.rid]);
+          const [pick] = await q("SELECT id, name FROM users WHERE user_type = 'staff' AND deleted_at IS NULL AND name IS NOT NULL ORDER BY id DESC LIMIT 1");
+          r = await call('PUT', `/admin/correct/task/${ct.id}`, { token: T.admin, body: { artist_user_id: pick.id, reason: 'artist missing on cancelled task' } });
+          const dv = await call('GET', `/tasks/${ctr.public_id}`, { token: T.admin });
+          const shown = ((dv.body && dv.body.assignments) || []).filter((x) => x.status === 'RELEASED' && x.assignment_role === 'artist' && Number(x.revision_id) === Number(ctr.rid));
+          ok('129: artist corrected on a cancelled task: kept as the stopped artist, shown on the task page', r.status === 200 && shown.length > 0
+            && Number(shown[shown.length - 1].assignee_user_id) === Number(pick.id), [r.body, shown]);
+          // put the rows back as they were
+          await q("DELETE FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' AND id NOT IN (" + (before129.map((x) => Number(x.id)).join(',') || '0') + ')', [ctr.rid]);
+          for (const x of before129) await q('UPDATE task_assignments SET assignee_user_id = ?, status = ?, released_at = ? WHERE id = ?', [x.assignee_user_id, x.status, x.released_at, x.id]);
         }
         r = await call('GET', `/admin/correct/task/${tk.id}`, { token: T.admin });
         const opt = r.body.options;
@@ -4798,6 +4810,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && Number(tt.responsible_manager_id) === Number(other.id) && Number(tt.task_type_id) === Number(otherType.id) && sh2.reason.includes(other.name.replace(/ \(inactive\)$/, '')), [r.body, ta, tt, sh2]);
         r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: 999999, reason: 'checking a wrong person' } });
         ok('125: an unknown person is refused', r.status === 400, r.body);
+        {
+          // item 129: on a completed task the corrected artist row is COMPLETED (a "said no" / released row is not left behind), so the page shows "<name> (done)"
+          await q("UPDATE task_assignments SET status = 'DECLINED', declined_at = UTC_TIMESTAMP(3) WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id DESC LIMIT 1", [tk.rid]);
+          const nowArt = (await call('GET', `/admin/correct/task/${tk.id}`, { token: T.admin })).body.values.artist_user_id;
+          const third = opt.users.find((u) => Number(u.id) !== Number(nowArt));
+          r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: third.id, reason: 'artist row was declined' } });
+          const rows129 = await q("SELECT assignee_user_id, status FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id DESC", [tk.rid]);
+          ok('129: artist corrected on a completed task: the row is COMPLETED, shown as done', r.status === 200 && rows129[0].status === 'COMPLETED', [r.body, rows129]);
+          if (was.artist_user_id) await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: was.artist_user_id, reason: 'put back after the test' } });
+        }
         await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: was.artist_user_id || undefined, manager_user_id: was.manager_user_id || undefined, task_type_id: was.task_type_id, reason: 'put back after the test' } });
         r = await call('GET', `/admin/correct/project/${wr.id}`, { token: T.admin });
         const pw = r.body.values;

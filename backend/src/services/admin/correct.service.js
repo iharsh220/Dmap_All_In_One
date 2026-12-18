@@ -84,19 +84,41 @@ const auditVals = (ch, side) => Object.fromEntries(Object.entries(ch).map(([k, x
 
 // item 125: the person on a round = its last artist assignment. Done / cancelled round: the record is corrected (or added);
 // an open round without anybody goes through "Give to someone" (the person must be told).
-async function setArtist(t, actor, task, rev, userId) {
+// item 129 (user 2026-12-18 "artist change kiya but Nobody yet"): the artist row must match the round, or the pages
+// (they show the active artist, else the one who completed it) show "Nobody yet":
+//   state 'done'      -> the row is COMPLETED (also a row that was declined / released before)
+//   state 'cancelled' -> the row is RELEASED (the pages show "<name> (stopped)")
+//   state 'open'      -> the person who has the round now is replaced; nobody has it -> use "Give to someone"
+async function setArtist(t, actor, task, rev, userId, state) {
   const rows = await select("SELECT id, assignee_user_id, status FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id", [rev.id], t);
-  const last = rows[rows.length - 1];
-  if (last) {
-    try { await exec('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [userId, last.id], t); }
+  if (state === 'open') {
+    const active = rows.filter((r) => ['PENDING', 'ACCEPTED'].includes(r.status)).pop();
+    if (!active) throw E.unprocessable('Nobody has this round now: use "Give to someone" on the task page.', 'USE_STEPS');
+    try { await exec('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [userId, active.id], t); }
     catch (e) { if (/Duplicate/i.test(e.message)) throw E.conflict('This person already has this round', 'ALREADY_ON_ROUND'); throw e; }
     return;
   }
-  if (rev.status === 'open') throw E.unprocessable('Nobody was given this round yet: use "Give to someone" on the task page.', 'USE_STEPS');
+  const status = state === 'done' ? 'COMPLETED' : 'RELEASED';
+  // the newest row that is not a "said no" is the one that did the work; else the newest row
+  const keep = [...rows].reverse().find((r) => r.status !== 'DECLINED') || rows[rows.length - 1];
+  if (keep) {
+    await exec(`UPDATE task_assignments SET assignee_user_id = ?, status = ?, released_at = IF(? = 'RELEASED', COALESCE(released_at, UTC_TIMESTAMP(3)), released_at),
+                  declined_at = NULL, decline_reason = NULL WHERE id = ?`, [userId, status, status, keep.id], t);
+    return;
+  }
   await insert('task_assignments', { tenant_id: task.tenant_id, task_id: task.id, revision_id: rev.id, assignee_user_id: userId, assignment_role: 'artist',
-    status: rev.status === 'completed' ? 'COMPLETED' : 'RELEASED', assigned_by: actor.id, assigned_at: new Date() }, t);
+    status, assigned_by: actor.id, assigned_at: new Date(), ...(status === 'RELEASED' ? { released_at: new Date(), released_by: actor.id, release_reason: 'admin_correct' } : {}) }, t);
 }
-const artistOf = async (t, revId) => { if (!revId) return null; const [r] = await select("SELECT assignee_user_id AS u FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id DESC LIMIT 1", [revId], t); return r ? Number(r.u) : null; };
+// the state of a round after this save: a later round exists -> its saved status; else the (new) status of the task / change
+const roundState = (rev, isCurrent, newStatus) => {
+  if (!isCurrent) return rev.status === 'cancelled' ? 'cancelled' : 'done';
+  if (['COMPLETED', 'RESOLVED'].includes(newStatus)) return 'done';
+  if (['CANCELLED', 'REJECTED'].includes(newStatus)) return 'cancelled';
+  return 'open';
+};
+// the artist shown for a round: who has it now, else the newest row that is not a "said no" (the same rule as the pages)
+const artistOf = async (t, revId) => { if (!revId) return null; const [r] = await select(`SELECT assignee_user_id AS u FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist'
+  ORDER BY status IN ('PENDING','ACCEPTED') DESC, status <> 'DECLINED' DESC, id DESC LIMIT 1`, [revId], t); return r ? Number(r.u) : null; };
 
 // the project manager = the manager on the project for its own vertical (else the last one)
 async function projectManagerRow(t, w) {
@@ -251,7 +273,7 @@ async function saveTask(t, actor, id, b, reason) {
   const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'title', 'description', 'task_type_id', 'manager_user_id', 'artist_user_id'], TASK_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
-  if (ch.artist_user_id) { if (!r1) throw E.unprocessable('This task has no first round', 'NO_ROUND'); await setArtist(t, actor, task, r1, ch.artist_user_id.to); }
+  if (ch.artist_user_id) { if (!r1) throw E.unprocessable('This task has no first round', 'NO_ROUND'); await setArtist(t, actor, task, r1, ch.artist_user_id.to, roundState(r1, Number(task.current_revision_id) === Number(r1.id), ch.status ? ch.status.to : task.status)); }
   const onlyV1 = Number(task.current_revision_no) <= 1;
   // round 1 holds the V1 dates; the task row too while V1 is the current round (the app reads both)
   const rs = []; const ra = [];
@@ -304,7 +326,7 @@ async function saveChange(t, actor, id, b, reason) {
   const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'reason', 'description', 'artist_user_id'], CR_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
-  if (ch.artist_user_id) await setArtist(t, actor, task, r, ch.artist_user_id.to);
+  if (ch.artist_user_id) await setArtist(t, actor, task, r, ch.artist_user_id.to, roundState(r, Number(task.current_revision_id) === Number(r.id), ch.status ? ch.status.to : c.status));
   const rs = []; const ra = [];
   for (const k of ['start_date', 'end_date', 'deadline']) if (ch[k]) { rs.push(`${k} = ?`); ra.push(ch[k].to); }
   if (ch.status) {
