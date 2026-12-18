@@ -40,6 +40,9 @@ async function scopeIds(user, q, isAdmin) {
   return { wr: new Set(w.map((x) => x.id)), task: new Set(t.map((x) => x.id)), change: new Set(c.map((x) => x.id)) };
 }
 
+// item 122: where a row came from. Migrated rows carry 'LEG' in their number (WR-LEG-, TSK-LEG-, CR-LEG-)
+const source = (no) => (/-LEG-/.test(String(no || '')) ? 'Old D-Map' : 'New D-Map');
+
 const CLIENT_ACTS = ['pmt_approve', 'pmt_request_changes', 'pmt_hold', 'withdraw_change', 'post_completion_change'];
 
 async function load(user, q, isAdmin) {
@@ -161,7 +164,7 @@ async function load(user, q, isAdmin) {
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
     name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
-    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf,
+    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source,
   };
 }
 

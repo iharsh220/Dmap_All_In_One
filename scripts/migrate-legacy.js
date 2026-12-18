@@ -3,6 +3,7 @@
  * Item 59 (user 2026-12-10): legacy data -> new DB in ONE command (docs/MIGRATION-RUN.md).
  *
  *   npm run migrate:legacy                       DRY RUN (default): checks + what a run would do. Changes nothing.
+ *   npm run migrate:legacy -- --gaps             READ-ONLY: only the Excel of tasks / changes without start, end or work pages (item 122)
  *   npm run migrate:legacy -- --apply            FULL FRESH LOAD:
  *                                                  1. clears the work data of the new DB (same list as the reset patch:
  *                                                     projects, tasks, files rows, comments, leaves, reports, logs, sessions ...;
@@ -26,6 +27,7 @@ const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 const env = require('../backend/src/config/env');
 const { split } = require('./lib/sql');
+const { gapsWorkbook } = require('./lib/migration-gaps');
 
 const ROOT = path.join(__dirname, '..');
 const SQL_DIR = path.join(ROOT, 'database/legacy-migration/sql');
@@ -39,6 +41,7 @@ const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : un
 const APPLY = args.includes('--apply');
 const YES = args.includes('--yes');
 const FREE_LOCK = args.includes('--free-lock');
+const GAPS = args.includes('--gaps');
 const FILES = opt('--files') || env.legacy.uploadDir || '';
 const NEW_DB = env.db.name;
 const OLD_DB = env.legacy.dbName;
@@ -220,6 +223,20 @@ function verdict(v) {
   return { ok: !off.length && !bad.length, counts_not_matching: off, checks_failed: bad, issue_groups: issues.length };
 }
 
+// item 122: Excel of tasks / changes without start, end or work pages (+ the part 09 fixes). Read-only.
+async function writeGaps(conn) {
+  const dir = path.join(ROOT, 'storage', 'migration-reports');
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const file = path.join(dir, `missing-dates-count-${stamp}.xlsx`);
+  const { wb, summary } = await gapsWorkbook(conn);
+  await wb.xlsx.writeFile(file);
+  report.gaps = { file: path.relative(ROOT, file), ...summary };
+  log(`[gaps] tasks: ${summary.tasks.rows} rows (old ${summary.tasks.old}, gap now ${summary.tasks.gap_now}); changes: ${summary.changes.rows} rows (old ${summary.changes.old}, gap now ${summary.changes.gap_now}); fixes listed: ${summary.fixes}`);
+  log(`[gaps] Excel: ${path.relative(ROOT, file)}`);
+  return file;
+}
+
 function writeReport() {
   const dir = path.join(ROOT, 'storage', 'migration-reports');
   fs.mkdirSync(dir, { recursive: true });
@@ -230,6 +247,7 @@ function writeReport() {
     `- Result: **${report.verdict}**`, ''];
   if (report.steps.length) { md.push('| Step | Time | Result |', '|---|---|---|'); for (const s of report.steps) md.push(`| ${s.step} | ${secs(s.ms)} | ${s.error ? `FAILED: ${s.error}` : (s.result || 'ok')} |`); md.push(''); }
   if (report.files) md.push(`Files: copied ${report.files.copied}, already there ${report.files.kept_existing}, records ${report.files.records}, found ${report.files.found}, missing ${report.files.missing}`, '');
+  if (report.gaps) md.push(`Missing dates / work pages Excel: ${report.gaps.file} (tasks ${report.gaps.tasks.rows}, changes ${report.gaps.changes.rows}, fixes ${report.gaps.fixes})`, '');
   if (report.validate) {
     md.push('## 99 validate: counts', '', '| Table | Legacy | Migrated | Difference | Skipped (reported) |', '|---|---|---|---|---|');
     for (const c of report.validate.counts) md.push(`| ${c.legacy_table} | ${c.legacy_rows} | ${c.migrated} | ${c.difference} | ${c.skipped_reported} |`);
@@ -277,10 +295,15 @@ async function freeLock(conn) {
 
 async function main() {
   if (FREE_LOCK) log('DMap legacy migration (item 59): FREE LOCK (closes only a stale, idle connection of this DB user)');
+  else if (GAPS) log('DMap legacy migration: GAPS REPORT (read-only Excel of missing start / end / work pages)');
   else log(`DMap legacy migration (item 59): ${APPLY ? 'APPLY = full fresh load' : 'DRY RUN (nothing changes; add -- --apply to run it)'}`);
   const conn = await mysql.createConnection({ host: env.db.host, port: env.db.port, user: env.db.user, password: env.db.password,
     database: NEW_DB, timezone: 'Z', dateStrings: true, multipleStatements: false, connectTimeout: 20000 });
   if (FREE_LOCK) { try { await freeLock(conn); } finally { await conn.end().catch(() => {}); } return; }
+  if (GAPS) { // read-only: only the Excel of missing dates / work pages
+    try { await conn.query("SET SESSION time_zone = '+00:00'"); await writeGaps(conn); } catch (e) { log(`FAILED: ${e.message}`); process.exitCode = 1; } finally { await conn.end().catch(() => {}); }
+    return;
+  }
   let lock = false;
   try {
     await conn.query("SET SESSION time_zone = '+00:00'");
@@ -353,6 +376,7 @@ async function main() {
     log('[99_validate] sanity checks:');
     for (const c of report.validate.checks) { const x = Object.values(c); log(`  ${x[1] === 'OK' ? 'OK   ' : 'CHECK'} ${x[0]}`); }
     log(`[99_validate] issues for the admin: ${report.validate.issues.reduce((n, i) => n + Number(i.how_many || 0), 0)} rows in ${report.validate.issues.length} groups (see the report)`);
+    try { await writeGaps(conn); } catch (e) { log(`[gaps] could not write the Excel: ${e.message} (run again with -- --gaps)`); }
     report.verdict = vd.ok ? 'SUCCEEDED' : 'SUCCEEDED WITH CHECKS';
     report.took_ms = Date.now() - t0;
     await audit('MIGRATION.RUN_FINISHED', { entityLabel: `migrate:legacy ${runId}`, metadata: { run: runId, verdict: report.verdict, ms: report.took_ms,

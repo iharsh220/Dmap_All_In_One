@@ -24,7 +24,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'clients', title: 'Client requests', icon: 'people', subtitle: 'Requests as the client sees them: who asked, which vertical, how fast Digilabs responded' });
 
     const grid = D.grid(body, {
-        id: 'clients', version: 7, title: 'Client requests', icon: 'people',
+        id: 'clients', version: 8, title: 'Client requests', icon: 'people',
         endpoint: 'clients/data', exportName: 'client_requests', pinned: 2,
         searchPlaceholder: 'Search project, vertical, client, status or ID…',
         quick: ['current_status', 'request_type_name', 'client_division', 'project_requested_at_client'],
@@ -40,6 +40,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('project_status', 'Step (old Dashboard word)', 'status', { options: 'work_request_statuses', labels: STAGE , filterOnly: true }), // item 107: kept for the cards
             ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
+            C('data_source', 'Data source', 'text', { filter: 'select', options: ['Old D-Map', 'New D-Map'] }), // item 122: migrated (old) or made in the new D-Map
             C('project_name', 'Project Name', 'name'),
             C('request_type_name', 'Requested Vertical', 'text', { filter: 'select', options: 'request_types' }),
             C('project_type_name', 'Project Type', 'text', { filter: 'select', options: 'project_types' }),

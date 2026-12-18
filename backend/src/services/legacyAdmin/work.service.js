@@ -141,7 +141,7 @@ async function clients(user, q) {
     const x = wrInfo(m, w);
     const f = requestFacts(m, w, x);
     return {
-      project_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
+      project_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, data_source: m.source(w.request_no), project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       digi_vertical_manager_name: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, description: NA(f.text),
@@ -179,7 +179,7 @@ async function projects(user, q) {
     const taskIds = tasksLive.map(({ t }) => t.id);
     const remindTasks = (code) => taskIds.reduce((s, id) => s + m.remind(code, null, id), 0);
     return {
-      project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
+      project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, data_source: m.source(w.request_no), project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       request_accepted_by: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
@@ -248,7 +248,7 @@ async function tasks(user, q) {
     const changeCost = n2(i.changes.reduce((s2, r) => { const idx = i.revs.indexOf(r); const p = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, i.revs[idx + 1]); const cm = metricRow(m.metricBy.get(r.id) || {});
       return s2 + p * Number(rate.changes_rate || 0) + cm.concepts * Number(rate.concept_charge || 0) + cm.ai * Number(rate.ai_charges || 0) + cm.resizes * Number(rate.resize_page_rate || 0); }, 0));
     return {
-      task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id,
+      task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id, data_source: m.source(t.task_no),
       change_id: i.changes.length ? i.changes.map((r) => r.id).join(', ') : 'N/A', task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       task_requester_name: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       // admin table (user 2026-12-17): the project's manager + their vertical; the task's manager + the task's vertical;
@@ -316,7 +316,7 @@ async function changes(user, q) {
     const chPages = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, revs[revs.indexOf(r) + 1]);
     const issueCost = n2(chPages * Number(rate.changes_rate || 0));
     return {
-      issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
+      issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, data_source: m.source((m.crBy.get(r.id) || {}).change_no || t.task_no), task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
       task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A',

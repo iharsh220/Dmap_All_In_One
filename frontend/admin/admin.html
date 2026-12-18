@@ -25,7 +25,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'projectsdetails', title: 'Projects', icon: 'folder2-open', subtitle: 'One row per work request: status, owners, volume of work, turnaround and reminders' });
 
     D.grid(body, {
-        id: 'projects', version: 7, title: 'Projects', icon: 'folder2-open',
+        id: 'projects', version: 8, title: 'Projects', icon: 'folder2-open',
         endpoint: 'projectsdetails/data', exportName: 'projects', pinned: 2, scopeable: true,
         searchPlaceholder: 'Search project, vertical, type, client, brand or ID…',
         quick: ['current_status', 'request_type_name', 'project_priority', 'project_request_timestamp'],
@@ -43,6 +43,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('project_request_status', 'Step (old Dashboard word)', 'status', { options: 'work_request_statuses', labels: STAGE , filterOnly: true }), // item 107: kept for the cards
             ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
+            C('data_source', 'Data source', 'text', { filter: 'select', options: ['Old D-Map', 'New D-Map'] }), // item 122: migrated (old) or made in the new D-Map
             C('project_name', 'Project Name', 'name'),
             C('request_type_name', 'Requested Vertical', 'text', { filter: 'select', options: 'request_types' }),
             C('project_type_name', 'Project Type', 'text', { filter: 'select', options: 'project_types' }),

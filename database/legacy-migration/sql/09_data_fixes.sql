@@ -11,6 +11,10 @@
 --   R02  closed round without an end date               -> end date = the day of its last submit (else the day it was closed),
 --                                                          never before the round's start date. Also the current round of a task
 --                                                          that was submitted (in manager / PMT review, or completed) but has no end date.
+--   P06  (user 2026-12-18) project Completed: every task / change of it closed, and its empty dates filled from the nearest
+--        known date: start = the day it was given / opened, end = its last submit / close / project completion day (never before
+--        the start), deadline = its end date. Cancelled tasks and cancelled rounds stay as they are.
+--   T07  (user 2026-12-18) start date after the end date -> start date = end date (task and every round)
 -- Only rows that came from the old D-Map (legacy_id_mappings). Every fix: one migration_issues row
 -- (issue_type invalid_value, resolution defaulted, message "Data fix Pxx ...") and, for a status change,
 -- one status_history row (transition legacy_data_fix, source migration). Same checks as
@@ -151,15 +155,94 @@ UPDATE task_revisions r JOIN fx_rev f ON f.revision_id = r.id SET r.end_date = f
 UPDATE tasks n JOIN fx_rev f ON f.task_id = n.id AND f.revision_id = n.current_revision_id SET n.end_date = COALESCE(n.end_date, f.new_value);
 SET @fix_r02 = (SELECT COUNT(*) FROM fx_rev);
 
+-- ---------- P06: project Completed -> every task / change closed, empty dates filled (user 2026-12-18) ----------
+-- (runs after P03 / P02 / R02, so projects completed above and end dates set from submits are used)
+DROP TEMPORARY TABLE IF EXISTS fx_done;
+CREATE TEMPORARY TABLE fx_done (task_id INT PRIMARY KEY, legacy_id BIGINT, wr_done DATETIME(3));
+INSERT INTO fx_done (task_id, legacy_id, wr_done)
+SELECT n.id, mt.legacy_id, COALESCE(w.completed_at, n.completed_at, n.updated_at)
+  FROM tasks n
+  JOIN work_requests w ON w.id = n.work_request_id AND w.deleted_at IS NULL AND w.status = 'COMPLETED'
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id
+ WHERE n.tenant_id = 1 AND n.deleted_at IS NULL AND n.status = 'COMPLETED';
+-- a round still open on a completed task of a completed project -> completed; its open change -> resolved
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'tasks', f.legacy_id, 'invalid_value', 'info', 'status', CONCAT('V', r.revision_no, ' ', r.status),
+       CONCAT('Data fix P06: the project was Completed but round V', r.revision_no, ' was still open: round completed'), 'defaulted'
+  FROM task_revisions r JOIN fx_done f ON f.task_id = r.task_id WHERE r.status = 'open';
+SET @fix_p06_rounds = ROW_COUNT();
+UPDATE task_revisions r JOIN fx_done f ON f.task_id = r.task_id
+   SET r.status = 'completed', r.closed_at = COALESCE(r.closed_at, f.wr_done) WHERE r.status = 'open';
+UPDATE change_requests c JOIN fx_done f ON f.task_id = c.task_id
+   SET c.status = 'RESOLVED', c.resolved_at = COALESCE(c.resolved_at, f.wr_done)
+ WHERE c.deleted_at IS NULL AND c.status IN ('OPEN','ACCEPTED','IN_PROGRESS');
+UPDATE task_assignments a JOIN fx_done f ON f.task_id = a.task_id SET a.status = 'COMPLETED' WHERE a.status IN ('PENDING','ACCEPTED');
+
+-- the nearest known dates of every completed round (IST days)
+DROP TEMPORARY TABLE IF EXISTS fx_fill;
+CREATE TEMPORARY TABLE fx_fill (revision_id INT PRIMARY KEY, task_id INT, legacy_id BIGINT, revision_no INT,
+  s_old DATE NULL, e_old DATE NULL, d_old DATE NULL, s_new DATE NULL, e_new DATE NULL, d_new DATE NULL);
+INSERT INTO fx_fill (revision_id, task_id, legacy_id, revision_no, s_old, e_old, d_old, s_new, e_new)
+SELECT r.id, r.task_id, f.legacy_id, r.revision_no, r.start_date, r.end_date, r.deadline,
+       COALESCE(r.start_date, DATE(COALESCE((SELECT MIN(COALESCE(a.accepted_at, a.assigned_at)) FROM task_assignments a WHERE a.revision_id = r.id), r.opened_at) + INTERVAL 330 MINUTE)),
+       COALESCE(r.end_date, DATE(COALESCE((SELECT MAX(s.submitted_at) FROM submissions s WHERE s.revision_id = r.id), r.closed_at, f.wr_done) + INTERVAL 330 MINUTE))
+  FROM task_revisions r JOIN fx_done f ON f.task_id = r.task_id
+ WHERE r.status = 'completed' AND (r.start_date IS NULL OR r.end_date IS NULL OR r.deadline IS NULL);
+UPDATE fx_fill SET e_new = GREATEST(e_new, s_new) WHERE e_old IS NULL AND s_new IS NOT NULL AND e_new IS NOT NULL;  -- an end is never before its start
+UPDATE fx_fill SET s_new = LEAST(s_new, e_new) WHERE s_old IS NULL AND s_new IS NOT NULL AND e_new IS NOT NULL;
+UPDATE fx_fill SET d_new = COALESCE(d_old, e_new);
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'tasks', f.legacy_id, 'invalid_value', 'info',
+       TRIM(BOTH ',' FROM CONCAT(IF(f.s_old IS NULL, 'start_date,', ''), IF(f.e_old IS NULL, 'end_date,', ''), IF(f.d_old IS NULL, 'deadline', ''))),
+       CONCAT('V', f.revision_no, ' empty'),
+       CONCAT('Data fix P06: completed project, round V', f.revision_no, ' had empty dates: start ', COALESCE(DATE_FORMAT(f.s_new, '%Y-%m-%d'), '-'),
+              ', end ', COALESCE(DATE_FORMAT(f.e_new, '%Y-%m-%d'), '-'), ', deadline ', COALESCE(DATE_FORMAT(f.d_new, '%Y-%m-%d'), '-'), ' (nearest known dates)'), 'defaulted'
+  FROM fx_fill f WHERE (f.s_old IS NULL AND f.s_new IS NOT NULL) OR (f.e_old IS NULL AND f.e_new IS NOT NULL) OR (f.d_old IS NULL AND f.d_new IS NOT NULL);
+SET @fix_p06_dates = ROW_COUNT();
+UPDATE task_revisions r JOIN fx_fill f ON f.revision_id = r.id
+   SET r.start_date = COALESCE(r.start_date, f.s_new), r.end_date = COALESCE(r.end_date, f.e_new), r.deadline = COALESCE(r.deadline, f.d_new);
+-- the task row keeps round 1 (V1); a change keeps its own deadline
+UPDATE tasks n JOIN task_revisions r ON r.task_id = n.id AND r.revision_no = 1 JOIN fx_done f ON f.task_id = n.id
+   SET n.start_date = COALESCE(n.start_date, r.start_date), n.end_date = COALESCE(n.end_date, r.end_date), n.deadline = COALESCE(n.deadline, r.deadline);
+UPDATE change_requests c JOIN task_revisions r ON r.id = c.revision_id JOIN fx_done f ON f.task_id = c.task_id
+   SET c.deadline = r.deadline WHERE c.deadline IS NULL AND c.deleted_at IS NULL AND r.deadline IS NOT NULL;
+SET @fix_p06_tasks = (SELECT COUNT(DISTINCT task_id) FROM fx_fill);
+
+-- ---------- T07: start date after the end date -> start = end (user 2026-12-18) ----------
+DROP TEMPORARY TABLE IF EXISTS fx_se;
+CREATE TEMPORARY TABLE fx_se (row_key VARCHAR(40) PRIMARY KEY, kind VARCHAR(10), row_id INT, legacy_id BIGINT, revision_no INT NULL, s_old DATE, e_old DATE);
+INSERT INTO fx_se (row_key, kind, row_id, legacy_id, revision_no, s_old, e_old)
+SELECT CONCAT('r', r.id), 'round', r.id, mt.legacy_id, r.revision_no, r.start_date, r.end_date
+  FROM task_revisions r JOIN tasks n ON n.id = r.task_id  -- deleted tasks too: no old row stays the wrong way round
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id
+ WHERE r.tenant_id = 1 AND r.start_date IS NOT NULL AND r.end_date IS NOT NULL AND r.start_date > r.end_date;
+INSERT INTO fx_se (row_key, kind, row_id, legacy_id, revision_no, s_old, e_old)
+SELECT CONCAT('t', n.id), 'task', n.id, mt.legacy_id, NULL, n.start_date, n.end_date
+  FROM tasks n
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id
+ WHERE n.tenant_id = 1 AND n.start_date IS NOT NULL AND n.end_date IS NOT NULL AND n.start_date > n.end_date;
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'tasks', f.legacy_id, 'invalid_value', 'info', 'start_date', DATE_FORMAT(f.s_old, '%Y-%m-%d'),
+       CONCAT('Data fix T07: ', IF(f.kind = 'task', 'the task', CONCAT('round V', f.revision_no)), ' started (', DATE_FORMAT(f.s_old, '%Y-%m-%d'), ') after it ended (',
+              DATE_FORMAT(f.e_old, '%Y-%m-%d'), '): start date set to the end date'), 'defaulted'
+  FROM fx_se f;
+UPDATE task_revisions r JOIN fx_se f ON f.kind = 'round' AND f.row_id = r.id SET r.start_date = r.end_date;
+UPDATE tasks n JOIN fx_se f ON f.kind = 'task' AND f.row_id = n.id SET n.start_date = n.end_date;
+SET @fix_t07 = (SELECT COUNT(*) FROM fx_se);
+
 DROP TEMPORARY TABLE IF EXISTS fx_task;
 DROP TEMPORARY TABLE IF EXISTS fx_wr;
 DROP TEMPORARY TABLE IF EXISTS fx_date;
 DROP TEMPORARY TABLE IF EXISTS fx_rev;
+DROP TEMPORARY TABLE IF EXISTS fx_done;
+DROP TEMPORARY TABLE IF EXISTS fx_fill;
+DROP TEMPORARY TABLE IF EXISTS fx_se;
 
 UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
        summary = JSON_OBJECT('p03_tasks_completed', @fix_p03, 'p02_projects_completed', @fix_p02, 'p05_projects_back_to_accepted', @fix_p05,
                              't04_end_dates_emptied', @fix_t04, 't06_start_dates_set', @fix_t06, 'r02_round_end_dates_set', @fix_r02,
+                             'p06_rounds_closed', @fix_p06_rounds, 'p06_rounds_dates_filled', @fix_p06_dates, 'p06_tasks_touched', @fix_p06_tasks, 't07_start_after_end', @fix_t07,
                              'issues_this_run', (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))
  WHERE id = @run;
 

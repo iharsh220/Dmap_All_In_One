@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.85.0 (2026-12-18): final migration rules, gaps Excel, Old / New marker (item 122)
+No database schema change, no patch. Details: `docs/progress/PLAN-122-MIGRATION-FINAL.md`.
+- Migration part 09:
+  - **P06**: in a Completed project every round, change and assignment is closed, and empty start / end / deadline get the nearest known dates.
+  - **T07**: start after end → start = end, for every old task and round.
+  - Each fix is logged in `migration_issues` with the old value.
+- `migrate:legacy`: after `--apply` it writes `missing-dates-count-<date>.xlsx`. Sheets: Tasks, Changes, Fixes done. `-- --gaps` writes it alone (read-only).
+- Data source (Old D-Map / New D-Map, from the `LEG` numbers):
+  - a column with a filter in the Dashboard grids (Projects, Client requests, Tasks, Changes, Main report, Raw data) and their Excel;
+  - an "Old D-Map" tag on the project, task and change pages;
+  - shown on the Data check rows.
+- Tested on MySQL 8.4 with the 2 Dec dump, run twice with the same result. API tests: 1293 passed, 0 failed.
+
+## 0.84.0 (2026-12-17): light / dark mode (pushed by the user)
+- Light and dark mode, one theme choice shared by the app and the Dashboard, with theme icons.
+- Admin pages: inline script hashes are now taken from files with Windows line endings changed to `\n` (CSP fix).
+
 ## 0.83.0 (2026-12-17): clear pages, type icons, My team tables (item 120)
 No database change, no patch. Details: `docs/progress/PLAN-120-PAGES.md`.
 - Home = what needs my attention; new **My work** (Open / Done, only my own tasks and changes, Done = 90 days + search); **Requests** tabs Acceptance pending / Accepted / All / Pinned (filters only on All; the requester's is "My requests"); new **Projects** page with Projects / Tasks / Changes tabs, search, filters, Status + With columns. `/tasks` opens Projects › Tasks.

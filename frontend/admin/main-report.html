@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'main-report', title: 'Main report', icon: 'clipboard-data', subtitle: 'Tasks (new work) and changes (modification): work pages, start and end dates' });
 
     D.grid(body, {
-        id: 'main-report', version: 1, title: 'Main report', icon: 'clipboard-data',
+        id: 'main-report', version: 2, title: 'Main report', icon: 'clipboard-data',
         endpoint: 'main-report/data', exportName: 'main_report', pinned: 3, scopeable: true,
         defaultSort: { key: 'end_date', dir: 'desc' },
         searchPlaceholder: 'Search project, brand, task, change, type, division or artist…',
@@ -43,6 +43,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_name', 'Task', 'name'),
             C('change_no', 'Change No.', 'text', { filter: 'text' }),
             C('version', 'Version', 'text'),
+            C('data_source', 'Data source', 'text', { filter: 'select', options: ['Old D-Map', 'New D-Map'] }), // item 122: migrated (old) or made in the new D-Map
             C('project_no', 'Project No.', 'text', { filter: 'text' }),
             C('project_name', 'Project', 'name'),
             C('brand', 'Brand', 'text', { filter: 'text' }),

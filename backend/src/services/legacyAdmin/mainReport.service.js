@@ -45,6 +45,7 @@ async function data(user, q) {
         row_id: `${t.id}-${r.revision_no}`,
         kind: first ? KIND.task : KIND.change,
         version: `V${r.revision_no}`,
+        data_source: m.source(first ? t.task_no : (cr ? cr.change_no : t.task_no)),
         project_no: w.request_no || null, project_name: w.title || null, brand: w.brand || null,
         client: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
         task_id: t.id, task_no: t.task_no || null, task_name: t.title, change_no: cr ? cr.change_no : null,

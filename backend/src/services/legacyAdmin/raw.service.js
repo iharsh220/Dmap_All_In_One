@@ -37,7 +37,7 @@ async function data(user, q) {
     const ends = []; const starts = [];
     wTasks.forEach((t) => (m.revByTask.get(t.id) || []).forEach((r) => { if (r.end_date) ends.push(day(r.end_date)); if (r.start_date) starts.push(day(r.start_date)); }));
     const base = {
-      work_request_id: w.id, work_request_user_id: w.requester_user_id, project_name: w.title, brand: w.brand,
+      work_request_id: w.id, data_source: m.source(w.request_no), work_request_user_id: w.requester_user_id, project_name: w.title, brand: w.brand,
       request_type_name: (m.RT.get(w.request_type_id) || {}).name || null, request_type_description: null,
       manager_names: m.join(mgrs.map((u) => u.name)), manager_ids: mgrs.map((u) => u.id).join(', ') || null,
       request_creator_id: req ? req.id : null, request_creator_name: req ? req.name : null, request_creator_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(req) || null,
@@ -97,7 +97,7 @@ async function data(user, q) {
             };
           }
           const end = day(t.end_date);
-          rows.push({ ...base, ...taskCols, ...asg, ...ch, month: monthOf(end), fy: fyOf(end), _key: `${w.id}-${t.id}-${a ? a.id : 0}-${r ? r.id : 0}` });
+          rows.push({ ...base, ...taskCols, ...asg, ...ch, data_source: m.source((r && (m.crBy.get(r.id) || {}).change_no) || t.task_no), month: monthOf(end), fy: fyOf(end), _key: `${w.id}-${t.id}-${a ? a.id : 0}-${r ? r.id : 0}` });
         }
       }
     }

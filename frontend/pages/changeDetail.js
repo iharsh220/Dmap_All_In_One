@@ -7,7 +7,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, typeMark } from '../components/list.js';
+import { statusBadge, secondPills, typeMark, oldTag } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
@@ -40,7 +40,7 @@ export default async function changeDetail({ el, params, title }) {
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
         // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)
         statusBadge('change_request', c.status, null, c.phase), ...(d.is_current ? secondPills({ ...t, my_turn: false }) : []),
-        h('span.small.muted', c.change_no)))));
+        oldTag(c.change_no), h('span.small.muted', c.change_no)))));
 
   el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list
 

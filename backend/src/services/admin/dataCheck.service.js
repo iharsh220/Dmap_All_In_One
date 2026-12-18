@@ -79,6 +79,7 @@ async function list(actor) {
       items: rows.slice(0, LIMIT).map((r) => ({ id: r.id, public_id: r.public_id, no: r.no, title: r.title, status: r.status,
         status_label: c.entity === 'task' ? PH.LABEL[PH.TASK[r.status]] || null : c.entity === 'work_request' ? PH.LABEL[PH.WR[r.status]] || null : r.status === 'active' ? 'Active' : null,
         project: r.request_no ? `${r.request_no} ${r.project || ''}`.trim() : null,
+        data_source: c.entity === 'user' ? null : /-LEG-/.test(String(r.no || '')) ? 'Old D-Map' : 'New D-Map', // item 122
         detail: r.detail || (r.open_n !== undefined ? `${r.open_n} open · ${r.done_n} done` : null) })) });
   }
   await audit.logSafe('DATA.REPORT_VIEWED', { entityType: 'report', entityLabel: 'Data check', details: { checks: out.map((x) => `${x.code}:${x.count}`) } });

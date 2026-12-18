@@ -6,7 +6,7 @@ import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, pinButton, typeMark } from '../components/list.js';
+import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
@@ -36,7 +36,7 @@ export default async function requestDetail({ el, params, title }) {
     h('div.grow',
       h('div.crumb', h('a', { href: href('/projects') }, 'Projects'), icon('chevronRight'), h('span', wr.request_no || '')),
       h('h1', typeMark('project'), wr.title), // item 120
-      h('div.row', statusBadge('work_request', wr.status, null, wr.phase), ...secondPills({ ...wr, my_turn: false }),
+      h('div.row', statusBadge('work_request', wr.status, null, wr.phase), ...secondPills({ ...wr, my_turn: false }), oldTag(wr.request_no),
         wr.status === 'REJECTED' ? h('span.small.muted', 'Not accepted by the manager') : null, prio(wr.priority), due ? h('span.small', { class: due.cls }, icon('calendar'), ' ', due.text) : null)),
     h('div.row', { style: { gap: '8px' } },
       wr.can_edit ? h('a.btn.btn-sm.btn-secondary', { href: href(`/work-requests/${wr.public_id}/edit`) }, icon('edit'), wr.status === 'DEFERRED' ? 'Change and send again' : 'Edit') : null,

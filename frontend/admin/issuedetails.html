@@ -21,7 +21,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'issuedetails', title: 'Changes', icon: 'arrow-repeat', subtitle: 'Change requests (V2, V3 …) raised on tasks: who handles them, effort, cost and turnaround' });
 
     const grid = D.grid(body, {
-        id: 'changes', version: 7, title: 'Changes', icon: 'arrow-repeat',
+        id: 'changes', version: 8, title: 'Changes', icon: 'arrow-repeat',
         endpoint: 'issuedetails/data', exportName: 'changes', pinned: 4, scopeable: true,
         searchPlaceholder: 'Search task, type, client, status or request ID…',
         quick: ['current_status', 'task_type_name', 'task_manager_vertical', 'assigned_creative_user', 'fy', 'issue_deadline'],
@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('issue_status', 'Step (old Dashboard word)', 'status', { options: 'issue_statuses' , filterOnly: true }), // item 107: kept for the cards
             ...D.nowColumns(C),
             C('work_request_id', 'Project Request ID', 'id'),
+            C('data_source', 'Data source', 'text', { filter: 'select', options: ['Old D-Map', 'New D-Map'] }), // item 122: migrated (old) or made in the new D-Map
             C('task_id', 'Task ID', 'id'),
             C('issue_id', 'Change ID', 'id'),
             C('task_name', 'Task Name', 'name'),

@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', function () {
 <section class="dm-card" id="chk-${esc(c.code)}" style="margin-bottom:16px"><div class="dm-card-head"><div><h3 class="dm-card-title">${esc(c.title)} · ${esc(c.count)}</h3>
   <p class="dm-card-sub">${esc(c.help)}</p></div></div>
   <div class="dm-card-body"><div class="dc-list">${c.items.map(x => `
-    <div class="dc-row"><span class="dc-no">${esc(x.no || x.id)}</span>
+    <div class="dc-row"><span class="dc-no">${esc(x.no || x.id)}${x.data_source ? `<span class="dc-sub">${esc(x.data_source)}</span>` : ''}</span>
       <span>${esc(x.title || '—')}${x.project ? `<span class="dc-sub">${esc(x.project)}</span>` : ''}</span>
       <span>${x.status_label ? D.pill(x.status_label, x.status_label) : esc(x.status || '')}</span>
       <span class="dc-sub">${esc(x.detail || '')}</span>

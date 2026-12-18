@@ -26,6 +26,9 @@ export const typeMark = (kindKey, { text = false } = {}) => {
   const k = kindKey === 'work_request' ? 'project' : kindKey;
   return h('span.type-mark', { class: `tm-${k}`, title: label, role: 'img', 'aria-label': label }, icon(ic), text ? h('span.tm-text', label) : null);
 };
+// item 122: migrated rows carry LEG in their number (WR-LEG-, TSK-LEG-, CR-LEG-): a small tag so anyone can tell old data from new
+export const oldTag = (no) => (/-LEG-/.test(String(no || ''))
+  ? h('span.badge.plain.b-gray', { title: 'Brought over from the old D-Map (migration). Its earlier history may be incomplete.' }, 'Old D-Map') : null);
 // item 120: "With" in its own column (Projects page); the status cell then shows only Your turn / Overdue
 export const withCell = (row) => (row.with && !['completed', 'cancelled'].includes(row.phase) ? h('span.with-cell', { class: row.with_on_hold ? 'is-hold' : '' }, row.with) : h('span.light', '—'));
 

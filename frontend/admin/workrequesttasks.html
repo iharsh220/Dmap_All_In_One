@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // [key, title] in the old page's order and naming; types are derived from the key below
     const FIELDS = [
-        ['work_request_id', 'Project Request ID'], ['work_request_user_id', 'Project Request User ID'], ['project_name', 'Project Name'], ['brand', 'Brand'],
+        ['work_request_id', 'Project Request ID'], ['data_source', 'Data source'], ['work_request_user_id', 'Project Request User ID'], ['project_name', 'Project Name'], ['brand', 'Brand'],
         ['request_type_name', 'Project Requested To'], ['request_type_description', 'Project Requested To Description'], ['manager_names', 'Request Accepted By'], ['request_creator_id', 'Client ID'],
         ['request_creator_name', 'Client Name'], ['request_creator_division', 'Client Division'], ['request_creator_email', 'Client Email'], ['request_creator_phone', 'Client Phone'],
         ['request_creator_department', 'Client Department'], ['request_creator_designation', 'Client Designation'], ['request_creator_job_role', 'Client Job Role'], ['request_creator_location', 'Client Location'],
@@ -89,6 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (SELECTS[key]) { col.filter = 'select'; col.options = SELECTS[key]; }
         if (key === 'request_creator_division') { col.filter = 'select'; col.options = 'divisions'; col.match = 'contains'; }
         if (key === 'manager_names') { col.filter = 'select'; col.options = 'managers'; col.match = 'contains'; }
+        if (key === 'data_source') { col.filter = 'select'; col.options = ['Old D-Map', 'New D-Map']; } // item 122
         if (/(^|_)id$/.test(key)) col.filter = 'text';
         return col;
     });
@@ -96,7 +97,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const body = D.shell({ page: 'workrequesttasks', title: 'Raw data', icon: 'table', subtitle: 'One row per request × task × assignee × change, with every field. Pick the columns you need and export.' });
 
     D.grid(body, {
-        id: 'raw', version: 5, title: 'Raw data', icon: 'table',
+        id: 'raw', version: 6, title: 'Raw data', icon: 'table',
         endpoint: 'workrequesttasks/data', exportName: 'raw_data', pinned: 0,
         searchPlaceholder: 'Search project, client, task, assignee, status or ID…',
         quick: ['work_request_status', 'task_status', 'request_type_name', 'requested_at'],

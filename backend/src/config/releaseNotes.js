@@ -15,6 +15,20 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.85.0', date: '2026-12-18', title: 'Old and new data',
+    items: [
+      { for: ALL, title: 'Old D-Map tag', text: 'Projects, tasks and changes brought over from the old D-Map show a grey "Old D-Map" tag. Their older history may be incomplete.' },
+      { for: MGR, title: 'Data source in the Dashboard', text: 'Dashboard tables and their Excel have a "Data source" column: Old D-Map or New D-Map. Filter on it to see only one.' },
+      { for: ['admin'], title: 'Old data cleaned up', text: 'Old completed projects are fully closed with their dates filled in, and no old task starts after it ends. Each change is listed in the migration report.' },
+    ],
+  },
+  {
+    version: '0.84.0', date: '2026-12-17', title: 'Light and dark mode',
+    items: [
+      { for: ALL, title: 'Light and dark mode', text: 'Pick light or dark with the theme icon. The app and the Dashboard follow the same choice.' },
+    ],
+  },
+  {
     version: '0.83.0', date: '2026-12-17', title: 'Clearer pages',
     items: [
       { for: ALL, title: 'Home, My work, Projects', text: 'Home shows what needs your attention. "Projects" finds any project, task or change, with its status and who has it. The old Tasks page is now the Tasks tab in Projects.', link: '/projects' },

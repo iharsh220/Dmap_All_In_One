@@ -3,6 +3,26 @@
 > Final, 2026-12-07. Saari files local copy par test ho chuki hai (2 Dec ka dump).
 > Technical details: `docs/MIGRATION.md` aur `docs/progress/MIGRATION-PROGRESS.md`.
 
+## Final run 2026-12-18 (v0.85.0, item 122): aaj raat ka checklist
+Naya kya hai (part 09 apne aap karta hai, details `docs/progress/PLAN-122-MIGRATION-FINAL.md`):
+- **Completed project** → uske saare task, change, round, assignment completed. Khaali start / end / deadline paas wali date se bhar jati hai (P06).
+- **In-progress project jiske saare task done** → project Completed (P02, pehle se).
+- **Start date > end date** → start = end (T07), har purane task aur round par.
+- **Excel** `storage/migration-reports/missing-dates-count-<date>.xlsx`: sheet Tasks (V1), Changes (V2+), Fixes done. Jisme start / end / work pages nahi hai.
+- **Old / New**: Dashboard me "Data source" column, app me "Old D-Map" tag.
+- Cancelled task / round jaise hai waise rehte hai.
+
+Steps:
+1. Naya code server par (git pull), `npm install`, app **band**.
+2. Backup: naya DB `alembicdigilabs_Digi_dmap_revamp` → phpMyAdmin Export.
+3. Server terminal: `npm run migrate:legacy` → last line `DRY RUN OK`.
+4. `npm run migrate:legacy -- --apply` → `YES`.
+5. Dekho: last line `SUCCEEDED`; `[09_data_fixes]` line me P06 / T07 counts; `[gaps] Excel:` line ki file download karo.
+6. App start, Cmd+Shift+R, 2-3 purane projects kholo (Old D-Map tag dikhega).
+7. Excel dobara chahiye (kuch badle bina): `npm run migrate:legacy -- --gaps`.
+
+Local test (2 Dec dump, 2 baar): P06 dates 4, T07 1, P03 20, P02 1, P05 26; Excel Tasks 57, Changes 44; sab checks 0; dono run same.
+
 ## NAYA TAREEKA (item 59, 2026-12-11): ek command, `npm run migrate:legacy`
 Ab SQL files haath se chalane ki zaroorat nahi. Server par app ke folder me terminal kholo:
 
