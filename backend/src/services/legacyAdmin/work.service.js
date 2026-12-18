@@ -241,6 +241,7 @@ async function tasks(user, q) {
     const v1Start = hasSteps && !m.startFixed(i.r1.id) ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
     const cu = m.lastArtist(i.r1.id);
+    const cm = m.cuManager(cu, t.handling_division_id); // item 131
     const end = day(i.r1.end_date) || (i.changes.length ? null : day(t.end_date));
     const fy = fyOf(end);
     const rate = m.rateOf(t, fy) || {};
@@ -258,7 +259,8 @@ async function tasks(user, q) {
       // admin table (user 2026-12-17): the project's manager + their vertical; the task's manager + the task's vertical;
       // the person who has / did V1 + their vertical
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
-      task_manager: i.tm ? i.tm.name : 'N/A', task_manager_vertical: i.tm ? NA(m.verticalOf(i.tm, t.handling_division_id)) : 'N/A',
+      // item 131: the manager of the creative user (their vertical's top manager); no creative user / no manager -> the task's manager as before
+      task_manager: cm ? cm.user.name : i.tm ? i.tm.name : 'N/A', task_manager_vertical: cm ? NA(cm.vertical) : i.tm ? NA(m.verticalOf(i.tm, t.handling_division_id)) : 'N/A',
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
       task_start_date: v1Start, task_end_date: end, task_deadline: day(i.r1.deadline) || day(t.deadline),
       task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concepts, task_no_of_concepts: i.mt.concepts,
@@ -308,6 +310,7 @@ async function changes(user, q) {
     const x = tats(st);
     const cu = m.lastArtist(r.id);
     const tm = m.taskManager(t);
+    const cm = m.cuManager(cu, t.handling_division_id); // item 131
     const mt = metricRow(m.metricBy.get(r.id) || {});
     const requester = m.U.get(w.requester_user_id);
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
@@ -323,7 +326,7 @@ async function changes(user, q) {
       issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, data_source: m.source((m.crBy.get(r.id) || {}).change_no || t.task_no), task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
-      task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A',
+      task_manager: cm ? cm.user.name : tm ? tm.name : 'N/A', task_manager_vertical: cm ? NA(cm.vertical) : tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A', // item 131
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
       issue_start_date: hasSteps && !m.startFixed(r.id) ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
       task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,

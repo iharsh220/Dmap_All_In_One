@@ -43,12 +43,18 @@ async function scopeIds(user, q, isAdmin) {
 // item 122: where a row came from. Migrated rows carry 'LEG' in their number (WR-LEG-, TSK-LEG-, CR-LEG-)
 const source = (no) => (/-LEG-/.test(String(no || '')) ? 'Old D-Map' : 'New D-Map');
 
+// item 131: designations from the most senior down (the "top" manager when a vertical has several); others come last
+const SENIORITY = ['chro & chief customer experience officer', 'executive vice president', 'senior vice president', 'vice president', 'associate vice president',
+  'general manager', 'deputy general manager', 'assistant general manager', 'marketing manager', 'group product manager', 'senior manager', 'senior product manager',
+  'manager', 'product manager', 'deputy manager', 'assistant manager', 'assistant product manager', 'senior executive', 'product executive', 'executive',
+  'junior executive', 'management trainee', 'trainee'];
+
 const CLIENT_ACTS = ['pmt_approve', 'pmt_request_changes', 'pmt_hold', 'withdraw_change', 'post_completion_change'];
 
 async function load(user, q, isAdmin) {
   const tn = Number(user.tenantId);
   const scope = await scopeIds(user, q, isAdmin);
-  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs, fixes] = await Promise.all([
+  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs, fixes, mgrGrants] = await Promise.all([
     select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL`),
     select(`SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
     select(`SELECT r.*, ${M.changeStatus('r', 't')} AS lstatus FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} ORDER BY r.task_id, r.revision_no`),
@@ -81,6 +87,10 @@ async function load(user, q, isAdmin) {
     // item 123: the Super Admin's corrections (per round): their work pages and start date win over the steps
     select(`SELECT JSON_EXTRACT(metadata, '$.revision_id') AS rev_id, JSON_EXTRACT(metadata, '$.quantity') AS qty, JSON_EXTRACT(metadata, '$.start_fixed') AS sf
       FROM status_history WHERE tenant_id = ${tn} AND transition_code = 'admin_correct' AND entity_type = 'task' ORDER BY occurred_at, id`),
+    // item 131: the Managers of each vertical (also former ones: old work may have no current manager)
+    select(`SELECT g.user_id, g.scope_id AS division_id, g.valid_from,
+        (g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))) AS active
+      FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER' WHERE g.tenant_id = ${tn} AND g.scope_type = 'division'`),
   ]);
 
   const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
@@ -160,6 +170,21 @@ async function load(user, q, isAdmin) {
   };
   // the vertical of a person for this work: the task's vertical if they are in it, else their first vertical
   const verticalOf = (u, divId) => (!u ? null : u.divisions.includes(Number(divId)) ? (D.get(Number(divId)) || {}).name : (D.get(u.divisions[0]) || {}).name || null);
+  // item 131 (user 2026-12-18): "Task manager" = the manager of the creative user who has / did the work, in the vertical of that work:
+  // the task's vertical when the person is in it, else their first vertical. Several managers -> the top one:
+  // a current manager first, then the most senior designation, then the one who became manager first, then the name.
+  const mgrsByDiv = group(mgrGrants, 'division_id');
+  const rank = (u) => { const i = SENIORITY.indexOf(String((u && u.designation) || '').trim().toLowerCase()); return i < 0 ? SENIORITY.length : i; };
+  const cuManager = (cu, divId) => {
+    if (!cu) return null;
+    const div = cu.divisions.includes(Number(divId)) ? Number(divId) : cu.divisions[0];
+    if (!div) return null;
+    const list = (mgrsByDiv.get(div) || []).map((g) => ({ g, u: U.get(g.user_id) })).filter((x) => x.u && Number(x.u.id) !== Number(cu.id));
+    if (!list.length) return null;
+    const now = (x) => (Number(x.g.active) && x.u.status === 'active' ? 0 : 1);
+    list.sort((a, b) => now(a) - now(b) || rank(a.u) - rank(b.u) || (ms(a.g.valid_from) || 0) - (ms(b.g.valid_from) || 0) || String(a.u.name).localeCompare(String(b.u.name)));
+    return { user: list[0].u, vertical: (D.get(div) || {}).name || null };
+  };
   const assignees = (revId) => (asgByRev.get(revId) || []).filter((a) => a.assignment_role === 'artist' && DID.includes(a.status)).map((a) => U.get(a.assignee_user_id)).filter(Boolean);
   const managersOf = (wrId) => (mgrByWr.get(wrId) || []).filter((m) => !m.released_at).map((m) => U.get(m.manager_user_id)).filter(Boolean);
   // task manager: delegated manager on the task, else the responsible manager
@@ -177,7 +202,7 @@ async function load(user, q, isAdmin) {
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
     name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
-    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source, startFixed,
+    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source, startFixed, cuManager,
   };
 }
 

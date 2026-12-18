@@ -3968,6 +3968,25 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const [[withCh]] = await root.query('SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = 1 AND deleted_at IS NULL AND current_revision_no > 1');
         ok('128: status table task column = Tasks grid Status (V1, a change counts only under Changes)', Number(withCh.n) > 0 && bad.length === 0, { bad, withCh });
       }
+      {
+        // item 131: "Task manager" = a Manager of the creative user's vertical (the top one), with that vertical.
+        // Test data: the creative users here have no vertical, so one of them joins Graphic for this check (taken out after).
+        const mg = await q(`SELECT u.id, u.name, d.id AS did, d.name AS division FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+          JOIN users u ON u.id = g.user_id JOIN divisions d ON d.id = g.scope_id WHERE g.scope_type = 'division' AND g.revoked_at IS NULL`);
+        const row = (at || []).find((r) => r.assigned_creative_user !== 'N/A' && r.cu_vertical === 'N/A' && !mg.some((x) => x.name === r.assigned_creative_user));
+        const gdiv = mg.find((x) => x.division === 'Graphic');
+        let got = null;
+        if (row && gdiv) {
+          const [cuU] = await q('SELECT id FROM users WHERE name = ? LIMIT 1', [row.assigned_creative_user]);
+          const [ins] = await root.query('INSERT INTO division_members (tenant_id, user_id, division_id, is_primary) VALUES (1, ?, ?, 0)', [cuU.id, gdiv.did]);
+          const d131 = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin });
+          got = d131.body.data.find((r) => Number(r.task_id) === Number(row.task_id));
+          await root.query('DELETE FROM division_members WHERE id = ?', [ins.insertId]);
+        }
+        const graphicMgrs = mg.filter((x) => x.division === 'Graphic').map((x) => x.name);
+        ok('131: Dashboard Tasks: task manager = a manager of the creative user\'s vertical (Graphic), with that vertical', got && got.cu_vertical === 'Graphic'
+          && graphicMgrs.includes(got.task_manager) && got.task_manager_vertical === 'Graphic', got && [got.assigned_creative_user, got.cu_vertical, got.task_manager, got.task_manager_vertical, graphicMgrs]);
+      }
       ok('admin: task grid rows with cost columns', d.status === 200 && at.length > 0 && 'task_cost' in at[0] && 'total_cost' in at[0], d.body && (d.body.error || Object.keys(at[0] || {})));
       // a manager sees the tasks of their division's team (division_members). mgr2 took over the first manager's
       // work in the handover test (a task for art), so make mgr2 + art members of that division for this check.

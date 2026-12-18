@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.94.0 (2026-12-18): Task manager = the creative user's manager (item 131)
+No database change, no patch. Details: `docs/progress/PLAN-131-TASK-MANAGER.md`.
+- Dashboard Tasks and Changes (and their Excel): "Task manager" is the Manager of the creative user's vertical, and "Task manager vertical" is that vertical.
+- Several managers: the top one (a current manager, then the most senior designation, then the earliest).
+- Works the same for migrated data (checked on the 2 Dec dump).
+- API tests: 1316 passed, 0 failed.
+
 ## 0.93.0 (2026-12-18): Dashboard artist on cancelled work (item 130)
 No database change, no patch. Details: `docs/progress/PLAN-130-DASHBOARD-ARTIST.md`.
 - Dashboard Tasks and Changes: "Assigned creative user" and "CU vertical" show the last person who had a cancelled task or change (also after "Correct data"). Before, they were blank.

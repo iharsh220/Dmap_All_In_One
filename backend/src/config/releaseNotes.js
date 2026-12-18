@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.94.0', date: '2026-12-18', title: 'Task manager of the artist',
+    items: [
+      { for: MGR, title: 'Task manager = the manager of the artist', text: 'In the Dashboard Tasks and Changes pages, "Task manager" now shows the manager of the person who did the work, with their vertical. Where a vertical has several managers, the senior one is shown.' },
+    ],
+  },
+  {
     version: '0.93.0', date: '2026-12-18', title: 'Artist on cancelled work',
     items: [
       { for: MGR, title: 'Artist on cancelled work in the Dashboard', text: 'The Dashboard Tasks and Changes pages now show the artist and their vertical also for cancelled work, and the artist you set with "Correct data".' },
