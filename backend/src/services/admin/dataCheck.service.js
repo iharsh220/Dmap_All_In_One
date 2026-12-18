@@ -39,11 +39,25 @@ const CHECKS = [
     sql: `SELECT ${TASK_COLS} FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
            WHERE t.tenant_id = ? AND ${OPEN_T} AND t.status <> 'UNASSIGNED' AND t.task_type_id IS NULL` },
   { code: 'task_done_no_dates', entity: 'task', title: 'Completed task without start or end date',
-    help: 'Month, financial year and TAT come from these dates. Open the task: the dates are set from its history when work moves, or ask the team.',
+    help: 'Month, financial year and TAT come from these dates. Open the task and use "Correct data" to set them.',
     sql: `SELECT ${TASK_COLS}, CONCAT('Start ', COALESCE(DATE_FORMAT(r1.start_date, '%Y-%m-%d'), '—'), ' · End ', COALESCE(DATE_FORMAT(r1.end_date, '%Y-%m-%d'), '—')) AS detail
             FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id JOIN task_revisions r1 ON r1.task_id = t.id AND r1.revision_no = 1
            WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND t.status = 'COMPLETED' AND t.current_revision_no = 1
              AND (r1.start_date IS NULL OR r1.end_date IS NULL)` },
+  // item 123: also fixable directly with "Correct data" on the task / change page (Super Admin)
+  { code: 'task_no_pages', entity: 'task', title: 'Submitted or completed work with 0 work pages',
+    help: 'Reports and cost need the number of work pages. Open it and use "Correct data" (task) or open the change and correct it there.',
+    sql: `SELECT ${TASK_COLS}, CONCAT('V', r.revision_no, COALESCE(CONCAT(' ', c.change_no), ''), ' · work pages 0') AS detail
+            FROM task_revisions r JOIN tasks t ON t.id = r.task_id JOIN work_requests wr ON wr.id = t.work_request_id
+            LEFT JOIN change_requests c ON c.revision_id = r.id AND c.deleted_at IS NULL
+           WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND wr.deleted_at IS NULL AND r.status <> 'cancelled' AND t.status <> 'CANCELLED'
+             AND (r.status = 'completed' OR (r.id = t.current_revision_id AND t.status IN ('MANAGER_REVIEW','PMT_REVIEW','COMPLETED')))
+             AND COALESCE(IF(r.revision_no = 1, t.quantity, c.quantity), 0) = 0` },
+  { code: 'start_after_end', entity: 'task', title: 'Start date after the end date',
+    help: 'A round cannot end before it starts. Open it and use "Correct data".',
+    sql: `SELECT ${TASK_COLS}, CONCAT('V', r.revision_no, ' · start ', DATE_FORMAT(r.start_date, '%Y-%m-%d'), ' · end ', DATE_FORMAT(r.end_date, '%Y-%m-%d')) AS detail
+            FROM task_revisions r JOIN tasks t ON t.id = r.task_id JOIN work_requests wr ON wr.id = t.work_request_id
+           WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND wr.deleted_at IS NULL AND r.start_date > r.end_date` },
   { code: 'project_no_manager', entity: 'work_request', title: 'Accepted project without a project manager',
     help: 'Nobody is the manager of this project. Use Handover, or open the project and transfer it.',
     sql: `SELECT wr.id, wr.public_id, wr.request_no AS no, wr.title, wr.status, NULL AS request_no, NULL AS project

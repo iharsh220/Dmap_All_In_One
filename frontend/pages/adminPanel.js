@@ -1,5 +1,5 @@
 // /admin: opens the admin dashboard (item 36, exact copy of the legacy admin panel, D-033).
-// Admin, manager, creative team: straight to <api>/datatable/admin/overview (same sign-in, same token).
+// Admin, manager, creative team: straight to <app>/admin/overview (same sign-in, same token).
 // PMT: "coming soon" (user 2026-12-09).
 import { h } from '../assets/js/core/dom.js';
 import { BASE_PATH } from '../assets/js/core/api.js';
@@ -7,7 +7,7 @@ import { kind } from '../assets/js/core/session.js';
 import { href } from '../assets/js/core/router.js';
 import { empty } from '../assets/js/core/ui.js';
 
-export const ADMIN_URL = `${BASE_PATH}api/datatable/admin/overview`;
+export const ADMIN_URL = `${BASE_PATH}admin/overview`; // item 124: no "api" in the page address
 
 export default async function adminPanel({ el, title }) {
   title('Dashboard');

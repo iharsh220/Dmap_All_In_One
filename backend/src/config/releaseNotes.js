@@ -15,6 +15,18 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.87.0', date: '2026-12-18', title: 'Dashboard address',
+    items: [
+      { for: ['manager', 'artist', 'admin'], title: 'Cleaner Dashboard address', text: 'The Dashboard pages now open at …/admin/overview, …/admin/taskdetails and so on. Old bookmarks still work and move to the new address.', link: '/admin' },
+    ],
+  },
+  {
+    version: '0.86.0', date: '2026-12-18', title: 'Correct data',
+    items: [
+      { for: ['admin'], title: 'Correct data', text: 'On any project, task or change page, "Correct data" lets you fix the status, dates and work pages, also of finished or old work. Write the reason: your name, the time and the old and new values are kept in the log and on the timeline.' },
+    ],
+  },
+  {
     version: '0.85.0', date: '2026-12-18', title: 'Old and new data',
     items: [
       { for: ALL, title: 'Old D-Map tag', text: 'Projects, tasks and changes brought over from the old D-Map show a grey "Old D-Map" tag. Their older history may be incomplete.' },

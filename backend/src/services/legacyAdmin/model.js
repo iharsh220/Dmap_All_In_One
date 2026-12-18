@@ -48,13 +48,13 @@ const CLIENT_ACTS = ['pmt_approve', 'pmt_request_changes', 'pmt_hold', 'withdraw
 async function load(user, q, isAdmin) {
   const tn = Number(user.tenantId);
   const scope = await scopeIds(user, q, isAdmin);
-  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs] = await Promise.all([
+  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs, fixes] = await Promise.all([
     select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL`),
     select(`SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
     select(`SELECT r.*, ${M.changeStatus('r', 't')} AS lstatus FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} ORDER BY r.task_id, r.revision_no`),
     select(`SELECT ta.* FROM task_assignments ta WHERE ta.tenant_id = ${tn} AND ${M.ASSIGNED} ORDER BY ta.assigned_at, ta.id`),
     select(`SELECT entity_type, entity_id, transition_code, actor_user_id, occurred_at, JSON_EXTRACT(metadata, '$.quantity') AS qty FROM status_history
-      WHERE tenant_id = ${tn} AND entity_type IN ('work_request','task') ORDER BY occurred_at, id`),
+      WHERE tenant_id = ${tn} AND entity_type IN ('work_request','task') AND transition_code <> 'admin_correct' ORDER BY occurred_at, id`),
     select(`SELECT work_request_id, manager_user_id, division_id, released_at FROM work_request_managers WHERE tenant_id = ${tn} ORDER BY assigned_at, id`),
     select(`SELECT u.id, u.name, u.email, u.phone, u.status, (SELECT jr.title FROM job_roles jr WHERE jr.id = u.job_role_id) AS role,
         (SELECT dp.name FROM departments dp WHERE dp.id = u.department_id) AS department, (SELECT ds.name FROM designations ds WHERE ds.id = u.designation_id) AS designation,
@@ -77,6 +77,9 @@ async function load(user, q, isAdmin) {
       GROUP BY event_code, work_request_id, task_id`),
     select(`SELECT * FROM rate_cards WHERE tenant_id = ${tn}`),
     select(`SELECT revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
+    // item 123: the Super Admin's corrections (per round): their work pages and start date win over the steps
+    select(`SELECT JSON_EXTRACT(metadata, '$.revision_id') AS rev_id, JSON_EXTRACT(metadata, '$.quantity') AS qty, JSON_EXTRACT(metadata, '$.start_fixed') AS sf
+      FROM status_history WHERE tenant_id = ${tn} AND transition_code = 'admin_correct' AND entity_type = 'task' ORDER BY occurred_at, id`),
   ]);
 
   const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
@@ -126,7 +129,11 @@ async function load(user, q, isAdmin) {
   // 103.3: ONE pages rule for every Dashboard page: the count typed on submit (status_history, since 2026-12-09);
   // older / migrated rows: tasks.quantity (round 1) or change_requests.quantity (a change), both = legacy task_count
   const crBy = new Map(crs.map((c) => [c.revision_id, c]));
+  const fixQty = new Map(); const fixStart = new Set();
+  for (const f of fixes) { const r = Number(f.rev_id); if (!r) continue; if (f.qty != null && f.qty !== 'null') fixQty.set(r, Number(f.qty)); if (String(f.sf) === 'true' || Number(f.sf) === 1) fixStart.add(r); }
+  const startFixed = (revId) => fixStart.has(Number(revId));
   const pagesOf = (task, rev, nextRev) => {
+    if (fixQty.has(Number(rev.id))) return fixQty.get(Number(rev.id));
     const p = steps(task, rev, nextRev).pages;
     if (p != null) return p;
     if (rev.revision_no === 1) return Number(task.quantity) || 0;
@@ -164,7 +171,7 @@ async function load(user, q, isAdmin) {
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
     name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
-    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source,
+    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source, startFixed,
   };
 }
 

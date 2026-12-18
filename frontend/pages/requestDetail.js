@@ -7,6 +7,7 @@ import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
+import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
@@ -43,6 +44,7 @@ export default async function requestDetail({ el, params, title }) {
       // item 86: copy this project into a new request (same brand, type, brief)
       canStartProject() && !['DRAFT'].includes(wr.status)
         ? h('a.btn.btn-sm.btn-secondary.repeat-btn', { href: href(`/work-requests/new?repeat=${wr.public_id}`), title: 'New request with the same details' }, icon('copy'), 'Repeat') : null,
+      correctButton('project', wr.id),
       pinButton('work-requests', wr, null))));
 
   if (wr.deferral) {

@@ -34,6 +34,10 @@ function mount(app) {
     // helmet's default policy + blob: for images / video / audio / PDF previews made in the page (file preview, user 2026-12-08)
     res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP }).send(indexHtml());
   };
+  // item 124: the admin panel pages at <app>/admin/<page> (before the static files, so the pages get their CSP)
+  const { site } = require('./routes/legacyAdmin.routes');
+  app.use(`${BASE}/admin`, site);
+  app.use('/admin', site);
   app.use(BASE, files);
   app.use(files);
   app.use(BASE, page);

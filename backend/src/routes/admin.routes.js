@@ -52,6 +52,9 @@ router.get('/reference/:type', h((req) => master.reference(req.user, req.params.
 // --- item 119 (A8): data check (rows that do not fit the new flow, mostly migrated) ---
 router.get('/admin/data-check', h((req) => require('../services/admin/dataCheck.service').list(req.user)));
 router.post('/admin/data-check/fix', h((req) => require('../services/admin/dataCheck.service').fix(req.user, body(req))));
+// item 123: the Super Admin corrects any project / task / change directly (status, dates, work pages), with a reason, tracked
+router.get('/admin/correct/:type/:id', h((req) => require('../services/admin/correct.service').get(req.user, req.params.type, req.params.id)));
+router.put('/admin/correct/:type/:id', h((req) => require('../services/admin/correct.service').save(req.user, req.params.type, req.params.id, body(req))));
 
 // --- handover -------------------------------------------------------------
 router.get('/admin/handovers', h((req) => handover.list(req.user, req.query)));

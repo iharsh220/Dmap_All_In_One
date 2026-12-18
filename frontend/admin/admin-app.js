@@ -18,18 +18,22 @@
     // ------------------------------------------------------------------
     // basics
     // ------------------------------------------------------------------
-    const API_BASE = (() => {
+    // [DMAP-NEW 1] item 124: pages at <app>/admin/<page>, data at <app>/api/datatable/admin/... (old <api>/datatable/admin/<page> still works)
+    const APP = (() => {
         const p = window.location.pathname;
-        const i = p.indexOf('/datatable/admin/');
+        let i = p.indexOf('/api/datatable/admin/');
         if (i > -1) return p.slice(0, i) + '/';
-        return p.indexOf('/digilabs/uat/') !== -1 ? '/digilabs/uat/dmap/api/' : '/digilabs/dmap/api/';
+        i = p.lastIndexOf('/admin/');
+        if (i > -1) return p.slice(0, i) + '/';
+        return p.indexOf('/digilabs/uat/') !== -1 ? '/digilabs/uat/dmap/' : '/digilabs/dmap/';
     })();
-    const ADMIN = API_BASE + 'datatable/admin/';
+    const API_BASE = APP + 'api/';
+    const ADMIN = API_BASE + 'datatable/admin/';   // data
+    const PAGES = APP + 'admin/';                   // pages
     D.apiBase = API_BASE;
     D.adminBase = ADMIN;
-    D.pageUrl = page => ADMIN + page;
-    // [DMAP-NEW 1] the new D-Map app (login, work screens) sits one level above the API
-    const APP = API_BASE.replace(/api\/$/, '');
+    D.pagesBase = PAGES;
+    D.pageUrl = page => PAGES + page;
     D.appUrl = APP;
 
     const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -285,7 +289,7 @@
         if (!token()) { toLogin(); throw new Error('Not signed in'); }
         // [DMAP-NEW 5] PMT: admin dashboard is coming soon (the app shows the page)
         if ((user() || {}).pmt) { window.location.replace(APP + 'admin'); throw new Error('Coming soon'); }
-        if (!D.canOpenPage(opts.page)) { window.location.replace(ADMIN + 'overview'); throw new Error('Admins only'); }
+        if (!D.canOpenPage(opts.page)) { window.location.replace(PAGES + 'overview'); throw new Error('Admins only'); }
         const nav = NAV.filter(g => !g.adminOnly || D.isAdmin())
             .map(g => Object.assign({}, g, { items: g.items.filter(i => D.canOpenPage(i.page)) }))
             .filter(g => g.items.length);
@@ -310,7 +314,7 @@
       ${nav.map(group => `
         <div class="dm-nav-section">${esc(group.section)}</div>
         ${group.items.map(item => `
-          <a class="dm-nav-item${navActive(item) ? ' is-active' : ''}" href="${esc(ADMIN + item.page + (item.hash ? '#' + item.hash : ''))}" data-nav-hash="${esc(item.hash || '')}" title="${esc(item.label)}"${navActive(item) ? ' aria-current="page"' : ''}>
+          <a class="dm-nav-item${navActive(item) ? ' is-active' : ''}" href="${esc(PAGES + item.page + (item.hash ? '#' + item.hash : ''))}" data-nav-hash="${esc(item.hash || '')}" title="${esc(item.label)}"${navActive(item) ? ' aria-current="page"' : ''}>
             <i class="bi bi-${item.icon}"></i><span class="dm-nav-label">${esc(item.label)}</span>
           </a>`).join('')}`).join('')}
     </nav>
@@ -435,7 +439,7 @@
             icon: 'megaphone', size: 'lg', body,
             onClose: () => { D.markWhatsNewSeen(latest); resolve(); },
             actions: [
-                { label: 'See all updates', icon: 'clock-history', left: true, onClick: dlg => { dlg.close(); window.location.href = ADMIN + 'whats-new'; } },
+                { label: 'See all updates', icon: 'clock-history', left: true, onClick: dlg => { dlg.close(); window.location.href = PAGES + 'whats-new'; } },
                 { label: 'Got it', icon: 'check2', variant: 'primary' }
             ]
         }));
@@ -473,7 +477,7 @@
             onClose: () => { api('master/requests/alerts/seen', { method: 'POST', body: { last_id: data.latest_id } }).catch(() => null); },
             actions: [
                 { label: 'Later' },
-                { label: 'Open requests', icon: 'arrow-right', variant: 'primary', onClick: dlg => { dlg.close(); window.location.href = ADMIN + 'master-data#requests'; } }
+                { label: 'Open requests', icon: 'arrow-right', variant: 'primary', onClick: dlg => { dlg.close(); window.location.href = PAGES + 'master-data#requests'; } }
             ]
         });
     };
@@ -1033,7 +1037,7 @@
         try { return JSON.parse(decodeURIComponent(m[1])); } catch (e) { return null; }
     }
     /** Builds a link to a grid page with filters applied (used by the overview). */
-    D.gridLink = (page, state) => ADMIN + page + '#s=' + encodeURIComponent(JSON.stringify(state));
+    D.gridLink = (page, state) => PAGES + page + '#s=' + encodeURIComponent(JSON.stringify(state));
 
     // ---- "Linked work" in a detail drawer: a tree project -> tasks -> changes of a project / task /
     // change, inside the drawer (no navigation). A row opens / closes its details and its children;

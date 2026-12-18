@@ -21,6 +21,7 @@ import { linksCard } from '../components/links.js';
 import { changeChain } from '../components/changeChain.js';
 import { compareButton } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
+import { correctButton } from '../components/adminCorrect.js'; // item 123
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
@@ -56,7 +57,7 @@ export default async function taskDetail({ el, params, title }) {
         h('a.cb-status', { class: crClass(t.latest_change), href: href(changePath(t.public_id, t.latest_change)), title: 'Open the latest change' },
           `Latest change: Change ${t.latest_change.number} · ${crLabel(t.latest_change)}`),
         t.latest_change.phase === 'cancelled' && t.latest_change.cancel_reason ? h('span.small.muted', `Reason: ${t.latest_change.cancel_reason}`) : null) : null),
-    pinButton('tasks', t, null)));
+    h('div.row', { style: { gap: '8px' } }, correctButton('task', t.id), pinButton('tasks', t, null))));
 
   // item 96 (user 2026-12-14): the same chain as on the change pages, the task itself marked
   const changesList = changesCard(t);

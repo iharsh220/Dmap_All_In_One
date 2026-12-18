@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.87.0 (2026-12-18): Dashboard pages at a clean address (item 124)
+No database change, no patch. Details: `docs/progress/PLAN-124-ADMIN-ROUTES.md`.
+- The Dashboard (admin panel) pages now open at `<app>/admin/<page>`, for example `/digilabs/dmap/admin/overview`, the same style as the app (`/digilabs/dmap/projects`). There is no `api` in the address.
+- Old links (`/digilabs/dmap/api/datatable/admin/<page>`) redirect there (301), so bookmarks keep working.
+- The data calls are unchanged (`<api>/datatable/admin/.../data`).
+- API tests: 1306 passed, 0 failed.
+
+## 0.86.0 (2026-12-18): Super Admin "Correct data", tracked (item 123)
+No database schema change, no patch. Details: `docs/progress/PLAN-123-ADMIN-CORRECT.md`.
+- **Correct data** button for the Super Admin on the project, task and change pages:
+  - project: status and Needed by;
+  - task and change: status, start date, end date, deadline and work pages;
+  - also for completed, cancelled and old work.
+- A reason is required, and the start can never be after the end.
+- Tracked three ways:
+  - the timeline row "Corrected by the admin" (old → new), not shown to the PMT;
+  - the audit log, with before and after values;
+  - `row_version` goes up.
+- The Dashboard uses the corrected work pages and start date (one pages rule in every grid).
+- Data check: 2 new checks, "0 work pages" and "start after end" (11 in total).
+- API tests: 1304 passed, 0 failed.
+
 ## 0.85.0 (2026-12-18): final migration rules, gaps Excel, Old / New marker (item 122)
 No database schema change, no patch. Details: `docs/progress/PLAN-122-MIGRATION-FINAL.md`.
 - Migration part 09:

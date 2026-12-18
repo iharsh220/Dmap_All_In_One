@@ -13,6 +13,7 @@ const VERB = {
   assign_change: 'Change given', withdraw_change: 'Change cancelled', hold: 'Put on hold', resume: 'Started again',
   pmt_hold: 'Put on hold', pmt_resume: 'Started again', change_deadline: 'Deadline changed', change_expected_deadline: 'Wanted date changed', keep_hold: 'Kept on hold', // item 105
   delegate: 'Sent to a sister vertical', give_back: 'Given back to the project team', edit: 'Details changed',
+  admin_correct: 'Corrected by the admin', // item 123
 };
 const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Time given', due_date: 'Needed by', remarks: 'Remarks', brief: 'Where used and who it is for',
   request_type_id: 'Type of work', project_type_id: 'Type of project', handling_division_id: 'Team', complexity: 'Difficulty', change_reason: 'What has to change', change_description: 'Details of the change' };

@@ -210,7 +210,7 @@ Record / edit / list leaves, team view, KPIs, export, "Leave applied" email (`/l
 Daily work report: own / team entries, export (`/work-reports...`): see **docs/WORK_REPORTS.md**.
 
 ## Dashboard (legacy admin panel, item 36)
-Pages: `GET /datatable/admin/<page>` (public HTML, CSP with script hashes). Data: `/datatable/admin/...` behind sign-in, PMT-only users 403. Same JSON as legacy (`data`, `recordsTotal`, `recordsFiltered`, `summary`). Roles: Super Admin (TENANT / PLATFORM_ADMIN), manager / lead, others.
+Pages: `GET <app>/admin/<page>`, e.g. `/digilabs/dmap/admin/overview` (public HTML, CSP with script hashes; item 124). The old `GET <api>/datatable/admin/<page>` answers 301 to it. Data: `/datatable/admin/...` behind sign-in, PMT-only users 403. Same JSON as legacy (`data`, `recordsTotal`, `recordsFiltered`, `summary`). Roles: Super Admin (TENANT / PLATFORM_ADMIN), manager / lead, others.
 | Method | Path | Notes |
 |---|---|---|
 | GET | /datatable/admin/filter-options, /whats-new/data, /overview/data | shared lists, What's new (docs/CHANGELOG.md), Overview |

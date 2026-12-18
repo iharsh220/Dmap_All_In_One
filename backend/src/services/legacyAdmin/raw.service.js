@@ -57,7 +57,7 @@ async function data(user, q) {
       const r1 = revs[0] || {};
       const st = m.steps(t, r1, revs[1]);
       const tm = metricsOf(m.metricBy.get(r1.id) || {});
-      tm.no_of_work_pages = st.pages != null ? st.pages : Number(t.quantity) || 0;
+      tm.no_of_work_pages = r1.id ? m.pagesOf(t, r1, revs[1]) : Number(t.quantity) || 0; // item 123: one pages rule (admin correction wins)
       const taskCols = {
         task_id: t.id, task_name: t.title, task_request_type_name: (m.RT.get(t.request_type_id) || {}).name || null, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
         task_assignment_type: 'new', task_version: 1, ...pre('task', tm),
@@ -78,7 +78,7 @@ async function data(user, q) {
           if (r) {
             const cs = m.steps(t, r, revs[revs.indexOf(r) + 1]);
             const cm = metricsOf(m.metricBy.get(r.id) || {});
-            cm.no_of_work_pages = cs.pages || 0;
+            cm.no_of_work_pages = m.pagesOf(t, r, revs[revs.indexOf(r) + 1]);
             const by = m.U.get(r.opened_by);
             ch = {
               issue_id: r.id, issue_parent_id: null, issue_task_id: t.id, issue_requested_by_user_id: r.opened_by, issue_request_type_name: taskCols.task_request_type_name,

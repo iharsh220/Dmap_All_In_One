@@ -234,7 +234,7 @@ async function tasks(user, q) {
     // the CURRENT round, so a task with a change showed the change's dates (empty while the change is open). V1 dates come from round 1.
     // admin table: start = the day the person really started V1 (Start / automatic start); old rows without steps keep the saved date
     const hasSteps = (m.hBy.task.get(t.id) || []).length > 0;
-    const v1Start = hasSteps ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
+    const v1Start = hasSteps && !m.startFixed(i.r1.id) ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
     const cu = m.lastArtist(i.r1.id);
     const end = day(i.r1.end_date) || (i.changes.length ? null : day(t.end_date));
@@ -321,7 +321,7 @@ async function changes(user, q) {
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
       task_manager: tm ? tm.name : 'N/A', task_manager_vertical: tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A',
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
-      issue_start_date: hasSteps ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
+      issue_start_date: hasSteps && !m.startFixed(r.id) ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
       task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,
       issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.videoSec, issue_no_of_products_shot: mt.products,
       issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
@@ -379,7 +379,7 @@ async function linked(user, kind, idRaw) {
       changes: i.changes.map((r) => {
         const st = m.steps(t, r, i.revs[i.revs.indexOf(r) + 1]);
         return { id: r.id, task_id: t.id, parent_id: null, version: `V${r.revision_no}`, status: r.lstatus, review: r.lstatus === 'completed' ? 'approved' : 'pending', review_stage: r.lstatus === 'completed' ? 'final_approved' : 'not_started',
-          deadline: day(r.deadline), start_date: day(r.start_date), end_date: day(r.end_date), task_count: st.pages || 0, created_at: ist(Mdl.ms(r.opened_at)),
+          deadline: day(r.deadline), start_date: day(r.start_date), end_date: day(r.end_date), task_count: m.pagesOf(t, r, i.revs[i.revs.indexOf(r) + 1]), created_at: ist(Mdl.ms(r.opened_at)),
           requested_by: m.name(r.opened_by), assignees: m.join(m.assignees(r.id).map((u) => u.name).sort()), change_types: null };
       }),
     };

@@ -751,7 +751,7 @@ async function remove(user, id, b = {}) {
 
 // item 32 (user 2026-12-08): every update of a project in one list (project steps + every task's steps), newest first.
 // PMT (flow rule): no artist names, no unforwarded work (submit / rework), no rework notes, no hand-over details.
-const PMT_HIDDEN = new Set(['submit', 'manager_reject', 'change_expected_deadline']);
+const PMT_HIDDEN = new Set(['submit', 'manager_reject', 'change_expected_deadline', 'admin_correct']); // item 123: admin corrections are internal
 const INTERNAL_REASON = new Set(['change_deadline', 'artist_decline', 'reassign']); // item 105 (C3): the requester sees the new date, not why
 async function activity(user, id, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);

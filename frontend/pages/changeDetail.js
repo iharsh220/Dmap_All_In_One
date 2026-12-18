@@ -17,6 +17,7 @@ import { changeBox, deliveriesCard, datesCard, latestBox, extraCards, kv } from 
 import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
+import { correctButton } from '../components/adminCorrect.js'; // item 123
 
 
 export default async function changeDetail({ el, params, title }) {
@@ -40,7 +41,8 @@ export default async function changeDetail({ el, params, title }) {
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
         // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)
         statusBadge('change_request', c.status, null, c.phase), ...(d.is_current ? secondPills({ ...t, my_turn: false }) : []),
-        oldTag(c.change_no), h('span.small.muted', c.change_no)))));
+        oldTag(c.change_no), h('span.small.muted', c.change_no))),
+    correctButton('change', c.id)));
 
   el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list
 

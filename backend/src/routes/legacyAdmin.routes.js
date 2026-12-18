@@ -2,7 +2,9 @@
 /*
  * Item 36: the admin panel, an exact copy of the legacy one (D-033).
  * The legacy UI files live unchanged in frontend/admin/ (small adapter edits are marked [DMAP-NEW n]).
- * Like legacy, they are served at <api>/datatable/admin/<page>; admin-app.js finds the API from that URL.
+ * Item 124 (user 2026-12-18 "frontend par api acha nai lag raha"): the pages open at <app>/admin/<page> (e.g. /digilabs/dmap/admin/overview),
+ * like the app's own pages; the old <api>/datatable/admin/<page> links redirect there (301). The DATA stays at <api>/datatable/admin/...
+ * admin-app.js finds the app and the API from the page URL.
  *   pages:  public HTML / CSS / JS (no data in them); the page script sends you to sign in
  *   data:   <api>/datatable/admin/... with a token, same JSON shape as legacy ({ success, data, ... })
  * Who: admins, managers, creative team. PMT-only users: "coming soon" (user 2026-12-09), 403 here.
@@ -16,6 +18,7 @@ const h = require('../utils/handler');
 const { E } = require('../utils/errors');
 const rbac = require('../services/rbac.service');
 const legacy = require('../services/legacyAdmin');
+const env = require('../config/env');
 
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
@@ -56,12 +59,26 @@ pages.get('/datatable/admin/login', (req, res) => {
   const app = req.baseUrl.replace(/\/api$/, '').replace(/\/$/, '');
   res.redirect(302, `${app}/login?next=${encodeURIComponent('/admin')}`);
 });
+// item 124: old page links (bookmarks, mails) -> the new page URL, query kept (the hash stays in the browser)
+const APP_BASE = env.appBasePath.replace(/\/$/, '');
 pages.get('/datatable/admin/:page', (req, res, next) => {
-  const file = PAGES[req.params.page];
-  if (!file) return next();
+  if (!PAGES[req.params.page]) return next();
+  const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  return res.redirect(301, `${APP_BASE}/admin/${req.params.page}${qs}`);
+});
+
+// ---- item 124: the pages at <app>/admin/<page> (mounted by frontend.js, before the app's own pages) ----
+const site = express.Router();
+const sendPage = (file, res) => {
   const p = pageFile(file);
   return res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': p.csp }).send(p.html);
-});
+};
+site.get('/admin-app.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'admin-app.js')));
+site.get('/dmap-theme.css', (req, res) => res.type('text/css').set('Cache-Control', 'no-cache').sendFile(path.join(DIR, 'dmap-theme.css')));
+site.use('/fonts', express.static(path.join(DIR, '..', 'assets', 'fonts'), { index: false, maxAge: '7d' }));
+site.get('/jszip.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'public, max-age=86400').sendFile(require.resolve('jszip/dist/jszip.min.js')));
+site.get('/login', (req, res) => res.redirect(302, `${APP_BASE}/login?next=${encodeURIComponent('/admin')}`));
+site.get('/:page', (req, res, next) => (PAGES[req.params.page] ? sendPage(PAGES[req.params.page], res) : next()));
 
 // upload progress for the page's EventSource (it cannot send a token): only a percentage + message, by the
 // random job id the page made; unknown ids get nothing (the leave import is short and sends no steps).
@@ -158,4 +175,4 @@ data.get('/datatable/admin/master/:key/:id', h((req) => legacy.master.get(req.us
 data.put('/datatable/admin/master/:key/:id', h((req) => legacy.master.save(req.user, req.params.key, req.params.id, req.body || {})));
 data.delete('/datatable/admin/master/:key/:id', h((req) => legacy.master.remove(req.user, req.params.key)));
 
-module.exports = { pages, data };
+module.exports = { pages, data, site };

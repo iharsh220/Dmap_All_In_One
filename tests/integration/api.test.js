@@ -3935,7 +3935,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // the first manager (mgr) handed the division over earlier (handover test), so use a manager who still holds the role
       await mk('dashmgr', 'MANAGER', 'division', handling);
       T.dm = (await login('dashmgr')).body.token;
-      let d = await fetch(base + D + 'overview');
+      // item 124: the page opens at <app>/admin/<page> (no "api" in the address); the old address redirects there
+      const host = base.replace(/\/api$/, '');
+      let d = await fetch(base + D + 'overview?x=1', { redirect: 'manual' });
+      ok('124: old dashboard page address -> 301 to <app>/admin/<page> (query kept)', d.status === 301 && /\/digilabs\/dmap\/admin\/overview\?x=1$/.test(d.headers.get('location') || ''), [d.status, d.headers.get('location')]);
+      const js = await fetch(`${host}/digilabs/dmap/admin/admin-app.js`);
+      const nf = await fetch(`${host}/digilabs/dmap/admin/no-such-page`);
+      ok('124: page script served next to the pages; unknown page is not a dashboard page', js.status === 200 && /javascript/.test(js.headers.get('content-type') || '')
+        && !/sha256-/.test(nf.headers.get('content-security-policy') || ''), [js.status, nf.status]);
+      d = await fetch(`${host}/digilabs/dmap/admin/overview`);
       const csp = d.headers.get('content-security-policy') || '';
       ok('dashboard page served without a token, CSP with script hashes, no script from the internet (item 105, U20)', d.status === 200 && /sha256-/.test(csp)
         && !/script-src[^;]*https?:/.test(csp) && !/script-src[^;]*'unsafe-inline'/.test(csp), csp.slice(0, 200));
@@ -4694,7 +4702,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('119: artist Dashboard = only their own tasks', r.status === 200 && r.body.data.every((rr) => mineT.has(Number(rr.task_id))), r.body.data && r.body.data.filter((rr) => !mineT.has(Number(rr.task_id))).map((rr) => rr.task_id));
         // data check (Super Admin)
         r = await call('GET', '/admin/data-check', { token: T.admin });
-        ok('119: data check lists every check with rows to open', r.status === 200 && r.body.checks.length === 9 && r.body.checks.every((c) => c.title && c.help && Array.isArray(c.items)), r.body.checks && r.body.checks.map((c) => `${c.code}:${c.count}`));
+        ok('119: data check lists every check with rows to open', r.status === 200 && r.body.checks.length === 11 && r.body.checks.every((c) => c.title && c.help && Array.isArray(c.items)), r.body.checks && r.body.checks.map((c) => `${c.code}:${c.count}`));
         ok('119: data check is for the Super Admin only', (await call('GET', '/admin/data-check', { token: T.pm })).status === 403);
         r = await call('POST', '/admin/data-check/fix', { token: T.admin, body: { code: 'task_no_person', id: 1 } });
         ok('119: only the project status check has a one-click fix', r.status === 400, r.body);
@@ -4719,6 +4727,47 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('120: search with % finds nothing (no wildcard trick)', r.status === 200 && r.body.items.length === 0, r.body.items.length);
         r = await call('GET', '/team/projects?limit=50', { token: T.pm });
         ok('120: team projects carry status words, overdue and "With"', r.status === 200 && r.body.items.every((i) => PH.KEYS.includes(i.phase) && 'with' in i && typeof i.overdue === 'boolean'), r.body.items.slice(0, 2));
+      }
+      {
+        // item 123: the Super Admin corrects data directly (status, dates, work pages), reason required, tracked; values restored after
+        const [tk] = await q("SELECT t.id, t.quantity, t.status, r.id AS rid, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date FROM tasks t JOIN task_revisions r ON r.task_id = t.id AND r.revision_no = 1 WHERE t.deleted_at IS NULL AND t.status = 'COMPLETED' AND t.current_revision_no = 1 ORDER BY t.id LIMIT 1");
+        let r = await call('GET', `/admin/correct/task/${tk.id}`, { token: T.admin });
+        ok('123: admin reads the values to correct', r.status === 200 && r.body.values.status === 'COMPLETED' && r.body.statuses.includes('CANCELLED'), r.body);
+        ok('123: only the Super Admin may correct', (await call('GET', `/admin/correct/task/${tk.id}`, { token: T.pm })).status === 403
+          && (await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.pmt, body: { quantity: 9, reason: 'trying it' } })).status === 403);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { quantity: 9 } });
+        ok('123: a reason is required', r.status === 400, r.body);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-10', end_date: '2026-03-01', reason: 'wrong dates from old data' } });
+        ok('123: start after end is refused', r.status === 400, r.body);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-01', end_date: '2026-03-05', quantity: 9, reason: 'old data had no pages' } });
+        const [after] = await q("SELECT t.quantity, t.row_version, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date FROM tasks t JOIN task_revisions r ON r.id = ? WHERE t.id = ?", [tk.rid, tk.id]);
+        ok('123: dates + work pages saved (completed task too)', r.status === 200 && Number(after.quantity) === 9 && String(after.start_date).slice(0, 10) === '2026-03-01' && String(after.end_date).slice(0, 10) === '2026-03-05', [r.body, after]);
+        const [sh] = await q("SELECT actor_user_id, reason, metadata FROM status_history WHERE transition_code = 'admin_correct' AND entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 1", [tk.id]);
+        const [al] = await q("SELECT before_data, after_data, reason, actor_user_id FROM audit_logs WHERE event_code = 'TASK.UPDATED' AND action = 'admin_correct' AND entity_id = ? ORDER BY id DESC LIMIT 1", [tk.id]);
+        const js = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+        ok('123: tracked on the timeline + audit log (who, why, old -> new)', sh && /old data had no pages/.test(sh.reason) && /Work pages: .* → 9/.test(sh.reason)
+          && al && al.reason === 'old data had no pages' && Number(js(al.after_data).quantity) === 9 && Number(js(al.before_data).quantity) === Number(tk.quantity), [sh, al]);
+        r = await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin });
+        const row = r.body.data.find((rr) => Number(rr.task_id) === Number(tk.id));
+        ok('123: the Dashboard shows the corrected pages + start date', row && Number(row.task_no_of_work_pages) === 9 && row.task_start_date === '2026-03-01', row && [row.task_no_of_work_pages, row.task_start_date]);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { status: 'ON_HOLD', reason: 'checking the status fix' } });
+        const [held] = await q('SELECT t.status, r.status AS rs FROM tasks t JOIN task_revisions r ON r.id = t.current_revision_id WHERE t.id = ?', [tk.id]);
+        ok('123: status corrected directly, its round follows', r.status === 200 && held.status === 'ON_HOLD' && held.rs === 'open', held);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { status: 'COMPLETED', quantity: Number(tk.quantity) || 0,
+          start_date: tk.start_date || null, end_date: tk.end_date || null, reason: 'put back after the test' } });
+        const [back] = await q('SELECT t.status, t.quantity, r.status AS rs FROM tasks t JOIN task_revisions r ON r.id = t.current_revision_id WHERE t.id = ?', [tk.id]);
+        ok('123: and back to completed', r.status === 200 && back.status === 'COMPLETED' && back.rs === 'completed' && Number(back.quantity) === (Number(tk.quantity) || 0), [r.body, back]);
+        const [cr] = await q("SELECT c.id, c.quantity, c.revision_id FROM change_requests c JOIN tasks t ON t.id = c.task_id AND t.deleted_at IS NULL JOIN task_revisions rv ON rv.id = c.revision_id AND rv.status <> 'cancelled' WHERE c.deleted_at IS NULL ORDER BY c.id LIMIT 1");
+        if (cr) {
+          r = await call('PUT', `/admin/correct/change/${cr.id}`, { token: T.admin, body: { quantity: 4, reason: 'change pages were missing' } });
+          const ch = (await call('GET', `${D}issuedetails/data?page=1&limit=-1`, { token: T.admin })).body.data.find((rr) => Number(rr.issue_id) === Number(cr.revision_id));
+          ok('123: a change corrected (pages on the Dashboard)', r.status === 200 && ch && Number(ch.issue_no_of_work_pages) === 4, [r.body, ch && ch.issue_no_of_work_pages]);
+          await call('PUT', `/admin/correct/change/${cr.id}`, { token: T.admin, body: { quantity: Number(cr.quantity) || 0, reason: 'put back after the test' } });
+        }
+        const [wr] = await q("SELECT id, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date FROM work_requests WHERE deleted_at IS NULL ORDER BY id LIMIT 1");
+        r = await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { due_date: '2026-12-31', reason: 'needed-by date fixed' } });
+        ok('123: a project corrected', r.status === 200 && r.body.changed.includes('due_date'), r.body);
+        await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { due_date: wr.due_date || null, reason: 'put back after the test' } });
       }
       x = await call('GET', `${D}taskdetails/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ current_status: ['Upcoming'] }))}`, { token: T.admin });
       ok('107: Dashboard filter by the new status', x.status === 200 && x.body.data.length >= 1 && x.body.data.every((rr) => rr.current_status === 'Upcoming'), x.body.data && x.body.data.length);
