@@ -1,9 +1,14 @@
 # Changelog
 
+## 0.94.1 (2026-12-18): Task manager fix (item 131)
+No database change, no patch.
+- Dashboard "Task manager" = the top manager of the creative user's vertical, also when that is the creative user themself. Before, a vertical's only manager who did the work showed another vertical's manager (for example "Kiran Thekootu, Web Application" for "Bhagwan Parab, Graphic").
+- Checked on the 2 Dec dump: Tasks 2750 of 2750 and Changes 1809 of 1809 have the manager vertical = the CU vertical. API tests: 1316 passed, 0 failed.
+
 ## 0.94.0 (2026-12-18): Task manager = the creative user's manager (item 131)
 No database change, no patch. Details: `docs/progress/PLAN-131-TASK-MANAGER.md`.
 - Dashboard Tasks and Changes (and their Excel): "Task manager" is the Manager of the creative user's vertical, and "Task manager vertical" is that vertical.
-- Several managers: the top one (a current manager, then the most senior designation, then the earliest).
+- Several managers: the top one (a current manager, then the most senior designation, then the earliest). This can be the creative user themself, so the two verticals always match.
 - Works the same for migrated data (checked on the 2 Dec dump).
 - API tests: 1316 passed, 0 failed.
 

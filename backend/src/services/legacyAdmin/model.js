@@ -170,16 +170,17 @@ async function load(user, q, isAdmin) {
   };
   // the vertical of a person for this work: the task's vertical if they are in it, else their first vertical
   const verticalOf = (u, divId) => (!u ? null : u.divisions.includes(Number(divId)) ? (D.get(Number(divId)) || {}).name : (D.get(u.divisions[0]) || {}).name || null);
-  // item 131 (user 2026-12-18): "Task manager" = the manager of the creative user who has / did the work, in the vertical of that work:
-  // the task's vertical when the person is in it, else their first vertical. Several managers -> the top one:
-  // a current manager first, then the most senior designation, then the one who became manager first, then the name.
+  // item 131 (user 2026-12-18): "Task manager" = the top manager of the vertical of the creative user who has / did the work:
+  // the task's vertical when the person is in it, else their first vertical. Top = a current manager first, then the most senior
+  // designation, then the one who became manager first, then the name. The creative user can be that top manager themself
+  // (a manager who did the work): the manager and CU verticals are always the same.
   const mgrsByDiv = group(mgrGrants, 'division_id');
   const rank = (u) => { const i = SENIORITY.indexOf(String((u && u.designation) || '').trim().toLowerCase()); return i < 0 ? SENIORITY.length : i; };
   const cuManager = (cu, divId) => {
     if (!cu) return null;
     const div = cu.divisions.includes(Number(divId)) ? Number(divId) : cu.divisions[0];
     if (!div) return null;
-    const list = (mgrsByDiv.get(div) || []).map((g) => ({ g, u: U.get(g.user_id) })).filter((x) => x.u && Number(x.u.id) !== Number(cu.id));
+    const list = (mgrsByDiv.get(div) || []).map((g) => ({ g, u: U.get(g.user_id) })).filter((x) => x.u);
     if (!list.length) return null;
     const now = (x) => (Number(x.g.active) && x.u.status === 'active' ? 0 : 1);
     list.sort((a, b) => now(a) - now(b) || rank(a.u) - rank(b.u) || (ms(a.g.valid_from) || 0) - (ms(b.g.valid_from) || 0) || String(a.u.name).localeCompare(String(b.u.name)));
