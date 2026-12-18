@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.88.0', date: '2026-12-18', title: 'Correct everything',
+    items: [
+      { for: ['admin'], title: 'Correct data: names, types and people', text: '"Correct data" now also fixes names, descriptions, task type, type of work, vertical, requester, project manager, task manager and the artist, also on finished or cancelled work. Every change keeps your name, the reason and the old and new values.' },
+    ],
+  },
+  {
     version: '0.87.0', date: '2026-12-18', title: 'Dashboard address',
     items: [
       { for: ['manager', 'artist', 'admin'], title: 'Cleaner Dashboard address', text: 'The Dashboard pages now open at …/admin/overview, …/admin/taskdetails and so on. Old bookmarks still work and move to the new address.', link: '/admin' },

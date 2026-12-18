@@ -3,6 +3,8 @@
  * Item 123 (user 2026-12-18): "admin sab kuch kar sakta hai ... but kiska kar raha vo sab track hona chahiye".
  * The Super Admin (permission user.manage) may correct any project, task (V1) or change (V2+) directly, also when it is
  * completed or cancelled: status, start date, end date, deadline, work pages. Meant for wrong data (mostly migrated).
+ * Item 125 (user 2026-12-18 "admin sab kar sakta hai"): also names / descriptions (cancelled work too), task type, project
+ * request type / project type / vertical / requester / project manager, task manager, and the artist of any round (done work too).
  * Every save needs a reason and is tracked three ways:
  *   status_history  transition 'admin_correct' (shows on the timeline as "Corrected by the admin" + what changed)
  *   audit_logs      WORK_REQUEST.UPDATED / TASK.UPDATED, action 'admin_correct', before / after of every changed field
@@ -19,7 +21,14 @@ const WR_STATUSES = ['DRAFT', 'REQUESTED', 'DEFERRED', 'MANAGER_ACCEPTED', 'IN_P
 const TASK_STATUSES = ['UNASSIGNED', 'ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REVIEW', 'MANAGER_REWORK', 'PMT_REVIEW',
   'CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
 const CR_STATUSES = ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RESOLVED', 'REJECTED', 'CANCELLED'];
-const LABEL = { status: 'Status', start_date: 'Start date', end_date: 'End date', deadline: 'Deadline', quantity: 'Work pages', due_date: 'Needed by' };
+const LABEL = { status: 'Status', start_date: 'Start date', end_date: 'End date', deadline: 'Deadline', quantity: 'Work pages', due_date: 'Needed by',
+  title: 'Name', brand: 'Brand', description: 'Description', reason: 'What has to change', request_type_id: 'Type of work', project_type_id: 'Type of project',
+  handling_division_id: 'Vertical', requester_user_id: 'Requester', manager_user_id: 'Manager', task_type_id: 'Task type', artist_user_id: 'Artist' };
+// item 125: text fields (name and change reason may not be empty) and links to master data / people
+const TEXT = { title: [true, 255], brand: [false, 100], description: [false, 20000], reason: [true, 20000] };
+const REF = { request_type_id: 'request_types', project_type_id: 'project_types', task_type_id: 'task_types', handling_division_id: 'divisions',
+  requester_user_id: 'users', manager_user_id: 'users', artist_user_id: 'users' };
+const NULLABLE_REF = ['project_type_id'];
 
 const day = (v) => (v === undefined ? undefined : v === null || v === '' ? null : String(v).slice(0, 10));
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
@@ -35,8 +44,15 @@ function wanted(body, cur, allowed, statuses) {
     let v = body[k];
     if (k === 'status') { v = String(v || '').toUpperCase(); if (!statuses.includes(v)) throw E.badRequest(`Unknown status ${v}`); }
     else if (k === 'quantity') { if (v === '' || v === null) continue; v = Number(v); if (!Number.isInteger(v) || v < 0 || v > 100000) throw E.badRequest('Work pages must be a whole number, 0 or more'); }
-    else { v = day(v); if (v !== null && !isDay(v)) throw E.badRequest(`${LABEL[k]} is not a date (YYYY-MM-DD)`); }
-    const old = k === 'status' || k === 'quantity' ? cur[k] : dbDay(cur[k]);
+    else if (TEXT[k]) {
+      v = v === null ? '' : String(v).trim();
+      if (TEXT[k][0] && !v) throw E.badRequest(`${LABEL[k]} cannot be empty`);
+      if (v.length > TEXT[k][1]) throw E.badRequest(`${LABEL[k]} is too long`);
+      if (!v) v = null;
+    } else if (REF[k]) {
+      if (v === '' || v === null) { if (!NULLABLE_REF.includes(k)) continue; v = null; } else { v = Number(v); if (!Number.isInteger(v) || v <= 0) throw E.badRequest(`${LABEL[k]}: choose from the list`); }
+    } else { v = day(v); if (v !== null && !isDay(v)) throw E.badRequest(`${LABEL[k]} is not a date (YYYY-MM-DD)`); }
+    const old = k === 'status' || k === 'quantity' || TEXT[k] || REF[k] ? (cur[k] === undefined || cur[k] === '' ? null : REF[k] && cur[k] != null ? Number(cur[k]) : cur[k]) : dbDay(cur[k]);
     if (String(old ?? '') !== String(v ?? '')) out[k] = { from: old ?? null, to: v };
   }
   const s = out.start_date ? out.start_date.to : dbDay(cur.start_date);
@@ -45,7 +61,72 @@ function wanted(body, cur, allowed, statuses) {
   return out;
 }
 
-const summary = (ch) => Object.entries(ch).map(([k, x]) => `${LABEL[k]}: ${x.from ?? 'empty'} → ${x.to ?? 'empty'}`).join('; ');
+const short = (v) => { const t = String(v); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
+const shown = (x, side) => { const v = x[`${side}Name`] ?? x[side]; return v === null || v === undefined || v === '' ? 'empty' : short(v); };
+const summary = (ch) => Object.entries(ch).map(([k, x]) => `${LABEL[k]}: ${shown(x, 'from')} → ${shown(x, 'to')}`).join('; ');
+
+// item 125: the new ids must exist in this tenant; the log keeps names (people read it), the audit row keeps ids + names
+async function resolve(ch, actor, t) {
+  for (const [k, x] of Object.entries(ch)) {
+    if (!REF[k]) continue;
+    const table = REF[k];
+    const nameOf = async (id) => {
+      if (id === null || id === undefined) return null;
+      const [r] = await select(`SELECT name FROM ${table} WHERE id = ? AND tenant_id = ?`, [id, actor.tenantId], t);
+      return r ? r.name || `#${id}` : undefined;
+    };
+    const to = await nameOf(x.to);
+    if (to === undefined) throw E.badRequest(`${LABEL[k]}: not found`);
+    x.toName = to; x.fromName = await nameOf(x.from) || null;
+  }
+}
+const auditVals = (ch, side) => Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x[`${side}Name`] !== undefined && x[`${side}Name`] !== null ? `${x[side]} (${x[`${side}Name`]})` : x[side]]));
+
+// item 125: the person on a round = its last artist assignment. Done / cancelled round: the record is corrected (or added);
+// an open round without anybody goes through "Give to someone" (the person must be told).
+async function setArtist(t, actor, task, rev, userId) {
+  const rows = await select("SELECT id, assignee_user_id, status FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id", [rev.id], t);
+  const last = rows[rows.length - 1];
+  if (last) {
+    try { await exec('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [userId, last.id], t); }
+    catch (e) { if (/Duplicate/i.test(e.message)) throw E.conflict('This person already has this round', 'ALREADY_ON_ROUND'); throw e; }
+    return;
+  }
+  if (rev.status === 'open') throw E.unprocessable('Nobody was given this round yet: use "Give to someone" on the task page.', 'USE_STEPS');
+  await insert('task_assignments', { tenant_id: task.tenant_id, task_id: task.id, revision_id: rev.id, assignee_user_id: userId, assignment_role: 'artist',
+    status: rev.status === 'completed' ? 'COMPLETED' : 'RELEASED', assigned_by: actor.id, assigned_at: new Date() }, t);
+}
+const artistOf = async (t, revId) => { if (!revId) return null; const [r] = await select("SELECT assignee_user_id AS u FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id DESC LIMIT 1", [revId], t); return r ? Number(r.u) : null; };
+
+// the project manager = the manager on the project for its own vertical (else the last one)
+async function projectManagerRow(t, w) {
+  const rows = await select('SELECT id, manager_user_id, division_id, released_at FROM work_request_managers WHERE work_request_id = ? ORDER BY id', [w.id], t);
+  return rows.find((r) => !r.released_at && Number(r.division_id) === Number(w.handling_division_id)) || rows.filter((r) => !r.released_at).pop() || rows[rows.length - 1] || null;
+}
+async function setProjectManager(t, actor, w, userId) {
+  const row = await projectManagerRow(t, w);
+  if (!row) { await insert('work_request_managers', { tenant_id: w.tenant_id, work_request_id: w.id, manager_user_id: userId, division_id: w.handling_division_id, assigned_by: actor.id, assigned_at: new Date() }, t); return; }
+  try { await exec('UPDATE work_request_managers SET manager_user_id = ? WHERE id = ?', [userId, row.id], t); }
+  catch (e) {
+    if (!/Duplicate/i.test(e.message)) throw e;
+    // the person is already a manager on this project (other vertical): the old row is closed instead
+    await exec("UPDATE work_request_managers SET released_at = UTC_TIMESTAMP(3), released_by = ?, release_reason = 'admin_correct' WHERE id = ?", [actor.id, row.id], t);
+  }
+}
+
+// lists for the form (people: everyone with a name, also those who left: old work may need them)
+async function options(actor) {
+  const tn = actor.tenantId;
+  const [users, divisions, requestTypes, projectTypes, taskTypes] = await Promise.all([
+    select("SELECT id, name, status FROM users WHERE tenant_id = ? AND deleted_at IS NULL AND user_type = 'staff' AND name IS NOT NULL ORDER BY name", [tn]),
+    select('SELECT id, name FROM divisions WHERE tenant_id = ? ORDER BY name', [tn]),
+    select('SELECT id, name, status FROM request_types WHERE tenant_id = ? ORDER BY name', [tn]),
+    select('SELECT id, name, status FROM project_types WHERE tenant_id = ? ORDER BY name', [tn]),
+    select('SELECT id, name, status FROM task_types WHERE tenant_id = ? ORDER BY name', [tn]),
+  ]);
+  const o = (rows) => rows.map((r) => ({ id: Number(r.id), name: r.name + (r.status && r.status !== 'active' ? ' (inactive)' : '') }));
+  return { users: o(users), divisions: o(divisions), request_types: o(requestTypes), project_types: o(projectTypes), task_types: o(taskTypes) };
+}
 const needReason = (b) => { const r = String(b.reason || '').trim(); if (r.length < 5) throw E.badRequest('Write why you correct this (at least 5 letters)', ['reason is required']); return r.slice(0, 1000); };
 
 // the person's highest role now (the same rule the audit log uses)
@@ -71,24 +152,30 @@ async function get(actor, type, idRaw) {
   const id = Number(idRaw);
   if (!id) throw E.badRequest('id is required');
   if (type === 'project') {
-    const w = await one('SELECT id, request_no, title, status, due_date FROM work_requests WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL', [id, actor.tenantId]);
+    const w = await one('SELECT * FROM work_requests WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL', [id, actor.tenantId]);
     if (!w) throw E.notFound('Project');
-    return { type, id, no: w.request_no, title: w.title, values: { status: w.status, due_date: dbDay(w.due_date) }, statuses: WR_STATUSES };
+    const pm = await projectManagerRow(null, w);
+    return { type, id, no: w.request_no, title: w.title, statuses: WR_STATUSES, options: await options(actor),
+      values: { status: w.status, due_date: dbDay(w.due_date), title: w.title, brand: w.brand, description: w.description,
+        request_type_id: w.request_type_id, project_type_id: w.project_type_id, handling_division_id: w.handling_division_id,
+        requester_user_id: w.requester_user_id, manager_user_id: pm ? Number(pm.manager_user_id) : null } };
   }
   if (type === 'task') {
-    const t = await one(`SELECT t.id, t.task_no, t.title, t.status, t.quantity, r.start_date, r.end_date, r.deadline
+    const t = await one(`SELECT t.id, t.task_no, t.title, t.description, t.task_type_id, t.responsible_manager_id, t.status, t.quantity, r.id AS rid, r.start_date, r.end_date, r.deadline
         FROM tasks t LEFT JOIN task_revisions r ON r.task_id = t.id AND r.revision_no = 1 WHERE t.id = ? AND t.tenant_id = ? AND t.deleted_at IS NULL`, [id, actor.tenantId]);
     if (!t) throw E.notFound('Task');
-    return { type, id, no: t.task_no, title: t.title, version: 'V1', statuses: TASK_STATUSES,
-      values: { status: t.status, start_date: dbDay(t.start_date), end_date: dbDay(t.end_date), deadline: dbDay(t.deadline), quantity: Number(t.quantity) || 0 } };
+    return { type, id, no: t.task_no, title: t.title, version: 'V1', statuses: TASK_STATUSES, options: await options(actor),
+      values: { status: t.status, start_date: dbDay(t.start_date), end_date: dbDay(t.end_date), deadline: dbDay(t.deadline), quantity: Number(t.quantity) || 0,
+        title: t.title, description: t.description, task_type_id: t.task_type_id, manager_user_id: t.responsible_manager_id, artist_user_id: await artistOf(null, t.rid) } };
   }
   if (type === 'change') {
-    const c = await one(`SELECT c.id, c.change_no, c.status, c.quantity, r.revision_no, r.start_date, r.end_date, COALESCE(r.deadline, c.deadline) AS deadline, t.title
+    const c = await one(`SELECT c.id, c.change_no, c.status, c.quantity, c.reason, c.description, r.id AS rid, r.revision_no, r.start_date, r.end_date, COALESCE(r.deadline, c.deadline) AS deadline, t.title
         FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id JOIN tasks t ON t.id = c.task_id
        WHERE c.id = ? AND c.tenant_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL`, [id, actor.tenantId]);
     if (!c) throw E.notFound('Change');
-    return { type, id, no: c.change_no, title: c.title, version: `V${c.revision_no}`, statuses: CR_STATUSES,
-      values: { status: c.status, start_date: dbDay(c.start_date), end_date: dbDay(c.end_date), deadline: dbDay(c.deadline), quantity: Number(c.quantity) || 0 } };
+    return { type, id, no: c.change_no, title: c.title, version: `V${c.revision_no}`, statuses: CR_STATUSES, options: await options(actor),
+      values: { status: c.status, start_date: dbDay(c.start_date), end_date: dbDay(c.end_date), deadline: dbDay(c.deadline), quantity: Number(c.quantity) || 0,
+        reason: c.reason, description: c.description, artist_user_id: await artistOf(null, c.rid) } };
   }
   throw E.badRequest('Unknown record type');
 }
@@ -111,10 +198,19 @@ async function save(actor, type, idRaw, body = {}) {
 async function saveProject(t, actor, id, b, reason) {
   const w = await one('SELECT * FROM work_requests WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE', [id, actor.tenantId], t);
   if (!w) throw E.notFound('Project');
-  const ch = wanted(b, w, ['status', 'due_date'], WR_STATUSES);
+  const pm = await projectManagerRow(t, w);
+  const cur = { ...w, manager_user_id: pm ? Number(pm.manager_user_id) : null };
+  const ch = wanted(b, cur, ['status', 'due_date', 'title', 'brand', 'description', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id', 'manager_user_id'], WR_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
+  await resolve(ch, actor, t);
   const set = []; const args = [];
   if (ch.due_date) { set.push('due_date = ?'); args.push(ch.due_date.to); }
+  for (const k of ['title', 'brand', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id']) if (ch[k]) { set.push(`${k} = ?`); args.push(ch[k].to); }
+  if (ch.description) { set.push('description = ?'); args.push(ch.description.to || ''); } // NOT NULL column
+  if (ch.requester_user_id) { // the requester's vertical goes with them
+    set.push('requester_division_id = COALESCE((SELECT dm.division_id FROM division_members dm WHERE dm.user_id = ? AND dm.valid_to IS NULL ORDER BY dm.is_primary DESC, dm.id LIMIT 1), requester_division_id)');
+    args.push(ch.requester_user_id.to);
+  }
   if (ch.status) {
     const to = ch.status.to;
     set.push('status = ?'); args.push(to);
@@ -125,12 +221,15 @@ async function saveProject(t, actor, id, b, reason) {
   }
   set.push('row_version = row_version + 1', 'updated_by = ?'); args.push(actor.id);
   await exec(`UPDATE work_requests SET ${set.join(', ')} WHERE id = ?`, [...args, id], t);
+  // its own tasks move with the vertical (tasks given to a sister vertical stay there)
+  if (ch.handling_division_id) await exec('UPDATE tasks SET handling_division_id = ? WHERE work_request_id = ? AND handling_division_id <=> ?', [ch.handling_division_id.to, id, ch.handling_division_id.from], t);
+  if (ch.handling_division_id) await exec('UPDATE work_request_managers SET division_id = ? WHERE work_request_id = ? AND released_at IS NULL AND division_id <=> ?', [ch.handling_division_id.to, id, ch.handling_division_id.from], t);
+  if (ch.manager_user_id) await setProjectManager(t, actor, { ...w, handling_division_id: ch.handling_division_id ? ch.handling_division_id.to : w.handling_division_id }, ch.manager_user_id.to);
   await history(t, actor, { entityType: 'work_request', entityId: id, wrId: id, divisionId: w.handling_division_id,
     from: w.status, to: ch.status ? ch.status.to : w.status, reason, changes: ch });
   await audit.logEvent('WORK_REQUEST.UPDATED', { action: 'admin_correct', entityType: 'work_request', entityId: id,
     entityPublicId: w.public_id, entityLabel: `${w.request_no} ${w.title}`, workRequestId: id, divisionId: w.handling_division_id, reason,
-    changedFields: Object.keys(ch), before: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.from])),
-    after: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.to])), metadata: { admin_correct: true } }, t);
+    changedFields: Object.keys(ch), before: auditVals(ch, 'from'), after: auditVals(ch, 'to'), metadata: { admin_correct: true } }, t);
   return { changed: Object.keys(ch) };
 }
 
@@ -147,9 +246,12 @@ async function saveTask(t, actor, id, b, reason) {
   if (!task) throw E.notFound('Task');
   const r1 = await one('SELECT * FROM task_revisions WHERE task_id = ? AND revision_no = 1', [id], t);
   const cur = { status: task.status, quantity: Number(task.quantity) || 0, start_date: r1 ? r1.start_date : task.start_date,
-    end_date: r1 ? r1.end_date : task.end_date, deadline: r1 ? r1.deadline : task.deadline };
-  const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity'], TASK_STATUSES);
+    end_date: r1 ? r1.end_date : task.end_date, deadline: r1 ? r1.deadline : task.deadline,
+    title: task.title, description: task.description, task_type_id: task.task_type_id, manager_user_id: task.responsible_manager_id, artist_user_id: await artistOf(t, r1 && r1.id) };
+  const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'title', 'description', 'task_type_id', 'manager_user_id', 'artist_user_id'], TASK_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
+  await resolve(ch, actor, t);
+  if (ch.artist_user_id) { if (!r1) throw E.unprocessable('This task has no first round', 'NO_ROUND'); await setArtist(t, actor, task, r1, ch.artist_user_id.to); }
   const onlyV1 = Number(task.current_revision_no) <= 1;
   // round 1 holds the V1 dates; the task row too while V1 is the current round (the app reads both)
   const rs = []; const ra = [];
@@ -158,6 +260,8 @@ async function saveTask(t, actor, id, b, reason) {
   const set = []; const args = [];
   for (const k of ['start_date', 'end_date', 'deadline']) if (ch[k] && (onlyV1 || !r1)) { set.push(`${k} = ?`); args.push(ch[k].to); }
   if (ch.quantity) { set.push('quantity = ?'); args.push(ch.quantity.to); }
+  for (const k of ['title', 'description', 'task_type_id']) if (ch[k]) { set.push(`${k} = ?`); args.push(ch[k].to); }
+  if (ch.manager_user_id) { set.push('responsible_manager_id = ?'); args.push(ch.manager_user_id.to); }
   if (ch.status) {
     const to = ch.status.to;
     set.push('status = ?'); args.push(to);
@@ -183,8 +287,7 @@ async function saveTask(t, actor, id, b, reason) {
     extra: { revision_id: r1 ? r1.id : null, version: 1, ...(ch.quantity ? { quantity: ch.quantity.to } : {}), ...(ch.start_date ? { start_fixed: true } : {}) } });
   await audit.logEvent('TASK.UPDATED', { action: 'admin_correct', entityType: 'task', entityId: id, entityPublicId: task.public_id,
     entityLabel: `${task.task_no} ${task.title}`, workRequestId: task.work_request_id, taskId: id, divisionId: task.handling_division_id, reason,
-    changedFields: Object.keys(ch), before: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.from])),
-    after: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.to])), metadata: { admin_correct: true, version: 'V1' } }, t);
+    changedFields: Object.keys(ch), before: auditVals(ch, 'from'), after: auditVals(ch, 'to'), metadata: { admin_correct: true, version: 'V1' } }, t);
   // the project follows its tasks, the same system step the app runs after every task change
   if (ch.status) { const wrs = require('../workRequest.service'); await wrs.systemSync(t, actor, task.work_request_id); }
   return { changed: Object.keys(ch) };
@@ -196,9 +299,12 @@ async function saveChange(t, actor, id, b, reason) {
   const task = await one('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [c.task_id], t);
   if (!task) throw E.notFound('Task');
   const r = await one('SELECT * FROM task_revisions WHERE id = ?', [c.revision_id], t);
-  const cur = { status: c.status, quantity: Number(c.quantity) || 0, start_date: r.start_date, end_date: r.end_date, deadline: r.deadline || c.deadline };
-  const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity'], CR_STATUSES);
+  const cur = { status: c.status, quantity: Number(c.quantity) || 0, start_date: r.start_date, end_date: r.end_date, deadline: r.deadline || c.deadline,
+    reason: c.reason, description: c.description, artist_user_id: await artistOf(t, r.id) };
+  const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'reason', 'description', 'artist_user_id'], CR_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
+  await resolve(ch, actor, t);
+  if (ch.artist_user_id) await setArtist(t, actor, task, r, ch.artist_user_id.to);
   const rs = []; const ra = [];
   for (const k of ['start_date', 'end_date', 'deadline']) if (ch[k]) { rs.push(`${k} = ?`); ra.push(ch[k].to); }
   if (ch.status) {
@@ -210,6 +316,8 @@ async function saveChange(t, actor, id, b, reason) {
   const set = []; const args = [];
   if (ch.deadline) { set.push('deadline = ?'); args.push(ch.deadline.to); }
   if (ch.quantity) { set.push('quantity = ?'); args.push(ch.quantity.to); }
+  if (ch.reason) { set.push('reason = ?'); args.push(ch.reason.to); }
+  if (ch.description) { set.push('description = ?'); args.push(ch.description.to); }
   if (ch.status) {
     const to = ch.status.to;
     set.push('status = ?'); args.push(to);
@@ -229,8 +337,7 @@ async function saveChange(t, actor, id, b, reason) {
     extra: { revision_id: r.id, version: r.revision_no, change_id: c.id, ...(ch.quantity ? { quantity: ch.quantity.to } : {}), ...(ch.start_date ? { start_fixed: true } : {}) } });
   await audit.logEvent('TASK.UPDATED', { action: 'admin_correct', entityType: 'change_request', entityId: c.id, entityPublicId: c.public_id,
     entityLabel: `${c.change_no} (V${r.revision_no}) ${task.title}`, workRequestId: task.work_request_id, taskId: task.id, divisionId: task.handling_division_id, reason,
-    changedFields: Object.keys(ch), before: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.from])),
-    after: Object.fromEntries(Object.entries(ch).map(([k, x]) => [k, x.to])), metadata: { admin_correct: true, version: `V${r.revision_no}` } }, t);
+    changedFields: Object.keys(ch), before: auditVals(ch, 'from'), after: auditVals(ch, 'to'), metadata: { admin_correct: true, version: `V${r.revision_no}` } }, t);
   return { changed: Object.keys(ch) };
 }
 

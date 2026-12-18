@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.88.0 (2026-12-18): "Correct data" for everything (item 125)
+No database change, no patch. Details: `docs/progress/PLAN-123-ADMIN-CORRECT.md` (section "Item 125").
+- The Super Admin's **Correct data** now also changes:
+  - project: name, brand, description, type of work, type of project, vertical, requester, project manager;
+  - task: name, description, task type, task manager, artist (V1);
+  - change: what has to change, details, artist.
+- Works on cancelled and completed work too. A reason is required, and every change is on the timeline and in the audit log, by name.
+- API tests: 1311 passed, 0 failed.
+
 ## 0.87.0 (2026-12-18): Dashboard pages at a clean address (item 124)
 No database change, no patch. Details: `docs/progress/PLAN-124-ADMIN-ROUTES.md`.
 - The Dashboard (admin panel) pages now open at `<app>/admin/<page>`, for example `/digilabs/dmap/admin/overview`, the same style as the app (`/digilabs/dmap/projects`). There is no `api` in the address.

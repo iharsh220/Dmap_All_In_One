@@ -59,3 +59,25 @@ API tests for:
 - a project's Needed by date.
 
 The test data is put back after the test. Result: 1304 passed, 0 failed.
+
+## Item 125 (user 2026-12-18): "admin sab kar sakta hai" — more fields, same button, same tracking
+
+| Page | Added fields |
+|---|---|
+| Project | Name, Brand, Description, Type of work, Type of project, Vertical, Requester, Project manager |
+| Task (V1) | Task name, Description, Task type, Task manager, Artist (V1) |
+| Change | What has to change, Details of the change, Artist (this change) |
+
+All of these also work on **cancelled** and **completed** work.
+
+Rules:
+- **Vertical:** the project's own tasks and its project-manager record move with it. Tasks given to a sister vertical stay where they are.
+- **Requester:** the requester's vertical is set from the new person.
+- **Project manager:** the manager record of the project's vertical is changed. If that person is already a manager on the project, the old record is closed.
+- **Artist:**
+  - on a round that already has a person, the last record is changed to the new person;
+  - on a finished round with nobody, a record is added (Completed or Released);
+  - on an open round with nobody, the admin is told to use "Give to someone", so the person is told.
+- People lists include people who left, marked "(inactive)", because old work may need them.
+- Every new id is checked: an unknown person or type is refused.
+- The timeline and the audit log show names; the audit log keeps the id and the name.

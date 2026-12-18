@@ -4768,6 +4768,39 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         r = await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { due_date: '2026-12-31', reason: 'needed-by date fixed' } });
         ok('123: a project corrected', r.status === 200 && r.body.changed.includes('due_date'), r.body);
         await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { due_date: wr.due_date || null, reason: 'put back after the test' } });
+        // item 125: names, types, people, also on cancelled / completed work; values put back after
+        const [ct] = await q("SELECT id, title FROM tasks WHERE deleted_at IS NULL AND status = 'CANCELLED' ORDER BY id LIMIT 1");
+        if (ct) {
+          r = await call('PUT', `/admin/correct/task/${ct.id}`, { token: T.admin, body: { title: 'Renamed by admin 125', reason: 'old name was wrong' } });
+          const [nt] = await q('SELECT title FROM tasks WHERE id = ?', [ct.id]);
+          ok('125: a cancelled task can be renamed by the admin', r.status === 200 && nt.title === 'Renamed by admin 125', [r.body, nt]);
+          await call('PUT', `/admin/correct/task/${ct.id}`, { token: T.admin, body: { title: ct.title, reason: 'put back after the test' } });
+        }
+        r = await call('GET', `/admin/correct/task/${tk.id}`, { token: T.admin });
+        const opt = r.body.options;
+        ok('125: the form gets the lists (people, types, verticals)', r.status === 200 && opt.users.length > 0 && opt.task_types.length > 0 && opt.divisions.length > 0 && 'artist_user_id' in r.body.values, Object.keys(r.body.values));
+        const was = r.body.values;
+        const other = opt.users.find((u) => Number(u.id) !== Number(was.artist_user_id) && Number(u.id) !== Number(was.manager_user_id));
+        const otherType = opt.task_types.find((x) => Number(x.id) !== Number(was.task_type_id));
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: other.id, manager_user_id: other.id, task_type_id: otherType.id, reason: 'wrong person on old task' } });
+        const [ta] = await q("SELECT assignee_user_id FROM task_assignments WHERE revision_id = ? AND assignment_role = 'artist' ORDER BY id DESC LIMIT 1", [tk.rid]);
+        const [tt] = await q('SELECT responsible_manager_id, task_type_id FROM tasks WHERE id = ?', [tk.id]);
+        const [sh2] = await q("SELECT reason FROM status_history WHERE transition_code = 'admin_correct' AND entity_id = ? ORDER BY id DESC LIMIT 1", [tk.id]);
+        ok('125: artist, task manager and task type corrected on a completed task, logged by name', r.status === 200 && Number(ta.assignee_user_id) === Number(other.id)
+          && Number(tt.responsible_manager_id) === Number(other.id) && Number(tt.task_type_id) === Number(otherType.id) && sh2.reason.includes(other.name.replace(/ \(inactive\)$/, '')), [r.body, ta, tt, sh2]);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: 999999, reason: 'checking a wrong person' } });
+        ok('125: an unknown person is refused', r.status === 400, r.body);
+        await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { artist_user_id: was.artist_user_id || undefined, manager_user_id: was.manager_user_id || undefined, task_type_id: was.task_type_id, reason: 'put back after the test' } });
+        r = await call('GET', `/admin/correct/project/${wr.id}`, { token: T.admin });
+        const pw = r.body.values;
+        const div2 = r.body.options.divisions.find((x) => Number(x.id) !== Number(pw.handling_division_id));
+        r = await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { title: 'Admin renamed 125', handling_division_id: div2.id, manager_user_id: other.id, requester_user_id: other.id, reason: 'project was under the wrong vertical' } });
+        const [pw2] = await q('SELECT title, handling_division_id, requester_user_id FROM work_requests WHERE id = ?', [wr.id]);
+        const [pm2] = await q('SELECT manager_user_id FROM work_request_managers WHERE work_request_id = ? AND released_at IS NULL AND division_id = ? ORDER BY id LIMIT 1', [wr.id, div2.id]);
+        ok('125: project name, vertical, requester and project manager corrected', r.status === 200 && pw2.title === 'Admin renamed 125' && Number(pw2.handling_division_id) === Number(div2.id)
+          && Number(pw2.requester_user_id) === Number(other.id) && (!pm2 || Number(pm2.manager_user_id) === Number(other.id)), [r.body, pw2, pm2]);
+        await call('PUT', `/admin/correct/project/${wr.id}`, { token: T.admin, body: { title: pw.title, handling_division_id: pw.handling_division_id, requester_user_id: pw.requester_user_id,
+          manager_user_id: pw.manager_user_id || undefined, reason: 'put back after the test' } });
       }
       x = await call('GET', `${D}taskdetails/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ current_status: ['Upcoming'] }))}`, { token: T.admin });
       ok('107: Dashboard filter by the new status', x.status === 200 && x.body.data.length >= 1 && x.body.data.every((rr) => rr.current_status === 'Upcoming'), x.body.data && x.body.data.length);
