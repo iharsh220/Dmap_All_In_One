@@ -149,7 +149,9 @@ async function data(user, q) {
   // a change = round 2+ of a task: cancelled stays cancelled, the round the task is on now follows the task, an older round is completed
   const matrixP = Promise.all([
     select(`SELECT ${PH.wrPhaseSql('wr')} AS k, COUNT(*) AS n FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL AND wr.status <> 'DRAFT'${range('wr.created_at')}${and('wr')} GROUP BY k`),
-    select(`SELECT ${PH.taskPhaseSql('t')} AS k, COUNT(*) AS n FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL${range('t.created_at')}${and('task')} GROUP BY k`),
+    // item 128 (user 2026-12-18): the task column = the task itself (V1), like the Tasks grid: once a change was asked,
+    // V1 is done (Completed, or Cancelled with the task); the change's status is counted only in the Changes column
+    select(`SELECT IF(t.current_revision_no > 1, IF(t.status = 'CANCELLED', 'cancelled', 'completed'), ${PH.taskPhaseSql('t')}) AS k, COUNT(*) AS n FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL${range('t.created_at')}${and('task')} GROUP BY k`),
     select(`SELECT CASE WHEN r.status = 'cancelled' THEN 'cancelled' WHEN r.id = t.current_revision_id THEN ${PH.taskPhaseSql('t')} ELSE 'completed' END AS k, COUNT(*) AS n
       FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} AND r.revision_no > 1${and('change')}${range('r.opened_at')} GROUP BY k`),
   ]);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.91.0 (2026-12-18): "Status at a glance": tasks without their changes (item 128)
+No database change, no patch. Details: `docs/progress/PLAN-128-GLANCE-TASKS.md`.
+- Dashboard Overview, "Status at a glance": the Tasks column counts the task itself (V1), like the Tasks grid. A task with a change counts as Completed (or Cancelled), and its change counts only in the Changes column.
+- API tests: 1312 passed, 0 failed.
+
 ## 0.90.0 (2026-12-18): Old D-Map steps in the Dashboard (item 127)
 No database change, no patch. The migration changed: run `--apply` again (tonight's real run does that). Details: `docs/progress/PLAN-127-OLD-STEPS.md`.
 - Migration: the old history's work steps (accepted, submitted, manager approved / sent back, PM approved, change asked, project accepted / completed) are saved with the new app's step codes. Change steps go on their task. The old "shared with client" date fills that step where no step exists. Old review reminders get the new reminder code.

@@ -3958,8 +3958,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('115: Overview status table: 9 rows, columns add up to all projects / tasks / changes', m && m.rows.length === 9 && m.rows.map((r) => r.label).includes('On hold')
           && sum('projects') === Number(cnt.p) && sum('tasks') === Number(cnt.t) && sum('changes') === Number(cnt.c) && m.totals.tasks === Number(cnt.t), { m, cnt });
       }
+      const glance = d.body.data.status_matrix;
       d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin });
       const at = d.body && d.body.data;
+      {
+        // item 128: the task column of the status table = the task itself (V1), the same as the Tasks grid's Status column
+        const pc = {}; (at || []).forEach((r) => { pc[r.current_status] = (pc[r.current_status] || 0) + 1; });
+        const bad = glance.rows.filter((r) => r.tasks !== (pc[r.label] || 0)).map((r) => [r.label, r.tasks, pc[r.label] || 0]);
+        const [[withCh]] = await root.query('SELECT COUNT(*) AS n FROM tasks WHERE tenant_id = 1 AND deleted_at IS NULL AND current_revision_no > 1');
+        ok('128: status table task column = Tasks grid Status (V1, a change counts only under Changes)', Number(withCh.n) > 0 && bad.length === 0, { bad, withCh });
+      }
       ok('admin: task grid rows with cost columns', d.status === 200 && at.length > 0 && 'task_cost' in at[0] && 'total_cost' in at[0], d.body && (d.body.error || Object.keys(at[0] || {})));
       // a manager sees the tasks of their division's team (division_members). mgr2 took over the first manager's
       // work in the handover test (a task for art), so make mgr2 + art members of that division for this check.

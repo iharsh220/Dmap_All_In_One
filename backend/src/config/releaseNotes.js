@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.91.0', date: '2026-12-18', title: 'Status at a glance',
+    items: [
+      { for: MGR, title: 'Tasks and changes counted apart', text: 'In "Status at a glance" the Tasks column now shows only the tasks themselves. A task\'s changes are counted only in the Changes column, the same as the Tasks and Changes pages.' },
+    ],
+  },
+  {
     version: '0.90.0', date: '2026-12-18', title: 'Old work in the Dashboard',
     items: [
       { for: MGR, title: 'Old D-Map steps in the Dashboard', text: 'Old projects, tasks and changes now show when they were accepted, sent, approved and shared, their TATs, start dates, change counts and reminders, taken from the old D-Map history.' },
