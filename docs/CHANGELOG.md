@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.100.1 (2026-12-21): TATs and all columns in the Excel downloads (item 143)
+No database change, no patch. Details: `docs/progress/PLAN-143-EXCEL-TAT.md`.
+- The Projects, Tasks and Changes sheets of the Overview report had no TAT columns. They now have every column of the three tables.
+- The Export of the Projects, Tasks and Changes pages was checked cell by cell: it already had the same values as the table. Not changed.
+- API tests: 1366 passed, 0 failed.
+
 ## 0.100.0 (2026-12-21): Breakdown tables, Feedback section, Weekly report on one page (item 142)
 No database change, no patch, no `--apply` needed. Details: `docs/progress/PLAN-142-OVERVIEW-BREAKDOWN.md`.
 - Overview: 4 tables below Status at a glance (Digilabs vertical, creative user, requester, client division) with projects, tasks, changes, pages and shares. One master filter and sorting for all 4, plus own filters and sorting per table.

@@ -4157,6 +4157,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const vt = all.tables.vertical.total;
         ok('item 142: full Excel = 4 tables + projects, tasks and changes data; grand total = screen', full.x.status === 200 && full.wb.worksheets.length === 7 && lastRow[0] === 'Grand Total' && lastRow.slice(1, 7).join() === [vt.projects, vt.tasks, vt.changes, vt.task_pages, vt.change_pages, vt.pages].join()
           && full.wb.getWorksheet('Projects data').rowCount === vt.projects + 1 && full.wb.getWorksheet('Tasks data').rowCount === vt.tasks + 1 && full.wb.getWorksheet('Changes data').rowCount === vt.changes + 1, { sheets: full.wb.worksheets.map((w) => [w.name, w.rowCount]), lastRow, vt });
+        // item 143: the data sheets have every column of the 3 tables, with the same values, also the TATs
+        const COLS = require('../../backend/src/services/legacyAdmin/gridColumns');
+        const html = { projects: 'admin', tasks: 'taskdetails', changes: 'issuedetails' };
+        for (const [k, sheet, id, rows] of [['projects', 'Projects data', 'work_request_id', pj], ['tasks', 'Tasks data', 'task_id', tk], ['changes', 'Changes data', 'issue_id', ch]]) {
+          const page = require('fs').readFileSync(require('path').join(__dirname, `../../frontend/admin/${html[k]}.html`), 'utf8');
+          const onPage = [...page.matchAll(/^\s+C\('([a-z_]+)', '([^']+)', '([a-z]+)'(.*)$/gm)].filter((x) => !/filterOnly: true/.test(x[4])).map((x) => x.slice(1, 4).join('|'));
+          ok(`item 143: ${k}: the Excel columns are the columns of the page`, onPage.length > 40 && COLS[k].slice(4).map((c) => c.slice(0, 3).join('|')).join() === onPage.join(), { page: onPage.length, list: COLS[k].length });
+          const ws = full.wb.getWorksheet(sheet); const at = COLS[k].findIndex((c) => c[0] === id) + 1; const by = new Map();
+          ws.eachRow((x, i) => { if (i > 1) by.set(Number(x.getCell(at).value), x); });
+          const wrong = []; let tats = 0;
+          for (const x of rows) COLS[k].forEach(([key, title, type], i) => {
+            const cell = by.get(Number(x[id])).getCell(i + 1); const v = x[key];
+            if (type === 'tat' && v && v !== 'N/A') tats += 1;
+            if (String(cell.value ?? '') !== String(v ?? '')) wrong.push([title, v, cell.value]);
+          });
+          ok(`item 143: ${k}: every value of the table is in the Excel, also the TATs`, by.size === rows.length && tats > 0 && !wrong.length, { rows: rows.length, sheet: by.size, tats, wrong: wrong.slice(0, 5) });
+        }
         const part = await file(`?table=creative&${f({ creative: { cu: [person.cu] } })}`);
         ok('item 142: Excel of one table with its filter; the data sheets hold only its rows', part.wb.worksheets.length === 4 && part.wb.getWorksheet('Tasks data').rowCount === own.creative.total.tasks + 1 && /Creative user: /.test(String(part.wb.worksheets[0].getCell(3, 1).value)), part.wb.worksheets.map((w) => [w.name, w.rowCount]));
         const [ex] = await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'overview_breakdown' AND access_type = 'export' AND export_format = 'xlsx' AND record_count > 0 AND user_id IS NOT NULL");

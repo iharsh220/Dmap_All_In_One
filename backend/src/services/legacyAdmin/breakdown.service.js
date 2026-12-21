@@ -20,6 +20,7 @@ const audit = require('../audit.service');
 const PH = require('../../utils/phase');
 const Mdl = require('./model');
 const W = require('./work.service');
+const COLUMNS = require('./gridColumns');
 const { jobRoleId } = require('./common.service');
 
 const NONE = 'Not assigned';
@@ -232,12 +233,25 @@ function tableSheet(wb, name, t, f, about) {
   for (let c = 1; c <= last; c += 1) ws.getColumn(c).width = c <= n ? 32 : 15;
 }
 
-function listSheet(wb, name, cols, rows) {
+// item 143 (user 2026-12-21): the data sheets have every column of the Projects / Tasks / Changes tables (dates, TATs, counters ...),
+// then what the breakdown adds. A TAT is text ("29h 10m") as in the page's own export: a duration format loses the days in some viewers.
+function listSheet(wb, name, cols, extra, rows, facts) {
   const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
-  ws.columns = cols.map(([header, key, width]) => ({ header, key, width: width || 18 }));
-  ws.addRows(rows.map((r) => Object.fromEntries(cols.map(([, k]) => [k, k === 'who' ? r.people.map((p) => p.cu).join(', ') : r[k] ?? '']))));
+  const all = [...cols, ...extra.map(([title, key]) => [`x_${key}`, title, 'text'])];
+  ws.columns = all.map(([key, header, type]) => ({ key, header, width: type === 'name' ? 42 : Math.min(30, Math.max(12, header.length + 2)) }));
+  const own = new Map(facts.map((x) => [Number(x.id), x]));
+  const id = { 'Projects data': 'work_request_id', 'Tasks data': 'task_id', 'Changes data': 'issue_id' }[name];
+  const cell = (type, v) => {
+    if (v === null || v === undefined) return '';
+    return ['number', 'money', 'id'].includes(type) && typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+  };
+  for (const r of rows) {
+    const x = own.get(Number(r[id])); if (!x) continue;
+    ws.addRow({ ...Object.fromEntries(cols.map(([k, , type]) => [k, cell(type, r[k])])),
+      ...Object.fromEntries(extra.map(([, k]) => [`x_${k}`, (k === 'who' ? x.people.map((p) => p.cu).join(', ') : x[k]) ?? ''])) });
+  }
   ws.getRow(1).eachCell((c) => { c.font = { bold: true }; c.fill = fill('FFE8E4FB'); c.border = BORDER; });
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: all.length } };
 }
 
 async function exportExcel(user, q, res) {
@@ -251,13 +265,13 @@ async function exportExcel(user, q, res) {
     tableSheet(wb, n, out.table, f, about);
     Object.keys(used).forEach((k) => out.used[k].forEach((x) => used[k].add(x)));
   }
-  const who = [['Requester Name', 'requester', 24], ['Client Division', 'client_division', 22]];
-  const time = [['Status', 'status'], ['End Date', 'end', 13], ['Month', 'month', 13], ['Financial Year', 'fy', 15]];
-  const cu = [['CU Vertical', 'cu_vertical'], ['Assigned Creative User', 'cu', 26]];
-  listSheet(wb, 'Projects data', [['Project ID', 'id', 11], ['Project No.', 'code'], ['Project Name', 'name', 42], ['Project Type', 'type'], ['Requested Vertical', 'vertical'], ...who, ['Creative Users', 'who', 36], ...time], [...used.projects]);
-  listSheet(wb, 'Tasks data', [['Task ID', 'id', 11], ['Task No.', 'code'], ['Task Name', 'name', 42], ['Task Type', 'type'], ['Project No.', 'no'], ['Project Name', 'project', 36], ['Task Manager Vertical', 'vertical', 22], ...cu, ...who, ...time, ['No. of Task Pages', 'pages']], [...used.tasks]);
-  listSheet(wb, 'Changes data', [['Change ID', 'id', 11], ['Change No.', 'code'], ['Change Version', 'version', 15], ['Task ID', 'task_id', 11], ['Task No.', 'task_no'], ['Task Name', 'name', 42], ['Project No.', 'no'], ['Project Name', 'project', 36],
-    ['Task Manager Vertical', 'vertical', 22], ...cu, ...who, ...time, ['No. of Change Pages', 'pages']], [...used.changes]);
+  const isAdmin = (await jobRoleId(user)) === 1; // cost columns: Super Admin only, as in the tables
+  const gq = { limit: -1, page: 1, ...(q.division_id || q.user_id ? { scope: JSON.stringify({ division_id: q.division_id, user_id: q.user_id }) } : {}) };
+  const [pr, tk, ch] = await Promise.all([W.projects(user, gq), W.tasks(user, gq), W.changes(user, gq)]);
+  const cols = (k) => COLUMNS[k].filter((c) => isAdmin || c[3] !== 'admin');
+  listSheet(wb, 'Projects data', cols('projects'), [['Project No.', 'code'], ['Digilabs Vertical', 'vertical'], ['Creative Users', 'who']], pr.data, [...used.projects]);
+  listSheet(wb, 'Tasks data', cols('tasks'), [['Task No.', 'code'], ['Project No.', 'no'], ['Project Name', 'project']], tk.data, [...used.tasks]);
+  listSheet(wb, 'Changes data', cols('changes'), [['Change No.', 'code'], ['Task No.', 'task_no'], ['Project No.', 'no'], ['Project Name', 'project']], ch.data, [...used.changes]);
   const buf = Buffer.from(await wb.xlsx.writeBuffer());
   await audit.logSafe('DATA.REPORT_EXPORTED', { accessType: 'export', resourceType: 'overview_breakdown', recordCount: used.projects.size + used.tasks.size + used.changes.size, exportFormat: 'xlsx',
     filters: { tables: names, from: q.from || null, to: q.to || null, division_id: q.division_id || null, user_id: q.user_id || null, ...Object.fromEntries(['master', ...names].map((k) => [k, saying(f[k])]).filter(([, v]) => v)) } });
