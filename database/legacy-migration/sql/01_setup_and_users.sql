@@ -26,6 +26,58 @@ INSERT INTO migration_runs (tenant_id, run_uuid, mode, source_label, tool_versio
 VALUES (1, UUID(), 'apply', 'alembicdigilabs_Digi_dmap', 'sql-1.0', 'RUNNING', CURRENT_USER(), UTC_TIMESTAMP(3));
 SET @run = LAST_INSERT_ID();
 
+-- ---------------------------------------------------------------- pending users (item 138, user 2026-12-21)
+-- legacy account_status = 'pending' (registration never finished: no password, never signed in) -> NOT migrated.
+-- Only exception: somebody gave them work in the legacy D-Map (project, task, change, leave ...). Without the user that work
+-- could not be migrated, so such a user still comes over (as pending) and is reported.
+DROP TEMPORARY TABLE IF EXISTS mig_skip_user;
+CREATE TEMPORARY TABLE mig_skip_user (id INT NOT NULL PRIMARY KEY)
+SELECT lu.id FROM alembicdigilabs_Digi_dmap.users lu
+ WHERE lu.account_status = 'pending'
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.work_requests x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.work_request_managers x WHERE x.manager_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.work_request_deferrals x WHERE x.manager_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.task_assignments x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments x WHERE x.requested_by_user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_user_assignments x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.task_review_history x WHERE x.reviewer_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.feedbacks x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.leaves x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.work_reports x WHERE x.user_id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.master_data_requests x WHERE x.requested_by = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.pm_review_reminder_history x WHERE x.user_id = lu.id);
+
+-- Earlier (trial) runs did bring pending users over, and the reset keeps users: remove those copies. A person who finished the
+-- registration in the legacy D-Map meanwhile is added again below with the current data (before: stayed pending, no password).
+-- Matched by email, not by the id mapping, so a run that stopped half way is also cleaned up by the next one.
+-- Kept: anyone set up in the new app (password, sign-in, a role given by an admin, an open link) or already used by work rows.
+DROP TEMPORARY TABLE IF EXISTS mig_drop_user;
+CREATE TEMPORARY TABLE mig_drop_user (id INT UNSIGNED NOT NULL PRIMARY KEY)
+SELECT DISTINCT nu.id FROM alembicdigilabs_Digi_dmap.users lu JOIN users nu ON nu.tenant_id = 1 AND nu.email = LOWER(TRIM(lu.email))
+ WHERE (lu.account_status <> 'pending' OR EXISTS (SELECT 1 FROM mig_skip_user sk WHERE sk.id = lu.id))
+   AND nu.user_type = 'staff' AND nu.status = 'pending' AND nu.password_hash IS NULL AND nu.last_login_at IS NULL
+   AND NOT EXISTS (SELECT 1 FROM user_role_scopes g WHERE g.user_id = nu.id AND g.granted_by IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM division_members g WHERE g.user_id = nu.id AND g.added_by IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM user_tokens x WHERE x.user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM user_sessions x WHERE x.user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM password_history x WHERE x.user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM work_requests x WHERE x.requester_user_id = nu.id OR x.created_by = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM work_request_managers x WHERE x.manager_user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM task_assignments x WHERE x.assignee_user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM change_requests x WHERE x.requested_by = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM review_decisions x WHERE x.reviewer_user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM leaves x WHERE x.user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM access_covers x WHERE x.absent_user_id = nu.id OR x.cover_user_id = nu.id)
+   AND NOT EXISTS (SELECT 1 FROM notifications x WHERE x.recipient_user_id = nu.id);
+SET @dropped = (SELECT COUNT(*) FROM mig_drop_user);
+DELETE g FROM user_role_scopes g JOIN mig_drop_user d ON d.id = g.user_id;
+DELETE g FROM division_members g JOIN mig_drop_user d ON d.id = g.user_id;
+DELETE g FROM notification_preferences g JOIN mig_drop_user d ON d.id = g.user_id;
+DELETE m FROM legacy_id_mappings m JOIN mig_drop_user d ON d.id = m.target_id WHERE m.tenant_id = 1 AND m.legacy_table = 'users' AND m.target_table = 'users';
+-- the database never hard-deletes a user: soft delete, and the email is freed so the person can sign up in the new D-Map
+UPDATE users u JOIN mig_drop_user d ON d.id = u.id
+   SET u.status = 'inactive', u.deleted_at = UTC_TIMESTAMP(3), u.email = CONCAT('pending-not-migrated-', u.id, '@removed.invalid');
+
 -- ---------------------------------------------------------------- users (staff)
 -- matched by email: a user that already exists in the new DB (e.g. the bootstrap admin) is kept, not duplicated
 INSERT INTO users (tenant_id, public_id, user_type, name, email, phone, password_hash, password_algo, department_id, job_role_id,
@@ -40,6 +92,7 @@ SELECT 1, UUID(), 'staff', LEFT(TRIM(lu.name), 150), LOWER(TRIM(lu.email)), NULL
        IF(lu.password_expires_at < @ist_cut, lu.password_expires_at, lu.password_expires_at - INTERVAL 330 MINUTE), 0, lu.created_at, COALESCE(lu.updated_at, lu.created_at)
   FROM alembicdigilabs_Digi_dmap.users lu
  WHERE NULLIF(TRIM(lu.email), '') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM mig_skip_user sk WHERE sk.id = lu.id) -- item 138
    AND NOT EXISTS (SELECT 1 FROM users nu WHERE nu.tenant_id = 1 AND nu.email = LOWER(TRIM(lu.email)));
 
 INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
@@ -51,13 +104,29 @@ SELECT @run, 'users', lu.id, 'invalid_value', 'warning', 'email', LEFT(lu.email,
        'Email outside the allowed domain (alembic.co.in): the user is migrated but cannot sign in until the email is changed', 'pending'
   FROM alembicdigilabs_Digi_dmap.users lu
  WHERE LOWER(TRIM(lu.email)) NOT LIKE '%@alembic.co.in'
+   AND EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = lu.id AND m.target_table = 'users')
    AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'users' AND mi.legacy_id = lu.id AND mi.field_name = 'email');
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'users', lu.id, 'info', 'info', 'password', NULL, 'No password in legacy (pending registration): send an invite link after go-live', 'pending'
   FROM alembicdigilabs_Digi_dmap.users lu
  WHERE lu.password IS NULL
+   AND EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = lu.id AND m.target_table = 'users')
    AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'users' AND mi.legacy_id = lu.id AND mi.field_name = 'password');
+
+-- item 138: say which users were left out (the count in part 99 is explained by these rows), and which pending ones still came over
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'users', lu.id, 'info', 'info', 'account_status', 'pending',
+       'Registration was never finished in the old D-Map (pending): user not migrated. They can sign up in the new D-Map', 'skipped'
+  FROM alembicdigilabs_Digi_dmap.users lu JOIN mig_skip_user sk ON sk.id = lu.id
+ WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = lu.id AND m.target_table = 'users')
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'users' AND mi.legacy_id = lu.id AND mi.field_name = 'account_status');
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'users', lu.id, 'info', 'warning', 'account_status', 'pending',
+       'Pending user, but the old D-Map has work in their name: migrated as pending, so that work is not lost', 'pending'
+  FROM alembicdigilabs_Digi_dmap.users lu
+ WHERE lu.account_status = 'pending' AND NOT EXISTS (SELECT 1 FROM mig_skip_user sk WHERE sk.id = lu.id)
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'users' AND mi.legacy_id = lu.id AND mi.field_name = 'account_status');
 
 -- ---------------------------------------------------------------- field users (legacy sales) -> users(field) + field_profiles
 -- legacy field users log in with SAP / employee code; a missing email gets a technical placeholder (reported)
@@ -136,6 +205,7 @@ SELECT @run, 'user_divisions', ud.id, 'orphan', 'warning', 'division_id', CAST(u
   FROM alembicdigilabs_Digi_dmap.user_divisions ud
  WHERE (NOT EXISTS (SELECT 1 FROM divisions d WHERE d.id = ud.division_id)
         OR NOT EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = ud.user_id))
+   AND NOT EXISTS (SELECT 1 FROM mig_skip_user sk WHERE sk.id = ud.user_id)
    AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'user_divisions' AND mi.legacy_id = ud.id);
 
 -- ---------------------------------------------------------------- role grants from the legacy job role (docs/MIGRATION.md)
@@ -173,6 +243,8 @@ UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
        summary = JSON_OBJECT(
          'users',            (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'users'),
+         'pending_not_migrated', (SELECT COUNT(*) FROM migration_issues WHERE legacy_table = 'users' AND field_name = 'account_status' AND resolution = 'skipped'),
+         'old_pending_copies_removed', @dropped,
          'field_users',      (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'sales' AND target_table = 'users'),
          'division_members', (SELECT COUNT(*) FROM division_members WHERE tenant_id = 1 AND valid_to IS NULL),
          'role_grants',      (SELECT COUNT(*) FROM user_role_scopes WHERE tenant_id = 1 AND revoked_at IS NULL),

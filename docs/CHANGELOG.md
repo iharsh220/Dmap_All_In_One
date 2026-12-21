@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.98.0 (2026-12-21): Migration leaves out pending users (item 138)
+No database change, no patch; takes effect with the next `migrate:legacy -- --apply`. Details: `docs/progress/PLAN-138-PENDING-USERS.md`.
+- Old D-Map users with `account_status = 'pending'` are not migrated (15 on the 2 Dec dump). Each one is listed in the migration report.
+- Copies brought over by an earlier trial run are soft-deleted and their email is freed.
+- A pending user who has work in the old D-Map still comes over, so no project or task is lost (none on the 2 Dec dump).
+- Tested on the 2 Dec dump: new database and over an earlier trial run: SUCCEEDED, users 222 -> 207, skipped + reported 15. API tests: 1333 passed, 0 failed.
+
 ## 0.97.1 (2026-12-21): My Team: rows that cannot be opened (item 135)
 No database change, no patch. Details: `docs/progress/PLAN-135-TEAM-OPEN.md`.
 - Team projects (and the member page) listed the whole team's work, but an artist may open only work with a task of theirs: a click gave a "no permission" error. Such rows now show "No task of yours" / "Not your task" with a lock and are not clickable. The lock text has its own "Access" column (member page: right end of the card). The access rule itself is unchanged.
