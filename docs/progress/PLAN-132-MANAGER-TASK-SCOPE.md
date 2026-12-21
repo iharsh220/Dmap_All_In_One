@@ -22,3 +22,6 @@ Code: `backend/src/services/legacyAdmin/overview.service.js` resolves project ow
 - New API test: a manager sees a cancelled task of their vertical in the Tasks page and in the Cancelled count.
 
 No database change, no patch.
+
+## Fix for the live database (MariaDB)
+The first version worked out the creative user's vertical inside the SQL with nested subqueries. MariaDB on live refused it (two INTERNAL errors on the overview). Now the list of task ids for the manager's verticals is worked out in plain queries in `tasksOfVerticals` (overview.service.js), and the scope SQL only uses `t.id IN (list)`. Same rule, same counts. API tests 1329/0.

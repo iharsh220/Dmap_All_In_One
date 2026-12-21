@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.96.0', date: '2026-12-21', title: 'Mail switch off = no email',
+    items: [
+      { for: ['admin'], title: 'Mail off means no email, ever', text: 'While email sending is switched off, the bell still shows every update, but no email is kept waiting. Nothing goes out later when the mail sender starts or email is switched on again.' },
+    ],
+  },
+  {
     version: '0.95.0', date: '2026-12-18', title: 'Tasks of your vertical',
     items: [
       { for: MGR, title: 'Your vertical, cancelled tasks too', text: 'The Dashboard now counts every task of your vertical (by the person who did it), also cancelled ones, in "Status at a glance", the Tasks page and the Excel.' },

@@ -794,6 +794,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     envc.mail.enabled = false;
     x = await notifyOne(U.art2); await drainAll();
     ok('MAIL_DELIVERY_ENABLED=false -> SKIPPED mail_disabled', (await notif(x.n.id)).skip_reason === 'mail_disabled');
+    ok('item 133: mail OFF -> no email job is queued at all (nothing can be sent later), bell row kept', !x.o && x.n.status === 'SKIPPED' && x.n.channel === 'in_app', x.o);
     // item 95: mail OFF / allow list / no SMTP host are shown in the terminal, without any .env value
     {
       const st = require('../../backend/src/utils/startupStatus');
@@ -4294,7 +4295,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [da] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code IN ('DATA.TASK_VIEWED','DATA.WORK_REQUEST_VIEWED')");
     ok('detail views logged to data_access_logs', da.n >= 2, da);
     const [ob] = await q("SELECT COUNT(*) n FROM outbox_jobs WHERE job_type = 'notification.deliver'");
-    const [nt] = await q('SELECT COUNT(*) n FROM notifications');
+    // item 133: a notification made while mail was OFF has no job (closed at once as SKIPPED mail_disabled)
+    const [nt] = await q('SELECT COUNT(*) n FROM notifications WHERE outbox_job_id IS NOT NULL OR NOT (status = \'SKIPPED\' AND skip_reason = \'mail_disabled\')');
     ok('one outbox job per notification (mail worker picks them up)', ob.n === nt.n && ob.n > 5, { ob, nt });
     const [leak] = await q(`SELECT (SELECT COUNT(*) FROM audit_logs WHERE CAST(after_data AS CHAR) LIKE ? OR CAST(metadata AS CHAR) LIKE ?)
                                + (SELECT COUNT(*) FROM auth_events WHERE CAST(metadata AS CHAR) LIKE ?) n`, [`%${PW}%`, `%${PW}%`, `%${PW}%`]);

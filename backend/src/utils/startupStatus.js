@@ -71,6 +71,8 @@ function watchOutbox(tag) {
       const r = await one(`SELECT COUNT(*) AS n FROM outbox_jobs WHERE status = 'PENDING'
                             AND available_at < UTC_TIMESTAMP(3) - INTERVAL 10 MINUTE`);
       const n = Number(r && r.n) || 0;
+      // item 133: mail OFF -> no email waits for the worker (new ones are skipped at once); old waiting ones are skipped by the worker
+      if (!env.mail.enabled) return;
       if (n && Date.now() - lastWarn > 30 * 60000) {
         lastWarn = Date.now();
         warn(tag, `${n} email(s) are waiting for more than 10 min - the WORKER is not running. Start it: npm run worker (or WORKERS_IN_API=true).`);
@@ -91,7 +93,7 @@ function mailSkipped() {
   if (env.nodeEnv === 'test') return;
   if (Date.now() - lastSkipSay > 10 * 60000) {
     lastSkipSay = Date.now();
-    warn('dmap-worker', `MAIL IS OFF - ${skipped} email(s) skipped so far (MAIL_DELIVERY_ENABLED is not true).`);
+    warn('dmap', `MAIL IS OFF - ${skipped} email(s) skipped so far (MAIL_DELIVERY_ENABLED is not true).`);
   }
 }
 

@@ -1,10 +1,16 @@
 # Changelog
 
+## 0.96.0 (2026-12-21): Mail OFF = no email queued (item 133)
+No database change, no patch. Details: `docs/progress/PLAN-133-MAIL-OFF.md`.
+- `MAIL_DELIVERY_ENABLED=false`: a new notification keeps its bell row, but no `notification.deliver` job is queued; the row is closed at once as SKIPPED `mail_disabled` (+ audit `NOTIFICATION.SKIPPED`, `at: queue`). So nothing can be sent later, whether or not the worker runs.
+- The API no longer warns "N email(s) are waiting ... the WORKER is not running" while mail is OFF.
+- API tests: 1330 passed, 0 failed.
+
 ## 0.95.0 (2026-12-18): Manager counts the tasks of their vertical, cancelled too (item 132)
 No database change, no patch. Details: `docs/progress/PLAN-132-MANAGER-TASK-SCOPE.md`.
 - Dashboard for a manager or lead: a task belongs to them by its Task manager vertical (the vertical of its creative user). Cancelled tasks (artist released) are no longer missed in "Status at a glance", the Tasks page and the Excel.
-- MariaDB-safe SQL (`FIND_IN_SET`).
-- Checked on the 2 Dec dump: every manager's tasks = the tasks of their vertical (missing 0, extra 0). API tests: 1317 passed, 0 failed.
+- Works on MariaDB (live): the task list of the manager's verticals is worked out in simple queries, the scope SQL only uses `t.id IN (list)`. Fixes the INTERNAL error on the overview.
+- Checked on the 2 Dec dump: every manager's tasks = the tasks of their vertical (missing 0, extra 0). API tests: 1329 passed, 0 failed.
 
 ## 0.94.1 (2026-12-18): Task manager fix (item 131)
 No database change, no patch.
