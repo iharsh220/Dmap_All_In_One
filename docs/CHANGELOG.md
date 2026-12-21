@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.100.0 (2026-12-21): Breakdown tables, Feedback section, Weekly report on one page (item 142)
+No database change, no patch, no `--apply` needed. Details: `docs/progress/PLAN-142-OVERVIEW-BREAKDOWN.md`.
+- Overview: 4 tables below Status at a glance (Digilabs vertical, creative user, requester, client division) with projects, tasks, changes, pages and shares. One master filter and sorting for all 4, plus own filters and sorting per table.
+- Each table, or the full report, downloads as Excel with the projects, tasks and changes behind the numbers.
+- New menu section Feedback: client, manager and CU feedback, each with a Digilabs vertical filter.
+- Weekly report is one menu item; its four parts are tabs in the page.
+- Removed: Power BI page, Main report page and its API. Old links open the Overview.
+- "Show me" in What's new now also opens Dashboard pages.
+- API tests: 1360 passed, 0 failed.
+
 ## 0.99.2 (2026-12-21): Output tab error fixed (item 141)
 No database change, no patch. Details: `docs/progress/PLAN-141-OUTPUT-TAB-ERROR.md`.
 - The Output tab of a project said "Could not load. checks is not defined" (since 0.99.0). Any project where a delivery of the current round is listed could show it, old or new.

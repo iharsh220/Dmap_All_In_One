@@ -4110,25 +4110,90 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           { proj: pr.length, done: doneRows.map((r) => [r.project_request_status, r.project_end_date]).slice(0, 5), cw, tk: tk.filter((r) => r.task_end_date).length, ch: ch.filter((r) => r.issue_end_date).length });
       }
 
-      // item 89 (user 2026-12-14): main report, one row per round: New task / Change, work pages, start + end dates
+      // item 142: the 4 breakdown tables, the two new feedback lists, pages taken out
       {
-        const mr = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: T.admin });
-        const rows = (mr.body && mr.body.data) || [];
-        const sm = (mr.body && mr.body.summary) || {};
-        const tk = (await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin })).body.data || [];
-        const nt = rows.filter((r) => r.kind === 'New task'); const chg = rows.filter((r) => r.kind === 'Change');
-        ok('item 89: admin main report: a New task row per task + Change rows, work pages, start/end dates, totals',
-          mr.status === 200 && nt.length === tk.length && chg.length > 0 && rows.every((r) => Number.isFinite(r.work_pages))
-          && rows.some((r) => r.start_date && r.end_date) && sm.new_tasks === nt.length && sm.changes === chg.length
-          && sm.work_pages === sm.new_task_pages + sm.change_pages && chg.every((r) => /^V[2-9]/.test(r.version)),
-          { status: mr.status, nt: nt.length, tk: tk.length, chg: chg.length, sm });
+        const B = D + 'overview/breakdown';
         const M2 = (await login('mgr2')).body.token;
-        const mine = await call('GET', D + 'main-report/data?page=1&limit=-1', { token: M2 });
-        ok('item 89: manager sees only their team\'s rows (a part of the admin list)', mine.status === 200 && mine.body.data.length > 0
-          && mine.body.data.length <= rows.length, { status: mine.status, n: mine.body && mine.body.data && mine.body.data.length, all: rows.length });
-        const no = await call('GET', D + 'main-report/data?page=1&limit=5', { token: T.art });
-        ok('item 89: artist cannot open the main report (403)', no.status === 403, no.status);
-        const f = await call('GET', D + 'main-report/data?page=1&limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ kind: ['Change'] })), { token: T.admin });
+        const f = (x) => 'f=' + encodeURIComponent(JSON.stringify(x));
+        const grids = async (token) => [(await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token })).body.data, (await call('GET', D + 'issuedetails/data?page=1&limit=-1', { token })).body.data];
+        for (const [who, token] of [['admin', T.admin], ['manager', M2], ['artist', T.art]]) {
+          const b = await call('GET', B + '?fresh=1', { token });
+          const mx = (await call('GET', D + 'overview/data', { token })).body.data.status_matrix.totals;
+          const [tk, ch] = await grids(token);
+          const sum = (l, k) => l.reduce((a, x) => a + Number(x[k] || 0), 0);
+          const tabs = b.status === 200 ? Object.values(b.body.data.tables) : [];
+          ok(`item 142: ${who}: every table has the totals of Status at a glance and the pages of the lists`, tabs.length === 4 && tabs.every((t) => t.total.projects === mx.projects && t.total.tasks === mx.tasks && t.total.changes === mx.changes
+            && t.total.task_pages === sum(tk, 'task_no_of_work_pages') && t.total.change_pages === sum(ch, 'issue_no_of_work_pages') && t.total.pages === t.total.task_pages + t.total.change_pages),
+          { status: b.status, mx, totals: tabs.map((t) => t.total), tp: sum(tk, 'task_no_of_work_pages'), cp: sum(ch, 'issue_no_of_work_pages') });
+          ok(`item 142: ${who}: the rows add up to the grand total (a project may be in several creative user rows)`, tabs.every((t) => ['tasks', 'changes', 'task_pages', 'change_pages', 'pages'].every((k) => sum(t.rows, k) === t.total[k])
+            && (t.key === 'creative' ? sum(t.rows, 'projects') >= t.total.projects : sum(t.rows, 'projects') === t.total.projects)), tabs.map((t) => [t.key, t.rows.length]));
+        }
+        const all = (await call('GET', B, { token: T.admin })).body.data;
+        const [tk, ch] = await grids(T.admin);
+        // master filters: status counts every status, also cancelled; month + FY = the end date of the project / task / change
+        const st = async (label) => (await call('GET', `${B}?table=vertical&${f({ master: { status: [label] } })}`, { token: T.admin })).body.data.tables.vertical.total;
+        const [done, gone] = [await st('Completed'), await st('Cancelled')];
+        const n = (l, k) => l.filter((x) => x.current_status === k).length;
+        ok('item 142: master filter Status counts the same as the lists, also Cancelled', done.tasks === n(tk, 'Completed') && done.changes === n(ch, 'Completed') && gone.tasks === n(tk, 'Cancelled') && gone.changes === n(ch, 'Cancelled') && gone.tasks + gone.projects > 0, { done, gone });
+        const one = tk.find((x) => x.task_end_date);
+        const by = { master: { fy: [one.fy], month: [one.month] } };
+        const mm = (await call('GET', `${B}?${f(by)}`, { token: T.admin })).body.data.tables.requester.total;
+        const pj = (await call('GET', D + 'projectsdetails/data?page=1&limit=-1', { token: T.admin })).body.data;
+        const inM = (l) => l.filter((x) => x.fy === one.fy && x.month === one.month).length;
+        ok('item 142: month + financial year = the end date of the project, the task and the change', mm.tasks === inM(tk) && mm.changes === inM(ch) && mm.projects === inM(pj) && mm.tasks > 0, { mm, fy: one.fy, m: one.month, t: inM(tk), c: inM(ch), p: inM(pj) });
+        // own filter + sort of one table; the other tables do not change; the table sort wins over the master sort
+        const person = all.tables.creative.rows.find((x) => x.cu !== 'Not assigned');
+        const own = (await call('GET', `${B}?${f({ master: { sort: { key: 'name', dir: 'asc' } }, creative: { cu: [person.cu], sort: { key: 'tasks', dir: 'desc' } } })}`, { token: T.admin })).body.data.tables;
+        const names = own.requester.rows.map((x) => x.requester).filter((x) => x !== 'Not assigned');
+        ok('item 142: a table filter changes only its own table; master sort by name, own sort by tasks', own.creative.rows.every((x) => x.cu === person.cu) && own.creative.sort.key === 'tasks' && own.creative.total.projects > 0
+          && own.vertical.total.tasks === all.tables.vertical.total.tasks && names.join('|') === [...names].sort((a, b) => a.localeCompare(b)).join('|'), { own: own.creative.total, names: names.slice(0, 5) });
+        ok('item 142: wrong table / filters are refused', (await call('GET', `${B}?table=nope`, { token: T.admin })).status === 400 && (await call('GET', `${B}?f=%7Bx`, { token: T.admin })).status === 400);
+        ok('item 142: a vertical outside the own ones is refused', (await call('GET', `${B}?division_id=999999`, { token: M2 })).status === 403);
+        ok('item 142: PMT cannot read the breakdown', (await call('GET', B, { token: T.pmt })).status === 403);
+        // Excel: one sheet per table with the numbers of the screen + the rows behind them
+        const file = async (qs) => { const x = await fetch(`${base}${B}/export${qs}`, { headers: { Authorization: `Bearer ${T.admin}` } }); const wb = new (require('exceljs').Workbook)(); await wb.xlsx.load(Buffer.from(await x.arrayBuffer())); return { x, wb }; };
+        const full = await file('');
+        const vs = full.wb.getWorksheet('Digilabs vertical'); const lastRow = vs.getRow(vs.rowCount).values.slice(1);
+        const vt = all.tables.vertical.total;
+        ok('item 142: full Excel = 4 tables + projects, tasks and changes data; grand total = screen', full.x.status === 200 && full.wb.worksheets.length === 7 && lastRow[0] === 'Grand Total' && lastRow.slice(1, 7).join() === [vt.projects, vt.tasks, vt.changes, vt.task_pages, vt.change_pages, vt.pages].join()
+          && full.wb.getWorksheet('Projects data').rowCount === vt.projects + 1 && full.wb.getWorksheet('Tasks data').rowCount === vt.tasks + 1 && full.wb.getWorksheet('Changes data').rowCount === vt.changes + 1, { sheets: full.wb.worksheets.map((w) => [w.name, w.rowCount]), lastRow, vt });
+        const part = await file(`?table=creative&${f({ creative: { cu: [person.cu] } })}`);
+        ok('item 142: Excel of one table with its filter; the data sheets hold only its rows', part.wb.worksheets.length === 4 && part.wb.getWorksheet('Tasks data').rowCount === own.creative.total.tasks + 1 && /Creative user: /.test(String(part.wb.worksheets[0].getCell(3, 1).value)), part.wb.worksheets.map((w) => [w.name, w.rowCount]));
+        const [ex] = await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'overview_breakdown' AND access_type = 'export' AND export_format = 'xlsx' AND record_count > 0 AND user_id IS NOT NULL");
+        ok('item 142: each download is logged', Number(ex.n) === 2, ex);
+
+        // feedback lists
+        for (const [page, role, key, answers] of [['feedback-manager', 'cm', 'ease', { date_genuine: 'yes', one_decision_maker: 'no', ease: 4 }], ['feedback-creative', 'cu', 'brief_complete', { brief_complete: 5, inputs_on_time: 4, feedback_clear: 3, review_on_time: 4 }]]) {
+          // one answered form for the list (put back below: later tests need it waiting)
+          const [form] = await q('SELECT id FROM qc_feedback WHERE respondent_role = ? ORDER BY id LIMIT 1', [role]);
+          await q("UPDATE qc_feedback SET status = 'ANSWERED', answers = ?, answered_at = UTC_TIMESTAMP(3) WHERE id = ?", [JSON.stringify(answers), form.id]);
+          const [db] = await q("SELECT COUNT(*) AS n, COALESCE(SUM(f.status = 'ANSWERED'), 0) AS a FROM qc_feedback f JOIN tasks t ON t.id = f.task_id AND t.deleted_at IS NULL JOIN work_requests w ON w.id = f.work_request_id AND w.deleted_at IS NULL WHERE f.respondent_role = ?", [role]);
+          const g = await call('GET', `${D}${page}/data?page=1&limit=-1`, { token: T.admin });
+          const sm = (g.body && g.body.summary) || {}; const rows = (g.body && g.body.data) || [];
+          const vOf = new Map(tk.map((x) => [x.task_id || x.id, x.task_manager_vertical]));
+          ok(`item 142: ${page}: every form, answers and the vertical of the Tasks list`, g.status === 200 && rows.length === Number(db.n) && sm.answered === Number(db.a) && sm.answered > 0 && rows.filter((x) => x.answer_status === 'Answered').every((x) => x[key] >= 1 && x[key] <= 5)
+            && rows.every((x) => (x.digilabs_vertical || 'N/A') === vOf.get(x.task_id)), { s: g.status, n: rows.length, db, sm });
+          const v = rows.find((x) => x.digilabs_vertical).digilabs_vertical;
+          const fv = (await call('GET', `${D}${page}/data?page=1&limit=-1&col_exact=${encodeURIComponent(JSON.stringify({ digilabs_vertical: [v] }))}`, { token: T.admin })).body.data;
+          ok(`item 142: ${page}: Digilabs vertical filter`, fv.length > 0 && fv.length === rows.filter((x) => x.digilabs_vertical === v).length, { v, n: fv.length });
+          const mine = await call('GET', `${D}${page}/data?page=1&limit=-1`, { token: M2 });
+          ok(`item 142: ${page}: a manager sees a part; artist and PMT 403`, mine.status === 200 && mine.body.data.length <= rows.length && (await call('GET', `${D}${page}/data`, { token: T.art })).status === 403 && (await call('GET', `${D}${page}/data`, { token: T.pmt })).status === 403);
+          await q("UPDATE qc_feedback SET status = 'PENDING', answers = NULL, answered_at = NULL WHERE id = ?", [form.id]);
+        }
+        const cf = (await call('GET', D + 'feedback/data?page=1&limit=-1', { token: T.admin })).body.data;
+        ok('item 142: client feedback rows have the Digilabs vertical', cf.every((x) => 'digilabs_vertical' in x), cf[0]);
+        // pages
+        const host = base.replace(/\/api$/, '');
+        const go = (u) => fetch(`${host}${u}`, { redirect: 'manual' });
+        for (const old of ['powerbi', 'main-report']) {
+          const [a, b] = [await go(`/digilabs/dmap/admin/${old}`), await go(`/digilabs/dmap/api/datatable/admin/${old}`)];
+          ok(`item 142: ${old} is taken out: an old link opens the overview`, [a, b].every((x) => x.status === 302 && /\/admin\/overview$/.test(x.headers.get('location') || '')), [a.status, b.status, a.headers.get('location')]);
+        }
+        ok('item 142: the main report data is gone', (await call('GET', D + 'main-report/data', { token: T.admin })).status === 404);
+        for (const pg of ['feedback-manager', 'feedback-creative', 'reports']) { const x = await go(`/digilabs/dmap/admin/${pg}`); ok(`item 142: page ${pg} opens`, x.status === 200 && !/powerbi/.test(x.headers.get('content-security-policy') || ''), x.status); }
+      }
+      {
+        const M2 = (await login('mgr2')).body.token;
         // item 79: cost per project = the sum of its tasks' costs (Tasks grid), totals per division / brand / month; admin only
         const cr = await call('GET', D + 'cost-report/data?page=1&limit=-1', { token: T.admin });
         const tkc = (await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: T.admin })).body.data || [];
@@ -4139,7 +4204,6 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && Array.isArray(cs.by_division) && Array.isArray(cs.by_brand) && Array.isArray(cs.by_month), { status: cr.status, n: cr.body && cr.body.data && cr.body.data.length, total: cs.total_cost, sumT });
         const crm = await call('GET', D + 'cost-report/data?page=1&limit=5', { token: M2 });
         ok('item 79: project cost is for the Super Admin only (manager 403)', crm.status === 403, crm.status);
-        ok('item 89: filter Type = Change', f.status === 200 && f.body.data.length === chg.length && f.body.data.every((r) => r.kind === 'Change'), f.body && f.body.recordsFiltered);
         // item 81: first time right: one row per round the manager approved; no manager rework + no PMT changes = first time right
         const fr = await call('GET', D + 'first-time-right/data?page=1&limit=-1', { token: T.admin });
         const frows = (fr.body && fr.body.data) || []; const fs = (fr.body && fr.body.summary) || {};

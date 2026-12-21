@@ -33,6 +33,7 @@ export function href(path) { return BASE_PATH + String(path).replace(/^\//, '');
 
 export function go(path, { replace = false } = {}) {
   const url = href(path);
+  if (/^\/admin\/./.test(path)) { window.location.assign(url); return undefined; } // item 142: Dashboard pages are not pages of this app
   if (replace) history.replaceState({}, '', url); else history.pushState({}, '', url);
   return dispatch();
 }

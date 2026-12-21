@@ -22,8 +22,10 @@ const env = require('../config/env');
 
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
-['overview', 'powerbi', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'master-card', 'main-report', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
+['overview', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
+  'reports', 'master-data', 'feedback', 'feedback-manager', 'feedback-creative', 'master-card', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
+// item 142: pages taken out (user 2026-12-21); an old bookmark opens the overview
+const REMOVED = ['powerbi', 'main-report'];
 
 // CSP: the legacy pages have inline <script> blocks: allow exactly those (sha256), nothing else inline
 const sha = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
@@ -40,7 +42,7 @@ function pageFile(file) {
     `script-src 'self' ${hashes.join(' ')} 'unsafe-hashes' ${sha('event.stopPropagation()')}`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
-    "img-src 'self' data: blob: https:", "connect-src 'self'", "frame-src 'self' https://app.powerbi.com"].join('; ');
+    "img-src 'self' data: blob: https:", "connect-src 'self'", "frame-src 'self'"].join('; ');
   const out = { html, csp, mtime: stat.mtimeMs };
   cache.set(file, out);
   return out;
@@ -62,6 +64,7 @@ pages.get('/datatable/admin/login', (req, res) => {
 // item 124: old page links (bookmarks, mails) -> the new page URL, query kept (the hash stays in the browser)
 const APP_BASE = env.appBasePath.replace(/\/$/, '');
 pages.get('/datatable/admin/:page', (req, res, next) => {
+  if (REMOVED.includes(req.params.page)) return res.redirect(302, `${APP_BASE}/admin/overview`);
   if (!PAGES[req.params.page]) return next();
   const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
   return res.redirect(301, `${APP_BASE}/admin/${req.params.page}${qs}`);
@@ -78,6 +81,7 @@ site.get('/dmap-theme.css', (req, res) => res.type('text/css').set('Cache-Contro
 site.use('/fonts', express.static(path.join(DIR, '..', 'assets', 'fonts'), { index: false, maxAge: '7d' }));
 site.get('/jszip.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'public, max-age=86400').sendFile(require.resolve('jszip/dist/jszip.min.js')));
 site.get('/login', (req, res) => res.redirect(302, `${APP_BASE}/login?next=${encodeURIComponent('/admin')}`));
+site.get(REMOVED.map((p) => `/${p}`), (req, res) => res.redirect(302, `${APP_BASE}/admin/overview`));
 site.get('/:page', (req, res, next) => (PAGES[req.params.page] ? sendPage(PAGES[req.params.page], res) : next()));
 
 // upload progress for the page's EventSource (it cannot send a token): only a percentage + message, by the
@@ -105,12 +109,14 @@ data.use('/datatable/admin', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 data.get('/datatable/admin/overview/data', h((req) => legacy.overview.data(req.user, req.query)));
+// item 142: the 4 breakdown tables under Status at a glance + their Excel
+data.get('/datatable/admin/overview/breakdown', h((req) => legacy.breakdown.data(req.user, req.query)));
+data.get('/datatable/admin/overview/breakdown/export', h((req, res) => legacy.breakdown.exportExcel(req.user, req.query, res)));
 // phase C: work grids + linked work drawer
 data.get('/datatable/admin/clients/data', h((req) => legacy.work.clients(req.user, req.query)));
 data.get('/datatable/admin/projectsdetails/data', h((req) => legacy.work.projects(req.user, req.query)));
 data.get('/datatable/admin/taskdetails/data', h((req) => legacy.work.tasks(req.user, req.query)));
 data.get('/datatable/admin/issuedetails/data', h((req) => legacy.work.changes(req.user, req.query)));
-data.get('/datatable/admin/main-report/data', h((req) => legacy.mainReport.data(req.user, req.query))); // item 89
 data.get('/datatable/admin/cost-report/data', h((req) => legacy.costReport.data(req.user, req.query))); // item 79
 data.get('/datatable/admin/first-time-right/data', h((req) => legacy.firstTimeRight.data(req.user, req.query))); // item 81
 data.get('/datatable/admin/workrequesttasks/data', h((req) => legacy.raw.data(req.user, req.query)));
@@ -153,6 +159,9 @@ data.get('/datatable/admin/reports/img', h((req, res) => legacy.weekly.image(req
 const rateUpload = (req, res, next) => multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5, fieldSize: 200 } })
   .single('file')(req, res, (err) => next(err ? E.badRequest(err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB' : 'Upload one .xlsx or .csv file') : undefined));
 data.get('/datatable/admin/feedback/data', h((req) => legacy.manage.feedback(req.user, req.query)));
+// item 142: what the manager / the creative user answered about working with the client (internal; never for PMT)
+data.get('/datatable/admin/feedback-manager/data', h((req) => legacy.manage.teamFeedback(req.user, req.query, 'cm')));
+data.get('/datatable/admin/feedback-creative/data', h((req) => legacy.manage.teamFeedback(req.user, req.query, 'cu')));
 data.get('/datatable/admin/master-card/data', h((req) => legacy.manage.rates(req.user, req.query)));
 data.get('/datatable/admin/master-card/financial-years', h((req) => legacy.manage.financialYears(req.user)));
 data.post('/datatable/admin/master-card/upload', rateUpload, h((req) => legacy.manage.importRates(req.user, req.file, (req.body && req.body.jobId) || req.query.jobId)));

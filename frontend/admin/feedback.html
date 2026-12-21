@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Feedback · D-Map Admin</title>
+    <title>Client feedback · D-Map Admin</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
     <link href="../admin/fonts/inter.css" rel="stylesheet">
     <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
@@ -19,14 +19,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
     const outOf5 = v => (v === null || v === undefined ? '—' : `${v} / 5`);
 
-    const body = D.shell({ page: 'feedback', title: 'Feedback', icon: 'chat-square-heart', subtitle: 'Client feedback on every completed project: ratings, comments and Net Promoter Score' });
+    const body = D.shell({ page: 'feedback', title: 'Client feedback', icon: 'chat-square-heart', subtitle: 'What clients said on every completed project: ratings, comments and Net Promoter Score' });
 
     D.grid(body, {
-        id: 'feedback', version: 5, title: 'Feedback', icon: 'chat-square-heart',
+        id: 'feedback', version: 6, title: 'Client feedback', icon: 'chat-square-heart',
         endpoint: 'feedback/data', exportName: 'feedback', pinned: 2,
         defaultSort: { key: 'created_at', dir: 'desc' },
         searchPlaceholder: 'Search comments, task, client or division…',
-        quick: ['division', 'brand', 'user_name', 'month', 'recommendation_score', 'created_at'],
+        quick: ['digilabs_vertical', 'brand', 'user_name', 'month', 'recommendation_score', 'created_at'],
         kpis: [
             { label: 'Responses', icon: 'chat-square-text', tone: 'brand', value: s => s.total },
             { label: 'Net Promoter Score', icon: 'speedometer2', tone: 'success', value: s => s.nps, format: v => (v > 0 ? '+' : '') + v,
@@ -40,10 +40,11 @@ document.addEventListener('DOMContentLoaded', function () {
         rowsFrom: res => res.data || [],
         columns: [
             C('id', 'ID', 'id'),
+            C('digilabs_vertical', 'Digilabs Vertical', 'text', { filter: 'select', options: 'digilabs_verticals' }), // item 142: Task Manager Vertical
             C('project_no', 'Project No.', 'text', { filter: 'text' }),
             C('project_name', 'Project', 'name'),
             C('brand', 'Brand', 'text', { filter: 'text' }),
-            C('division', 'Division', 'text', { filter: 'select', options: 'divisions' }),
+            C('division', 'Project Division', 'text', { filter: 'select', options: 'divisions' }),
             C('task_id', 'Task ID', 'id', { filter: 'text' }),
             C('task_name', 'Task Name', 'name', { get: r => r.task && r.task.task_name }),
             C('task_type', 'Task Type', 'text', { get: r => r.task && r.task.TaskType && r.task.TaskType.task_type, filter: 'select', options: 'task_types' }),

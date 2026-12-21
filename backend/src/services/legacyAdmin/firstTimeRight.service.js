@@ -7,7 +7,7 @@
  *   first_time_right = no manager rework and no PMT changes at review.
  *   Changes asked AFTER the PMT approved (post-completion) are new needs, not counted against the artist.
  * The artist = who submitted the last version of the round. Summary: totals + by artist + by team (division).
- * Who sees what: same as the Main report (Super Admin all; a manager / Creative Lead their team).
+ * Who sees what: Dashboard scope (Super Admin all; a manager / Creative Lead their team).
  */
 const { select } = require('../../utils/db');
 const audit = require('../audit.service');

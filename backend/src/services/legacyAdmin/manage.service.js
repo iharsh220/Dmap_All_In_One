@@ -20,6 +20,18 @@ async function adminOnly(user) {
 }
 
 // ---------------- Feedback ----------------
+// item 142: "Digilabs vertical" of a feedback row = the Task Manager Vertical of its task, as in the Overview and the Tasks list
+async function taskVerticals(user) {
+  const m = await Mdl.load(user, {}, true);
+  const { managerColumns } = require('./work.service');
+  const all = new Map(); m.allTasksByWr.forEach((l) => l.forEach((t) => all.set(t.id, t)));
+  const seen = new Map();
+  return (id) => {
+    if (!seen.has(id)) { const t = all.get(id); const v = t ? managerColumns(m, t, (m.revByTask.get(id) || [])[0]).task_manager_vertical : null; seen.set(id, v === 'N/A' ? null : v); }
+    return seen.get(id);
+  };
+}
+
 // item 90 (user 2026-12-11: "sare project ka feedback important hai"): every project's feedback in one list.
 // Super Admin: all; Creative Manager / Lead: the feedback on their projects and their team's tasks (Dashboard scope).
 async function feedback(user, q) {
@@ -38,8 +50,9 @@ async function feedback(user, q) {
     FROM task_feedback f JOIN tasks t ON t.id = f.task_id LEFT JOIN task_types tt ON tt.id = t.task_type_id JOIN users u ON u.id = f.user_id
     LEFT JOIN work_requests w ON w.id = f.work_request_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
     WHERE f.tenant_id = ? AND f.deleted_at IS NULL${scope}`, [user.tenantId]);
+  const vertical = await taskVerticals(user); // item 142
   const data = rows.map((f) => ({
-    id: f.id, question: f.question, task_id: f.task_id, work_request_id: f.work_request_id, user_id: f.user_id,
+    digilabs_vertical: vertical(f.task_id), id: f.id, question: f.question, task_id: f.task_id, work_request_id: f.work_request_id, user_id: f.user_id,
     task: { id: f.task_id, task_name: f.task_name, TaskType: { task_type: f.task_type } },
     user: { id: f.user_id, name: f.user_name, Divisions: (f.user_division ? f.user_division.split(', ') : []).map((title) => ({ title })) },
     task_name: f.task_name, task_type: f.task_type, user_name: f.user_name, user_division: f.user_division,
@@ -54,8 +67,8 @@ async function feedback(user, q) {
   const out = G.run(data, q, {
     keys: ['id', 'question', 'task_id', 'task_name', 'task_type', 'user_name', 'user_division', 'rating_functionality', 'functionality_comment',
       'rating_timeliness', 'timeliness_comment', 'rating_communication', 'communication_comment', 'recommendation_score', 'comments', 'created_at',
-      'project_no', 'project_name', 'brand', 'division', 'month'],
-    defaultSort: ['created_at', 'DESC'], searchKeys: ['question', 'task_name', 'user_name', 'user_division', 'comments', 'functionality_comment', 'timeliness_comment', 'communication_comment', 'project_no', 'project_name', 'brand', 'division'],
+      'project_no', 'project_name', 'brand', 'division', 'month', 'digilabs_vertical'],
+    defaultSort: ['created_at', 'DESC'], searchKeys: ['digilabs_vertical', 'question', 'task_name', 'user_name', 'user_division', 'comments', 'functionality_comment', 'timeliness_comment', 'communication_comment', 'project_no', 'project_name', 'brand', 'division'],
     summary: (r) => {
       const promoters = r.filter((x) => x.recommendation_score >= 9).length; const detractors = r.filter((x) => x.recommendation_score <= 6).length;
       return { total: r.length, promoters, detractors, passives: r.length - promoters - detractors, nps: r.length ? Math.round(((promoters - detractors) / r.length) * 100) : 0,
@@ -63,6 +76,49 @@ async function feedback(user, q) {
     },
   });
   await audit.logSafe('DATA.REPORT_VIEWED', { entityType: 'report', entityLabel: 'Admin feedback', details: { page: 'feedback', rows: out.recordsFiltered } });
+  return out;
+}
+
+// item 142: the answers of the manager ('cm') / the creative user ('cu') about working with the client (qc_feedback, item 47).
+// Super Admin: all; managers / leads: the tasks of their vertical (Dashboard scope). The old D-Map did not ask these questions.
+async function teamFeedback(user, q, role) {
+  const jr = await jobRoleId(user);
+  if (![1, 2, 3].includes(jr)) throw E.forbidden('Only managers and the admin can open this feedback list', { code: 'SECURITY.SCOPE_VIOLATION', area: 'legacy_admin.feedback' });
+  let scope = '';
+  if (jr !== 1) {
+    const ov = require('./overview.service');
+    const sc = ov.scopeSql(await ov.resolveScope(user, {}));
+    if (sc) scope = ` AND ${sc.task}`;
+  }
+  const rows = await select(`SELECT f.*, t.title AS task_name, tt.name AS task_type, u.name AS answered_by, w.request_no AS project_no, w.title AS project_name, w.brand,
+      c.name AS client, cd.name AS client_division
+    FROM qc_feedback f JOIN tasks t ON t.id = f.task_id AND t.deleted_at IS NULL LEFT JOIN task_types tt ON tt.id = t.task_type_id JOIN users u ON u.id = f.respondent_user_id
+    JOIN work_requests w ON w.id = f.work_request_id AND w.deleted_at IS NULL LEFT JOIN users c ON c.id = w.requester_user_id LEFT JOIN divisions cd ON cd.id = w.requester_division_id
+    WHERE f.tenant_id = ? AND f.respondent_role = ?${scope}`, [user.tenantId, role]);
+  const questions = require('../qc.service').QUESTIONS[role];
+  const vertical = await taskVerticals(user);
+  const stars = questions.filter((x) => x.type === 'stars').map((x) => x.code);
+  const data = rows.map((f) => {
+    const a = (typeof f.answers === 'string' ? JSON.parse(f.answers) : f.answers) || {};
+    const given = stars.map((k) => Number(a[k])).filter((n) => n > 0);
+    const asked = Mdl.ist(Mdl.ms(f.asked_at)); const answered = Mdl.ist(Mdl.ms(f.answered_at));
+    return {
+      id: f.id, digilabs_vertical: vertical(f.task_id), project_no: f.project_no, project_name: f.project_name, brand: f.brand || null, task_id: f.task_id, task_name: f.task_name, task_type: f.task_type || null,
+      answered_by: f.answered_by, client: f.client || null, client_division: f.client_division || null, answer_status: f.status === 'ANSWERED' ? 'Answered' : 'Waiting',
+      ...Object.fromEntries(questions.map((x) => [x.code, x.type === 'stars' ? (a[x.code] ? Number(a[x.code]) : null) : (x.options.find((o) => o.value === a[x.code]) || {}).label || null])),
+      average: given.length ? Math.round((given.reduce((s, n) => s + n, 0) / given.length) * 10) / 10 : null,
+      comment: f.comment || null, asked_at: asked, answered_at: answered, month: answered ? `${Mdl.monthOf(answered.slice(0, 10))} ${answered.slice(0, 4)}` : null,
+    };
+  });
+  const codes = questions.map((x) => x.code);
+  const keys = ['id', 'digilabs_vertical', 'project_no', 'project_name', 'brand', 'task_id', 'task_name', 'task_type', 'answered_by', 'client', 'client_division', 'answer_status', ...codes, 'average', 'comment', 'asked_at', 'answered_at', 'month'];
+  const avg = (r, k) => { const v = r.filter((x) => x[k] != null); return v.length ? Math.round((G.sum(v, (x) => x[k]) / v.length) * 10) / 10 : null; };
+  const out = G.run(data, q, {
+    keys, defaultSort: ['asked_at', 'DESC'], searchKeys: ['digilabs_vertical', 'project_no', 'project_name', 'brand', 'task_name', 'answered_by', 'client', 'client_division', 'comment'],
+    summary: (r) => ({ total: r.length, answered: r.filter((x) => x.answer_status === 'Answered').length, waiting: r.filter((x) => x.answer_status === 'Waiting').length, average: avg(r, 'average'),
+      ...Object.fromEntries(stars.map((k) => [`avg_${k}`, avg(r, k)])), ...(role === 'cm' ? { genuine: r.filter((x) => String(x.date_genuine || '').startsWith('Yes')).length, one_person: r.filter((x) => x.one_decision_maker === 'Yes').length } : {}) }),
+  });
+  await audit.logSafe('DATA.REPORT_VIEWED', { accessType: Number(q.limit) === -1 ? 'export' : 'view', resourceType: role === 'cm' ? 'feedback_manager' : 'feedback_creative', recordCount: out.recordsFiltered, filters: { search: q.search || undefined, exact: q.col_exact || undefined } });
   return out;
 }
 
@@ -192,4 +248,4 @@ async function importRates(user, file, jobId) {
   return { success: true, message, rowsProcessed: added + updated, added, updated, skipped };
 }
 
-module.exports = { feedback, rates, financialYears, updateRate, deleteRate, importRates, progressOf: (id) => progress.get(String(id)) || null };
+module.exports = { feedback, teamFeedback, rates, financialYears, updateRate, deleteRate, importRates, progressOf: (id) => progress.get(String(id)) || null };

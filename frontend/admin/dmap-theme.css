@@ -844,3 +844,54 @@ body.dm-collapsed .dm-ns-text { display: none; }
 .dm-matrix tbody th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-1, inherit); font-weight: 600; padding: 9px 8px; }
 .dm-matrix td.muted { color: var(--text-3); }
 .dm-matrix tfoot th, .dm-matrix tfoot td { border-top: 2px solid var(--border); border-bottom: 0; padding: 9px 8px; text-transform: none; letter-spacing: 0; font-size: 13px; }
+
+/* ---- item 142: breakdown tables of the Overview ---- */
+.dm-bd { display: grid; gap: 16px; margin-bottom: 16px; min-width: 0; }
+.dm-bd [data-bd-tables] { display: grid; gap: 16px; min-width: 0; }
+.dm-bd-master { padding: 16px 18px; }
+.dm-bd-master-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dm-bd-master .dm-bd-filters { padding: 12px 0 0; }
+.dm-bd-card { min-width: 0; overflow: hidden; }
+.dm-bd-card .dm-card-head { flex-wrap: wrap; align-items: flex-start; }
+.dm-bd-count { font-size: 12px; font-weight: 500; color: var(--text-3); margin-left: 6px; }
+.dm-bd-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px; }
+.dm-bd-filters .dm-search { flex: 0 1 220px; }
+.dm-bd-filters .dm-search input { height: 32px; }
+.dm-bd-sort { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.dm-bd-sort label { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.dm-bd-sort .dm-select { width: auto; height: 32px; font-size: 12.5px; }
+.dm-bd-wrap { overflow: auto; max-height: 520px; border-top: 1px solid var(--border); transition: opacity .15s; }
+.dm-bd-wrap.is-loading { opacity: .5; }
+.dm-bd-none { padding: 22px 18px !important; text-align: center; }
+.dm-bd-table { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.dm-bd-table th, .dm-bd-table td { padding: 9px 12px; text-align: left; white-space: nowrap; background: var(--surface); border-bottom: 1px solid var(--border); font-weight: 400; color: var(--text-1); }
+.dm-bd-table .t-num { text-align: right; font-variant-numeric: tabular-nums; }
+.dm-bd-table .muted { color: var(--text-3); }
+.dm-bd-table .is-edge { border-left: 1px solid var(--border); }
+.dm-bd-table thead th { position: sticky; top: 30px; z-index: 2; height: 36px; padding: 0 12px; background: var(--surface-2); font-size: 11.5px; font-weight: 650; color: var(--text-2); border-bottom: 1px solid var(--border-strong); }
+.dm-bd-table thead tr.is-group th { top: 0; height: 30px; text-align: center; color: var(--text-3); border-bottom: 1px solid var(--border); }
+.dm-bd-table thead button { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.dm-bd-table thead button .bi { font-size: 10px; opacity: .45; }
+.dm-bd-table thead button:hover { color: var(--text-1); }
+.dm-bd-table thead .is-sorted { color: var(--brand); }
+.dm-bd-table thead .is-sorted .bi { opacity: 1; }
+.dm-bd-table .is-name { position: sticky; left: 0; z-index: 1; font-weight: 600; }
+.dm-bd-table thead .is-name { z-index: 3; }
+.dm-bd-table tbody tr:hover > * { background: var(--surface-2); }
+.dm-bd-table tfoot > tr > * { position: sticky; bottom: 0; z-index: 2; background: var(--surface-2); font-weight: 700; border-top: 1px solid var(--border-strong); border-bottom: 0; }
+.dm-bd-table tfoot .is-name { z-index: 3; }
+@media (max-width: 640px) {
+    .dm-bd-master, .dm-bd-filters { padding-left: 14px; padding-right: 14px; }
+    .dm-bd-master .dm-bd-filters { padding-left: 0; padding-right: 0; }
+    .dm-bd-filters .dm-search { flex: 1 1 100%; }
+    .dm-bd-filters .dm-search input { height: 38px; }
+    .dm-bd-sort { margin-left: 0; width: 100%; flex-wrap: wrap; }
+    .dm-bd-sort label { flex: 1 1 auto; }
+    .dm-bd-sort .dm-select { flex: 1 1 auto; height: 38px; }
+    .dm-bd-wrap { max-height: 70vh; }
+    .dm-bd-table { font-size: 12.5px; min-width: 780px; }
+    .dm-bd-table th, .dm-bd-table td { padding: 9px 10px; }
+    .dm-bd-table .is-name { max-width: 150px; white-space: normal; overflow-wrap: anywhere; box-shadow: 6px 0 8px -6px rgba(16, 19, 31, .15); }
+    .dm-bd-table td[colspan].dm-bd-none { text-align: left; }
+}
+@media print { .dm-bd-wrap { max-height: none; overflow: visible; } .dm-bd-filters { display: none; } }

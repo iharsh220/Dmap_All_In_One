@@ -411,4 +411,4 @@ async function linked(user, kind, idRaw) {
   };
 }
 
-module.exports = { clients, projects, tasks, changes, linked };
+module.exports = { clients, projects, tasks, changes, linked, wrInfo, v1Now, changeNow, managerColumns }; // the last four: breakdown.service (item 142)

@@ -140,7 +140,7 @@ function scopeSql(s) {
 }
 
 /*
- * 103.3: pages with the SAME rule as the Tasks / Changes grids and the Main report (model.pagesOf: the count typed
+ * 103.3: pages with the SAME rule as the Tasks / Changes grids (model.pagesOf: the count typed
  * on submit, else tasks.quantity / change_requests.quantity).
  *   KPI Task pages   = completed tasks in scope, by the task end date (= Tasks grid "completed pages")
  *   KPI Change pages = completed changes in scope (not cancelled), by the change end date

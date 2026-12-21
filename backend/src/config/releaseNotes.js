@@ -15,6 +15,15 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.100.0', date: '2026-12-21', title: 'Who asked, who did it, how many pages',
+    items: [
+      { for: MGR, title: 'Four breakdown tables', text: 'The Dashboard overview now counts projects, tasks, changes and pages by vertical, creative user, requester and client division. Filter and sort all tables together or one at a time.', link: '/admin/overview' },
+      { for: MGR, title: 'Download the report', text: 'Each table, or all four, downloads as Excel with your filters and the work behind the numbers.', link: '/admin/overview' },
+      { for: MGR, title: 'All feedback in one place', text: 'The new Feedback menu has what clients, managers and creative users said, and you can filter it by vertical.', link: '/admin/feedback' },
+      { for: MGR, title: 'Weekly report on one page', text: 'Client work, initiatives, highlight & notes and history are now tabs of one page. Power BI and Main report are gone from the menu.', link: '/admin/reports' },
+    ],
+  },
+  {
     version: '0.99.0', date: '2026-12-21', title: 'The output comes first',
     items: [
       { for: MGR.concat('pmt'), title: 'See the output, then decide', text: 'A task or change now opens with its output at the top: the link, the files and the note. The buttons to approve or ask for changes are right under it.', link: '/projects' },

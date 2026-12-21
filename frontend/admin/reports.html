@@ -16,8 +16,13 @@
         .wr-week .dm-dd-btn { white-space: nowrap; }
         .wr-week .dm-dd-btn .v { max-width: none; }
         .wr-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); margin-left: auto; }
-        .wr-tab-title { font-size: 16px; font-weight: 650; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
-        .wr-tab-title .wr-count { font-size: 12px; }
+        .wr-tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+        .wr-tabs::-webkit-scrollbar { display: none; }
+        .wr-tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; font-size: 13.5px; font-weight: 600; color: var(--text-2); text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+        .wr-tabs a:hover { color: var(--text-1); }
+        .wr-tabs a.is-active { color: var(--brand); border-bottom-color: var(--brand); }
+        .wr-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
+        .wr-tabs .wr-count { margin-left: 0; }
         .wr-count { display: inline-block; background: var(--surface-3); color: var(--text-2); border-radius: 10px; padding: 0 7px; font-size: 11.5px; margin-left: 6px; }
         .wr-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
         .wr-note { font-size: 12.5px; color: var(--text-3); margin: 0 0 10px; }
@@ -62,7 +67,7 @@
         .wr-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
         body.wr-busy [data-view] { opacity: .6; pointer-events: none; }
         @media (max-width: 1100px) { .wr-grid8 { grid-template-columns: 1fr 1fr; } .wr-row2, .wr-two { grid-template-columns: 1fr; } }
-        @media (max-width: 640px) { .wr-live { margin-left: 0; } }
+        @media (max-width: 640px) { .wr-live { margin-left: 0; } .wr-tabs { margin-left: -4px; margin-right: -4px; } .wr-tabs a { padding: 11px 12px; } }
     </style>
 </head>
 <body>
@@ -76,7 +81,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let genBtn = null;
     const body = D.shell({
-        page: 'reports', tab: (location.hash.slice(1) in { client: 1, init: 1, extra: 1, settings: 1 }) ? location.hash.slice(1) : 'client', title: 'Weekly report', icon: 'file-earmark-slides',
+        page: 'reports', title: 'Weekly report', icon: 'file-earmark-slides',
         subtitle: 'Your team’s weekly report, built from live D-Map data: check the rows, add remarks, then generate the PowerPoint',
         actions: [{ label: 'Generate report', icon: 'filetype-pptx', variant: 'primary', onClick: (e, b) => { genBtn = b; generate(); } }]
     });
@@ -89,11 +94,12 @@ document.addEventListener('DOMContentLoaded', function () {
   <span class="wr-live"><span class="dm-dot-live"></span><span data-live>Live D-Map data</span></span>
   <button class="dm-btn dm-btn-sm" data-refresh><i class="bi bi-arrow-clockwise"></i><span>Refresh</span></button>
 </div>
-<h2 class="wr-tab-title" data-tab-title></h2>
-<section data-view></section>`;
+<div class="wr-tabs" role="tablist" aria-label="Parts of the weekly report" data-tabs></div>
+<section data-view role="tabpanel" aria-live="off"></section>`;
 
     const q = s => body.querySelector(s);
     const TABS = { client: 'Client work', init: 'Initiatives', extra: 'Highlight & notes', settings: 'History & settings' };
+    const TAB_ICONS = { client: 'briefcase', init: 'lightbulb', extra: 'stars', settings: 'clock-history' };
     const tabFromHash = () => (TABS[location.hash.slice(1)] ? location.hash.slice(1) : 'client');
     let data = null, tab = tabFromHash(), filter = 'in', search = '';
     const divisionKey = 'dmReportDivision:' + ((D.user() || {}).id || '');
@@ -161,7 +167,27 @@ document.addEventListener('DOMContentLoaded', function () {
         load();
     } });
     q('[data-range]').appendChild(range.el);
-    window.addEventListener('hashchange', () => { tab = tabFromHash(); D.setNavTab(tab); if (data) render(); window.scrollTo({ top: 0 }); });
+    window.addEventListener('hashchange', () => { tab = tabFromHash(); paintTabs(); if (data) render(); });
+
+    // item 142: the four parts of the weekly report are tabs of this one page (old links with #init, #extra... still work)
+    let counts = {};
+    function paintTabs() {
+        const host = q('[data-tabs]');
+        if (!host.childElementCount) {
+            host.innerHTML = Object.entries(TABS).map(([k, l]) => `<a role="tab" href="#${k}" data-tab="${k}"><i class="bi bi-${TAB_ICONS[k]}"></i><span>${esc(l)}</span><span class="wr-count" hidden></span></a>`).join('');
+        }
+        host.querySelectorAll('[data-tab]').forEach(el => {
+            const on = el.dataset.tab === tab;
+            el.classList.toggle('is-active', on);
+            el.setAttribute('aria-selected', on ? 'true' : 'false');
+            const c = el.querySelector('.wr-count');
+            c.hidden = counts[el.dataset.tab] === undefined;
+            c.textContent = counts[el.dataset.tab] ?? '';
+            c.title = 'In the report';
+            if (on && host.scrollWidth > host.clientWidth) host.scrollLeft = el.offsetLeft - 12;
+        });
+    }
+    paintTabs();
 
     function render() {
         range.set({ from: data.week.start, to: data.week.end });
@@ -180,8 +206,8 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             dh.innerHTML = `<span class="dm-pill tone-accent"><i class="bi bi-diagram-3"></i> ${esc(data.division.title)}</span>`;
         }
-        const counts = { client: data.client_rows.filter(r => r.included).length, init: data.initiatives.filter(i => i.include !== false).length };
-        q('[data-tab-title]').innerHTML = `${esc(TABS[tab])}${counts[tab] !== undefined ? `<span class="wr-count">${counts[tab]} in report</span>` : ''}`;
+        counts = { client: data.client_rows.filter(r => r.included).length, init: data.initiatives.filter(i => i.include !== false).length };
+        paintTabs();
         document.title = `${TABS[tab]} · Weekly report · D-Map Admin`;
         ({ client: renderClient, init: renderInit, extra: renderExtra, settings: renderSettings })[tab]();
     }

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manager feedback · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // item 142: answers from qc_feedback (item 47); asked when the client approves a task. Internal: PMT never sees this page.
+    const D = window.DMap;
+    const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
+    const outOf5 = v => (v === null || v === undefined ? '—' : `${v} / 5`);
+
+    const body = D.shell({ page: 'feedback-manager', title: 'Manager feedback', icon: 'chat-square-text', subtitle: 'What the managers said about working with the client, after the client approved the task' });
+
+    D.grid(body, {
+        id: 'feedback-manager', version: 1, title: 'Manager feedback', icon: 'chat-square-text',
+        endpoint: 'feedback-manager/data', exportName: 'feedback-manager', pinned: 2,
+        defaultSort: { key: 'asked_at', dir: 'desc' },
+        searchPlaceholder: 'Search project, task, person, client or comment…',
+        quick: ['digilabs_vertical', 'answer_status', 'answered_by', 'client_division', 'month', 'answered_at'],
+        kpis: [
+            { label: 'Forms sent', icon: 'send', tone: 'brand', value: s => s.total, hint: () => 'One per approved task' },
+            { label: 'Answered', icon: 'check2-circle', tone: 'success', value: s => s.answered, filter: { key: 'answer_status', type: 'exact', values: ['Answered'] } },
+            { label: 'Waiting', icon: 'hourglass-split', tone: 'warning', value: s => s.waiting, filter: { key: 'answer_status', type: 'exact', values: ['Waiting'] } },
+            { label: 'Easy to work with', icon: 'emoji-smile', tone: 'info', value: s => s.avg_ease, format: outOf5, hint: () => 'Average rating' },
+            { label: 'Date was genuine', icon: 'calendar-check', tone: 'accent', value: s => s.genuine, hint: s => `of ${D.fmt.num(s.answered)} answered` },
+            { label: 'One decision-maker', icon: 'person-check', tone: 'info', value: s => s.one_person, hint: s => `of ${D.fmt.num(s.answered)} answered` }
+        ],
+        rowsFrom: res => res.data || [],
+        columns: [
+            C('id', 'ID', 'id'),
+            C('digilabs_vertical', 'Digilabs Vertical', 'text', { filter: 'select', options: 'digilabs_verticals' }), // Task Manager Vertical
+            C('project_no', 'Project No.', 'text', { filter: 'text' }),
+            C('project_name', 'Project', 'name'),
+            C('brand', 'Brand', 'text', { filter: 'text' }),
+            C('task_id', 'Task ID', 'id', { filter: 'text' }),
+            C('task_name', 'Task Name', 'name'),
+            C('task_type', 'Task Type', 'text', { filter: 'select', options: 'task_types' }),
+            C('answered_by', 'Manager', 'text', { filter: 'text' }),
+            C('client', 'Client (PMT)', 'text', { filter: 'select', options: 'clients' }),
+            C('client_division', 'Client Division', 'text', { filter: 'select', options: 'divisions' }),
+            C('answer_status', 'Answer', 'text', { filter: 'select', options: ['Answered', 'Waiting'] }),
+            C('date_genuine', 'Was the date genuine?', 'text', { filter: 'select', options: ['Yes, it was used on that date', 'Partly, it moved little', 'No, it moved by a lot', 'They did not use our output'] }),
+            C('one_decision_maker', 'One clear decision-maker?', 'text', { filter: 'select', options: ['Yes', 'No, feedback came from several other people'] }),
+            C('ease', 'Easy to work with (1-5)', 'rating'),
+            C('comment', 'Comment', 'longtext'),
+            C('asked_at', 'Asked At', 'datetime'),
+            C('answered_at', 'Answered At', 'datetime'),
+            C('month', 'Month', 'text')
+        ],
+        detailTitle: row => row.task_name || `Feedback #${row.id}`,
+        detailSubtitle: row => `${row.answered_by || ''} · Task #${row.task_id}`
+    });
+});
+</script>
+</body>
+</html>

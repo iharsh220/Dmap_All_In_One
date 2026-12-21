@@ -230,7 +230,6 @@
     const NAV = [
         { section: 'Insights', items: [
             { page: 'overview', label: 'Overview', icon: 'grid-1x2' },
-            { page: 'powerbi', label: 'Power BI', icon: 'bar-chart-line' },
             { page: 'whats-new', label: 'What\'s new', icon: 'megaphone' }
         ] },
         { section: 'Work', items: [
@@ -238,24 +237,24 @@
             { page: 'projectsdetails', label: 'Projects', icon: 'folder2-open' },
             { page: 'taskdetails', label: 'Tasks', icon: 'check2-square' },
             { page: 'issuedetails', label: 'Changes', icon: 'arrow-repeat' },
-            // item 89: tasks + changes with work pages, start / end dates (Super Admin all, managers their team)
-            { page: 'main-report', label: 'Main report', icon: 'clipboard-data', editorsOnly: true },
             { page: 'first-time-right', label: 'First time right', icon: 'bullseye', editorsOnly: true }, // item 81
-            // item 90: every project's client feedback (Super Admin all, managers / leads their projects + team)
-            { page: 'feedback', label: 'Client feedback', icon: 'chat-square-heart', editorsOnly: true },
             { page: 'workrequesttasks', label: 'Raw data', icon: 'table', adminOnly: true }
         ] },
-        // Weekly report (one page, its tabs as nav items): Super Admin and the Digilabs department's
+        // item 142: who said what (Super Admin all, managers / leads their vertical): the client about the work (item 90),
+        // the manager and the creative user about working with the client (item 47)
+        { section: 'Feedback', items: [
+            { page: 'feedback', label: 'Client feedback', icon: 'chat-square-heart', editorsOnly: true },
+            { page: 'feedback-manager', label: 'Manager feedback', icon: 'chat-square-text', editorsOnly: true },
+            { page: 'feedback-creative', label: 'CU feedback', icon: 'chat-square-dots', editorsOnly: true }
+        ] },
+        // Weekly report (one page with its parts as tabs, item 142): Super Admin and the Digilabs department's
         // Creative Managers (the API checks it too)
         { section: 'Reports', items: [
             // Work report: everyone adds their own entries; managers also see their team's; Super Admin views / edits / deletes all
             { page: 'work-report', label: 'Daily Report', icon: 'file-earmark-bar-graph' },
             // Leaves: everyone (own leaves); managers also their team; Super Admin everyone
             { page: 'leaves', label: 'Leaves', icon: 'calendar2-week' },
-            { page: 'reports', hash: 'client', label: 'Client work', icon: 'briefcase', reportsOnly: true },
-            { page: 'reports', hash: 'init', label: 'Initiatives', icon: 'lightbulb', reportsOnly: true },
-            { page: 'reports', hash: 'extra', label: 'Highlight & notes', icon: 'stars', reportsOnly: true },
-            { page: 'reports', hash: 'settings', label: 'History & settings', icon: 'clock-history', reportsOnly: true }
+            { page: 'reports', label: 'Weekly report', icon: 'file-earmark-slides', reportsOnly: true }
         ] },
         // Master data: Super Admin (everything) and managers (their own department); the API checks it too
         { section: 'Setup', items: [
@@ -293,8 +292,7 @@
         const nav = NAV.filter(g => !g.adminOnly || D.isAdmin())
             .map(g => Object.assign({}, g, { items: g.items.filter(i => D.canOpenPage(i.page)) }))
             .filter(g => g.items.length);
-        // items with a hash are tabs of one page (the weekly report): active when that tab is open
-        const navActive = item => item.page === opts.page && (!item.hash || item.hash === opts.tab);
+        const navActive = item => item.page === opts.page;
         const u = user() || {};
         const name = u.name || u.email || 'Admin';
         const initials = name.split(/\s+/).filter(Boolean).map(n => n[0]).join('').slice(0, 2).toUpperCase();
@@ -314,7 +312,7 @@
       ${nav.map(group => `
         <div class="dm-nav-section">${esc(group.section)}</div>
         ${group.items.map(item => `
-          <a class="dm-nav-item${navActive(item) ? ' is-active' : ''}" href="${esc(PAGES + item.page + (item.hash ? '#' + item.hash : ''))}" data-nav-hash="${esc(item.hash || '')}" title="${esc(item.label)}"${navActive(item) ? ' aria-current="page"' : ''}>
+          <a class="dm-nav-item${navActive(item) ? ' is-active' : ''}" href="${esc(PAGES + item.page)}" title="${esc(item.label)}"${navActive(item) ? ' aria-current="page"' : ''}>
             <i class="bi bi-${item.icon}"></i><span class="dm-nav-label">${esc(item.label)}</span>
           </a>`).join('')}`).join('')}
     </nav>
@@ -480,17 +478,6 @@
                 { label: 'Open requests', icon: 'arrow-right', variant: 'primary', onClick: dlg => { dlg.close(); window.location.href = PAGES + 'master-data#requests'; } }
             ]
         });
-    };
-
-    // Marks the nav item of the open tab (pages whose tabs are nav items, see NAV hash)
-    D.setNavTab = function (tab) {
-        document.querySelectorAll('.dm-nav-item[data-nav-hash]').forEach(el => {
-            if (!el.dataset.navHash) return;
-            const on = el.dataset.navHash === tab;
-            el.classList.toggle('is-active', on);
-            if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
-        });
-        document.body.classList.remove('dm-nav-open');
     };
 
     D.button = function (a) {
@@ -972,6 +959,7 @@
         a.click();
         setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
     };
+    D.saveBlob = saveBlob;
     D.download = function (filename, header, rows, type) {
         if (type === 'csv') {
             const csv = [header].concat(rows).map(r => r.map(v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');

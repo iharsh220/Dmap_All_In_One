@@ -33,6 +33,11 @@ document.addEventListener('DOMContentLoaded', function () {
 <div class="dm-scope" data-scope></div>
 <section class="dm-card" style="margin-bottom:16px" data-matrix-card><div class="dm-card-head"><div><h3 class="dm-card-title">Status at a glance</h3><p class="dm-card-sub">Projects, tasks and changes by status · same words as the Status column and the Excel · click a number to open the list</p></div></div>
   <div class="dm-card-body" style="overflow-x:auto"><table class="dm-mini-table dm-matrix" data-matrix aria-label="Projects, tasks and changes by status"></table></div></section>
+<section class="dm-bd" data-breakdowns aria-label="Breakdown tables">
+  <div class="dm-card dm-bd-master"><div class="dm-bd-master-head"><div><h3 class="dm-card-title">Breakdown tables</h3><p class="dm-card-sub">These filters and the sorting work on all 4 tables below. Each table also has its own. The period, division and person at the top count too.</p></div><span data-bd-all></span></div>
+    <div class="dm-bd-filters" data-bd-master></div></div>
+  <div data-bd-tables></div>
+</section>
 <div class="dm-kpis is-overview" data-kpis></div>
 <section class="dm-card" data-person-card hidden style="margin-bottom:16px"><div class="dm-card-body"><div class="dm-person" data-person></div></div></section>
 <div class="dm-grid-2" data-charts style="transition:opacity .15s">
@@ -121,6 +126,7 @@ document.addEventListener('DOMContentLoaded', function () {
         q('[data-range-label]').textContent = period.from || period.to
             ? `Showing ${fmt.date(period.from) || 'the start'} – ${fmt.date(period.to) || 'today'}`
             : 'Showing all time';
+        loadTables(null, true); // its own request: the rest of the page does not wait for it
         if (!current) q('[data-kpis]').innerHTML = Array.from({ length: 8 }, () => '<div class="dm-kpi"><span class="dm-skel" style="width:50%"></span><span class="dm-skel" style="height:24px;width:60%"></span><span class="dm-skel" style="width:40%"></span></div>').join('');
         try {
             const res = await D.api('overview/data?' + params.toString());
@@ -458,6 +464,152 @@ document.addEventListener('DOMContentLoaded', function () {
             cl.tBodies[0].appendChild(tr);
         });
     }
+
+    // ---- item 142: the 4 breakdown tables (counts and pages come ready from the server; the Excel uses the same numbers)
+    const BD_FILTERS = {
+        fy: ['Financial year', 'calendar3'], month: ['Month', 'calendar-month'], status: ['Status', 'flag'], vertical: ['Digilabs vertical', 'diagram-3'],
+        cu_vertical: ['CU vertical', 'diagram-3'], cu: ['Creative user', 'person'], requester: ['Requester', 'person-badge'], client_division: ['Client division', 'building']
+    };
+    const BD_TABLES = [
+        { key: 'vertical', title: 'Digilabs vertical wise breakdown', sub: 'Projects by requested vertical, tasks and changes by Task Manager Vertical', filters: ['vertical', 'fy', 'month', 'status'] },
+        { key: 'creative', title: 'Assigned creative user wise breakdown', sub: 'A project is counted for every person who worked on it, and once in the grand total', filters: ['cu_vertical', 'cu', 'fy', 'month', 'status'], search: 'Search a person…' },
+        { key: 'requester', title: 'Requester wise breakdown', sub: 'Projects, tasks and changes by the person who asked for the project', filters: ['requester', 'client_division', 'fy', 'month', 'status'], search: 'Search a requester…' },
+        { key: 'division', title: 'Client division wise breakdown', sub: 'Projects, tasks and changes by the division of the requester', filters: ['client_division', 'fy', 'month', 'status'], search: 'Search a division…' }
+    ];
+    const BD_COLS = [
+        ['projects', 'Projects', 'count'], ['tasks', 'Tasks', 'count'], ['changes', 'Changes', 'count'],
+        ['task_pages', 'Task pages', 'pages'], ['change_pages', 'Change pages', 'pages'], ['pages', 'Total works', 'pages'],
+        ['task_pct', '% task pages', 'pct'], ['change_pct', '% change pages', 'pct']
+    ];
+    const BD_SORTS = [['pages', 'Total works'], ['task_pages', 'Task pages'], ['change_pages', 'Change pages'], ['projects', 'Projects'], ['tasks', 'Tasks'], ['changes', 'Changes'], ['name', 'Name']];
+    const bd = { master: { sort: { key: 'pages', dir: 'desc' } }, vertical: {}, creative: {}, requester: {}, division: {} };
+    const bdTurn = {}; // the newest request of each table wins
+    let bdOptions = null;
+    const bdCards = {};
+
+    function bdQuery(table) {
+        const p = new URLSearchParams();
+        if (period.from) p.set('from', period.from);
+        if (period.to) p.set('to', period.to);
+        if (scope.division_id) p.set('division_id', scope.division_id);
+        if (scope.user_id) p.set('user_id', scope.user_id);
+        if (table) p.set('table', table);
+        p.set('f', JSON.stringify(table ? { master: bd.master, [table]: bd[table] } : bd));
+        return p;
+    }
+    const bdCount = part => Object.keys(BD_FILTERS).filter(k => (part[k] || []).length).length + (part.search ? 1 : 0);
+
+    async function loadTables(table, fresh) {
+        const keys = table ? [table] : BD_TABLES.map(t => t.key);
+        const turn = {};
+        keys.forEach(k => { turn[k] = bdTurn[k] = (bdTurn[k] || 0) + 1; bdCards[k].wrap.classList.add('is-loading'); });
+        const params = bdQuery(table);
+        if (fresh) params.set('fresh', '1');
+        try {
+            const res = await D.api('overview/breakdown?' + params.toString());
+            const mine = keys.filter(k => bdTurn[k] === turn[k]);
+            if (!mine.length) return;
+            const changed = JSON.stringify(res.data.options) !== JSON.stringify(bdOptions);
+            bdOptions = res.data.options;
+            if (changed) { bdMasterBar(); BD_TABLES.forEach(bdBar); }
+            mine.forEach(k => bdRender(k, res.data.tables[k]));
+        } catch (err) {
+            keys.filter(k => bdTurn[k] === turn[k]).forEach(k => {
+                const w = bdCards[k].wrap;
+                w.innerHTML = '<div class="dm-state"><i class="bi bi-cloud-slash"></i><h4>Couldn’t load this table</h4><p></p><button class="dm-btn" type="button">Try again</button></div>';
+                w.querySelector('p').textContent = err.message;
+                w.querySelector('button').addEventListener('click', () => loadTables(k));
+            });
+        } finally {
+            keys.filter(k => bdTurn[k] === turn[k]).forEach(k => bdCards[k].wrap.classList.remove('is-loading'));
+        }
+    }
+    async function bdDownload(btn, table) {
+        D.setBusy(btn, true, 'Preparing…');
+        try {
+            const blob = await D.api('overview/breakdown/export?' + bdQuery(table).toString(), { responseType: 'blob' });
+            D.saveBlob(blob, `${table ? `dmap-${table}-breakdown` : 'dmap-report'}_${D.isoDay(new Date())}.xlsx`);
+        } catch (err) { D.toast('Download failed: ' + err.message, 'danger', 6000); }
+        finally { D.setBusy(btn, false); }
+    }
+    // filter buttons of one bar (master or a table)
+    function bdFilters(host, part, names, onChange) {
+        names.forEach(k => host.appendChild(D.multiSelect({ placeholder: BD_FILTERS[k][0], icon: BD_FILTERS[k][1], options: (bdOptions || {})[k] || [], values: part[k] || [],
+            onChange: v => { if (v.length) part[k] = v; else delete part[k]; onChange(); } }).el));
+    }
+    function bdMasterBar() {
+        const host = q('[data-bd-master]');
+        host.innerHTML = '';
+        const again = () => { bdMasterBar(); loadTables(); };
+        bdFilters(host, bd.master, ['fy', 'month', 'status', 'vertical', 'client_division'], again);
+        const sort = document.createElement('span');
+        sort.className = 'dm-bd-sort';
+        sort.innerHTML = `<label><span>Sort by</span><select class="dm-select" aria-label="Sort all tables by">${BD_SORTS.map(([k, l]) => `<option value="${k}"${bd.master.sort.key === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+        const setSort = s => { bd.master.sort = s; BD_TABLES.forEach(t => { delete bd[t.key].sort; }); again(); }; // a new master sort counts for every table
+        sort.querySelector('select').addEventListener('change', e => setSort({ key: e.target.value, dir: e.target.value === 'name' ? 'asc' : 'desc' }));
+        const down = bd.master.sort.dir === 'desc';
+        const byName = bd.master.sort.key === 'name';
+        sort.appendChild(D.button({ label: down ? (byName ? 'Z to A' : 'High to low') : (byName ? 'A to Z' : 'Low to high'), icon: down ? 'sort-down' : 'sort-up', small: true, title: 'Change the direction', onClick: () => setSort({ key: bd.master.sort.key, dir: down ? 'asc' : 'desc' }) }));
+        host.appendChild(sort);
+        const own = BD_TABLES.some(t => bdCount(bd[t.key]) || bd[t.key].sort);
+        if (bdCount(bd.master) || own) host.appendChild(D.button({ label: own ? 'Reset all tables' : 'Reset', icon: 'x-lg', variant: 'ghost', small: true, onClick: () => {
+            bd.master = { sort: bd.master.sort };
+            BD_TABLES.forEach(t => { bd[t.key] = {}; bdBar(t); });
+            again();
+        } }));
+    }
+    function bdBar(t) {
+        const host = bdCards[t.key].bar;
+        const hadFocus = document.activeElement && host.contains(document.activeElement) && document.activeElement.matches('input');
+        host.innerHTML = '';
+        const again = () => { bdBar(t); bdMasterBar(); loadTables(t.key); };
+        if (t.search) {
+            const s = document.createElement('label');
+            s.className = 'dm-search';
+            s.innerHTML = '<i class="bi bi-search"></i><input type="search">';
+            const input = s.querySelector('input');
+            input.placeholder = t.search; input.setAttribute('aria-label', t.search); input.value = bd[t.key].search || '';
+            input.addEventListener('input', D.debounce(() => { const v = input.value.trim(); if (v) bd[t.key].search = v; else delete bd[t.key].search; bdMasterBar(); loadTables(t.key); }, 250));
+            host.appendChild(s);
+            if (hadFocus) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+        }
+        bdFilters(host, bd[t.key], t.filters, again);
+        if (bdCount(bd[t.key]) || bd[t.key].sort) host.appendChild(D.button({ label: 'Reset', icon: 'x-lg', variant: 'ghost', small: true, onClick: () => { bd[t.key] = {}; again(); } }));
+    }
+    function bdRender(key, d) {
+        const def = BD_TABLES.find(t => t.key === key);
+        const cols = d.dims.map(x => [x.key, x.label, 'name']).concat(BD_COLS);
+        const n = d.dims.length;
+        const num = (v, kind) => (kind === 'pct' ? (v === null ? '<span class="muted">–</span>' : (v * 100).toFixed(1) + '%') : v ? fmt.num(v) : '<span class="muted">0</span>');
+        const edge = c => (['projects', 'task_pages', 'task_pct'].includes(c[0]) ? ' is-edge' : '');
+        const th = c => { const on = d.sort.key === c[0];
+            return `<th scope="col" class="${c[2] === 'name' ? (c[0] === d.dims[n - 1].key ? 'is-name' : '') : 't-num' + edge(c)}${on ? ' is-sorted' : ''}" aria-sort="${on ? (d.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" data-sort="${c[0]}">${esc(c[1])}<i class="bi bi-${on ? (d.sort.dir === 'asc' ? 'arrow-up' : 'arrow-down') : 'arrow-down-up'}"></i></button></th>`; };
+        const cells = r => BD_COLS.map(c => `<td class="t-num${edge(c)}">${c[0] === 'pages' ? `<b>${num(r[c[0]], c[2])}</b>` : num(r[c[0]], c[2])}</td>`).join('');
+        const wrap = bdCards[key].wrap;
+        wrap.innerHTML = `<table class="dm-bd-table" aria-label="${esc(def.title)}"><thead><tr class="is-group"><th colspan="${n}"></th><th colspan="3" class="is-edge">No. of count</th><th colspan="3" class="is-edge">No. of works / pages</th><th colspan="2" class="is-edge">Share of works / pages</th></tr><tr>${cols.map(th).join('')}</tr></thead><tbody>${
+            d.rows.length ? d.rows.map(r => `<tr>${d.dims.map((x, i) => (i === n - 1 ? `<th scope="row" class="is-name">${esc(r[x.key])}</th>` : `<td>${esc(r[x.key])}</td>`)).join('')}${cells(r)}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="muted dm-bd-none">Nothing fits these filters</td></tr>`
+        }</tbody><tfoot><tr>${n > 1 ? `<td colspan="${n - 1}"></td>` : ''}<th scope="row" class="is-name">Grand total</th>${cells(d.total)}</tr></tfoot></table>`;
+        wrap.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => {
+            const k = b.dataset.sort;
+            bd[key].sort = { key: k, dir: d.sort.key === k ? (d.sort.dir === 'desc' ? 'asc' : 'desc') : (d.dims.some(x => x.key === k) ? 'asc' : 'desc') };
+            bdBar(def); bdMasterBar(); loadTables(key);
+        }));
+        bdCards[key].count.textContent = `${fmt.num(d.rows.length)} ${d.rows.length === 1 ? 'row' : 'rows'}`;
+    }
+    (function bdSetup() {
+        const host = q('[data-bd-tables]');
+        BD_TABLES.forEach(t => {
+            const card = document.createElement('section');
+            card.className = 'dm-card dm-bd-card';
+            card.innerHTML = `<div class="dm-card-head"><div><h3 class="dm-card-title">${esc(t.title)} <span class="dm-bd-count" data-n></span></h3><p class="dm-card-sub">${esc(t.sub)}</p></div><span data-dl></span></div><div class="dm-bd-filters" data-bar></div><div class="dm-bd-wrap" data-wrap tabindex="0"><div class="dm-bd-none"><span class="dm-skel" style="width:60%"></span></div></div>`;
+            card.querySelector('[data-dl]').appendChild(D.button({ label: 'Download Excel', icon: 'download', small: true, title: 'This table + the projects, tasks and changes behind it', onClick: (e, b) => bdDownload(b, t.key) }));
+            host.appendChild(card);
+            bdCards[t.key] = { bar: card.querySelector('[data-bar]'), wrap: card.querySelector('[data-wrap]'), count: card.querySelector('[data-n]') };
+            bdBar(t);
+        });
+        q('[data-bd-all]').appendChild(D.button({ label: 'Download full report', icon: 'file-earmark-excel', variant: 'primary', small: true, title: 'All 4 tables + the projects, tasks and changes behind them', onClick: (e, b) => bdDownload(b) }));
+        bdMasterBar();
+    }());
 
     window.addEventListener('dm:theme', () => { if (current) render(current); });
     renderPresets();
