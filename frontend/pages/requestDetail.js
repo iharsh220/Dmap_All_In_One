@@ -222,7 +222,7 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
     b._n = n;
     return b;
   });
-  const out = outputPane(wr, { pmt, act, reload, byId, changes, onCount: (k) => { btns[2]._n.textContent = String(k); } });
+  const out = outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount: (k) => { btns[2]._n.textContent = String(k); } });
   function show() {
     // item 25b: the manager approves every task / change waiting for review in one go, choosing outputs per task
     const waiting = checks;
@@ -374,7 +374,7 @@ async function approve(btn, t, reload) {
 }
 
 // Output: per task, per round (first work, Change 1, Change 2 ...). PMT: only what the manager shared.
-function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
+function outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount }) {
   const body = h('div', h('div.center', h('div.spinner')));
   const roundOf = new Map(changes.map((c) => [c.revision_id, c]));
   get(`/work-requests/${wr.id}/attachments`).then(({ items, links = [] }) => {

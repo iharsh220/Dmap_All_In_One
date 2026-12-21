@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.2 (2026-12-21): Output tab error fixed (item 141)
+No database change, no patch. Details: `docs/progress/PLAN-141-OUTPUT-TAB-ERROR.md`.
+- The Output tab of a project said "Could not load. checks is not defined" (since 0.99.0). Any project where a delivery of the current round is listed could show it, old or new.
+- Checked every frontend and backend file for other undefined names. No API change, so the API tests were not run again (1336 passed in 0.99.1).
+
 ## 0.99.1 (2026-12-21): Old output links show without a new migration (item 140)
 No database change, no patch, no `--apply` needed. Details: `docs/progress/PLAN-140-OLD-OUTPUT-LINK.md`.
 - A migrated task with an output link said "No file or link in this delivery": the old D-Map kept the link on the task / change. The newest migrated delivery now takes it from there (output box, Files, Output tab, Approve window).
