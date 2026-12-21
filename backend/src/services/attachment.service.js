@@ -23,6 +23,7 @@ const crypto = require('crypto');
 const env = require('../config/env');
 const { one, select, exec, insert, tx } = require('../utils/db');
 const { E, AppError } = require('../utils/errors');
+const { linkSql } = require('../utils/submissionLink'); // item 140
 const { checker } = require('../utils/validate');
 const rbac = require('./rbac.service');
 const wrs = require('./workRequest.service');
@@ -207,7 +208,7 @@ const visibleSql = (creative) => (creative ? '' : " AND (a.shared_with_pmt = 1 O
 // item 139 (user 2026-12-21): the links given with a delivery, shown next to the files.
 // The requester side gets a link only when the manager forwarded that delivery and shared its link (NULL on old rows = shared).
 async function submittedLinks(user, a, q) {
-  const where = ['s.work_request_id = ?', 't.deleted_at IS NULL', "s.link IS NOT NULL AND s.link <> ''"]; const p = [a.wr.id];
+  const where = ['s.work_request_id = ?', 't.deleted_at IS NULL', `${linkSql()} IS NOT NULL`]; const p = [a.wr.id];
   const taskId = a.task ? a.task.id : q.taskId ? Number(q.taskId) : null;
   if (taskId) { where.push('s.task_id = ?'); p.push(taskId); }
   if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) { // the same rule as the files
@@ -217,7 +218,7 @@ async function submittedLinks(user, a, q) {
     where.push(`EXISTS (SELECT 1 FROM review_decisions d WHERE d.submission_id = s.id AND d.stage = 'manager' AND d.decision = 'approved'
                           AND (d.share_link IS NULL OR d.share_link <> 0))`);
   }
-  const rows = await select(`SELECT s.id AS submission_id, s.task_id, s.revision_id, r.revision_no, s.submission_no, s.link, s.submitted_at,
+  const rows = await select(`SELECT s.id AS submission_id, s.task_id, s.revision_id, r.revision_no, s.submission_no, ${linkSql()} AS link, s.submitted_at,
                                     s.submitted_by, u.name AS submitted_by_name
                                FROM submissions s JOIN tasks t ON t.id = s.task_id JOIN task_revisions r ON r.id = s.revision_id
                                LEFT JOIN users u ON u.id = s.submitted_by

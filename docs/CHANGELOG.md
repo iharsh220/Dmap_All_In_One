@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.1 (2026-12-21): Old output links show without a new migration (item 140)
+No database change, no patch, no `--apply` needed. Details: `docs/progress/PLAN-140-OLD-OUTPUT-LINK.md`.
+- A migrated task with an output link said "No file or link in this delivery": the old D-Map kept the link on the task / change. The newest migrated delivery now takes it from there (output box, Files, Output tab, Approve window).
+- API tests: 1336 passed, 0 failed.
+
 ## 0.99.0 (2026-12-21): The output first, submitted links with the files (item 139)
 No database change, no patch; the migration part takes effect with the next `migrate:legacy -- --apply`. Details: `docs/progress/PLAN-139-OUTPUT-FIRST.md`.
 - Task and change pages start with a highlighted output box (link, files, note), with Approve / Ask for changes right under it.

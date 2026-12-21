@@ -2361,6 +2361,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const meta = typeof al.metadata === 'string' ? JSON.parse(al.metadata) : al.metadata;
       ok('manager still sees the note; log says what was shared and what was kept back',
         ms.comments === 'Backend notes: internal only' && hf.transition_code === 'manager_approve' && meta.shared_with_pmt.kept_back.join() === 'db-dump.png', { ms, meta });
+      // item 140: a delivery migrated before item 139 has no link of its own: the old D-Map kept it on the task
+      await q('UPDATE tasks SET link = ? WHERE id = ?', ['https://example.com/old-output', ot.id]);
+      await q(`INSERT INTO submissions (tenant_id, public_id, task_id, revision_id, work_request_id, submission_no, version_label, submitted_by, submitted_at, idempotency_key)
+               SELECT tenant_id, UUID(), task_id, revision_id, work_request_id, submission_no + x.n, CONCAT('R1.S', submission_no + x.n), submitted_by, UTC_TIMESTAMP(3), CONCAT('legacy-test-', x.n)
+                 FROM submissions JOIN (SELECT 1 AS n UNION SELECT 2) x WHERE id = ?`, [subId]);
+      const lt = await call('GET', `/tasks/${ot.id}`, { token: T.pm }); const la = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pm });
+      const lp = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pmt });
+      ok('item 140: only the newest migrated delivery shows the old output link; a delivery of the new app keeps its own; not forwarded = hidden from the PMT',
+        lt.body.submissions.map((y) => y.link).join() === 'https://example.com/site,,https://example.com/old-output' && la.body.links.length === 2 && lp.body.links.length === 1, { l: lt.body.submissions, la: la.body.links });
       await call('DELETE', `/tasks/${ot.id}`, { token: T.pm, body: { reason: 'Test data' } });
       await call('DELETE', `/work-requests/${ow.id}`, { token: T.admin, body: { reason: 'Test data' } });
     }

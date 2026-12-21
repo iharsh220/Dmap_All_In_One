@@ -6,6 +6,7 @@
  */
 const crypto = require('crypto');
 const { one, select, exec, insert, tx } = require('../utils/db');
+const { linkSql } = require('../utils/submissionLink'); // item 140
 const { E } = require('../utils/errors');
 const wf = require('./workflow.service');
 const rbac = require('./rbac.service');
@@ -678,7 +679,8 @@ async function transition(user, id, code, body = {}) {
         // item 25 (user 2026-12-08): the manager picks what the PMT gets from this submission
         // (files one by one, the link, the artist's note). No choice sent = everything is shared.
         const subId = await currentSubmission();
-        const sub = await one('SELECT id, link, comments, submitted_by FROM submissions WHERE id = ?', [subId], t);
+        const sub = await one(`SELECT s.id, ${linkSql()} AS link, s.comments, s.submitted_by
+            FROM submissions s JOIN tasks t ON t.id = s.task_id JOIN task_revisions r ON r.id = s.revision_id WHERE s.id = ?`, [subId], t);
         const subFiles = await select(`SELECT id, original_name FROM attachments WHERE submission_id = ? AND deleted_at IS NULL
                                          AND upload_status = 'UPLOADED'`, [subId], t);
         const sh = body.share && typeof body.share === 'object' ? body.share : null;
@@ -926,8 +928,8 @@ async function get(user, id) {
   }
   const [revisions, submissions, decisions, assignments, history, [names], pinned] = await Promise.all([
     select("SELECT id, revision_no, origin, status, deadline, expected_deadline, first_deadline, deadline_moves, tat_days, DATE_FORMAT(start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(end_date, '%Y-%m-%d') AS end_date, opened_at, closed_at FROM task_revisions WHERE task_id = ? ORDER BY revision_no", [task.id]),
-    select(`SELECT s.id, s.revision_id, s.submission_no, s.version_label, s.submitted_by, u.name AS submitted_by_name, s.comments, s.link, s.submitted_at
-              FROM submissions s LEFT JOIN users u ON u.id = s.submitted_by WHERE s.task_id = ? ORDER BY s.id`, [task.id]),
+    select(`SELECT s.id, s.revision_id, s.submission_no, s.version_label, s.submitted_by, u.name AS submitted_by_name, s.comments, ${linkSql()} AS link, s.submitted_at
+              FROM submissions s JOIN tasks t ON t.id = s.task_id JOIN task_revisions r ON r.id = s.revision_id LEFT JOIN users u ON u.id = s.submitted_by WHERE s.task_id = ? ORDER BY s.id`, [task.id]),
     select(`SELECT d.id, d.submission_id, d.stage, d.decision, d.reason, d.reviewer_user_id, u.name AS reviewer_name, d.change_request_id, d.decided_at, d.share_link, d.share_note
               FROM review_decisions d LEFT JOIN users u ON u.id = d.reviewer_user_id WHERE d.task_id = ? ORDER BY d.id`, [task.id]),
     select(`SELECT a.id, a.revision_id, a.assignee_user_id, u.name AS assignee_name, a.status, a.assignment_role, a.assigned_at, a.accepted_at, a.released_at
