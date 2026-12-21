@@ -3,10 +3,10 @@
 import { h } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
-import { itemList, typeMark } from '../components/list.js';
+import { itemList } from '../components/list.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
-import { taskColumns, taskCard, kindClass, toolbar } from './tasks.js';
+import { taskColumns, taskCard, kindClass, toolbar, typedTabs } from './tasks.js';
 
 const TABS = [
   { id: 'project', label: 'Projects', mark: 'project' },
@@ -21,26 +21,24 @@ export default async function projects({ el, title }) {
   const q = query();
   const state = { tab: TABS.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
     q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '' };
-  const counts = {};
-
-  const btns = TABS.map((t) => {
-    const n = h('span.n');
-    const b = h('button.tab.tab-typed', { type: 'button', role: 'tab', 'aria-selected': String(t.id === state.tab) }, typeMark(t.mark), t.label, n);
-    b.addEventListener('click', () => {
-      if (state.tab === t.id) return;
-      state.tab = t.id; btns.forEach((x) => x.el.setAttribute('aria-selected', String(x.el === b))); paint();
-    });
-    return { el: b, n, t };
-  });
-  const setCount = (id, v) => { counts[id] = v; const x = btns.find((y) => y.t.id === id); if (x) x.n.textContent = v === undefined ? '' : String(v); };
+  const tabs = typedTabs(TABS, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
+  const { setCount } = tabs;
 
   const bar = h('div'); const box = h('div'); const hint = h('p.small.muted', { style: { margin: '4px 0 0' } });
   const params = () => ({ ...filterParams(state), q: state.q || undefined, turn: state.second === 'turn' ? 'mine' : undefined });
+  // item 134: the open list brings only its own count; the other tab(s) get theirs here, with the same search + filters
+  let seq = 0;
+  function otherCounts() {
+    const my = ++seq;
+    const ask = (path, use) => get(path, { limit: 1, ...params() }).then((r) => { if (my === seq) use(r); }).catch(() => { if (my === seq) use({}); });
+    if (state.tab === 'project') ask('/tasks', (r) => { setCount('task', r.kinds && r.kinds.task); setCount('change', r.kinds && r.kinds.change); });
+    else ask('/work-requests', (r) => setCount('project', r.total));
+  }
   function paint() {
     setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId });
     const tab = TABS.find((t) => t.id === state.tab);
     hint.textContent = tab.sub || '';
-    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ ...state }); list.reload(); },
+    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ ...state }); list.reload(); otherCounts(); },
       placeholder: state.tab === 'project' ? 'Search project, brand, description…' : 'Search task, task no., project no. or name…' }));
     const list = state.tab === 'project'
       ? itemList({ pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns({ withCol: true }), card: requestCard,
@@ -52,12 +50,12 @@ export default async function projects({ el, title }) {
         load: (p) => get('/tasks', { ...p, kind: state.tab, ...params() }),
         empty: { icon: 'tasks', title: 'Nothing here', text: 'Try another word or remove the filters.' } });
     box.replaceChildren(list.el);
-    paint.list = list;
+    otherCounts();
   }
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', 'Projects'), h('p', 'Find any project, task or change. "With" shows who has it now.'))),
-    h('div.tabs', { role: 'tablist', 'aria-label': 'Projects, tasks or changes' }, btns.map((x) => x.el)),
+    tabs.el,
     hint, bar, box);
   paint();
 }

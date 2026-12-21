@@ -8,7 +8,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { debounce, errorBox, empty, initials, skeletonRows, prio, dueInfo, ago } from '../assets/js/core/ui.js';
 import { query, setQuery } from '../assets/js/core/router.js';
-import { statusBadge, typeMark, withCell } from '../components/list.js';
+import { statusBadge, typeMark, withCell, lockedTag } from '../components/list.js';
 import { tabsBar } from './tasks.js';
 
 const LOAD = { available: ['Available', 'b-green'], balanced: ['Balanced', 'b-blue'], overloaded: ['Overloaded', 'b-orange'] };
@@ -21,7 +21,7 @@ export default async function team({ el, title }) {
   let view = query().get('view') === 'projects' ? 'projects' : 'members';
   let showAll = false;
   const search = h('input.input', { type: 'search', placeholder: view === 'projects' ? 'Search projects' : 'Search for a member', 'aria-label': 'Search' });
-  const allBox = h('label.check.small', { style: { whiteSpace: 'nowrap' } }, h('input', { type: 'checkbox', onchange: (e) => { showAll = e.target.checked; load(); } }), ' Show finished too');
+  const allBox = h('label.check.small', { style: { whiteSpace: 'nowrap' } }, h('input', { type: 'checkbox', onchange: (e) => { showAll = e.target.checked; load(); } }), h('span.box', icon('check')), h('span', 'Show finished too'));
   allBox.hidden = view !== 'projects';
   const tabs = tabsBar([{ id: 'members', label: 'Members' }, { id: 'projects', label: 'Team projects' }], view, (id) => {
     view = id; setQuery({ view: id === 'projects' ? 'projects' : undefined }); search.value = '';
@@ -85,17 +85,19 @@ export function group(g) {
 }
 
 // a sortable table: columns [{ label, key (sort value), cell, num }], a row opens `link(row)`
-function sortTable(cols, rows, link) {
+function sortTable(cols, rows, link, cls = '') {
   let by = null; let dir = 1;
   const body = h('tbody');
+  const cells = (r) => cols.map((c) => h('td', { class: [c.num ? 'num' : '', c.cls || ''].join(' ').trim(), 'data-label': c.label }, c.cell(r)));
   const fill = () => {
     const list = by === null ? rows : [...rows].sort((a, b) => { const x = cols[by].key(a); const y = cols[by].key(b);
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x || '').localeCompare(String(y || ''))) * dir; });
     body.replaceChildren(...list.map((r) => {
-      const tr = h('tr', { tabindex: '0' }, cols.map((c) => h('td', { class: c.num ? 'num' : '', 'data-label': c.label }, c.cell(r))));
+      if (r.can_open === false) return h('tr.is-locked', { 'aria-disabled': 'true' }, cells(r)); // item 135
+      const tr = h('tr', { tabindex: '0' }, cells(r));
       const open = () => { window.location.href = href(link(r)); };
-      tr.addEventListener('click', (e) => { if (!e.target.closest('a')) open(); });
-      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+      tr.addEventListener('click', (e) => { if (!e.target.closest('a, button')) open(); });
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === tr) open(); });
       return tr;
     }));
   };
@@ -107,13 +109,16 @@ function sortTable(cols, rows, link) {
     return th;
   }));
   fill();
-  return h('table.data-table', h('thead', head), body);
+  // item 137: on phones and tablets every row is a card and the headings are hidden, so sorting is a small list there
+  const pick = h('select.select', { 'aria-label': 'Sort by' }, h('option', { value: '' }, 'Sort by'), cols.map((c, i) => h('option', { value: String(i) }, c.label)));
+  pick.addEventListener('change', () => { by = pick.value === '' ? null : Number(pick.value); dir = by !== null && cols[by].num ? -1 : 1; fill(); });
+  return h('div.data-wrap', h('div.data-sort', pick), h('table.data-table', { class: cls }, h('thead', head), body));
 }
 const n0 = (v) => (Number(v) ? h('b', String(v)) : h('span.zero', '0'));
 const numCol = (label, k, tone) => ({ label, num: true, key: (m) => Number(m[k]) || 0, cell: (m) => (tone && Number(m[k]) ? h('span.mchip', { class: `c-${tone}` }, h('b', String(m[k]))) : n0(m[k])) });
 
 function memberTable(members, pmt) {
-  const name = { label: 'Member', key: (m) => m.name, cell: (m) => h('div',
+  const name = { label: 'Member', cls: 'c-title', key: (m) => m.name, cell: (m) => h('div',
     h('a', { href: href(`/team/${m.public_id || m.id}`) }, h('b', m.name), m.me ? h('span.small.muted', ' (you)') : null),
     h('div.small.muted', [m.roles.map((r) => ROLE[r] || r).join(' · '), m.designation].filter(Boolean).join(' · ')),
     m.on_leave ? h('div.small.leave-note', icon('calendar'), ` On leave today${m.backup ? ` · backup: ${m.backup}` : ''}`) : null) };
@@ -128,14 +133,19 @@ function memberTable(members, pmt) {
 function projectTable(items) {
   const CLOSED_WR = ['COMPLETED', 'CANCELLED', 'REJECTED'];
   return sortTable([
-    { label: 'Project', key: (p) => p.title, cell: (p) => h('div', h('a', { href: href(`/work-requests/${p.public_id || p.id}`) }, typeMark('project'), h('b', p.title)),
+    { label: 'Project', cls: 'c-title', key: (p) => p.title, cell: (p) => h('div', p.can_open === false ? h('span', typeMark('project'), h('b', p.title))
+      : h('a', { href: href(`/work-requests/${p.public_id || p.id}`) }, typeMark('project'), h('b', p.title)),
       h('div.small.muted', [p.request_no, p.brand].filter(Boolean).join(' · '))) },
     { label: 'Requester', key: (p) => p.requester_name, cell: (p) => h('div', p.requester_name || '—', h('div.small.muted', p.handling_division || '')) },
-    { label: 'Status', key: (p) => p.phase_label || p.status, cell: (p) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', p.status, null, p.phase), p.overdue ? h('span.overdue-pill', 'Overdue') : null) },
+    { label: 'Status', cls: 'c-status', key: (p) => p.phase_label || p.status, cell: (p) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', p.status, null, p.phase), p.overdue ? h('span.overdue-pill', 'Overdue') : null) },
     { label: 'With', key: (p) => p.with, cell: (p) => withCell(p) },
     numCol('Tasks running', 'tasks_running', 'task'), numCol('Changes running', 'changes_running', 'change'), numCol('Done', 'tasks_done', 'green'),
     { label: 'Due', key: (p) => p.due_date || '9999', cell: (p) => { const d = dueInfo(p.due_date, CLOSED_WR.includes(p.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
-  ], items, (p) => `/work-requests/${p.public_id || p.id}`);
+    // item 135: one fixed place for "can I open it", only when some rows are locked (artists)
+    ...(items.some((p) => p.can_open === false) ? [{ label: 'Access', cls: 'c-access', key: (p) => (p.can_open === false ? 1 : 0),
+      cell: (p) => (p.can_open === false ? lockedTag('No task of yours', 'c-grey')
+        : h('a.open-link', { href: href(`/work-requests/${p.public_id || p.id}`) }, 'Open', icon('chevronRight'))) }] : []),
+  ], items, (p) => `/work-requests/${p.public_id || p.id}`, 'team-projects');
 }
 
 const chip = (n, label, tone) => h('span.mchip', { class: tone ? `c-${tone}` : '' }, h('b', String(n)), ` ${label}`);

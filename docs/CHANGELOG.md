@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.97.1 (2026-12-21): My Team: rows that cannot be opened (item 135)
+No database change, no patch. Details: `docs/progress/PLAN-135-TEAM-OPEN.md`.
+- Team projects (and the member page) listed the whole team's work, but an artist may open only work with a task of theirs: a click gave a "no permission" error. Such rows now show "No task of yours" / "Not your task" with a lock and are not clickable. The lock text has its own "Access" column (member page: right end of the card). The access rule itself is unchanged.
+- "With" (item 136): first person + "+N" instead of every name; hover shows all names, a click opens a window with names and roles. Used in Team projects, the Projects page, cards and the project page. See `docs/progress/PLAN-136-WITH-COLUMN.md`.
+- Phones and tablets (item 137): My Team tables are clean cards with a "Sort by" list; the tabs of Projects / My work fit on the screen; filters two per row; smaller number boxes. "Show finished too" has a visible tick box and shows only on Team projects. See `docs/progress/PLAN-137-RESPONSIVE.md`.
+- API: `can_open` on `/team/projects` items and on the tasks / projects of `/team/members/:id`.
+- API tests: 1333 passed, 0 failed.
+
+## 0.97.0 (2026-12-21): Tab counts on My work and Projects (item 134)
+No database change, no patch. Details: `docs/progress/PLAN-134-TAB-COUNTS.md`.
+- My work: tabs All / Tasks / Changes with counts, like the Projects page; Open / Done is a small switch next to the search. The separate "18 tasks, 1 change" text is gone.
+- Projects: fixed, the Tasks and Changes counts were empty until one of those tabs was opened.
+- API tests: 1331 passed, 0 failed.
+
 ## 0.96.0 (2026-12-21): Mail OFF = no email queued (item 133)
 No database change, no patch. Details: `docs/progress/PLAN-133-MAIL-OFF.md`.
 - `MAIL_DELIVERY_ENABLED=false`: a new notification keeps its bell row, but no `notification.deliver` job is queued; the row is closed at once as SKIPPED `mail_disabled` (+ audit `NOTIFICATION.SKIPPED`, `at: queue`). So nothing can be sent later, whether or not the worker runs.

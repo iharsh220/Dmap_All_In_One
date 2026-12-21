@@ -3,7 +3,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, showPublicId } from '../assets/js/core/router.js';
 import { initials, dueInfo, prio, ago } from '../assets/js/core/ui.js';
-import { statusBadge } from '../components/list.js';
+import { statusBadge, lockedTag } from '../components/list.js';
 
 export default async function teamMember({ el, params, title }) {
   const m = await get(`/team/members/${encodeURIComponent(params.id)}`);
@@ -42,6 +42,8 @@ export default async function teamMember({ el, params, title }) {
     b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
     return b;
   });
+  // item 135: a row I may not open is shown, but is no link
+  const row = (x, path, cls, ...kids) => (x.can_open === false ? h('div.item-card.locked', { class: cls, 'aria-disabled': 'true' }, ...kids) : h('a.item-card', { href: href(path), class: cls }, ...kids));
   function show() {
     const t = tabs.find((x) => x.id === active);
     if (!t.rows.length) {
@@ -49,14 +51,14 @@ export default async function teamMember({ el, params, title }) {
       return;
     }
     body.replaceChildren(h('div', t.id === 'proj'
-      ? t.rows.map((p) => h('a.item-card', { href: href(`/work-requests/${p.public_id || p.id}`) },
-        h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } }, `${p.request_no}${p.brand ? ` · ${p.brand}` : ''}`))),
+      ? t.rows.map((p) => row(p, `/work-requests/${p.public_id || p.id}`, '',
+        h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } }, `${p.request_no}${p.brand ? ` · ${p.brand}` : ''}`)), p.can_open === false ? lockedTag('No task of yours', 'c-grey lock-end') : null),
         h('div.meta', statusBadge('work_request', p.status, null, p.phase), prio(p.priority), h('span.muted', ago(p.updated_at)))))
       : t.rows.map((x) => {
         const d = dueInfo(x.deadline, false);
-        return h('a.item-card', { href: href(`/tasks/${x.public_id || x.id}`), class: `k-${t.id}` },
+        return row(x, `/tasks/${x.public_id || x.id}`, `k-${t.id}`,
           h('div.top', h('div.t', x.title, h('div.small.light', { style: { fontWeight: 500 } },
-            `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`))),
+            `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`)), x.can_open === false ? lockedTag('Not your task', 'c-grey lock-end') : null),
           h('div.meta', statusBadge('task', x.status, null, x.phase), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
       })));
   }

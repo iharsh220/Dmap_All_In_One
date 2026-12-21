@@ -74,6 +74,22 @@ export function tabsBar(tabs, active, onPick) {
   return bar;
 }
 
+// item 134 (user 2026-12-21): the same tabs on Projects and My work: icon + name + count ("…" until the count is here)
+// tabs: [{ id, label, mark? }] -> { el, setCount(id, n) }
+export function typedTabs(tabs, active, onPick, label) {
+  const btns = tabs.map((t) => {
+    const n = h('span.n', '…');
+    const b = h('button.tab.tab-typed', { type: 'button', role: 'tab', 'aria-selected': String(t.id === active) }, t.mark ? typeMark(t.mark) : null, t.label, n);
+    b.addEventListener('click', () => {
+      if (b.getAttribute('aria-selected') === 'true') return;
+      btns.forEach((x) => x.b.setAttribute('aria-selected', String(x.b === b))); onPick(t.id);
+    });
+    return { id: t.id, b, n };
+  });
+  return { el: h('div.tabs.tabs-typed', { role: 'tablist', 'aria-label': label }, btns.map((x) => x.b)),
+    setCount: (id, v) => { const x = btns.find((y) => y.id === id); if (x) x.n.textContent = v === undefined || v === null ? '–' : String(v); } };
+}
+
 export function toolbar({ entity, state, placeholder, search, onChange, filters = true }) {
   void entity; // item 107: the same 9 statuses for projects, tasks and changes, plus the second status
   const sel = h('select.select', { 'aria-label': 'Status' }, h('option', { value: '' }, 'All statuses'),

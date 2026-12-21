@@ -15,6 +15,21 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.97.1', date: '2026-12-21', title: 'My Team: clear what you can open',
+    items: [
+      { for: ALL, title: 'Better on your phone', text: 'My Team shows each person and project as a clean card you can sort. The tabs and filters of Projects and My work now fit on a small screen.', link: '/team' },
+      { for: ALL, title: '"With" is short now', text: 'When a project is with many people you see the first name and "+3". Point at it to read all names, or click it for the full list with roles.', link: '/projects' },
+      { for: ['artist'], title: 'Team projects without errors', text: 'My Team still shows every project of your team. The ones with no task of yours now say "No task of yours" instead of opening an error page.', link: '/team?view=projects' },
+    ],
+  },
+  {
+    version: '0.97.0', date: '2026-12-21', title: 'Counts on every tab',
+    items: [
+      { for: MGR.concat('artist'), title: 'My work has the same tabs as Projects', text: 'All, Tasks and Changes now show their count on the tab. Switch between Open and Done next to the search.', link: '/my-work' },
+      { for: ALL, title: 'Projects: all counts at once', text: 'The Projects, Tasks and Changes tabs show their counts as soon as the page opens, and follow your search and filters.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.96.0', date: '2026-12-21', title: 'Mail switch off = no email',
     items: [
       { for: ['admin'], title: 'Mail off means no email, ever', text: 'While email sending is switched off, the bell still shows every update, but no email is kept waiting. Nothing goes out later when the mail sender starts or email is switched on again.' },

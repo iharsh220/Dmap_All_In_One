@@ -308,6 +308,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ch.body.items.some((x) => x.id === task.id && x.kind === 'change') && !tk.body.items.some((x) => x.id === task.id), ch.body);
       ok('every list returns per-kind counts that add up',
         all.body.kinds && all.body.kinds.task + all.body.kinds.change === all.body.total && ch.body.kinds.change === ch.body.total, all.body.kinds);
+      const one1 = await call('GET', '/tasks?limit=1', { token: T.mgr });
+      ok('item 134: a 1-row call still brings the full tab counts (Projects page: Tasks + Changes)',
+        one1.body.items.length === 1 && one1.body.kinds.task === tk.body.total && one1.body.kinds.change === ch.body.total, one1.body.kinds);
       ok('kind lists never mix', ch.body.items.every((x) => x.kind === 'change') && tk.body.items.every((x) => x.kind === 'task'));
       const td = await call('GET', `/tasks/${task.id}`, { token: T.mgr });
       ok('task detail says kind "change"', td.body.kind === 'change', td.body.kind);
@@ -3891,6 +3894,30 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const [[px]] = await root.query('SELECT COUNT(*) n FROM work_requests WHERE requester_division_id = ? AND deleted_at IS NULL', [reqDiv.id]);
       ok('PMT: projects raised from the division', pp.status === 200 && pp.body.total === Number(px.n), { total: pp.body.total, px });
       ok('PMT: no artist names in team projects', !JSON.stringify(pp.body).includes('assignee'));
+    }
+    {
+      // item 135: can_open in Team projects / the member page says exactly what the project / task page answers
+      const bad = []; const seen = { yes: 0, no: 0 };
+      for (const who of ['pa', 'pm', 'pa2', 'admin']) {
+        const tp = await call('GET', '/team/projects?status=all&limit=200', { token: T[who] });
+        for (const x of [...tp.body.items.filter((y) => y.can_open).slice(0, 10), ...tp.body.items.filter((y) => !y.can_open).slice(0, 10)]) {
+          const o = await call('GET', `/work-requests/${x.public_id}`, { token: T[who] });
+          if (who === 'pa') seen[x.can_open ? 'yes' : 'no'] += 1;
+          if ((o.status === 200) !== x.can_open) bad.push([who, x.id, x.can_open, o.status]);
+        }
+      }
+      ok('item 135: team projects: can_open = the project page opens (artist, manager, PMT, admin)', bad.length === 0 && seen.no > 0, { bad, seen });
+      const bad2 = []; let rowsSeen = 0;
+      const tm = await call('GET', '/team', { token: T.pa });
+      for (const m of tm.body.groups.flatMap((g) => g.members).slice(0, 15)) {
+        const mb = await call('GET', `/team/members/${m.id}`, { token: T.pa });
+        for (const x of (mb.body.tasks || []).slice(0, 5)) {
+          rowsSeen += 1;
+          const o = await call('GET', `/tasks/${x.id}`, { token: T.pa });
+          if ((o.status === 200) !== x.can_open) bad2.push([m.id, x.id, x.can_open, o.status]);
+        }
+      }
+      ok('item 135: member page: can_open = the task page opens for an artist', bad2.length === 0 && rowsSeen > 0, { bad2, rowsSeen });
     }
     r = await call('GET', '/team?q=pinart', { token: T.pm });
     ok('search by name', r.body.groups.every((g) => g.members.every((m) => m.name.includes('pinart'))), r.body.groups.map((g) => g.members.length));

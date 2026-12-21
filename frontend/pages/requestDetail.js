@@ -6,7 +6,7 @@ import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
+import { statusBadge, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
@@ -175,7 +175,7 @@ function trackerCard(tr, pmt, wr = {}) {
     h('div.card-body',
       // item 119 (A4): the same 9 statuses as everywhere, and whose turn it is now
       h('div.row.trk-now', h('span.small.muted', 'Status'), statusBadge('work_request', wr.status, null, wr.phase),
-        wr.with_me ? h('span.turn-pill', 'Your turn') : wr.with ? h('span.wait-pill', `With: ${wr.with}`) : null),
+        wr.with_me ? h('span.turn-pill', 'Your turn') : wr.with ? withPill(wr) : null),
       h('ol.trk', { 'aria-label': 'Project steps' }, tr.steps.map(step)),
       foot.length ? h('div.row.trk-foot', foot) : null));
 }
@@ -288,8 +288,7 @@ async function forwardMany(wr, waiting, reload) {
 }
 
 const openTask = (id) => () => go(String(id).startsWith('/') ? id : `/tasks/${id}`); // a full path (a change page, item 96) or a task id
-// user 2026-12-15: an artist sees every task of the project, but opens only their own
-const lockedTag = () => h('span.mchip.c-locked', { title: 'Only the person working on this task (and the managers) can open it' }, icon('lock'), ' Not your task');
+// user 2026-12-15: an artist sees every task of the project, but opens only their own (lockedTag: components/list.js)
 function rowShell(cls, id, kids, locked = false) {
   if (locked) return h(`div.item-card.${cls}.locked`, { 'aria-disabled': 'true' }, ...kids);
   const open = openTask(id);

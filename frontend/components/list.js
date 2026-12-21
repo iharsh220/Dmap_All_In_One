@@ -4,7 +4,7 @@
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { put, del } from '../assets/js/core/api.js';
 import { go, href } from '../assets/js/core/router.js';
-import { skeletonRows, empty, errorBox, toast, toastError } from '../assets/js/core/ui.js';
+import { skeletonRows, empty, errorBox, toast, toastError, modal, initials } from '../assets/js/core/ui.js';
 import { refreshSummary, stateOf, kind } from '../assets/js/core/session.js';
 import { phaseOf, phaseFromStep, waitingLabel } from '../assets/js/core/phase.js';
 
@@ -26,11 +26,40 @@ export const typeMark = (kindKey, { text = false } = {}) => {
   const k = kindKey === 'work_request' ? 'project' : kindKey;
   return h('span.type-mark', { class: `tm-${k}`, title: label, role: 'img', 'aria-label': label }, icon(ic), text ? h('span.tm-text', label) : null);
 };
+// item 135: work that I may see in a list but not open (an artist: only projects / tasks where they have / had the work)
+export const lockedTag = (text = 'Not your task', tone = 'c-locked') => h('span.mchip', { class: tone, title: 'Only the people working on it (and the managers) can open it' }, icon('lock'), ` ${text}`);
 // item 122: migrated rows carry LEG in their number (WR-LEG-, TSK-LEG-, CR-LEG-): a small tag so anyone can tell old data from new
 export const oldTag = (no) => (/-LEG-/.test(String(no || ''))
   ? h('span.badge.plain.b-gray', { title: 'Brought over from the old D-Map (migration). Its earlier history may be incomplete.' }, 'Old D-Map') : null);
 // item 120: "With" in its own column (Projects page); the status cell then shows only Your turn / Overdue
-export const withCell = (row) => (row.with && !['completed', 'cancelled'].includes(row.phase) ? h('span.with-cell', { class: row.with_on_hold ? 'is-hold' : '' }, row.with) : h('span.light', '—'));
+// item 136 (user 2026-12-21): many names made the column very wide: the first person + "+3"; hover = all names, click = a window with everyone
+// "Ravi (Artist), Priya (Manager, on hold)" -> [{ name, role }]
+export const withPeople = (text) => String(text || '').replace(/\), /g, ')\n').split('\n').filter(Boolean).map((x) => {
+  const m = /^(.*) \(([^()]*)\)$/.exec(x); return m ? { name: m[1], role: m[2] } : { name: x, role: '' };
+});
+export function moreWith(row) {
+  const all = withPeople(row.with);
+  if (all.length < 2) return null;
+  const b = h('button.with-more', { type: 'button', title: all.map((x) => (x.role ? `${x.name} (${x.role})` : x.name)).join('\n'), 'aria-label': `Show all ${all.length} people` }, `+${all.length - 1}`);
+  b.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation(); // the row / card itself opens the project
+    modal({ title: `With ${all.length} people now`, body: h('div', row.title ? h('p.small.muted', { style: { margin: '0 0 8px' } }, row.title) : null,
+      h('ul.with-list', all.map((x) => h('li', h('span.avatar', initials(x.name)), h('b', x.name), x.role ? h('span.badge.plain', { class: /on hold/.test(x.role) ? 'b-orange' : 'b-gray' }, x.role) : null)))),
+    actions: [{ label: 'Close' }] });
+  });
+  return b;
+}
+export const withCell = (row) => {
+  if (!row.with || ['completed', 'cancelled'].includes(row.phase)) return h('span.light', '—');
+  const [first] = withPeople(row.with);
+  return h('div.with-cell', { class: row.with_on_hold ? 'is-hold' : '' },
+    h('div.with-top', h('span.with-name', { title: first.name }, first.name), moreWith(row)), first.role ? h('div.small.muted', first.role) : null);
+};
+// the same in one line, for cards and the project page: "With: Ravi (Artist)" +3
+export const withPill = (row) => {
+  const [first] = withPeople(row.with);
+  return h('span.with-line', h('span.wait-pill', { title: 'Who has it now' }, `With: ${first.name}${first.role ? ` (${first.role})` : ''}`), moreWith(row));
+};
 
 export function secondPills(row, { withCol = false } = {}) {
   const out = [];
@@ -38,7 +67,7 @@ export function secondPills(row, { withCol = false } = {}) {
   // (also when I put it on hold myself: only I can start it again)
   const closed = ['completed', 'cancelled'].includes(row.phase);
   if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
-  else if (!closed && row.with && !withCol) out.push(h('span.wait-pill', { title: 'Who has it now' }, `With: ${row.with}`));
+  else if (!closed && row.with && !withCol) out.push(withPill(row));
   else if (kind() === 'admin' && !withCol) { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }
   if (row.overdue) out.push(h('span.overdue-pill', { title: row.days_overdue ? `${row.days_overdue} day(s) past the deadline` : 'Past the deadline' }, 'Overdue'));
   return out;
