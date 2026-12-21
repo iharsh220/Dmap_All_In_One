@@ -3994,8 +3994,62 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       for (const uid of [m2u.id, U.art]) {
         await root.query('INSERT IGNORE INTO division_members (tenant_id, user_id, division_id, is_primary) SELECT 1, ?, ?, 0 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM division_members WHERE user_id = ? AND division_id = ? AND valid_to IS NULL)', [uid, handling, uid, handling]);
       }
-      d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: (await login('mgr2')).body.token });
+      const managerToken = (await login('mgr2')).body.token;
+      d = await call('GET', D + 'taskdetails/data?page=1&limit=-1', { token: managerToken });
       ok('manager: task grid without cost columns', d.status === 200 && d.body.data.length > 0 && d.body.data.every((x) => !('task_cost' in x) && !('total_cost' in x)), d.body && d.body.data && Object.keys(d.body.data[0] || {}));
+      // Compare every status and row ID against the unfiltered Excel data.
+      {
+        const [division] = await q('SELECT name FROM divisions WHERE id = ?', [handling]);
+        // Give a task with changes a responsible manager but no eligible artist, like cancelled task 4097.
+        const [sample] = await q(`SELECT t.id, t.responsible_manager_id, w.id AS wid, w.request_type_id, w.handling_division_id, r.id AS rid
+          FROM tasks t JOIN task_revisions r ON r.task_id = t.id JOIN work_requests w ON w.id = t.work_request_id
+          JOIN task_assignments a ON a.revision_id = r.id AND a.assignment_role = 'artist' AND a.status <> 'DECLINED'
+          WHERE t.deleted_at IS NULL AND w.deleted_at IS NULL AND r.revision_no > 1 ORDER BY t.id LIMIT 1`);
+        const [sister] = await q(`SELECT request_type_id, MIN(division_id) AS did FROM request_type_divisions
+          GROUP BY request_type_id HAVING COUNT(*) = 1 AND MIN(division_id) <> ? LIMIT 1`, [handling]);
+        const saved = await q("SELECT id, revision_id, assignee_user_id, status, declined_at FROM task_assignments WHERE task_id = ? AND assignment_role = 'artist' AND status <> 'DECLINED'", [sample.id]);
+        try {
+          await q('UPDATE work_requests SET request_type_id = ?, handling_division_id = ? WHERE id = ?', [sister.request_type_id, sister.did, sample.wid]);
+          await q('UPDATE tasks SET responsible_manager_id = ? WHERE id = ?', [m2u.id, sample.id]);
+          for (const a of saved) {
+            if (a.revision_id === sample.rid) await q('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [U.other, a.id]);
+            else await q("UPDATE task_assignments SET status = 'DECLINED', declined_at = UTC_TIMESTAMP(3) WHERE id = ?", [a.id]);
+          }
+          const matrix = (await call('GET', D + 'overview/data', { token: managerToken })).body.data.status_matrix;
+          const adminMatrix = (await call('GET', D + 'overview/data?division_id=' + handling, { token: T.admin })).body.data.status_matrix;
+          const projects = (await call('GET', D + 'projectsdetails/data?page=1&limit=-1', { token: managerToken })).body.data;
+          const sisterScope = encodeURIComponent(JSON.stringify({ division_id: sister.did }));
+          const owners = (await call('GET', D + 'projectsdetails/data?page=1&limit=-1&scope=' + sisterScope, { token: T.admin })).body.data;
+          ok('only the requested vertical counts a sister project', !projects.some((p) => p.work_request_id === sample.wid)
+            && owners.some((p) => p.work_request_id === sample.wid) && projects.length === matrix.totals.projects);
+          const taskManagers = new Map();
+          for (const [page, kind, key] of [['taskdetails', 'tasks', 'task_id'], ['issuedetails', 'changes', 'issue_id']]) {
+            const url = D + page + '/data?page=1&limit=-1';
+            const exported = (await call('GET', url, { token: T.admin })).body.data;
+            if (kind === 'tasks') exported.forEach((x) => taskManagers.set(x.task_id, x));
+            else {
+              const differentArtist = exported.find((x) => x.issue_id === sample.rid);
+              ok('every change keeps its V1 manager and vertical even with a different artist',
+                differentArtist && differentArtist.cu_vertical !== division.name && exported.every((x) => {
+                  const v1 = taskManagers.get(x.task_id);
+                  return v1 && x.task_manager === v1.task_manager && x.task_manager_vertical === v1.task_manager_vertical;
+                }));
+            }
+            const expected = exported.filter((x) => x.task_manager_vertical === division.name);
+            const visible = (await call('GET', url, { token: managerToken })).body.data;
+            const rowIds = (rows) => rows.map((x) => x[key]).sort().join(',');
+            ok(page + ': manager list matches Task Manager Vertical in Excel', expected.some((x) => Number(x.task_id) === Number(sample.id)) && rowIds(expected) === rowIds(visible), [expected.length, visible.length]);
+            for (const report of [matrix, adminMatrix]) {
+              ok(page + ': status matrix matches Excel for ' + (report === matrix ? 'manager' : 'admin vertical filter'),
+                report.totals[kind] === expected.length && report.rows.every((r) => r[kind] === expected.filter((x) => x.current_status === r.label).length));
+            }
+          }
+        } finally {
+          await q('UPDATE work_requests SET request_type_id = ?, handling_division_id = ? WHERE id = ?', [sample.request_type_id, sample.handling_division_id, sample.wid]);
+          for (const a of saved) await q('UPDATE task_assignments SET assignee_user_id = ?, status = ?, declined_at = ? WHERE id = ?', [a.assignee_user_id, a.status, a.declined_at, a.id]);
+          await q('UPDATE tasks SET responsible_manager_id = ? WHERE id = ?', [sample.responsible_manager_id, sample.id]);
+        }
+      }
       d = await call('GET', D + 'workrequesttasks/data?page=1&limit=5', { token: T.dm });
       ok('raw data: manager 403', d.status === 403, d.status);
       d = await call('GET', D + 'workrequesttasks/data?page=1&limit=5', { token: T.admin });
@@ -4664,6 +4718,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && PH.wrPhase({ status: 'IN_PROGRESS' }, [{ status: 'ON_HOLD' }, { status: 'IN_PROGRESS' }]) === 'in_progress'
         && PH.wrOverdue({ status: 'IN_PROGRESS', due_date: '2020-01-01' }, [{ status: 'ON_HOLD' }]) === false
         && PH.wrOverdue({ status: 'IN_PROGRESS', due_date: '2020-01-01' }, [{ status: 'IN_PROGRESS' }]) === true);
+      for (const [first, expected] of [['MANAGER_REVIEW', 'under_review'], ['PMT_REVIEW', 'under_review'], ['ON_HOLD', 'on_hold'], ['IN_PROGRESS', 'in_progress']]) {
+        const tasks = [first, 'ON_HOLD', 'COMPLETED'].map((status) => ({ status }));
+        const [row] = await q(`WITH tasks AS (
+          SELECT 1 AS work_request_id, ? AS status, NULL AS deleted_at, 1 AS current_revision_no, NULL AS current_revision_id, NULL AS start_date
+          UNION ALL SELECT 1, 'ON_HOLD', NULL, 1, NULL, NULL
+          UNION ALL SELECT 1, 'COMPLETED', NULL, 1, NULL, NULL
+        ) SELECT ${PH.wrPhaseSql('wr')} AS phase FROM (SELECT 1 AS id, 'IN_PROGRESS' AS status) wr`, [first]);
+        ok('project status with ' + first + ', held and completed tasks (dashboard and list)',
+          row.phase === expected && PH.wrPhase({ status: 'IN_PROGRESS' }, tasks) === expected, row);
+      }
       ok('112: change rules', PH.changePhase({ status: 'OPEN', current: true }, { status: 'ON_HOLD' }) === 'on_hold'
         && PH.changePhase({ status: 'CANCELLED', current: true }, { status: 'PMT_REVIEW' }) === 'cancelled'
         && PH.changePhase({ status: 'ACCEPTED', current: true }, { status: 'CANCELLED' }) === 'cancelled'

@@ -27,8 +27,8 @@ const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr
 // a task in the Dashboard = its first version: once a change was asked, version 1 is done
 const v1Now = (t) => (Number(t.current_revision_no) > 1 ? { current_status: t.status === 'CANCELLED' ? 'Cancelled' : 'Completed', ...second('task', t.status, false, null, false) }
   : { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue(t), t.deadline) });
-const changeNow = (t, r) => (Number(t.current_revision_id) === Number(r.id)
-  ? { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue({ ...t, deadline: r.deadline || t.deadline }), r.deadline || t.deadline) }
+const changeNow = (t, r) => (r.status !== 'cancelled' && Number(t.current_revision_id) === Number(r.id)
+  ? { current_status: PH.LABEL[PH.taskPhase({ ...t, round_start: r.start_date })], ...second('task', t.status, PH.taskOverdue({ ...t, deadline: r.deadline || t.deadline }), r.deadline || t.deadline) }
   : { current_status: r.lstatus === 'cancelled' || r.status === 'cancelled' ? 'Cancelled' : 'Completed', ...second('task', 'COMPLETED', false, null, false) });
 // item 119 (A9): "With" = who has it now, by name and role ("Ravi (Artist)"), instead of only the role. Closed work: Nobody.
 const HD = require('../holder.service');
@@ -66,15 +66,24 @@ function taskInfo(m, t) {
   const r1 = revs[0] || { id: null, revision_no: 1 };
   const st = m.steps(t, r1, revs[1]);
   const art = m.assignees(r1.id);
-  const tm = m.taskManager(t);
   const mt = metricRow(m.metricBy.get(r1.id) || {});
   const changes = revs.filter((r) => r.revision_no > 1);
   const allSteps = revs.map((r, i) => m.steps(t, r, revs[i + 1]));
   // pages: one rule for every page (model.pagesOf: submit count, else tasks / change_requests quantity)
   const pages = m.pagesOf(t, r1, revs[1]);
   const chPages = changes.filter((r) => r.status !== 'cancelled').map((r) => { const idx = revs.indexOf(r); return m.pagesOf(t, r, revs[idx + 1]); });
-  return { revs, r1, st, art, tm, mt, changes, pages, changePages: chPages.reduce((a, b) => a + b, 0), clientChanges: allSteps.reduce((s, x) => s + x.clientChanges, 0), cmChanges: allSteps.reduce((s, x) => s + x.cmChanges, 0) };
+  return { revs, r1, st, art, mt, changes, pages, changePages: chPages.reduce((a, b) => a + b, 0), clientChanges: allSteps.reduce((s, x) => s + x.clientChanges, 0), cmChanges: allSteps.reduce((s, x) => s + x.cmChanges, 0) };
 }
+// Changes retain the original task manager even when a different artist does a later round.
+function managerColumns(m, task, v1) {
+  const cm = m.cuManager(m.lastArtist(v1?.id), task.handling_division_id);
+  const tm = m.taskManager(task);
+  return {
+    task_manager: cm ? cm.user.name : tm ? tm.name : 'N/A',
+    task_manager_vertical: cm ? NA(cm.vertical) : tm ? NA(m.verticalOf(tm, task.handling_division_id)) : 'N/A',
+  };
+}
+
 const tats = (st) => ({
   reqResp: hrs(st.requested, st.accepted), accToSub: hrs(st.accepted, st.submitted), subToCm: hrs(st.submitted, st.cmResp),
   internal: hrs(st.requested, st.shared), whole: hrs(st.requested, st.clientResp),
@@ -241,7 +250,6 @@ async function tasks(user, q) {
     const v1Start = hasSteps && !m.startFixed(i.r1.id) ? (i.st.started ? ist(i.st.started).slice(0, 10) : null) : day(i.r1.start_date) || (i.changes.length ? null : day(t.start_date));
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
     const cu = m.lastArtist(i.r1.id);
-    const cm = m.cuManager(cu, t.handling_division_id); // item 131
     const end = day(i.r1.end_date) || (i.changes.length ? null : day(t.end_date));
     const fy = fyOf(end);
     const rate = m.rateOf(t, fy) || {};
@@ -260,7 +268,7 @@ async function tasks(user, q) {
       // the person who has / did V1 + their vertical
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
       // item 131: the manager of the creative user (their vertical's top manager); no creative user / no manager -> the task's manager as before
-      task_manager: cm ? cm.user.name : i.tm ? i.tm.name : 'N/A', task_manager_vertical: cm ? NA(cm.vertical) : i.tm ? NA(m.verticalOf(i.tm, t.handling_division_id)) : 'N/A',
+      ...managerColumns(m, t, i.r1),
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
       task_start_date: v1Start, task_end_date: end, task_deadline: day(i.r1.deadline) || day(t.deadline),
       task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concepts, task_no_of_concepts: i.mt.concepts,
@@ -309,8 +317,6 @@ async function changes(user, q) {
     const st = m.steps(t, r, revs[revs.indexOf(r) + 1]);
     const x = tats(st);
     const cu = m.lastArtist(r.id);
-    const tm = m.taskManager(t);
-    const cm = m.cuManager(cu, t.handling_division_id); // item 131
     const mt = metricRow(m.metricBy.get(r.id) || {});
     const requester = m.U.get(w.requester_user_id);
     const wx = wrInfo(m, w.id ? w : { id: t.work_request_id });
@@ -326,7 +332,7 @@ async function changes(user, q) {
       issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, data_source: m.source((m.crBy.get(r.id) || {}).change_no || t.task_no), task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
-      task_manager: cm ? cm.user.name : tm ? tm.name : 'N/A', task_manager_vertical: cm ? NA(cm.vertical) : tm ? NA(m.verticalOf(tm, t.handling_division_id)) : 'N/A', // item 131
+      ...managerColumns(m, t, revs[0]),
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
       issue_start_date: hasSteps && !m.startFixed(r.id) ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
       task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,

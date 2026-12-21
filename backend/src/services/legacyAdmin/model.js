@@ -169,7 +169,7 @@ async function load(user, q, isAdmin) {
     return u ? { user: u, vertical: (D.get(Number(own ? own.division_id : w.handling_division_id)) || {}).name || divNames(u) || null } : null;
   };
   // the vertical of a person for this work: the task's vertical if they are in it, else their first vertical
-  const verticalOf = (u, divId) => (!u ? null : u.divisions.includes(Number(divId)) ? (D.get(Number(divId)) || {}).name : (D.get(u.divisions[0]) || {}).name || null);
+  const verticalOf = (u, divId) => u ? (D.get(overview.divisionOf(u.divisions, divId)) || {}).name || null : null;
   // item 131 (user 2026-12-18): "Task manager" = the top manager of the vertical of the creative user who has / did the work:
   // the task's vertical when the person is in it, else their first vertical. Top = a current manager first, then the most senior
   // designation, then the one who became manager first, then the name. The creative user can be that top manager themself
@@ -178,7 +178,7 @@ async function load(user, q, isAdmin) {
   const rank = (u) => { const i = SENIORITY.indexOf(String((u && u.designation) || '').trim().toLowerCase()); return i < 0 ? SENIORITY.length : i; };
   const cuManager = (cu, divId) => {
     if (!cu) return null;
-    const div = cu.divisions.includes(Number(divId)) ? Number(divId) : cu.divisions[0];
+    const div = overview.divisionOf(cu.divisions, divId);
     if (!div) return null;
     const list = (mgrsByDiv.get(div) || []).map((g) => ({ g, u: U.get(g.user_id) })).filter((x) => x.u);
     if (!list.length) return null;

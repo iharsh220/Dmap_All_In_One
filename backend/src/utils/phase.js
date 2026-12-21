@@ -6,7 +6,7 @@
  *   Acceptance pending · More details needed · Accepted · Upcoming · In progress · Under review · Completed · Cancelled · On hold
  *
  * Upcoming = accepted by the artist, start date later than today (India date). A project is Upcoming when every open
- * task of it is Upcoming, and Under review when every open task of it is under review.
+ * task of it is Upcoming, and Under review when all remaining non-held work is in review.
  * Rejected requests are "Cancelled" (reason: not accepted by the manager). A draft keeps "Draft" (only its writer sees it).
  * The same rules exist three times and must stay equal: SQL (lists), JS (Dashboard, details), browser (frontend/assets/js/core/phase.js).
  */
@@ -71,7 +71,8 @@ function wrPhase(wr, tasks = [], today = todayIndia()) {
   // item 117 (user 2026-12-17, task 4099): every open task is on hold (e.g. the requester held it) -> the project is on hold too
   if (open.length && open.every((t) => t.status === 'ON_HOLD')) return 'on_hold';
   if (open.length && open.every((t) => taskPhase(t, today) === 'upcoming')) return 'upcoming';
-  if (wr.status === 'IN_PROGRESS' && open.length && open.every((t) => ['MANAGER_REVIEW', 'PMT_REVIEW'].includes(t.status))) return 'under_review';
+  // All-held projects were handled above. A held task does not block review of the remaining work.
+  if (wr.status === 'IN_PROGRESS' && open.length && open.every((t) => ['MANAGER_REVIEW', 'PMT_REVIEW', 'ON_HOLD'].includes(t.status))) return 'under_review';
   return base;
 }
 const OPEN_T = (a, x) => `FROM tasks ${x} WHERE ${x}.work_request_id = ${a}.id AND ${x}.deleted_at IS NULL AND ${x}.status NOT IN ('COMPLETED','CANCELLED')`;
@@ -81,7 +82,7 @@ const wrPhaseSql = (a = 'wr') => `(CASE
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
        AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND NOT (px.status = 'ARTIST_ACCEPTED' AND ${roundStartSql('px')} IS NOT NULL AND ${roundStartSql('px')} > ${TODAY_SQL})) THEN 'upcoming'
   WHEN ${a}.status = 'IN_PROGRESS' AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
-       AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND px.status NOT IN ('MANAGER_REVIEW','PMT_REVIEW')) THEN 'under_review'
+       AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND px.status NOT IN ('MANAGER_REVIEW','PMT_REVIEW','ON_HOLD')) THEN 'under_review'
   ${Object.entries(WR).map(([s, k]) => `WHEN ${a}.status = '${s}' THEN '${k}'`).join(' ')}
   ELSE 'in_progress' END)`;
 const WR_SHUT = ['DRAFT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'ON_HOLD'];

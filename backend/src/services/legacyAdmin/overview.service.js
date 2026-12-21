@@ -58,38 +58,55 @@ async function resolveScope(user, q) {
       team = roster.filter((u) => u.id === userId || u.division_ids.some((d) => mine.includes(d))).map((u) => u.id);
     }
   }
-  // item 132 (user 2026-12-18): a manager / lead counts a task by its Task manager vertical (= the vertical of its creative user,
-  // the Dashboard rule), also when it was cancelled (the artist was released); one person (user_id) keeps the person rule
-  const verts = everyone || selfOnly || userId ? null : (divisionId ? [divisionId] : own.map((d) => Number(d.id)));
-  const vertTasks = verts && verts.length ? await tasksOfVerticals(t, verts) : null;
-  return { isAdmin, everyone, me: user.id, divisionId, userId, divisions, own, roster, people, team, verts, vertTasks, jobRole: isAdmin ? 1 : 0 };
+  // An explicit person keeps the person scope. Admins can also filter by a vertical.
+  const verts = selfOnly || userId ? null : divisionId ? [divisionId] : everyone ? null : own.map((d) => Number(d.id));
+  const verticalWork = verts && verts.length ? await workOfVerticals(t, verts) : {};
+  return { isAdmin, everyone, me: user.id, divisionId, userId, divisions, own, roster, people, team, verts, ...verticalWork, jobRole: isAdmin ? 1 : 0 };
 }
 
-// item 132: the tasks whose Task manager vertical (= the vertical of their creative user) is one of these verticals.
-// Worked out here in plain queries (the live database is MariaDB: nested subqueries in the scope SQL failed there).
-//   creative user = the last artist of round 1: who has / did it, else the released one (never a "said no")
-//   their vertical = the task's vertical when they are in it, else their first vertical (primary first)
-async function tasksOfVerticals(tn, verts) {
-  const [tasks, rows, dms] = await Promise.all([
-    select('SELECT id, handling_division_id FROM tasks WHERE tenant_id = ? AND deleted_at IS NULL', [tn]),
-    select(`SELECT ta.task_id, ta.assignee_user_id, ta.status FROM task_assignments ta JOIN task_revisions r ON r.id = ta.revision_id AND r.revision_no = 1
-      WHERE ta.tenant_id = ? AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED' ORDER BY ta.assigned_at, ta.id`, [tn]),
-    select('SELECT user_id, division_id FROM division_members WHERE valid_to IS NULL ORDER BY is_primary DESC, id'),
+// Same membership preference as the Task Manager Vertical column in both exports.
+function divisionOf(divisions, handling) {
+  return divisions.includes(Number(handling)) ? Number(handling) : divisions[0];
+}
+
+// V1 determines the manager for the task and every change, including sister-vertical work.
+async function workOfVerticals(tn, verts) {
+  const [rows, dms, grants] = await Promise.all([
+    select(`SELECT r.id, r.task_id, t.handling_division_id, t.responsible_manager_id,
+        ta.assignee_user_id, ta.status
+      FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+      LEFT JOIN task_assignments ta ON ta.revision_id = r.id AND ta.tenant_id = r.tenant_id
+        AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED'
+      WHERE r.tenant_id = ? AND t.tenant_id = ? AND r.revision_no = 1 ORDER BY ta.assigned_at, ta.id`, [tn, tn]),
+    select('SELECT user_id, division_id FROM division_members WHERE tenant_id = ? AND valid_to IS NULL ORDER BY is_primary DESC, id', [tn]),
+    // model.cuManager also considers former managers for historical work.
+    select(`SELECT DISTINCT g.scope_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+      JOIN users u ON u.id = g.user_id AND u.tenant_id = g.tenant_id WHERE g.tenant_id = ? AND g.scope_type = 'division'`, [tn]),
   ]);
-  const DID = ['PENDING', 'ACCEPTED', 'COMPLETED'];
-  const byTask = new Map(); rows.forEach((r) => { if (!byTask.has(r.task_id)) byTask.set(r.task_id, []); byTask.get(r.task_id).push(r); });
-  const divsOf = new Map(); dms.forEach((d) => { if (!divsOf.has(d.user_id)) divsOf.set(d.user_id, []); divsOf.get(d.user_id).push(Number(d.division_id)); });
-  const want = new Set(verts.map(Number));
-  const out = [];
-  for (const t of tasks) {
-    const l = byTask.get(t.id); if (!l) continue;
-    const did = l.filter((r) => DID.includes(r.status));
-    const cu = (did.length ? did : l)[(did.length ? did : l).length - 1].assignee_user_id;
-    const ds = divsOf.get(cu) || [];
-    const div = ds.includes(Number(t.handling_division_id)) ? Number(t.handling_division_id) : ds[0];
-    if (div && want.has(div)) out.push(Number(t.id));
+  const managed = new Set(grants.map((g) => Number(g.scope_id)));
+  // Match model.lastArtist: latest active/completed artist, else latest released artist.
+  const did = (row) => ['PENDING', 'ACCEPTED', 'COMPLETED'].includes(row.status);
+  const artists = new Map();
+  for (const row of rows) {
+    const previous = artists.get(row.id);
+    if (!previous || did(row) || !did(previous)) artists.set(row.id, row);
   }
-  return out;
+  const divsOf = new Map();
+  for (const d of dms) {
+    if (!divsOf.has(d.user_id)) divsOf.set(d.user_id, []);
+    divsOf.get(d.user_id).push(Number(d.division_id));
+  }
+  const want = new Set(verts.map(Number));
+  const vertTasks = [];
+  const feedbackTasks = [];
+  for (const row of artists.values()) {
+    const div = (uid) => divisionOf(divsOf.get(uid) || [], row.handling_division_id);
+    const artistDiv = div(row.assignee_user_id);
+    if (want.has(artistDiv)) feedbackTasks.push(row.task_id);
+    const managerDiv = managed.has(artistDiv) ? artistDiv : div(row.responsible_manager_id);
+    if (want.has(managerDiv)) vertTasks.push(row.task_id);
+  }
+  return { vertTasks, feedbackTasks };
 }
 
 // scope conditions for tasks (alias t), requests (wr), changes (r + its task t), feedback (f); null = everything
@@ -101,15 +118,22 @@ function scopeSql(s) {
   const managed = (w) => `EXISTS (SELECT 1 FROM work_request_managers m WHERE m.work_request_id = ${w} AND m.released_at IS NULL AND m.manager_user_id IN (${P}))`;
   const byPerson = (a) => `(${assigned(a, P)} OR EXISTS (SELECT 1 FROM work_requests sw WHERE sw.id = ${a}.work_request_id
       AND (sw.requester_user_id IN (${P}) OR (${managed('sw.id')} AND (${unassigned(a)} OR ${assigned(a, T)})))))`;
-  // item 132: a manager / lead: the tasks of their verticals (worked out in tasksOfVerticals); a task with no artist yet: the person rule
+  // Requested Vertical is the request type in Excel. For types routed to several
+  // divisions (or missing a mapping), use the division selected on the request.
+  const requested = s.vertTasks
+    ? `(wr.status <> 'DRAFT' AND COALESCE((SELECT CASE WHEN COUNT(*) = 1 THEN MIN(rd.division_id) END
+        FROM request_type_divisions rd WHERE rd.tenant_id = wr.tenant_id AND rd.request_type_id = wr.request_type_id),
+        wr.handling_division_id) IN (${ids(s.verts)}))`
+    : null;
+  // Keep the existing feedback and personal scopes.
   const noArtist = (a) => `NOT EXISTS (SELECT 1 FROM task_assignments na WHERE na.task_id = ${a}.id AND na.assignment_role = 'artist' AND na.status <> 'DECLINED')`;
-  const task = s.vertTasks
-    ? (a) => `(${a}.id IN (${ids(s.vertTasks)}) OR (${noArtist(a)} AND ${byPerson(a)}))`
+  const task = s.feedbackTasks && !s.everyone
+    ? (a) => `(${a}.id IN (${ids(s.feedbackTasks)}) OR (${noArtist(a)} AND ${byPerson(a)}))`
     : byPerson;
   return {
-    task: task('t'),
-    change: `(r.opened_by IN (${P}) OR ${task('t')})`,
-    wr: `(wr.requester_user_id IN (${P}) OR EXISTS (SELECT 1 FROM tasks st WHERE st.work_request_id = wr.id AND st.deleted_at IS NULL AND ${task('st')})
+    task: s.vertTasks ? `t.id IN (${ids(s.vertTasks)})` : byPerson('t'),
+    change: s.vertTasks ? `r.task_id IN (${ids(s.vertTasks)})` : `(r.opened_by IN (${P}) OR ${byPerson('t')})`,
+    wr: requested || `(wr.requester_user_id IN (${P}) OR EXISTS (SELECT 1 FROM tasks st WHERE st.work_request_id = wr.id AND st.deleted_at IS NULL AND ${task('st')})
       OR (${managed('wr.id')} AND NOT EXISTS (SELECT 1 FROM tasks st2 WHERE st2.work_request_id = wr.id AND st2.deleted_at IS NULL)))`,
     feedback: `(f.user_id IN (${P}) OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = f.task_id AND ${task('t')}))`,
   };
@@ -305,4 +329,4 @@ async function data(user, q) {
   };
 }
 
-module.exports = { data, resolveScope, scopeSql };
+module.exports = { divisionOf, data, resolveScope, scopeSql };
