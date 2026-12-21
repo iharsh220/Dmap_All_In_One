@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.0 (2026-12-21): The output first, submitted links with the files (item 139)
+No database change, no patch; the migration part takes effect with the next `migrate:legacy -- --apply`. Details: `docs/progress/PLAN-139-OUTPUT-FIRST.md`.
+- Task and change pages start with a highlighted output box (link, files, note), with Approve / Ask for changes right under it.
+- Files (task, change, project) and the project's Output tab also list the submitted links. The PMT sees only links the manager shared.
+- A project opens on its Output tab when work waits for this person's check.
+- Long links and long words stay inside their box, also on phones.
+- Migration: the old output link (task / change) goes into the newest delivery of that version. 2 Dec dump: 638 of 638 links.
+- API tests: 1335 passed, 0 failed.
+
 ## 0.98.0 (2026-12-21): Migration leaves out pending users (item 138)
 No database change, no patch; takes effect with the next `migrate:legacy -- --apply`. Details: `docs/progress/PLAN-138-PENDING-USERS.md`.
 - Old D-Map users with `account_status = 'pending'` are not migrated (15 on the 2 Dec dump). Each one is listed in the migration report.

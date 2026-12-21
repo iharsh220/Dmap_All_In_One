@@ -136,19 +136,41 @@ function shareButton(f, onDone) {
   return b;
 }
 
+// item 139: only http(s) links become clickable. A long link stays on one line inside its box (the full link: on hover, or Copy).
+export const isWebLink = (url) => /^https?:\/\/\S+$/i.test(String(url || '').trim());
+export function safeLink(url) {
+  const u = String(url || '').trim();
+  return isWebLink(u) ? h('a.ext-link', { href: u, title: u, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, icon('external'), h('span', u)) : h('span.long-text', u);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Link copied'); } catch (_) { toast('The link could not be copied', 'err'); }
+}
+// a link the artist submitted, as a line next to the files. l = { link, revision_no?, submission_no?, submitted_by_name, submitted_at }
+export function linkRow(l, { big = false } = {}) {
+  const u = String(l.link || '').trim(); const web = isWebLink(u);
+  const at = [l.revision_no ? `Version ${l.revision_no}` : '', l.submission_no ? `Delivery ${l.submission_no}` : '', l.submitted_by_name || '', l.submitted_at ? fmtDateTime(l.submitted_at) : ''].filter(Boolean).join(' · ');
+  const out = (cls, ...kids) => h(`a.${cls}`, { href: u, title: u, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, ...kids);
+  return h('div.file.file-link', h('div.ico', icon('link')),
+    h('div.f-main', web ? out('nm.linkish', u.replace(/^https?:\/\/(www\.)?/i, '')) : h('div.nm.nm-text', { title: u }, u),
+      h('div.small.light', big ? 'Link' : `Link${at ? ` · ${at}` : ''}`)),
+    navigator.clipboard ? h('button.icon-btn', { type: 'button', title: 'Copy link', 'aria-label': 'Copy link', onclick: () => copyText(u) }, icon('copy')) : null,
+    !web ? null : big ? out('btn.btn-primary.btn-sm.f-open', icon('external'), 'Open link') : out('icon-btn', icon('external'), h('span.sr-only', 'Open link')));
+}
+
 // one file line: name (opens the preview when possible), details, preview + download buttons
 export function fileRow(f, opts = {}) {
   if (f.expired) return expiredRow(f);
   if (f.missing) return missingRow(f, opts);
   const pv = canPreview(f.original_name);
   return h('div.file', h('div.ico', icon('file')),
-    h('div', { style: { flex: '1', minWidth: '0' } },
+    h('div.f-main',
       pv ? h('button.nm.linkish', { type: 'button', title: 'Open preview', onclick: () => openPreview(f) }, f.original_name) : h('div.nm', f.original_name),
       h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}${f.expires_at ? ` · expires ${fmtDate(f.expires_at)}` : ''}`,
         f.pins ? h('button.mchip.pin-chip', { type: 'button', class: f.openPins ? 'c-orange' : 'c-green', title: 'Open the image with its pinned comments',
           onclick: () => openPreview(f) }, `${f.openPins ? `${f.openPins} open pin${f.openPins > 1 ? 's' : ''}` : `${f.pins} pin${f.pins > 1 ? 's' : ''} done`}`) : null)),
     opts.canShare && f.uploader_side !== 'pmt' ? shareButton(f, opts.onDone) : null,
-    pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
+    pv && opts.big ? h('button.btn.btn-primary.btn-sm.f-open', { type: 'button', onclick: () => openPreview(f) }, icon('eye'), 'View') // item 139
+      : pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
     h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
       try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
     } }, icon('download')));
@@ -161,10 +183,11 @@ export function filesPanel(base, { canUpload = true, purpose, onCount } = {}) {
   async function load() {
     clear(listEl).append(h('div.center', h('div.spinner')));
     try {
-      const { items, canReupload, canShare } = await get(`${base}/attachments`);
-      if (onCount) onCount(items.length); // item 100: hint of the closed Files box
+      const { items, links = [], canReupload, canShare } = await get(`${base}/attachments`);
+      if (onCount) onCount(items.length + links.length); // item 100: hint of the closed Files box
       clear(listEl);
-      if (!items.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
+      if (!items.length && !links.length) { listEl.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No files yet.')); return; }
+      for (const l of links) listEl.append(linkRow(l)); // item 139: the links given with a delivery
       for (const f of items) listEl.append(fileRow(f, { canReupload, canShare, onDone: load }));
     } catch (e) { clear(listEl).append(errorBox(e, load)); }
   }

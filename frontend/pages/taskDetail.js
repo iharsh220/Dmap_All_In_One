@@ -8,7 +8,8 @@ import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, fie
 import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
-import { filesPanel, fileRow } from '../components/files.js';
+import { filesPanel, fileRow, safeLink } from '../components/files.js';
+import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline, timelineTableButton } from '../components/timeline.js';
@@ -71,18 +72,25 @@ export default async function taskDetail({ el, params, title }) {
   }
   if (old) el.append(latestBox(t, cur));
 
+  // item 139: the output of this round first, its buttons right under it, then everything else
+  const out = outputBox({ taskId: t.id, status: t.status, submissions: t.submissions, decisions: t.decisions, old,
+    revisionId: old ? r1.id : t.current_revision_id, canAct: !t.view_only });
+  if (out) el.append(out);
+  const notes = [];
   if (t.delegated && !old) { // item 26: handled by another division's manager for this project
-    el.append(h('div.dlg-box', icon('users'), h('div', h('b', `With sister vertical: ${t.handling_division || ''}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`),
+    notes.push(h('div.dlg-box', icon('users'), h('div', h('b', `With sister vertical: ${t.handling_division || ''}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`),
       h('div.small', `Sent by ${t.project_division || 'the project team'}. Their manager chooses who does it and the deadline. Both managers can approve the work.`))));
   }
   if (t.my_part === 'former') { // user 2026-12-08: the artist who did it before keeps read access
-    el.append(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to someone else'),
+    notes.push(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to someone else'),
       h('div.small', 'You worked on this before, so you can still see everything. Only the person who has it now can submit work.'))));
   }
+  if (!out) el.append(...notes);
   if (old) { /* the buttons are on the latest version */ } else if (t.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
+  if (out) el.append(...notes);
   // item 73: waits for linked work -> it can be accepted, not started
   if (!old && t.waiting && !['COMPLETED', 'CANCELLED'].includes(t.status)) {
     const open = (t.waits_for || []).filter((l) => !l.done);
@@ -98,10 +106,12 @@ export default async function taskDetail({ el, params, title }) {
       kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : stoppedBy ? `${stoppedBy.assignee_name} (stopped)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
       kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
-    t.link ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null));
+    t.link && !t.submissions.some((s) => s.link === t.link) ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null)); // old D-Map: the same link as the delivery is shown once
 
   const deliveries = deliveriesCard(old ? [r1] : t.revisions.filter((r) => !(t.changes || []).some((c) => c.status === 'CANCELLED' && Number(c.revision_id) === Number(r.id))), t.submissions, t.decisions, 'Deliveries', { taskId: t.id, compare: compareButton(t.id, t.revisions, t.submissions) }); // item 83
 
+  // item 139: the output is at the top, so the list of all deliveries is one line until opened
+  if (out) section(deliveries, { key: 'task.deliveries', hint: String(t.submissions.length) });
   // item 100: the work (deliveries + changes) stays open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null; let fSec = null;
@@ -224,12 +234,6 @@ export function changeBox(c, total, { link } = {}) {
 }
 
 export const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
-
-// only http(s) links become clickable
-export function safeLink(url) {
-  const ok = /^https?:\/\//i.test(String(url));
-  return ok ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, icon('external'), ' ', url) : h('span', String(url));
-}
 
 // item 30 (user 2026-12-08): planned dates next to what really happened (system times, never typed)
 export function datesCard(d, status, name = 'Dates') {

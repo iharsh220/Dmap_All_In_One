@@ -10,6 +10,7 @@ import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
 import { statusBadge, secondPills, typeMark, oldTag } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
+import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
@@ -53,7 +54,15 @@ export default async function changeDetail({ el, params, title }) {
     h('a.btn.btn-primary', { href: href(`/tasks/${t.public_id}`) }, 'Go to the latest version', icon('chevronRight'))));
   }
 
-  el.append(changeBox(c, d.chain.length - 1));
+  // item 139: once this change is delivered, its output comes first, then the buttons, then what was asked.
+  // While the team still works on it, what was asked stays on top.
+  const out = outputBox({ taskId: t.id, status: t.status, submissions: d.submissions, decisions: d.decisions, old: !d.is_current,
+    revisionId: (d.revision || {}).id, canAct: !t.view_only });
+  const outFirst = Boolean(out) && (!d.is_current || ['MANAGER_REVIEW', 'PMT_REVIEW', 'COMPLETED'].includes(t.status));
+  const linkSeen = (d.submissions || []).some((s) => s.link && s.link === c.link); // old D-Map kept the output link on the change
+  const asked = changeBox(linkSeen ? { ...c, link: null } : c, d.chain.length - 1);
+  if (!outFirst) el.append(asked);
+  if (out) el.append(out);
 
   // the buttons work on the task's current round, so only the latest change shows them
   if (d.is_current) {
@@ -64,6 +73,8 @@ export default async function changeDetail({ el, params, title }) {
         h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
     } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
   }
+
+  if (outFirst) el.append(asked);
 
   const rev = d.revision || {};
   // item 105 (U4): the dates of THIS change: who accepted it when, its own deadline
@@ -83,6 +94,7 @@ export default async function changeDetail({ el, params, title }) {
   const cmp = Number(rev.revision_no) > 1 && (d.submissions || []).length ? h('button.btn.btn-secondary.btn-sm', { type: 'button', title: 'See this version next to an earlier one',
     onclick: () => openCompare(t.id, null, { focusRev: rev.revision_no }) }, icon('sliders'), 'Compare with earlier') : null;
   const deliveries = deliveriesCard(rev.id ? [rev] : [], d.submissions, d.decisions, `Deliveries of this change (${c.version})`, { compare: cmp, taskId: t.id });
+  if (out) section(deliveries, { key: 'change.deliveries', hint: String(d.submissions.length) }); // item 139
   // item 100: deliveries stay open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null; let fSec = null;

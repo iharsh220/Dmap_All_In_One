@@ -1529,3 +1529,37 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
   .item-card .top:has(.lock-end) .t { flex: 1 1 100%; }
   .item-card .top .lock-end { margin-left: 0; }
 }
+
+/* ---- item 139: the output first (task + change page) ---- */
+.out-box { border: 1px solid var(--border-strong, var(--border)); border-left: 5px solid var(--primary); border-radius: var(--radius-lg); background: var(--surface); padding: 16px 18px; margin-bottom: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.out-box.ob-now { border-color: var(--review); box-shadow: 0 0 0 3px var(--review-bg); }
+.out-box.ob-ok { border-left-color: var(--success); }
+.ob-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ob-ico { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--primary); color: #fff; }
+.ob-now .ob-ico { background: var(--review); } .ob-ok .ob-ico { background: var(--success); }
+.ob-t { flex: 1 1 200px; min-width: 0; }
+.ob-t h2 { font-size: 18px; margin: 0; color: var(--text-strong); }
+.ob-by { text-align: right; overflow-wrap: anywhere; }
+.out-box .file { background: var(--surface-2); padding: 12px; }
+.out-box .file .nm { font-size: 15px; }
+.f-main { flex: 1 1 0; min-width: 0; }
+.f-main .nm { display: block; max-width: 100%; }
+.file .f-open { flex: none; }
+.file-link .nm-text { white-space: normal; overflow-wrap: anywhere; }
+.ob-note { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.ob-back { padding: 10px 12px; border-radius: 10px; background: var(--review-bg); color: var(--text-strong); overflow-wrap: anywhere; }
+/* long links and long words stay inside their box */
+.ext-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; vertical-align: bottom; }
+.ext-link .svg-icon, .ext-link .icon { flex: none; }
+.ext-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.long-text, .prose, .cb-reason, .cb-desc, .tl-r, .version span, .kv dd, .bubble .prose, .chg-what { overflow-wrap: anywhere; }
+.comment .bubble, .change-box > *, .version > div { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+  .out-box { padding: 14px 12px; }
+  .ob-by { flex-basis: 100%; text-align: left; } .ob-by br { display: none; }
+  .out-box .file { flex-wrap: wrap; }
+  .out-box .f-main { flex: 1 1 calc(100% - 60px); }
+  .out-box .f-open { flex: 1 1 auto; justify-content: center; min-height: 42px; order: 1; }
+  .out-box + .action-bar .msg { flex-basis: 100%; }
+  .out-box + .action-bar .btn { flex: 1 1 auto; justify-content: center; }
+}

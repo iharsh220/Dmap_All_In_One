@@ -5,11 +5,9 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get, post, download } from '../assets/js/core/api.js';
 import { toast, toastError, fmtDateTime } from '../assets/js/core/ui.js';
 import { refreshSummary } from '../assets/js/core/session.js';
-import { fileDrop, uploadFiles } from './files.js';
+import { fileDrop, uploadFiles, safeLink } from './files.js';
 
 const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-const safeLink = (url) => (/^https?:\/\//i.test(String(url || ''))
-  ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, icon('external'), ' ', url) : null);
 
 export function rawFileCard(t, { onDone } = {}) {
   const r = t.raw_file;

@@ -94,16 +94,16 @@ INSERT INTO mig_review_no
 SELECT review_id, ROW_NUMBER() OVER (PARTITION BY revision_id ORDER BY at, review_id) FROM mig_review WHERE stage = 'manager';
 UPDATE mig_review m JOIN mig_review_no x ON x.review_id = m.review_id SET m.sub_no = x.sub_no;
 
--- the artist's last comment per revision (legacy kept one per task / change). Submissions cannot be
+-- the artist's last comment and output link per revision (legacy kept one per task / change: "Output Link"; item 139). Submissions cannot be
 -- changed after insert (trigger), so it is worked out first and written into the newest submission.
 DROP TEMPORARY TABLE IF EXISTS mig_rev_note;
-CREATE TEMPORARY TABLE mig_rev_note (revision_id INT UNSIGNED PRIMARY KEY, comments TEXT NULL,
+CREATE TEMPORARY TABLE mig_rev_note (revision_id INT UNSIGNED PRIMARY KEY, comments TEXT NULL, link VARCHAR(500) NULL,
                                      max_sub SMALLINT UNSIGNED NOT NULL DEFAULT 0, pending TINYINT NOT NULL DEFAULT 0);
-INSERT INTO mig_rev_note (revision_id, comments)
-SELECT v.revision_id, NULLIF(LEFT(TRIM(t.comments), 5000), '')
+INSERT INTO mig_rev_note (revision_id, comments, link)
+SELECT v.revision_id, NULLIF(LEFT(TRIM(t.comments), 5000), ''), NULLIF(TRIM(t.link), '')
   FROM mig_rev v JOIN alembicdigilabs_Digi_dmap.tasks t ON t.id = v.legacy_task_id WHERE v.rev_no = 1;
-INSERT INTO mig_rev_note (revision_id, comments)
-SELECT c.revision_id, NULLIF(LEFT(TRIM(i.comments), 5000), '')
+INSERT INTO mig_rev_note (revision_id, comments, link)
+SELECT c.revision_id, NULLIF(LEFT(TRIM(i.comments), 5000), ''), NULLIF(TRIM(i.link), '')
   FROM change_requests c
   JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.target_table = 'change_requests' AND mc.target_id = c.id
   JOIN alembicdigilabs_Digi_dmap.issue_assignments i ON i.id = mc.legacy_id;
@@ -117,7 +117,8 @@ UPDATE mig_rev_note rn JOIN tasks n ON n.current_revision_id = rn.revision_id
 INSERT INTO submissions (tenant_id, public_id, task_id, revision_id, work_request_id, submission_no, version_label, submitted_by,
                          comments, link, submitted_at, idempotency_key)
 SELECT 1, UUID(), m.task_id, m.revision_id, v.work_request_id, m.sub_no, CONCAT('R', v.rev_no, '.S', m.sub_no),
-       COALESCE(v.artist_id, v.fallback_user, m.reviewer), IF(m.sub_no = rn.max_sub AND rn.pending = 0, rn.comments, NULL), NULL,
+       COALESCE(v.artist_id, v.fallback_user, m.reviewer), IF(m.sub_no = rn.max_sub AND rn.pending = 0, rn.comments, NULL),
+       IF(m.sub_no = rn.max_sub AND rn.pending = 0, rn.link, NULL),
        COALESCE((SELECT MAX(e.at) FROM mig_submit_evt e WHERE e.legacy_task_id = v.legacy_task_id AND e.at <= m.at AND e.at >= v.opened_at), m.at),
        CONCAT('legacy-trh-', m.review_id)
   FROM mig_review m JOIN mig_rev v ON v.revision_id = m.revision_id LEFT JOIN mig_rev_note rn ON rn.revision_id = m.revision_id
@@ -178,7 +179,7 @@ SELECT @run, 'task_review_history', m.review_id, IF(m.submission_id IS NULL, 'or
 INSERT INTO submissions (tenant_id, public_id, task_id, revision_id, work_request_id, submission_no, version_label, submitted_by,
                          comments, link, submitted_at, idempotency_key)
 SELECT 1, UUID(), v.task_id, v.revision_id, v.work_request_id, 1, CONCAT('R', v.rev_no, '.S1'),
-       COALESCE(v.artist_id, v.fallback_user), COALESCE(rn.comments, 'Migrated: legacy kept no review trail for this delivery'), NULL,
+       COALESCE(v.artist_id, v.fallback_user), COALESCE(rn.comments, 'Migrated: legacy kept no review trail for this delivery'), rn.link,
        COALESCE(r.closed_at, n.updated_at), CONCAT('legacy-rev-', v.revision_id)
   FROM mig_rev v JOIN task_revisions r ON r.id = v.revision_id JOIN tasks n ON n.id = v.task_id
   LEFT JOIN mig_rev_note rn ON rn.revision_id = v.revision_id
@@ -190,7 +191,7 @@ SELECT 1, UUID(), v.task_id, v.revision_id, v.work_request_id, 1, CONCAT('R', v.
 INSERT INTO submissions (tenant_id, public_id, task_id, revision_id, work_request_id, submission_no, version_label, submitted_by,
                          comments, link, submitted_at, idempotency_key)
 SELECT 1, UUID(), n.id, r.id, n.work_request_id, x.n + 1, CONCAT('R', r.revision_no, '.S', x.n + 1),
-       COALESCE(v.artist_id, v.fallback_user), COALESCE(rn.comments, 'Migrated: delivery waiting for the manager in legacy'), NULL,
+       COALESCE(v.artist_id, v.fallback_user), COALESCE(rn.comments, 'Migrated: delivery waiting for the manager in legacy'), rn.link,
        GREATEST(n.updated_at, x.last_at), CONCAT('legacy-pending-', r.id)
   FROM tasks n JOIN task_revisions r ON r.id = n.current_revision_id JOIN mig_rev v ON v.revision_id = r.id
   LEFT JOIN mig_rev_note rn ON rn.revision_id = r.id

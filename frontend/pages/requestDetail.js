@@ -11,7 +11,7 @@ import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
-import { filesPanel, fileRow } from '../components/files.js';
+import { filesPanel, fileRow, linkRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { feedbackDialog, feedbackView } from '../components/feedback.js';
 import { waitsForPicker } from '../components/links.js';
@@ -200,15 +200,18 @@ function waitingOn(status, pmt) {
 function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   const changes = wr.changes || [];
   const byId = new Map(wr.tasks.map((t) => [t.id, t]));
+  // item 139: work waits for this person's check -> the project opens on its output
+  const checks = !pmt && can('review.manager_decide') ? wr.tasks.filter((t) => t.status === 'MANAGER_REVIEW') : [];
+  const outWaits = pmt ? Boolean(act) && wr.tasks.some((t) => t.status === 'PMT_REVIEW') : checks.length > 0;
   const tabs = [
     { id: 'task', label: 'Tasks', sub: 'The work asked', n: wr.tasks.length,
       dot: act && wr.tasks.some((t) => t.status === 'PMT_REVIEW' && t.current_revision_no === 1) },
     { id: 'change', label: 'Changes', sub: 'Changes asked later', n: changes.length,
       dot: act && changes.some((c) => c.current && c.status === 'PMT_REVIEW') },
-    { id: 'out', label: 'Output', sub: pmt ? 'Shared with you' : 'Delivered work', n: '…', dot: false },
+    { id: 'out', label: 'Output', sub: pmt ? 'Shared with you' : 'Delivered work', n: '…', dot: outWaits },
     { id: 'upd', label: 'Updates', sub: 'Every step, newest first', n: '…', dot: false }, // item 32
   ];
-  let active = changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
+  let active = outWaits ? 'out' : changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
   const body = h('div.pj-body');
   const head = h('div.pj-head');
   const btns = tabs.map((t) => {
@@ -222,9 +225,9 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   const out = outputPane(wr, { pmt, act, reload, byId, changes, onCount: (k) => { btns[2]._n.textContent = String(k); } });
   function show() {
     // item 25b: the manager approves every task / change waiting for review in one go, choosing outputs per task
-    const waiting = !pmt && can('review.manager_decide') ? wr.tasks.filter((t) => t.status === 'MANAGER_REVIEW') : [];
+    const waiting = checks;
     head.replaceChildren(...[
-      active !== 'out' && waiting.length ? h('button.btn.btn-sm.btn-success', { type: 'button', onclick: () => forwardMany(wr, waiting, reload) },
+      waiting.length ? h('button.btn.btn-sm.btn-success', { type: 'button', onclick: () => forwardMany(wr, waiting, reload) },
         icon('check'), `Approve & send (${waiting.length})`) : null,
       // item 78: keep this project's tasks as a template for next time
       active === 'task' && canTemplate ? h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: () => saveAsTemplate(wr) }, icon('copy'), 'Save as template') : null,
@@ -374,8 +377,9 @@ async function approve(btn, t, reload) {
 function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
   const body = h('div', h('div.center', h('div.spinner')));
   const roundOf = new Map(changes.map((c) => [c.revision_id, c]));
-  get(`/work-requests/${wr.id}/attachments`).then(({ items }) => {
-    const files = items.filter((f) => f.task_id && (pmt ? f.shared_with_pmt : (f.submission_id || f.shared_with_pmt)));
+  get(`/work-requests/${wr.id}/attachments`).then(({ items, links = [] }) => {
+    const files = [...links.map((l) => ({ ...l, isLink: true })), // item 139: a delivery can be only a link
+      ...items.filter((f) => f.task_id && (pmt ? f.shared_with_pmt : (f.submission_id || f.shared_with_pmt)))];
     onCount(files.length);
     clear(body);
     if (!files.length) {
@@ -403,8 +407,9 @@ function outputPane(wr, { pmt, act, reload, byId, changes, onCount }) {
           h('div.or-head', h(`span.kind-mark.km-${r.c ? 'change' : 'task'}`), h('b', r.c ? `Change ${r.c.revision_no - 1}` : 'First work'),
             r.c ? h('span.small.muted', ` “${r.c.reason}”`) : null,
             h('span.grow'), current && t ? statusBadge('task', t.status, null, t.phase) : h('span.badge.plain', 'Earlier round')),
-          h('div.files', r.files.map((f) => fileRow(f))),
-          act && waits ? reviewButtons(t, reload, r.c ? 'Approve change' : 'Approve') : null));
+          h('div.files', r.files.map((f) => (f.isLink ? linkRow(f) : fileRow(f)))),
+          act && waits ? reviewButtons(t, reload, r.c ? 'Approve change' : 'Approve', r.c ? changePath(r.c) : null)
+            : current && checks.includes(t) ? h('div.row.wl-act', h('a.btn.btn-sm.btn-secondary', { href: href(r.c ? changePath(r.c) : `/tasks/${t.public_id || t.id}`) }, 'Check this work', icon('chevronRight'))) : null));
       }
       body.append(grp);
     }

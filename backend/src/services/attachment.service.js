@@ -204,6 +204,31 @@ async function onDisk(key) {
 const MISSING_MSG = 'This old file was not brought over from the old D-Map. If you have it, use "Upload again".';
 const visibleSql = (creative) => (creative ? '' : " AND (a.shared_with_pmt = 1 OR a.uploader_side = 'pmt')");
 
+// item 139 (user 2026-12-21): the links given with a delivery, shown next to the files.
+// The requester side gets a link only when the manager forwarded that delivery and shared its link (NULL on old rows = shared).
+async function submittedLinks(user, a, q) {
+  const where = ['s.work_request_id = ?', 't.deleted_at IS NULL', "s.link IS NOT NULL AND s.link <> ''"]; const p = [a.wr.id];
+  const taskId = a.task ? a.task.id : q.taskId ? Number(q.taskId) : null;
+  if (taskId) { where.push('s.task_id = ?'); p.push(taskId); }
+  if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) { // the same rule as the files
+    where.push('s.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?)'); p.push(user.id);
+  }
+  if (!a.creative) {
+    where.push(`EXISTS (SELECT 1 FROM review_decisions d WHERE d.submission_id = s.id AND d.stage = 'manager' AND d.decision = 'approved'
+                          AND (d.share_link IS NULL OR d.share_link <> 0))`);
+  }
+  const rows = await select(`SELECT s.id AS submission_id, s.task_id, s.revision_id, r.revision_no, s.submission_no, s.link, s.submitted_at,
+                                    s.submitted_by, u.name AS submitted_by_name
+                               FROM submissions s JOIN tasks t ON t.id = s.task_id JOIN task_revisions r ON r.id = s.revision_id
+                               LEFT JOIN users u ON u.id = s.submitted_by
+                              WHERE ${where.join(' AND ')} ORDER BY s.id`, p);
+  if (!a.creative && rows.length && await rbac.hidesArtists(user)) { // managers stay visible, artists show as "Creative team"
+    const mgrs = await rbac.managersAmong(rows.map((r) => r.submitted_by));
+    for (const r of rows) { if (!mgrs.has(Number(r.submitted_by))) r.submitted_by_name = rbac.CREATIVE_TEAM; r.submitted_by = null; }
+  }
+  return rows;
+}
+
 async function list(user, target, q = {}) {
   const a = await accessOf.resolve(user, 'attachment.view', target);
   const where = ['a.work_request_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'"]; const p = [a.wr.id];
@@ -227,7 +252,7 @@ async function list(user, target, q = {}) {
   await Promise.all(items.filter((r) => r.source === 'migration' && !r.expired_at).map(async (r) => { if (!(await onDisk(r.storage_key))) missing.add(Number(r.id)); }));
   const canReupload = a.side !== 'artist';
   const canShare = a.creative && await rbac.allows(user, 'attachment.share_with_pmt', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr)); // B-37
-  return { canReupload, canShare, items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+  return { canReupload, canShare, links: await submittedLinks(user, a, q), items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
     missing: missing.has(Number(r.id)),
     pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };

@@ -2333,6 +2333,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const f1 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'home.png', PNG, { purpose: 'submission', submissionId: subId });
       const f2 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'db-dump.png', PNG, { purpose: 'submission', submissionId: subId });
       ok('setup: submission with a link, a note and 2 files', subId && f1.status === 201 && f2.status === 201, [f1.body, f2.body]);
+      const early = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pmt }); // item 139
+      ok('item 139: before the manager forwards it, the PMT gets no link', early.status === 200 && early.body.links.length === 0, early.body);
       x = await oa(T.pm, 'manager_approve', { share: { fileIds: [], link: false, note: false } });
       ok('forward with nothing chosen -> 400', x.status === 400, x.body);
       x = await oa(T.pm, 'manager_approve', { share: { fileIds: [999999], link: true } });
@@ -2343,6 +2345,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const pf = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pmt });
       const mf = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pm });
       ok('PMT gets only home.png; the manager still sees both', pf.body.items.map((i) => i.original_name).join() === 'home.png' && mf.body.items.length === 2, { pmt: pf.body.items.map((i) => i.original_name), mgr: mf.body.items.length });
+      const pwl = await call('GET', `/work-requests/${ow.id}/attachments`, { token: T.pmt }); // item 139
+      ok('item 139: the submitted link comes with the files (task + project); the PMT sees no artist name',
+        [pf, mf, pwl].every((y) => y.body.links.length === 1 && y.body.links[0].link === 'https://example.com/site') && pf.body.links[0].submitted_by === null
+        && pf.body.links[0].submitted_by_name === 'Creative team' && Number(mf.body.links[0].submitted_by) === Number(PA), { pmt: pf.body.links, mgr: mf.body.links });
       const pd = await call('GET', `/tasks/${ot.id}`, { token: T.pmt });
       const ps = (pd.body.submissions || [])[0] || {};
       ok('PMT sees the link but not the note', ps.link === 'https://example.com/site' && ps.comments === null, ps);

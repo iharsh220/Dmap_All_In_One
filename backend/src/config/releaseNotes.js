@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.99.0', date: '2026-12-21', title: 'The output comes first',
+    items: [
+      { for: MGR.concat('pmt'), title: 'See the output, then decide', text: 'A task or change now opens with its output at the top: the link, the files and the note. The buttons to approve or ask for changes are right under it.', link: '/projects' },
+      { for: ALL, title: 'Links are with the files', text: 'A link given with the work now shows in Files and in the Output tab of the project, next to the files. Long links no longer run out of the screen.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.97.1', date: '2026-12-21', title: 'My Team: clear what you can open',
     items: [
       { for: ALL, title: 'Better on your phone', text: 'My Team shows each person and project as a clean card you can sort. The tabs and filters of Projects and My work now fit on a small screen.', link: '/team' },
