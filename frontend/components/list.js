@@ -4,7 +4,7 @@
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { put, del } from '../assets/js/core/api.js';
 import { go, href } from '../assets/js/core/router.js';
-import { skeletonRows, empty, errorBox, toast, toastError, modal, initials } from '../assets/js/core/ui.js';
+import { skeletonRows, empty, errorBox, toast, toastError, modal, initials, fmtDate, dueInfo } from '../assets/js/core/ui.js';
 import { refreshSummary, stateOf, kind } from '../assets/js/core/session.js';
 import { phaseOf, phaseFromStep, waitingLabel } from '../assets/js/core/phase.js';
 
@@ -16,6 +16,19 @@ export const statusBadge = (entity, code, label, phaseKey) => {
   const s = stateOf(entity, code);
   return h('span.badge', { class: `b-${s.badge_color || 'gray'}` }, label || s.label);
 };
+/*
+ * Item 144 (user 2026-12-21): the date of a project. Final = the latest deadline of its tasks and changes; before that only the
+ * tentative date (from "How urgent"); a scheduled request shows its send day. Late only when the server says so (r.overdue).
+ */
+export function projectDue(r) {
+  if (r.status === 'DRAFT') return r.send_on ? { text: `Sends on ${fmtDate(r.send_on)}`, cls: '' } : null;
+  const closed = ['COMPLETED', 'REJECTED', 'CANCELLED'].includes(r.status);
+  const day = r.final_deadline || r.due_date;
+  if (!day) return null;
+  if (!r.final_deadline && !r.overdue) return { text: closed ? fmtDate(day) : `Tentative ${fmtDate(day)}`, cls: '' };
+  const d = dueInfo(day, closed);
+  return d && d.cls && !r.overdue && !/today/.test(d.text) ? { text: fmtDate(day), cls: '' } : d;
+}
 export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null, row.phase);
 // second status: Your turn (whoever must act) or "Waiting on: ..." for the admin, and Overdue
 export const turnPill = (on) => (on && kind() !== 'admin' ? h('span.turn-pill', 'Your turn') : null);

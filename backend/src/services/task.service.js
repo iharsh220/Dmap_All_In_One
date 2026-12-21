@@ -606,7 +606,8 @@ async function transition(user, id, code, body = {}) {
         if (cr) await exec("UPDATE change_requests SET status = 'IN_PROGRESS', row_version = row_version + 1 WHERE id = ?", [cr.id], t);
         return { ...out, changeRequestId: cr && cr.id };
       },
-      artist_accept: async () => {
+      artist_accept: async ({ grant }) => {
+        await require('./brief.service').record(t, { user, wr, grant, received: body.briefReceived, side: 'artist' }); // item 144
         // item 29 (legacy TaskModalUserAccept): the artist says when they start: a working day from today up to the deadline
         let patch = {}; let plannedStart = null;
         if (body.startDate !== undefined && body.startDate !== null && body.startDate !== '') {
@@ -849,6 +850,7 @@ async function list(user, q = {}) {
     where.push("t.id IN (SELECT task_id FROM task_assignments WHERE assignee_user_id = ? AND status IN ('PENDING','ACCEPTED'))");
     params.push(user.id);
   }
+  if (q.owner === 'me') { where.push('wr.requester_user_id = ?'); params.push(user.id); } // item 144: work of a requester's own projects
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
   // item 119 (D1): tasks I put on hold myself (Home "On hold" box: find them and start them again)
@@ -1047,7 +1049,9 @@ async function get(user, id) {
   const lastCr = changes[0] || null; // newest first
   extra.latest_change = lastCr ? { public_id: lastCr.public_id, change_no: lastCr.change_no, number: Number(lastCr.revision_no) - 1, revision_no: lastCr.revision_no,
     phase: lastCr.phase, phase_label: lastCr.phase_label, current: lastCr.current, cancel_reason: lastCr.cancel_reason || null } : null;
-  return { ...task, ...extra, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_public_id: wr.public_id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, pinned: Boolean(pinned), view_only: viewOnly,
+  return { ...task, ...extra, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_public_id: wr.public_id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, request_execution_date: wr.execution_date ? String(wr.execution_date).slice(0, 10) : null,
+    brief_receipts: await require('./brief.service').forProject(user, wr, { hideNames }), // item 144
+    pinned: Boolean(pinned), view_only: viewOnly,
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)

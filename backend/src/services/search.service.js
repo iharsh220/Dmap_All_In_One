@@ -29,6 +29,7 @@ const n = (v) => Number(v);
 async function projects(user, term, limit) {
   const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   if (f.sql === '1 = 0') return [];
+  const draft = require('./workRequest.service').draftSql('wr'); // item 144: not sent yet = only for the requester
   const cols = ['wr.request_no', 'wr.title', 'wr.brand', 'wr.description', 'rt.name', 'hd.name', 'u.name'];
   return select(`SELECT wr.id, wr.request_no, wr.title, wr.brand, wr.status, ws.label AS status_label, hd.name AS division,
                         u.name AS requester_name, rt.name AS request_type, wr.updated_at
@@ -37,10 +38,10 @@ async function projects(user, term, limit) {
                    LEFT JOIN divisions hd ON hd.id = wr.handling_division_id
                    LEFT JOIN request_types rt ON rt.id = wr.request_type_id
                    LEFT JOIN workflow_states ws ON ws.entity_type = 'work_request' AND ws.code = wr.status
-                  WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND ${f.sql}
+                  WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND ${draft} AND ${f.sql}
                     AND (${cols.map((c) => `${c} LIKE ?`).join(' OR ')})
                   ORDER BY (wr.request_no = ?) DESC, (wr.title LIKE ?) DESC, wr.updated_at DESC LIMIT ?`,
-  [user.tenantId, ...f.params, ...cols.map(() => like(term)), term, like(term), limit]);
+  [user.tenantId, user.id, user.id, ...f.params, ...cols.map(() => like(term)), term, like(term), limit]);
 }
 
 async function tasks(user, term, limit) {
@@ -63,6 +64,7 @@ async function files(user, term, limit) {
   // creative side of this project (holds comment.view_internal on it) sees every file; others only shared / PMT files
   const cr = await rbac.scopeFilter(user, 'comment.view_internal', 'wr', { wrDelegated: 'wr' });
   const where = ['a.tenant_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'", f.sql, 'a.original_name LIKE ?',
+    `(wr.status <> 'DRAFT' OR wr.requester_user_id = ${Number(user.id)} OR wr.created_by = ${Number(user.id)})`, // item 144
     `(${cr.sql} OR a.shared_with_pmt = 1 OR a.uploader_side = 'pmt')`, "a.purpose <> 'avatar'",
     `(a.purpose <> 'raw_file' OR ${cr.sql})`]; // raw (source) files: creative side only
   const params = [user.tenantId, ...f.params, like(term), ...cr.params, ...cr.params];

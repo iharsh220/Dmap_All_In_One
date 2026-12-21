@@ -4,7 +4,8 @@
 //
 // Order: project name -> description (10-100 words) -> brand (max 50) -> type of work ->
 // type of project (depends on the type of work) -> where published (checkboxes) -> target audience
-// (checkboxes) -> files (max 10) -> how planned (4 options) -> needed by (auto from how planned) -> Submit (confirm) / Cancel (confirm).
+// (checkboxes) -> files (max 10, more can be added later on the project page) -> how urgent (gives a tentative date) ->
+// when the work is used (required) -> send now or on a later day (item 144) -> Submit (confirm) / Cancel (confirm).
 import { dayPicker } from '../components/dayPicker.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, put, del } from '../assets/js/core/api.js';
@@ -137,54 +138,82 @@ export default async function requestNew({ el, params = {}, title }) {
   drop.querySelector('.small').textContent = `Pictures, PDF, Word, PowerPoint · at most ${MAX_FILES} files`;
   paintFiles();
 
+  /*
+   * Item 144 (user 2026-12-21): two questions instead of "how much time" + "needed by":
+   *   1. How urgent is your request? -> only a tentative date (7 / 5 / 3 / 2 working days); the manager decides the final deadline
+   *   2. When do you want to go live? -> the requester's own day (required, any day from the day the request is sent)
+   * and the request can be sent on a later working day: the tentative date is then counted from that day.
+   */
+  const isDraft = editing && wr.status === 'DRAFT'; // a scheduled request, or a draft from before item 107
   const lead = Object.fromEntries((leads.items || []).map((x) => [x.priority, x]));
+  const holidays = leads.holidays || []; const holSet = new Set(holidays.map((x) => x.date));
+  const day10 = (v) => (v ? String(v).slice(0, 10) : '');
+  const nextDay = (v) => new Date(Date.parse(`${v}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  const works = (v) => ![0, 6].includes(new Date(`${v}T00:00:00Z`).getUTCDay()) && !holSet.has(v);
+  const addWork = (from, n) => { let v = from; for (let left = n; left > 0;) { v = nextDay(v); if (works(v)) left -= 1; } return v; };
+  const today = leads.today || todayIndia();
+
+  const maySchedule = !forOther && (!editing || isDraft);
+  let later = Boolean(isDraft && wr.send_on);
+  let firstDay = nextDay(today); while (!works(firstDay)) firstDay = nextDay(firstDay);
+  const oldSend = isDraft ? day10(wr.send_on) : '';
+  const sendPick = dayPicker({ id: 'sendon', holidays, min: firstDay, value: oldSend >= firstDay ? oldSend : '', foot: 'Choose a working day after today. Grey days cannot be chosen.', onChange: () => { paintDates(); check(); } });
+  const sendDay = () => (later ? sendPick.value : '');
+
   let prioValue = wr ? wr.priority : '';
-  const prioBox = h('div.prio-cards', { role: 'radiogroup', 'aria-label': 'How much time is there?' },
+  const prioDays = {};
+  const prioBox = h('div.prio-cards', { role: 'radiogroup', 'aria-label': 'How urgent is your request?' },
     PRIORITY.map((p) => {
-      const r = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, onchange: () => { prioValue = p.value; setDue(true); check(); } });
-      const lt = lead[p.value];
+      const r = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, onchange: () => { prioValue = p.value; paintDates(); check(); } });
+      prioDays[p.value] = h('span');
       return h('label.prio-card', { class: `tone-${p.tone}` }, r,
         h('span.pc-dot'), h('span.pc-body', h('b', p.label), h('span.small.muted', p.text),
-          lt ? h('span.pc-days', icon('calendar'), ` ${lt.days} working days · from ${fmtDate(lt.earliest)}`) : null,
+          lead[p.value] ? h('span.pc-days', icon('calendar'), prioDays[p.value]) : null,
           p.tag ? h('span.pc-tag', p.tag) : null));
     }));
-
-  // user 2026-12-08: "how planned" fills the needed-by date (7 / 5 / 3 / 2 working days, Sat + Sun skipped);
-  // a later date may be picked, never an earlier one (the API checks it too)
-  const due = dayPicker({ id: 'due', disabled: !prioValue, holidays: leads.holidays || [], soft: forOther, onChange: () => { if (forOther) setDue(false); check(); } }); // item 105 (U5)
-  const dueHint = h('div.small.muted.due-hint');
-  const oldDue = wr && wr.due_date ? String(wr.due_date).slice(0, 10) : '';
-  function setDue(fromPick) {
-    const lt = lead[prioValue];
-    if (!lt) { dueHint.textContent = 'First choose how much time there is.'; return; }
-    due.disabled = false;
-    if (forOther) { // a manager may choose any day from today; the form only warns
-      due.min = todayIndia();
-      if (fromPick || !due.value) due.value = lt.earliest;
-      const why = due.off(due.value); const early = due.value < lt.earliest;
-      dueHint.replaceChildren(h('span', `Normal time for this choice: ${lt.days} working days, that is ${fmtDate(lt.earliest)}.`),
-        why || early ? h('div.due-warn', icon('alert'), ` ${[why ? `This day is a ${why[0].toLowerCase()}${why.slice(1)}.` : '', early ? 'This is less time than normal.' : ''].filter(Boolean).join(' ')} You can still choose it.`) : '');
-      return;
-    }
-    due.min = lt.earliest;
-    if (fromPick || !due.value || due.value < lt.earliest || due.off(due.value)) due.value = !fromPick && oldDue && !due.off(oldDue) ? oldDue : lt.earliest;
-    dueHint.replaceChildren(h('b', `Earliest: ${fmtDate(lt.earliest)}`), ` (${lt.days} working days; weekends and holidays are not counted). You can choose a later day. `,
-      h('span.due-note', icon('info'), ` ${leads.note}`));
+  const tentative = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
+  const oldUse = wr ? day10(wr.execution_date) : '';
+  const use = dayPicker({ id: 'usedate', holidays, soft: true, min: today, value: oldUse, foot: 'Any day can be chosen, also a weekend or a holiday.', onChange: () => { paintDates(); check(); } });
+  const useHint = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
+  // the tentative date now: a request that is already with the manager keeps its own date while the urgency stays the same
+  function tentativeDay() {
+    const lt = lead[prioValue]; if (!lt) return '';
+    const soon = addWork(sendDay() || today, lt.days);
+    const had = editing && !isDraft && prioValue === wr.priority ? day10(wr.due_date) : '';
+    return had && had > soon ? had : soon;
   }
-  if (prioValue) { due.value = oldDue; setDue(false); } else setDue(false);
+  const useTooEarly = () => Boolean(use.value) && use.value < (sendDay() || today) && !(use.value === oldUse && !later);
+  function paintDates() {
+    const from = sendDay() || today;
+    for (const p of PRIORITY) if (lead[p.value]) prioDays[p.value].textContent = ` About ${lead[p.value].days} working days · around ${fmtDate(addWork(from, lead[p.value].days))}`;
+    const t = tentativeDay();
+    tentative.replaceChildren(h('span.due-note.later-note', icon('info'), h('span', t ? h('b', `Tentative date: around ${fmtDate(t)}. `) : null,
+      'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
+    use.min = from;
+    useHint.replaceChildren(h('span', 'The day the work goes to the field or your digital activity starts.'),
+      useTooEarly() ? h('div.due-warn', icon('alert'), ' The go live date is before the day the request is sent. Please choose a later day.')
+        : use.value && t && use.value < t ? h('div.due-warn', icon('alert'), ` Your go live date is before the tentative date (${fmtDate(t)}). The work may not be ready by then. You can still send it, and the creative manager sees both dates.`) : '');
+  }
+  const sendRadio = (v, text) => h('label', h('input', { type: 'radio', name: 'sendwhen', value: v, checked: (v === 'later') === later,
+    onchange: () => { later = v === 'later'; schedBox.classList.toggle('hidden', !later); paintDates(); paintButtons(); check(); } }), h('span', text));
+  const schedBox = h('div.sched-pick', { class: later ? '' : 'hidden' }, sendPick.el,
+    h('div.small.muted.due-hint', 'It goes to the creative manager that morning. Until then only you see it, and you can edit it, cancel it or send it earlier.'));
+  const schedField = maySchedule ? h('div.field.sched-field', h('span.label', 'When should we send this request?'),
+    h('div.segmented', { role: 'radiogroup', 'aria-label': 'When should we send this request?' }, sendRadio('now', 'Now'), sendRadio('later', 'On a later day')), schedBox) : null;
 
   const rdSel = h('select.select', { id: 'rd' }, myDivs.map((id) => h('option', { value: String(id) }, divName[id] || `#${id}`)));
   const rdField = field('Your division', rdSel); if (myDivs.length < 2 || editing || forOther) rdField.classList.add('hidden');
   if (src && myDivs.includes(Number(src.requester_division_id))) rdSel.value = String(src.requester_division_id);
 
   const msg = h('div.error-box.hidden', { role: 'alert' });
-  const submit = h('button.btn.btn-primary.btn-lg', { type: 'submit', disabled: true }, icon('send'), editing && wr.status === 'DEFERRED' ? 'Save and send again' : editing && wr.status === 'DRAFT' ? 'Send request' : editing ? 'Save changes' : forOther ? 'Start project' : 'Send request');
+  const submit = h('button.btn.btn-primary.btn-lg', { type: 'submit', disabled: true });
+  const okText = () => (later ? 'Schedule request' : forOther ? 'Start project' : editing && wr.status === 'DEFERRED' ? 'Save and send again' : editing && !isDraft ? 'Save changes' : 'Send request');
+  const paintButtons = () => { submit.replaceChildren(icon(later ? 'calendar' : 'send'), okText()); if (draftBtn) draftBtn.classList.toggle('hidden', later); };
   const cancel = h('button.btn.btn-secondary.btn-lg', { type: 'button' }, 'Cancel');
   // B-38: keep it and finish later; nobody is told, only the requester sees it
-  const isDraft = editing && wr.status === 'DRAFT';
   // item 107 (user 2026-12-17): "Draft is not required as of now": no new drafts; an old draft can still be saved and sent
 
-  const draftBtn = isDraft ? h('button.btn.btn-secondary.btn-lg', { type: 'button' }, isDraft ? 'Save draft' : 'Save as draft') : null;
+  const draftBtn = isDraft && !wr.send_on ? h('button.btn.btn-secondary.btn-lg', { type: 'button' }, 'Save draft') : null;
   const missing = h('div.small.muted', { style: { flex: '1' } });
 
   // Submit stays disabled until everything the legacy form required is there
@@ -198,8 +227,9 @@ export default async function requestNew({ el, params = {}, title }) {
     if (!projSel.disabled && !projSel.value) p.push('type of project');
     if (!picked(devices).length) p.push('where it will be used');
     if (!picked(audience).length) p.push('who it is for');
-    if (!prioValue) p.push('how much time there is');
-    if (prioValue && !due.value) p.push('needed by date');
+    if (!prioValue) p.push('how urgent it is');
+    if (!use.value) p.push('go live date'); else if (useTooEarly()) p.push('a later go live date');
+    if (later && !sendPick.value) p.push('the day to send it');
     if (!editing && !forOther && !rdSel.value) p.push('your division (ask your admin)');
     return p;
   }
@@ -226,9 +256,11 @@ export default async function requestNew({ el, params = {}, title }) {
         teamField, rdField),
       h('div.field', h('span.label.req', 'Where will it be used?'), devices),
       h('div.field', h('span.label.req', 'Who is it for?'), audience),
-      h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList),
-      h('div.field', h('span.label.req', 'How much time is there?'), prioBox),
-      h('div.field.due-field', field('When do you need it?', due.el, { required: true }), dueHint)),
+      h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList,
+        h('div.hint.later-note', icon('info'), h('span', 'Not ready yet? You can add more files later, on the project page.'))),
+      h('div.field', h('span.label.req', `How urgent is ${forOther ? 'the' : 'your'} request?`), prioBox, tentative),
+      h('div.field.due-field', field(forOther ? 'When do they want to go live?' : 'When do you want to go live?', use.el, { required: true }), useHint),
+      schedField),
     h('div.row.form-foot', missing, cancel, draftBtn, submit));
 
   cancel.addEventListener('click', async () => {
@@ -242,36 +274,36 @@ export default async function requestNew({ el, params = {}, title }) {
       const need = [!name.value.trim() && 'project name', !desc.value.trim() && 'a description', !workSel.value && 'type of work', !editing && !rdSel.value && 'your division'].filter(Boolean);
       if (need.length) { toast(`For a draft, fill in: ${need.join(', ')}.`, 'err'); return; }
     } else if (problems().length) return;
-    const ok = draft || await confirmBox(isDraft ? 'Send this request?' : editing ? 'Save changes?' : forOther ? 'Start this project?' : 'Send this request?',
-      editing && wr.status === 'DEFERRED' ? 'Your changes are saved and the request goes back to the creative manager.'
+    const ok = draft || await confirmBox(later ? 'Schedule this request?' : isDraft ? 'Send this request?' : editing ? 'Save changes?' : forOther ? 'Start this project?' : 'Send this request?',
+      later ? `It goes to the creative manager on ${fmtDate(sendPick.value)}. Until then only you see it.` : editing && wr.status === 'DEFERRED' ? 'Your changes are saved and the request goes back to the creative manager.'
         : isDraft ? 'The creative manager gets it now and will accept it or ask you a question.' : editing ? 'Your changes are saved on the request.' : forOther ? `The project is for ${who.name()}. It is accepted at once and you are its manager. ${who.name()} gets a message.` : 'The creative manager gets it now and will accept it or ask you a question.',
-      { okLabel: forOther ? 'Start project' : isDraft ? 'Send request' : editing ? 'Save' : 'Send request', cancelLabel: 'Cancel' });
+      { okLabel: later ? 'Schedule' : forOther ? 'Start project' : isDraft ? 'Send request' : editing ? 'Save' : 'Send request', cancelLabel: 'Cancel' });
     if (!ok) return;
     msg.classList.add('hidden');
     const stop = busy(draft ? draftBtn : submit);
     const body = { title: name.value.trim(), description: desc.value.trim(), brand: brand.value.trim(), requestTypeId: Number(workSel.value),
-      projectTypeId: Number(projSel.value) || null, priority: prioValue || undefined, dueDate: (prioValue && due.value) || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
+      projectTypeId: Number(projSel.value) || null, priority: prioValue || undefined, executionDate: use.value || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
     try {
       if (!editing) {
         const res = await post(forOther ? '/work-requests/for-requester' : '/work-requests', { ...body, ...(draft ? { draft: true } : {}), ...(forOther ? { requester: who.value() } : { requesterDivisionId: Number(rdSel.value) }), projectTypeId: body.projectTypeId || undefined,
-          handlingDivisionId: Number(teamSel.value) || undefined, repeatOf: src ? src.public_id : undefined });
+          sendOn: later ? sendPick.value : undefined, handlingDivisionId: Number(teamSel.value) || undefined, repeatOf: src ? src.public_id : undefined });
         // the project exists now: a file that fails must not bring the form back (a second click would make it twice)
         let fileError = null;
         if (st.files.length) { try { await uploadFiles(`/work-requests/${res.id}/attachments`, st.files, { purpose: 'request_brief' }); } catch (x) { fileError = x; } }
         if (draft) { toast(fileError ? `The draft is saved, but a file did not upload: ${fileError.message}` : 'Draft saved. It is not sent yet.', fileError ? 'err' : undefined); go(`/work-requests/${res.publicId}`, { replace: true }); return; }
-        clear(el).append(forOther ? started(res) : submitted(res));
-        title(forOther ? 'Project started' : 'Request sent');
+        clear(el).append(forOther ? started(res) : later ? scheduled(res) : submitted(res));
+        title(forOther ? 'Project started' : later ? 'Request scheduled' : 'Request sent');
         if (fileError) toast(`The project is saved, but a file did not upload: ${fileError.message} Add it on the project page.`, 'err');
         return;
       }
-      const res = await put(`/work-requests/${wr.id}`, { ...body, rowVersion: wr.row_version });
+      const res = await put(`/work-requests/${wr.id}`, { ...body, ...(isDraft && !draft ? { sendOn: later ? sendPick.value : null } : {}), rowVersion: wr.row_version });
       for (const f of oldFiles.filter((x) => !st.keep.has(x.public_id))) {
         try { await del(`/attachments/${f.public_id}`, { body: { reason: 'Removed by the requester while editing' } }); } catch (x) { toastError(x); }
       }
       if (st.files.length) await uploadFiles(`/work-requests/${wr.id}/attachments`, st.files, { purpose: 'request_brief' });
       if (wr.status === 'DEFERRED') await post(`/work-requests/${wr.id}/transitions/resubmit`, { rowVersion: res.rowVersion });
-      if (isDraft && !draft) await post(`/work-requests/${wr.id}/transitions/submit_draft`, { rowVersion: res.rowVersion });
-      toast(wr.status === 'DEFERRED' ? 'Saved and sent again' : isDraft && !draft ? 'Your request is sent' : isDraft ? 'Draft saved' : 'Your changes are saved.');
+      if (isDraft && !draft && !later) await post(`/work-requests/${wr.id}/transitions/submit_draft`, { rowVersion: res.rowVersion });
+      toast(wr.status === 'DEFERRED' ? 'Saved and sent again' : later ? `Scheduled for ${fmtDate(sendPick.value)}` : isDraft && !draft ? 'Your request is sent' : isDraft ? 'Draft saved' : 'Your changes are saved.');
       go(`/work-requests/${wr.public_id || wr.id}`, { replace: true });
     } catch (x) {
       msg.replaceChildren(icon('alert'), h('div', x.message, x.details && Array.isArray(x.details) ? `: ${x.details.join(', ')}` : ''));
@@ -281,12 +313,12 @@ export default async function requestNew({ el, params = {}, title }) {
   form.addEventListener('submit', (e) => { e.preventDefault(); send(false); });
   if (draftBtn) draftBtn.addEventListener('click', () => send(true));
 
-  check();
+  paintDates(); paintButtons(); check();
   el.append(...[h('div.page-head', h('div.grow', h('h1', editing ? `Edit ${wr.request_no}` : src ? 'Repeat a project' : forOther ? 'Start a project' : 'New request'),
-    h('p', editing ? 'Change what is needed. The creative manager sees the new details.' : forOther ? 'For a requester who asked you. The project is accepted at once and you are its manager.' : 'Tell us what you need. The creative manager gets it at once.'),
+    h('p', editing ? 'Change what is needed. The creative manager sees the new details.' : forOther ? 'For a requester who asked you. The project is accepted at once and you are its manager.' : 'Tell us what you need. The creative manager gets it at once, or on the day you choose.'),
     !editing && !forOther && can('work_request.accept') ? h('p', h('a', { href: href('/work-requests/new?for=other') }, 'Start it for someone else')) : null)),
   src ? h('div.repeat-box', { style: { maxWidth: '860px' } }, icon('copy'), h('div', h('b', `Copied from ${src.request_no} · ${src.title}`),
-    h('div.small', 'Name, description, brand, type of work, where it is used and who it is for are filled in. Choose how much time there is and the date. Change anything that is new. Files are not copied: add them again if needed.'))) : null,
+    h('div.small', 'Name, description, brand, type of work, where it is used and who it is for are filled in. Choose how urgent it is and the go live date. Change anything that is new. Files are not copied: add them again if needed.'))) : null,
   h('div', { style: { maxWidth: '860px' } }, form)].filter(Boolean)); // a null child would show as the text "null"
   setTimeout(() => { const first = forOther && !src ? form.querySelector('#req-search') : name; if (first) first.focus(); }, 50);
 }
@@ -313,6 +345,21 @@ function started(res) {
       h('a.btn.btn-primary', { href: href(`/work-requests/${res.publicId}`) }, 'Open the project')));
 }
 
+const laterFiles = () => h('p.small.muted', 'Do you have more files? Open the request and add them at any time.');
+
+// item 144: the request waits for its day
+function scheduled(res) {
+  return h('div.done-screen',
+    h('div.done-ico', icon('calendar')),
+    h('h1', 'Your request is scheduled'),
+    h('p.muted', `Request ${res.requestNo} goes to the creative manager on ${fmtDate(res.sendOn)}. D-Map tells you when it is sent.`),
+    h('p.small.muted', 'You find it in My requests under "Scheduled". Until then you can edit it, cancel it or send it now.'),
+    laterFiles(),
+    h('div.row', { style: { justifyContent: 'center' } },
+      h('a.btn.btn-secondary', { href: href(`/work-requests/${res.publicId}`) }, 'Open the request'),
+      h('a.btn.btn-primary', { href: href('/work-requests?view=scheduled') }, 'My scheduled requests')));
+}
+
 // legacy "Project Request Submitted!" screen
 function submitted(res) {
   const t = res.team || {};
@@ -329,6 +376,7 @@ function submitted(res) {
         t.managers.map((m) => h('div.mgr-row', h('b', m.name), h('button.btn.btn-sm.btn-ghost', { type: 'button', onclick: copy(m.email), 'aria-label': `Copy ${m.email}` }, m.email, icon('copy')))))
         : null),
     h('p.small.muted', h('i', 'Next: the manager accepts it or asks for details. D-Map tells you.')),
+    laterFiles(),
     h('div.row', { style: { justifyContent: 'center' } },
       h('a.btn.btn-secondary', { href: href(`/work-requests/${res.publicId || res.public_id || res.id}`) }, 'Open the request'),
       h('a.btn.btn-primary', { href: href('/') }, 'Back to my work')));

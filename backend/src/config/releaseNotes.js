@@ -15,6 +15,19 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.101.0', date: '2026-12-21', title: 'Clear dates, scheduled requests, brief received',
+    items: [
+      { for: ['pmt'], title: 'Two simple date questions', text: 'The request form now asks how urgent your request is and when you want to go live. The timeline you see there is tentative. The creative manager decides the final deadline, and you see it on the project page.', link: '/work-requests/new' },
+      { for: ['pmt'], title: 'Send a request on a later day', text: 'Choose "On a later day" at the end of the form. D-Map sends the request that morning. Until then only you see it, and you can edit it, cancel it or send it now.', link: '/work-requests?view=scheduled' },
+      { for: ['pmt'], title: 'Only my projects', text: 'On the Projects page choose "Only my projects" to see only your own projects, tasks and changes.', link: '/projects?owner=me' },
+      { for: ['pmt'], title: 'Add files later', text: 'You do not need every file when you send the request. Add more at any time on the project page.' },
+      { for: ['manager', 'artist'], title: 'Did you receive the brief?', text: 'D-Map asks when you accept a project or a task. You can also tick it later on the project, task or change page.', link: '/projects' },
+      { for: ['artist'], title: 'Scenes and voice overs', text: 'When you send a video, you can add the number of scenes and voice overs.' },
+      { for: ALL, title: 'Final deadline and complexity', text: 'A project shows the latest deadline of its tasks and changes as its final deadline. The details of a task or change now show its complexity.', link: '/projects' },
+      { for: MGR, title: 'New columns on the Dashboard', text: 'The tables now have the final deadline, the go live date, brief received, scenes and voice overs.', link: '/admin/projectsdetails' },
+    ],
+  },
+  {
     version: '0.100.0', date: '2026-12-21', title: 'Who asked, who did it, how many pages',
     items: [
       { for: MGR, title: 'Four breakdown tables', text: 'The Dashboard overview now counts projects, tasks, changes and pages by vertical, creative user, requester and client division. Filter and sort all tables together or one at a time.', link: '/admin/overview' },

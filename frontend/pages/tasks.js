@@ -98,6 +98,10 @@ export function toolbar({ entity, state, placeholder, search, onChange, filters 
   const sec = h('select.select', { 'aria-label': 'Second status' }, h('option', { value: '' }, 'Any second status'),
     secondOptions().map((o) => h('option', { value: o.value, selected: o.value === state.second }, o.label)));
   sec.addEventListener('change', () => { state.second = sec.value; onChange(); });
+  // item 144 (user 2026-12-21): the requester narrows the Projects page to the projects they asked for
+  const own = 'owner' in state && kind() === 'pmt' ? h('select.select', { 'aria-label': 'Whose projects' },
+    h('option', { value: '' }, 'Everyone\'s projects'), h('option', { value: 'me', selected: state.owner === 'me' }, 'Only my projects')) : null;
+  if (own) own.addEventListener('change', () => { state.owner = own.value; onChange(); });
   let input = null;
   if (search) {
     input = h('input.input', { type: 'search', placeholder, value: state.q, 'aria-label': 'Search' });
@@ -118,7 +122,7 @@ export function toolbar({ entity, state, placeholder, search, onChange, filters 
     }).catch(() => { /* filters are extra: the list works without them */ });
   }
   // item 120: a tab that already says what it holds (e.g. "Acceptance pending") shows only the search box
-  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, filters ? sel : null, filters ? sec : null, filters ? more : null);
+  return h('div.toolbar', search ? h('div.input-icon.search', icon('search'), input) : null, filters ? own : null, filters ? sel : null, filters ? sec : null, filters ? more : null);
 }
 
 // item 120 (user 2026-12-17): the Tasks list moved into Projects (tabs Projects / Tasks / Changes); old links still work

@@ -27,7 +27,8 @@ async function workRequest(user, alias = 'wr') {
     rbac.coveredRequesters(user)]);
   const mine = [user.id, ...covered]; // + the PMTs I am leave backup for (D-038)
   return {
-    sql: `(CASE WHEN ${alias}.status IN ('DRAFT','DEFERRED') THEN ${alias}.requester_user_id IN (${mine.map(() => '?').join(',')})
+    sql: `(CASE WHEN ${alias}.status = 'DRAFT' AND ${alias}.send_on IS NOT NULL THEN 0 -- item 144: it goes on its own
+                WHEN ${alias}.status IN ('DRAFT','DEFERRED') THEN ${alias}.requester_user_id IN (${mine.map(() => '?').join(',')})
                 WHEN ${alias}.status = 'REQUESTED' THEN ${accept.sql}
                 WHEN ${alias}.status = 'MANAGER_ACCEPTED' THEN ${create.sql}
                 ELSE 0 END)`,

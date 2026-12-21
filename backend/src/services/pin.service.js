@@ -62,7 +62,7 @@ async function list(user) {
   const wf = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const [requests, tasks] = await Promise.all([
-    select(`SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.due_date, up.created_at AS pinned_at
+    select(`SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, ${require('../utils/phase').wrDeadlineSql('wr')} AS due_date, up.created_at AS pinned_at
               FROM user_pins up JOIN work_requests wr ON wr.id = up.entity_id
              WHERE up.user_id = ? AND up.entity_type = 'work_request' AND wr.deleted_at IS NULL AND ${wf.sql}
              ORDER BY up.id DESC`, [user.id, ...wf.params]),

@@ -20,7 +20,7 @@ const expect = (code) => [`pm.test('status ${code}', () => pm.response.to.have.s
 const save = (pairs) => ['const j = pm.response.code < 300 ? pm.response.json() : {};',
   ...Object.entries(pairs).map(([k, expr]) => `if (${expr} !== undefined) pm.collectionVariables.set('${k}', ${expr});`)];
 
-function req(name, method, url, { body, auth = true, headers = [], test = [], desc } = {}) {
+function req(name, method, url, { body, auth = true, headers = [], test = [], pre = null, desc } = {}) {
   const h = [...headers];
   if (body) h.push({ key: 'Content-Type', value: 'application/json' });
   const r = {
@@ -32,7 +32,7 @@ function req(name, method, url, { body, auth = true, headers = [], test = [], de
         ...(url.includes('?') ? { query: url.split('?')[1].split('&').map((kv) => { const [key, value] = kv.split('='); return { key, value }; }) } : {}) },
       ...(desc ? { description: desc } : {}),
     },
-    event: tests(test),
+    event: [...(tests(test) || []), ...(pre ? [{ listen: 'prerequest', script: { type: 'text/javascript', exec: pre } }] : [])],
   };
   if (body) r.request.body = { mode: 'raw', raw: JSON.stringify(body, null, 2), options: { raw: { language: 'json' } } };
   if (!auth) r.request.auth = { type: 'noauth' };
@@ -105,10 +105,11 @@ const R = {
   // work requests
   wrCreate: (title = 'Postman test - Diwali banner') => req('Create work request (PMT)', 'POST', '/work-requests', {
     body: { title, description: 'Need 3 sizes of the Diwali banner for app home, Instagram post and the doctor WhatsApp card', requestTypeId: '{{requestTypeId}}',
-      requesterDivisionId: '{{requesterDivisionId}}', priority: 'high', brand: 'Alembic',
+      requesterDivisionId: '{{requesterDivisionId}}', priority: 'high', executionDate: '{{executionDate}}', brand: 'Alembic',
       brief: { output_devices: ['Mobile'], target_audience: ['Doctors'] } },
     test: [...expect(201), ...save({ wrId: 'j.id', wrRowVersion: 'j.rowVersion' })],
-    desc: 'Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the "Request submitted" screen.' }),
+    pre: ["pm.collectionVariables.set('executionDate', new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10));"],
+    desc: 'executionDate = the day the work is used (required). sendOn (optional) = send it on a later working day. Same fields as the legacy form. brief = legacy about_project (labels from GET /reference/brief-options). Answer has team { division, managers, ongoingWorks } for the "Request submitted" screen.' }),
   wrEdit: () => req('Edit request before accept (requester)', 'PUT', '/work-requests/{{wrId}}', {
     body: { title: 'Postman test - Diwali banner (edited)', brief: { output_devices: ['Mobile', 'Desktop'], target_audience: ['Doctors'] }, rowVersion: '{{wrRowVersion}}' },
     test: [...expect(200), ...save({ wrRowVersion: 'j.rowVersion' })],

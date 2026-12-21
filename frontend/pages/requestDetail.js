@@ -5,12 +5,13 @@ import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
-import { fmtDate, dueInfo, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill } from '../components/list.js';
+import { fmtDate, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
+import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
+import { briefBox } from '../components/brief.js'; // item 144
 import { filesPanel, fileRow, linkRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { feedbackDialog, feedbackView } from '../components/feedback.js';
@@ -31,7 +32,7 @@ export default async function requestDetail({ el, params, title }) {
   title(wr.request_no || 'Request');
   watchPage(wr.id, wr.last_step);
   const reload = () => refreshPage();
-  const due = dueInfo(wr.due_date, CLOSED.includes(wr.status));
+  const due = projectDue(wr);
 
   el.append(h('div.detail-head',
     h('div.grow',
@@ -55,6 +56,12 @@ export default async function requestDetail({ el, params, title }) {
         wr.can_edit ? h('div.small', { style: { marginTop: '6px' } }, 'Fix the details with “Change and send again”.') : null)));
   }
 
+  // item 144: a request scheduled for a later day
+  if (wr.status === 'DRAFT' && wr.send_on) {
+    el.append(h('div.info-box.sched-box', { style: { marginBottom: '16px' } }, icon('calendar'), h('div', h('b', `This request will be sent on ${fmtDate(wr.send_on)}`),
+      h('div.small', 'Until then only you can see it. You can edit it, add files, cancel it or send it now. The tentative timeline starts on the day it is sent.'))));
+  }
+
   if (wr.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', `View only · ${wr.requester_name || 'a colleague'}'s project`),
       h('div.small', 'You can see everything and write a comment (the manager and the team see it). To do anything else, they have to hand it over to you (Profile → When I am on leave).'))));
@@ -63,10 +70,13 @@ export default async function requestDetail({ el, params, title }) {
   const doneWork = wr.tasks.filter((t) => t.status === 'COMPLETED');
   if (kind() === 'pmt' && !wr.view_only && can('change_request.create') && doneWork.length) {
     const b = h('button.btn.btn-warn', { type: 'button' }, icon('undo'), 'Ask for changes');
-    b.addEventListener('click', () => askChanges({ tasks: doneWork, dueDate: wr.due_date, onDone: reload }));
+    b.addEventListener('click', () => askChanges({ tasks: doneWork, dueDate: wr.execution_date || wr.due_date, onDone: reload }));
     el.append(h('div.action-bar.calm.reopen-bar', h('div.msg', icon('info'),
       wr.status === 'COMPLETED' ? 'The project is finished. Do you want a change?' : `${doneWork.length} approved task${doneWork.length > 1 ? 's' : ''}. Do you want a change?`), b));
   }
+
+  const briefEl = briefBox(wr, { workRequestId: wr.id, onDone: reload });
+  if (briefEl) el.append(briefEl);
 
   // left column
   const details = h('div.card',
@@ -77,8 +87,11 @@ export default async function requestDetail({ el, params, title }) {
           ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
           : wr.brand),
         kv('Requested by', wr.requester_name), kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
-        kv('Time given', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
-        kv('Needed by', wr.due_date ? fmtDate(wr.due_date) : null), kv('Raised on', fmtDate(wr.requested_at || wr.created_at)),
+        kv('Urgency', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
+        // item 144: go live date = the requester's day; final deadline = the latest task / change deadline; before that only the tentative date
+        kv('Go live date', wr.execution_date ? fmtDate(wr.execution_date) : null),
+        wr.final_deadline ? kv('Final deadline', fmtDate(wr.final_deadline)) : kv('Tentative date', wr.due_date ? h('span', fmtDate(wr.due_date), h('span.small.muted.kv-note', 'The creative manager decides the final deadline')) : null),
+        kv(wr.status === 'DRAFT' && wr.send_on ? 'Sends on' : '', wr.status === 'DRAFT' && wr.send_on ? fmtDate(wr.send_on) : null), kv('Raised on', fmtDate(wr.requested_at || wr.created_at)),
         kv(wr.managers && wr.managers.length > 1 ? 'Managers' : 'Manager', wr.managers && wr.managers.length
           ? h('div.mgr-list', wr.managers.map((m) => h('div.mgr', h('b', m.name), h('span.small.muted', ` ${m.division || ''}`),
             h('span.ptag', { class: m.role === 'task' ? 't-before' : 't-now' }, m.role === 'task' ? 'Task manager' : 'Project manager')))) : null)),
@@ -137,10 +150,10 @@ export default async function requestDetail({ el, params, title }) {
   if (fx && fx.files_live && fx.days_left <= fx.warn_days) {
     el.prepend(h('div.warn-box.fx-due', { style: { marginBottom: '12px' } }, icon('alert'),
       h('div', h('b', fx.days_left ? `Files of this project expire in ${fx.days_left} day${fx.days_left === 1 ? '' : 's'}` : 'Files of this project expire today'),
-        ` (${fmtDate(fx.expires_at)}). Download what you need before then.`)));
+        ` (${fmtDate(fx.expires_at)}). Download what you need before then. Links stay here.`)));
   } else if (fx && fx.files_expired && !fx.files_live) {
     el.prepend(h('div.info-box.fx-gone', { style: { marginBottom: '12px' } }, icon('file'),
-      h('div', h('b', 'Files expired.'), ` They were deleted ${fx.days} days after the project ended. Use "Request file" next to a file to ask the manager for it.`)));
+      h('div', h('b', 'Files expired.'), ` They were deleted ${fx.days} days after the project ended. Use "Request file" next to a file to ask the manager for it. Links were not deleted.`)));
   }
   const delBtn = wr.can_manage && !wr.can_manage.delete ? null : deleteButton({ what: 'project', path: `/work-requests/${wr.id}`, label: `${wr.request_no} ${wr.title}`, after: '/work-requests' });
   if (delBtn) el.append(h('div.danger-zone', delBtn));
@@ -153,7 +166,7 @@ export default async function requestDetail({ el, params, title }) {
  * Wide screen = one row; phone = a list going down.
  */
 function trackerCard(tr, pmt, wr = {}) {
-  const LATE = { past_due: 'Late: the date you need it has passed', planned_after_due: 'Will be ready after the date it is needed' };
+  const LATE = { past_due: tr.used_on ? 'Late: the go live date has passed' : 'Late: the date it was needed has passed', planned_after_due: tr.used_on ? 'Will be ready after the go live date' : 'Will be ready after the date it is needed' };
   const step = (x, i) => {
     let note = x.note;
     if (x.key === 'review' && tr.tasks.waiting_review) note = pmt ? `${tr.tasks.waiting_review} waiting for your review` : `${tr.tasks.waiting_review} with the requester`;
@@ -166,9 +179,9 @@ function trackerCard(tr, pmt, wr = {}) {
   // item 119 (A4): the status line above says on hold / cancelled in the 9 words; only a draft keeps its note
   if (tr.stopped && wr.status === 'DRAFT') foot.push(h('span.mchip.c-warn', tr.stopped));
   if (tr.delivered_on) foot.push(h('span.mchip.c-green', `Delivered on ${fmtDate(tr.delivered_on)}`));
-  else if (tr.expected_delivery) foot.push(h('span.mchip.c-task', `Expected delivery ${fmtDate(tr.expected_delivery)}`));
+  else if (tr.expected_delivery) foot.push(h('span.mchip.c-task', `${tr.tentative ? 'Tentative delivery' : 'Final deadline'} ${fmtDate(tr.expected_delivery)}`));
   if (tr.date_coming) foot.push(h('span.mchip.c-change', 'New date coming: the creative manager sets it')); // item 105 (U13)
-  if (tr.needed_by && !tr.delivered_on) foot.push(h('span.mchip', `Needed by ${fmtDate(tr.needed_by)}`));
+  if (tr.needed_by && !tr.delivered_on) foot.push(h('span.mchip', `${tr.used_on ? 'Go live on' : 'Needed by'} ${fmtDate(tr.needed_by)}`));
   if (tr.late) foot.push(h('span.mchip.c-late', LATE[tr.late]));
   return h('div.card.trk-card', { id: 'tracker' },
     h('div.card-head', h('h2', 'Where is my project')),

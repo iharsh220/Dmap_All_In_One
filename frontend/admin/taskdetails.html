@@ -47,6 +47,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_manager_vertical', 'Task Manager Vertical', 'text', { filter: 'select', options: 'digilabs_verticals', match: 'contains' }),
             C('assigned_creative_user', 'Assigned Creative User', 'text', { filter: 'select', options: 'creative_team', match: 'contains' }),
             C('cu_vertical', 'CU Vertical', 'text', { filter: 'select', options: 'divisions', match: 'contains' }),
+            C('brief_received_by_cu', 'Brief Received by CU', 'enum', { options: ['Yes', 'Not yet', 'N/A'] }), // item 144
             C('task_start_date', 'Task Start Date', 'date'),
             C('task_end_date', 'Task End Date', 'date'),
             C('task_deadline', 'Task Deadline', 'date'),
@@ -61,6 +62,8 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_no_of_products_shot', 'No. of Products Used', 'number'),
             C('task_no_of_words_written', 'No. of Words Written', 'number'),
             C('task_no_of_responsive_screen', 'No. of Responsive UI Created', 'number'),
+            C('task_no_of_scenes', 'No. of Scenes', 'number'),
+            C('task_no_of_voice_overs', 'No. of Voice Overs', 'number'),
             C('task_resize_work', 'Includes Resize Work', 'bool'),
             C('task_ai', 'Includes AI Work', 'number'),
             C('task_shoot_setup', 'Includes Shoot Setup', 'bool'),
@@ -97,10 +100,10 @@ document.addEventListener('DOMContentLoaded', function () {
         detailSubtitle: row => `Task #${row.task_id} · Request #${row.work_request_id}`,
         detailGroups: [
             { title: 'Task', keys: ['task_status', 'task_id', 'task_name', 'task_type_name', 'work_request_id', 'change_id', 'change_version', 'month', 'fy'] },
-            { title: 'People', keys: ['task_requester_name', 'client_division', 'project_manager', 'project_manager_vertical', 'task_manager', 'task_manager_vertical', 'assigned_creative_user', 'cu_vertical'] },
+            { title: 'People', keys: ['task_requester_name', 'client_division', 'project_manager', 'project_manager_vertical', 'task_manager', 'task_manager_vertical', 'assigned_creative_user', 'cu_vertical', 'brief_received_by_cu'] },
             { title: 'Schedule', keys: ['task_start_date', 'task_end_date', 'task_deadline', 'task_request_timestamp', 'task_request_response_timestamp', 'task_output_shared_with_cm_timestamp', 'task_output_response_by_cm_timestamp', 'task_output_shared_with_client_timestamp', 'task_output_response_by_client_timestamp'] },
             { title: 'Turnaround', keys: ['task_request_to_response_tat', 'task_acceptance_to_completion_tat_by_cu', 'task_output_shared_to_response_by_cm_tat', 'task_internal_tat', 'task_whole_tat'] },
-            { title: 'Effort & cost', keys: ['task_cost', 'change_cost', 'total_cost', 'task_no_of_work_pages', 'issue_no_of_work_pages', 'task_no_of_options_provided', 'task_concept_work', 'task_no_of_concepts', 'concept_work_cost', 'task_no_of_resize', 'task_resize_work', 'resize_work_cost', 'task_no_of_ai_page', 'task_ai', 'ai_charges_cost', 'video_duration', 'task_no_of_products_shot', 'task_no_of_words_written', 'task_no_of_responsive_screen', 'task_shoot_setup'] }
+            { title: 'Effort & cost', keys: ['task_cost', 'change_cost', 'total_cost', 'task_no_of_work_pages', 'issue_no_of_work_pages', 'task_no_of_options_provided', 'task_concept_work', 'task_no_of_concepts', 'concept_work_cost', 'task_no_of_resize', 'task_resize_work', 'resize_work_cost', 'task_no_of_ai_page', 'task_ai', 'ai_charges_cost', 'video_duration', 'task_no_of_products_shot', 'task_no_of_words_written', 'task_no_of_responsive_screen', 'task_no_of_scenes', 'task_no_of_voice_overs', 'task_shoot_setup'] }
         ],
         rowActions: [
             { icon: 'pencil', label: 'Edit task', onClick: row => editTask(row) },

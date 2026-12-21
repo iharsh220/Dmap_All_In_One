@@ -59,9 +59,9 @@ function cleanBrief(v, errors) {
 const lead = require('../utils/leadTime');
 const phase = require('../utils/phase'); // item 107
 const ymd = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
-function dueCheck(priority, due, errors, hol = null, byManager = false) {
+function dueCheck(priority, due, errors, hol = null, byManager = false, from = undefined) {
   const p = priority || 'medium';
-  const earliest = lead.earliestDue(p, undefined, hol); // item 88: company holidays skipped
+  const earliest = lead.earliestDue(p, from, hol); // item 88: company holidays skipped
   if (!due) return earliest; // not given: set it to the earliest allowed date
   // item 105 (T1 + C13): a manager may choose a weekend, a holiday or an early day (the form warns), never a day in the past
   if (byManager) { if (due < lead.todayIndia()) errors.push('dueDate: this day is in the past. Choose today or a later day'); return due; }
@@ -71,6 +71,37 @@ function dueCheck(priority, due, errors, hol = null, byManager = false) {
   }
   else if (!lead.isWorkingDay(due, hol)) errors.push('dueDate: this is a weekend or a company holiday. Choose a working day'); // item 105 (U5)
   return due;
+}
+
+/*
+ * Item 144 (user 2026-12-21): "How urgent is your request?" gives a tentative date (due_date, counted by the server); the requester
+ * gives the go live date (execution_date, any day from today). The final deadline = the latest task / change deadline.
+ * send_on (optional) = the request is saved as a DRAFT and goes to the creative team on that working day (job scheduled_requests).
+ */
+function useDate(v, errors, { required = true, from = lead.todayIndia() } = {}) {
+  if (v === undefined || v === null || v === '') { if (required) errors.push('executionDate: choose the go live date'); return null; }
+  if (!lead.isDate(v)) errors.push('executionDate must be a real date (YYYY-MM-DD)');
+  else if (v < from) errors.push(from > lead.todayIndia() ? 'executionDate: the go live date is before the day the request is sent' : 'executionDate: the go live date is in the past. Choose today or a later day');
+  return v;
+}
+function sendDate(v, errors, hol) {
+  if (v === undefined || v === null || v === '') return null;
+  const today = lead.todayIndia();
+  if (!lead.isDate(v)) errors.push('sendOn must be a real date (YYYY-MM-DD)');
+  else if (v <= today) errors.push('sendOn: choose a day after today, or send the request now');
+  else if (v > lead.addDays(today, 365)) errors.push('sendOn: choose a day within one year');
+  else if (!lead.isWorkingDay(v, hol)) errors.push('sendOn: this is a weekend or a company holiday. Choose a working day');
+  return v;
+}
+// a draft goes to the creative team now (button or job): the tentative date counts from today
+async function sendPatch(wr) {
+  const today = lead.todayIndia();
+  const need = [];
+  useDate(ymd(wr.execution_date), need);
+  if (need.length) throw E.badRequest('Open Edit first and choose the go live date', need);
+  const soon = lead.earliestDue(wr.priority, today, await require('./holiday.service').set(wr.tenant_id));
+  const due = ymd(wr.due_date);
+  return { requested_at: new Date(), send_on: null, ...(wr.send_on || !due || due < soon ? { due_date: soon } : {}) };
 }
 
 function validateCreate(b, hol = null, byManager = false) {
@@ -83,7 +114,11 @@ function validateCreate(b, hol = null, byManager = false) {
   if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD');
   if (b.brand && String(b.brand).length > 100) errors.push('brand is too long (max 100)');
   b.brief = cleanBrief(b.brief, errors);
-  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol, byManager);
+  if (byManager) b.sendOn = null; // a project started by a manager is accepted at once
+  b.sendOn = sendDate(b.sendOn, errors, hol);
+  if (b.sendOn) b.draft = true;
+  b.executionDate = useDate(b.executionDate, errors, { required: !(b.draft === true && !b.sendOn), from: b.sendOn || undefined });
+  if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol, byManager, b.sendOn || undefined);
   if (errors.length) throw E.badRequest('Invalid work request', errors);
 }
 
@@ -109,11 +144,12 @@ async function create(user, b, { requester = null } = {}) {
     // B-18: one person's new requests are saved one after the other; the same request again within 15 seconds (double click,
     // two tabs) is the one already saved. The person's row is the lock, so it must be the first statement.
     await one('SELECT id FROM users WHERE id = ? FOR UPDATE', [user.id], t);
-    const twin = await one(`SELECT id, public_id, request_no, status, row_version, handling_division_id, description, due_date, requester_user_id FROM work_requests
+    const twin = await one(`SELECT id, public_id, request_no, status, row_version, handling_division_id, description, due_date, send_on, requester_user_id FROM work_requests
        WHERE created_by = ? AND tenant_id = ? AND title = ? AND request_type_id = ? AND deleted_at IS NULL
          AND created_at >= UTC_TIMESTAMP(3) - INTERVAL 15 SECOND ORDER BY id DESC LIMIT 1 FOR UPDATE`,
     [user.id, user.tenantId, String(b.title).trim().slice(0, 255), Number(b.requestTypeId)], t);
-    if (twin && !forOther && String(twin.description) === String(b.description) && ymd(twin.due_date) === (b.dueDate || null) && (twin.status === 'DRAFT') === (b.draft === true)) {
+    if (twin && !forOther && String(twin.description) === String(b.description) && ymd(twin.due_date) === (b.dueDate || null) && (twin.status === 'DRAFT') === (b.draft === true)
+      && ymd(twin.send_on) === (b.sendOn || null)) {
       return { id: twin.id, publicId: twin.public_id, requestNo: twin.request_no, status: twin.status, rowVersion: Number(twin.row_version),
         team: await teamInfo(t, user.tenantId, twin.handling_division_id), repeatOf: null, alreadySaved: true };
     }
@@ -147,7 +183,7 @@ async function create(user, b, { requester = null } = {}) {
       requester_division_id: scopeRecord.requester_division_id, handling_division_id: handling, project_id: b.projectId || null,
       request_type_id: Number(b.requestTypeId), project_type_id: b.projectTypeId || null, title: String(b.title).trim().slice(0, 255),
       brand: b.brand || null, description: String(b.description), brief: b.brief || null, priority: b.priority || 'medium',
-      status: tr.to_state, requested_at: draft ? null : new Date(), due_date: b.dueDate || null, remarks: b.remarks || null,
+      status: tr.to_state, requested_at: draft ? null : new Date(), due_date: b.dueDate || null, execution_date: b.executionDate || null, send_on: b.sendOn || null, remarks: b.remarks || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
     const id = await insert('work_requests', row, t);
@@ -156,6 +192,7 @@ async function create(user, b, { requester = null } = {}) {
       entityLabel: label(wr), from: null, version: 1, workRequest: wr, divisionId: handling,
       after: { request_no: requestNo, title: row.title, request_type_id: row.request_type_id, handling_division_id: handling,
         ...(repeatOf ? { repeat_of: repeatOf.request_no, repeat_of_id: repeatOf.id } : {}) },
+      ...(b.sendOn ? { metadata: { send_on: b.sendOn } } : {}),
       ...(person ? { metadata: { raised_for: { id: person.id, name: person.name, new_user: person.isNew } } } : {}) });
     if (person) {
       const done = await acceptRow(t, user, { ...wr, row_version: 1 }, { rowVersion: 1, title: `${user.name} started a project for you: ${label(wr)}` });
@@ -163,7 +200,7 @@ async function create(user, b, { requester = null } = {}) {
     }
     // legacy "Project Request Submitted!" screen: which team got it, its manager(s), how busy it is
     const team = await teamInfo(t, user.tenantId, handling);
-    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, team, repeatOf: repeatOf ? repeatOf.request_no : null };
+    return { id, publicId: row.public_id, requestNo, status: tr.to_state, rowVersion: 1, sendOn: b.sendOn || null, team, repeatOf: repeatOf ? repeatOf.request_no : null };
   });
 }
 
@@ -257,12 +294,14 @@ async function transition(user, id, code, body = {}) {
     const wr = await lock(t, user, id);
     const reason = body.reason ? String(body.reason).trim() : null;
     const handlers = {
-      submit_draft: async () => ({ patch: { requested_at: new Date() } }),
-      accept: async () => {
+      submit_draft: async () => ({ patch: await sendPatch(wr) }),
+      accept: async ({ grant }) => {
         // item 114: a project moved from another vertical: its manager sets the right type of work + project type
         const types = await transferTypes(t, user, wr, body);
         await exec(`INSERT IGNORE INTO work_request_managers (tenant_id, work_request_id, manager_user_id, division_id, assigned_by)
                     VALUES (?, ?, ?, ?, ?)`, [wr.tenant_id, wr.id, user.id, wr.handling_division_id, user.id], t);
+        // item 144: "Did you receive the brief from the requester?" (left out = answered later on the page)
+        await require('./brief.service').record(t, { user, wr, grant, received: body.briefReceived, side: grant && grant.role_code === 'CREATIVE_LEAD' ? 'lead' : 'manager' });
         return { patch: { accepted_at: new Date(), ...(types ? types.patch : {}) }, after: { manager_user_id: user.id, ...(types ? types.after : {}) },
           ...(types ? { metadata: { types_set_after_transfer: types.after, types_before: types.before } } : {}) };
       },
@@ -403,12 +442,13 @@ async function list(user, q = {}) {
   const where = ['wr.tenant_id = ?', 'wr.deleted_at IS NULL', f.sql];
   const params = [user.tenantId, ...f.params];
   // B-38: a draft is not sent yet: only the person who wrote it has it in the list
-  where.push("(wr.status <> 'DRAFT' OR wr.requester_user_id = ? OR wr.created_by = ?)"); params.push(user.id, user.id);
+  where.push(draftSql('wr')); params.push(user.id, user.id);
   if (q.status) { where.push('wr.status = ?'); params.push(String(q.status)); }
   // item 107: the 9 statuses (comma list) and the second status
   const ph = phase.keysOf(q.phase); if (ph.length) { where.push(`${phase.wrPhaseSql('wr')} IN (${ph.map(() => '?').join(',')})`); params.push(...ph); }
   if (q.overdue === 'true') where.push(phase.wrOverdueSql('wr'));
   if (['pmt', 'manager', 'artist', 'none'].includes(q.waiting)) { where.push("(SELECT ws2.waiting_on FROM workflow_states ws2 WHERE ws2.entity_type = 'work_request' AND ws2.code = wr.status) = ?"); params.push(q.waiting); }
+  if (q.owner === 'me') { where.push('wr.requester_user_id = ?'); params.push(user.id); } // item 144: a requester's own projects
   if (q.mine === 'true') { where.push('(wr.requester_user_id = ? OR wr.created_by = ?)'); params.push(user.id, user.id); } // item 105 (T1): also started by me for someone
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
@@ -426,7 +466,7 @@ async function list(user, q = {}) {
   const order = q.sort === 'newest' ? 'wr.id DESC'
     : "pinned DESC, my_turn DESC, wr.status NOT IN ('COMPLETED','REJECTED','CANCELLED') DESC, wr.updated_at DESC, wr.id DESC";
   const rows = await select(
-    `SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.priority, wr.due_date, wr.row_version,
+    `SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.priority, wr.due_date, ${phase.finalDeadlineSql('wr')} AS final_deadline, wr.execution_date, wr.send_on, wr.row_version,
             wr.requester_user_id, u.name AS requester_name, wr.requester_division_id, wr.handling_division_id,
             hd.name AS handling_division, wr.request_type_id, rt.name AS request_type, wr.created_at, wr.updated_at,
             ws.label AS status_label, ws.waiting_on, ${pinSql} AS pinned, ${turn.sql} AS my_turn,
@@ -440,7 +480,7 @@ async function list(user, q = {}) {
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests wr WHERE ${where.join(' AND ')}`, params);
   const withMap = await require('./holder.service').forProjects(rows, { pmtView: await rbac.hidesArtists(user) }); // item 119 (A9)
   const items = rows.map((r) => { const w = withMap.get(Number(r.id)); return { ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)), overdue: Boolean(Number(r.overdue)),
-    phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.due_date) : 0,
+    phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.final_deadline || r.due_date) : 0,
     with: w ? w.text : null, with_on_hold: Boolean(w && w.on_hold), with_me: Boolean(w && w.people.some((x) => Number(x.user_id) === Number(user.id))) }; });
   return { items, total: Number(n), limit, offset };
 }
@@ -474,6 +514,15 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
     if (b.brand !== undefined) { if (String(b.brand || '').length > 100) errors.push('brand is too long (max 100)'); else patch.brand = String(b.brand || '').trim() || null; }
     if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`); else patch.priority = b.priority; }
     if (b.dueDate !== undefined) { if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD'); else patch.due_date = b.dueDate || null; }
+    // item 144: the day the work is used; a scheduled request may get another day or lose it (send_on: only before it is sent)
+    const hol = await require('./holiday.service').set(wr.tenant_id);
+    if (b.sendOn !== undefined) {
+      if (wr.status === 'DRAFT') patch.send_on = sendDate(b.sendOn, errors, hol);
+      else if (b.sendOn) errors.push('sendOn: this request is already sent');
+    }
+    const sendOn = 'send_on' in patch ? patch.send_on : ymd(wr.send_on);
+    if (b.executionDate !== undefined && !(b.executionDate && b.executionDate === ymd(wr.execution_date) && !sendOn)) patch.execution_date = useDate(b.executionDate, errors, { from: sendOn || undefined });
+    else if (patch.send_on) useDate(ymd(wr.execution_date), errors, { from: patch.send_on });
     if (b.remarks !== undefined) patch.remarks = String(b.remarks || '').trim().slice(0, 1000) || null;
     if (b.brief !== undefined) patch.brief = cleanBrief(b.brief, errors);
     const rtId = b.requestTypeId !== undefined ? Number(b.requestTypeId) : Number(wr.request_type_id);
@@ -499,8 +548,10 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
       }
       patch.project_type_id = ptId;
     }
-    if (!admin && !errors.length && ('priority' in patch || 'due_date' in patch)) {
-      patch.due_date = dueCheck(patch.priority || wr.priority, 'due_date' in patch ? patch.due_date : ymd(wr.due_date), errors, await require('./holiday.service').set(wr.tenant_id));
+    if (!admin && !errors.length && patch.due_date) patch.due_date = dueCheck(patch.priority || wr.priority, patch.due_date, errors, hol, false, sendOn || undefined);
+    else if (!admin && !errors.length && ('priority' in patch || 'due_date' in patch || 'send_on' in patch)) { // item 144: no date given = the tentative date follows the urgency
+      const p = patch.priority || wr.priority; const soon = lead.earliestDue(p, sendOn || undefined, hol); const had = ymd(wr.due_date);
+      patch.due_date = p !== wr.priority || 'due_date' in patch || 'send_on' in patch || !had || had < soon ? soon : had;
     }
     if (errors.length) throw E.badRequest('Invalid work request', errors);
 
@@ -541,7 +592,17 @@ function normal(v) {
  * assigned to them, in any division (same rule as comments / files on the project, collabAccess). Returns the grant;
  * grant.artistOnly = true means the page marks other people's tasks as not openable.
  */
+// item 144: a scheduled request (or old draft) is only for the requester, whoever raised it, their cover and the admin, until it is sent
+async function draftGate(user, wr) {
+  if (wr.status !== 'DRAFT' || [wr.requester_user_id, wr.created_by].some((x) => Number(x) === Number(user.id))) return;
+  if ((await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id))) return;
+  if ((await rbac.grants(user, 'work_request.view')).some((g) => ['TENANT_ADMIN', 'PLATFORM_ADMIN'].includes(g.role_code))) return;
+  throw E.notFound('Work request');
+}
+const draftSql = (a = 'wr') => `(${a}.status <> 'DRAFT' OR ${a}.requester_user_id = ? OR ${a}.created_by = ?)`; // params: user id, user id
+
 async function authorizeView(user, wr) {
+  await draftGate(user, wr);
   const meta = { resourceType: 'work_request', resourceId: wr.id };
   let g = null; let denied = null;
   try { g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), meta); } catch (e) { denied = e; }
@@ -586,7 +647,7 @@ async function get(user, id) {
               FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id LEFT JOIN divisions d ON d.id = m.division_id
              WHERE m.work_request_id = ? AND m.released_at IS NULL ORDER BY role = 'task', m.id`, [wr.handling_division_id, wr.id]),
     select(`SELECT sh.from_status, sh.to_status, sh.transition_code, sh.actor_user_id, u.name AS actor_name, sh.actor_role_code, sh.reason, sh.occurred_at, JSON_EXTRACT(sh.metadata, '$.on_behalf_of') AS on_behalf_of,
-                   JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.raised_for.name')) AS raised_for
+                   JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.raised_for.name')) AS raised_for, JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.send_on')) AS send_on
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
              WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
     select(`SELECT ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
@@ -661,6 +722,8 @@ async function get(user, id) {
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
   const feedback = await require('./feedback.service').forProject(wr, g.role_code); // item 90: read-only, not for artists
   const tracker = await trackerOf(wr, tasks, history); // item 85
+  const briefReceipts = await require('./brief.service').forProject(user, wr, { hideNames }); // item 144
+  const finalDate = phase.wrDeadline(wr, tasks);
   // user 2026-12-14: Add task / templates only when this user may add tasks on THIS project (its team), not just anywhere
   const canAddTask = await rbac.allows(user, 'task.create', scopeOf(wr));
   // B-22: hold, resume and delete only for the project's own managers (a sister vertical's manager sees the project, not these buttons)
@@ -672,7 +735,8 @@ async function get(user, id) {
   }
   return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
     // item 107: the one status + the second status
-    phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr, tasks), days_overdue: phase.wrOverdue(wr, tasks) ? phase.daysOver(wr.due_date) : 0,
+    phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr, tasks), days_overdue: phase.wrOverdue(wr, tasks) ? phase.daysOver(finalDate.date) : 0,
+    final_deadline: finalDate.final, brief_receipts: briefReceipts, // item 144
     // item 114: accepting needs the type of work + project type of the new team
     needs_types: wr.status === 'REQUESTED' && await wasTransferred(wr.id),
     last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
@@ -696,8 +760,10 @@ async function trackerOf(wr, tasks, history) {
   const requested = wr.requested_at || wr.created_at;
   const accepted = ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'].includes(wr.status) ? first('accept') || requested : null;
   const deadlines = live.map((t) => ymd(t.deadline) || ymd(t.expected_deadline)).filter(Boolean).sort();
-  const due = ymd(wr.due_date);
-  const expectedEnd = deadlines.length ? deadlines[deadlines.length - 1] : due;
+  const uses = ymd(wr.execution_date); // item 144: the day the requester uses the work
+  const tentative = ymd(wr.due_date);
+  const due = uses || tentative;
+  const expectedEnd = deadlines.length ? deadlines[deadlines.length - 1] : tentative;
   const completed = wr.status === 'COMPLETED' ? wr.completed_at || first('complete') : null;
   const waitingYou = live.filter((t) => t.status === 'PMT_REVIEW').length;
   const done = live.filter((t) => t.status === 'COMPLETED').length;
@@ -714,13 +780,13 @@ async function trackerOf(wr, tasks, history) {
   if (accepted && !completed && live.length) now = waitingYou ? 3 : done < live.length ? 2 : 4;
   if (accepted && !completed && now < 3) steps[3].done_at = null;
   if (now === -1) now = steps.length - 1;
-  const stopped = { DEFERRED: 'Sent back to the requester for more details', ON_HOLD: 'On hold', CANCELLED: 'Cancelled', REJECTED: 'Not taken (rejected)', DRAFT: 'Draft, not sent yet' }[wr.status] || null;
+  const stopped = { DEFERRED: 'Sent back to the requester for more details', ON_HOLD: 'On hold', CANCELLED: 'Cancelled', REJECTED: 'Not taken (rejected)', DRAFT: wr.send_on ? 'Scheduled, not sent yet' : 'Draft, not sent yet' }[wr.status] || null;
   const today = lt.todayIndia();
   // item 105 (U13): a change (or other open work) has no date yet: the creative manager still has to set it
   const dateComing = !completed && live.some((t) => t.status !== 'COMPLETED' && !ymd(t.deadline) && !ymd(t.expected_deadline));
   const late = !completed && expectedEnd && due && expectedEnd > due ? 'planned_after_due' : !completed && due && today > due ? 'past_due' : null;
   return { steps: steps.map((x, i) => ({ ...x, state: x.done_at && i !== now ? 'done' : i === now ? (stopped ? 'stopped' : 'now') : x.done_at ? 'done' : 'todo' })),
-    now: steps[now].key, stopped, needed_by: due, expected_delivery: completed ? null : expectedEnd, date_coming: dateComing, delivered_on: completed, late,
+    now: steps[now].key, stopped, needed_by: due, used_on: uses, tentative: !deadlines.length, expected_delivery: completed ? null : expectedEnd, date_coming: dateComing, delivered_on: completed, late,
     tasks: { total: live.length, approved: done, waiting_review: waitingYou } };
 }
 
@@ -790,4 +856,4 @@ async function activity(user, id, q = {}) {
 const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
 async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
 
-module.exports = { filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { draftGate, draftSql, sendPatch, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

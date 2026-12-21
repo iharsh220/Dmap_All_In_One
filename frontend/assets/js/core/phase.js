@@ -13,7 +13,7 @@ export const PHASES = [
   { key: 'cancelled', label: 'Cancelled', color: 'gray' },
   { key: 'on_hold', label: 'On hold', color: 'orange' },
 ];
-const BY = Object.fromEntries([...PHASES, { key: 'draft', label: 'Draft', color: 'gray' }].map((p) => [p.key, p]));
+const BY = Object.fromEntries([...PHASES, { key: 'draft', label: 'Draft', color: 'gray' }, { key: 'scheduled', label: 'Scheduled', color: 'indigo' }].map((p) => [p.key, p]));
 export const phaseOf = (key) => BY[key] || null;
 
 // the same mapping as the server, for screens that only know the step (older versions, links)
@@ -31,6 +31,7 @@ export const filterParams = (state) => ({
   phase: state.phase || undefined,
   overdue: state.second === 'overdue' ? 'true' : undefined,
   waiting: /^wait_/.test(state.second || '') ? state.second.slice(5) : undefined,
+  owner: state.owner || undefined, // item 144: "Only mine"
   divisionId: state.divisionId || undefined, managerId: state.managerId || undefined, // item 119 (D3)
 });
 export const secondOptions = () => (kind() === 'admin'

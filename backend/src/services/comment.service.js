@@ -114,7 +114,7 @@ async function create(user, target, b = {}) {
       divisionId: a.wr.handling_division_id, metadata: { visibility: row.visibility, length: row.body.length, reply_to: row.parent_comment_id } }, t);
 
     // tell the other parties; internal comments never reach PMT
-    let ids = await notify.recipients('all_parties', { workRequest: a.wr, task: a.task }, t);
+    let ids = a.wr.status === 'DRAFT' ? [] : await notify.recipients('all_parties', { workRequest: a.wr, task: a.task }, t); // item 144: not sent yet = nobody is told
     if (row.visibility === 'internal') { // never to the PMT side: the requester and their leave backups
       const pmtSide = new Set(await notify.recipients('pmt', { workRequest: a.wr, task: a.task }, t));
       ids = ids.filter((u) => !pmtSide.has(u));

@@ -3,8 +3,8 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind } from '../assets/js/core/session.js';
-import { dueInfo, prio, ago } from '../assets/js/core/ui.js';
-import { itemList, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
+import { prio, ago } from '../assets/js/core/ui.js';
+import { itemList, projectDue, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
 import { tabsBar, toolbar } from './tasks.js';
@@ -14,20 +14,18 @@ export const repeatAction = (r) => (canStartProject() && r.status !== 'DRAFT' &&
   ? h('button.pin-btn.repeat-row', { type: 'button', title: `Repeat: new request like ${r.request_no || 'this one'}`, 'aria-label': `Repeat ${r.request_no || 'this project'}`,
     onclick: (e) => { e.preventDefault(); e.stopPropagation(); go(`/work-requests/new?repeat=${r.public_id}`); } }, icon('copy')) : null);
 
-const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
-
 export const requestColumns = ({ withCol = false } = {}) => [
   { label: 'Request', cell: (r) => h('div', h('span.cell-title', typeMark('project'), r.title), h('span.cell-sub', `${r.request_no || '—'} · ${r.request_type || 'No type'}`), nextStep('work_request', r)) },
   { label: 'Status', cell: (r) => h('div.row', { style: { gap: '6px' } }, phaseBadge('work_request', r), ...secondPills(r, { withCol })) },
   withCol ? { label: 'With', cell: withCell } : null, // item 120
   { label: 'Requested by', cls: 'nowrap', cell: (r) => h('div', h('div', r.requester_name || '—'), h('span.cell-sub', r.handling_division || '')) },
-  { label: 'Priority', cell: (r) => prio(r.priority) },
-  { label: 'Due', cls: 'nowrap', cell: (r) => { const d = dueInfo(r.due_date, CLOSED.includes(r.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
+  { label: 'Urgency', cell: (r) => prio(r.priority) },
+  { label: 'Final deadline', cls: 'nowrap', cell: (r) => { const d = projectDue(r); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
   { label: 'Updated', cls: 'nowrap', cell: (r) => h('span.muted', ago(r.updated_at || r.created_at)) },
 ].filter(Boolean);
 
 export const requestCard = (r) => {
-  const d = dueInfo(r.due_date, CLOSED.includes(r.status));
+  const d = projectDue(r);
   return {
     title: [typeMark('project'), r.title],
     sub: `${r.request_no || '—'} · ${r.requester_name || ''}`,
@@ -48,6 +46,7 @@ export default async function requests({ el, title }) {
   const tabs = [
     { id: 'pending', label: 'Acceptance pending', turn: !pmt && s.myTurn.workRequests > 0, count: pmt ? 0 : s.myTurn.workRequests },
     { id: 'accepted', label: 'Accepted' },
+    ...(pmt ? [{ id: 'scheduled', label: 'Scheduled' }] : []), // item 144
     { id: 'all', label: 'All' },
     { id: 'pinned', label: 'Pinned', count: s.pinned },
   ];
@@ -59,6 +58,7 @@ export default async function requests({ el, title }) {
     const base = { q: state.q, divisionId: state.divisionId || undefined, managerId: state.managerId || undefined };
     if (state.view === 'pending') return { ...base, phase: PENDING };
     if (state.view === 'accepted') return { ...base, phase: ACCEPTED };
+    if (state.view === 'scheduled') return { ...base, phase: 'scheduled' };
     if (state.view === 'pinned') return { ...base, pinned: 'true' };
     return { ...base, ...filterParams(state), turn: state.second === 'turn' ? 'mine' : undefined };
   };
@@ -69,6 +69,7 @@ export default async function requests({ el, title }) {
       icon: state.view === 'pinned' ? 'pin' : 'inbox',
       title: state.view === 'pending' ? 'All clear 🎉' : 'Nothing here',
       text: state.view === 'pending' ? (pmt ? 'Nothing of yours waits for a manager.' : 'No new request waits for acceptance.')
+        : state.view === 'scheduled' ? 'To send a request later, choose "On a later day" at the end of the request form.'
         : state.view === 'pinned' ? 'Tap the pin on any request to keep it here.' : 'Try another tab or remove the filters.',
       action: canStartProject() ? h('a.btn.btn-primary', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null,
     }),

@@ -99,7 +99,7 @@ async function warnProject(p, r) {
     const users = new Set([...(await notify.recipients('pmt', { workRequest: wr }, t)), ...(await notify.recipients('manager', { workRequest: wr }, t))]);
     await notify.toUsers(t, { tenantId: wr.tenant_id, actorId: null, userIds: [...users], eventCode: 'WORK_REQUEST.FILES_EXPIRING', entityType: 'work_request',
       entityId: wr.id, version: `fx${ymd(p.ended_at)}`, workRequest: wr, title: `Files expire on ${nice(expires)}: ${wr.request_no} ${wr.title}`.slice(0, 250),
-      body: `The files of this project will be deleted on ${nice(expires)} (${r.days} days after the project ended). Download what you need before then.`,
+      body: `The files of this project will be deleted on ${nice(expires)} (${r.days} days after the project ended). Download what you need before then. Links are not deleted.`,
       linkPath: `/work-requests/${wr.id}#files` });
     await exec('UPDATE work_requests SET files_warned_at = UTC_TIMESTAMP(3), updated_at = updated_at WHERE id = ?', [wr.id], t);
     await audit.logEvent('WORK_REQUEST.FILES_EXPIRING', { tenantId: wr.tenant_id, actorType: 'scheduler', entityType: 'work_request', entityId: wr.id,

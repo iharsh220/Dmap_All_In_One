@@ -8,6 +8,7 @@ import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, fie
 import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
+import { briefBox } from '../components/brief.js'; // item 144
 import { filesPanel, fileRow, safeLink } from '../components/files.js';
 import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
@@ -16,7 +17,7 @@ import { timeline, timelineTableButton } from '../components/timeline.js';
 import { deleteButton } from '../components/deleteButton.js';
 import { rawFileCard } from '../components/rawFile.js';
 import { qcCard } from '../components/qc.js';
-import { complexityBadge, complexityPicker } from '../components/complexity.js';
+import { complexityBadge, complexityPicker, complexityText } from '../components/complexity.js';
 import { canPreview, openPreview } from '../components/preview.js';
 import { linksCard } from '../components/links.js';
 import { changeChain } from '../components/changeChain.js';
@@ -91,6 +92,8 @@ export default async function taskDetail({ el, params, title }) {
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
   if (out) el.append(...notes);
+  const brief = old ? null : briefBox(t, { workRequestId: t.request_id, onDone: () => refreshPage() });
+  if (brief) el.append(brief);
   // item 73: waits for linked work -> it can be accepted, not started
   if (!old && t.waiting && !['COMPLETED', 'CANCELLED'].includes(t.status)) {
     const open = (t.waits_for || []).filter((l) => !l.done);
@@ -104,7 +107,7 @@ export default async function taskDetail({ el, params, title }) {
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
       kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : stoppedBy ? `${stoppedBy.assignee_name} (stopped)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
-      kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
+      kv('Complexity', complexityText(t.complexity)), kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link && !t.submissions.some((s) => s.link === t.link) ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null)); // old D-Map: the same link as the delivery is shown once
 

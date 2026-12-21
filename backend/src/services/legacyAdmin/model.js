@@ -54,9 +54,10 @@ const CLIENT_ACTS = ['pmt_approve', 'pmt_request_changes', 'pmt_hold', 'withdraw
 async function load(user, q, isAdmin) {
   const tn = Number(user.tenantId);
   const scope = await scopeIds(user, q, isAdmin);
-  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs, fixes, mgrGrants] = await Promise.all([
-    select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL`),
-    select(`SELECT t.*, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
+  const seesDrafts = (await require('./common.service').jobRoleId(user)) === 1;
+  const [wrs, tasks, revs, assigns, hist, mgrs, users, divs, rts, pts, tts, metrics, deferrals, reminders, rates, crs, fixes, mgrGrants, briefs] = await Promise.all([
+    select(`SELECT wr.*, ${M.wrStatus('wr')} AS lstatus FROM work_requests wr WHERE wr.tenant_id = ${tn} AND wr.deleted_at IS NULL${seesDrafts ? '' : " AND wr.status <> 'DRAFT'"}`), // item 144: not sent yet = not for the managers
+    select(`SELECT t.*, ${require('../../utils/phase').roundDeadlineSql('t')} AS round_deadline, ${M.taskStatus('t')} AS lstatus, ${M.taskReviewStage('t')} AS lstage FROM tasks t WHERE t.tenant_id = ${tn} AND t.deleted_at IS NULL`),
     select(`SELECT r.*, ${M.changeStatus('r', 't')} AS lstatus FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL WHERE r.tenant_id = ${tn} ORDER BY r.task_id, r.revision_no`),
     // item 130: also the released artist rows (cancelled work keeps who had it); "said no" rows are left out
     select(`SELECT ta.* FROM task_assignments ta WHERE ta.tenant_id = ${tn} AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED' ORDER BY ta.assigned_at, ta.id`),
@@ -91,6 +92,8 @@ async function load(user, q, isAdmin) {
     select(`SELECT g.user_id, g.scope_id AS division_id, g.valid_from,
         (g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))) AS active
       FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER' WHERE g.tenant_id = ${tn} AND g.scope_type = 'division'`),
+    // item 144: brief received from the requester, per person
+    select(`SELECT work_request_id, user_id, side, received FROM brief_receipts WHERE tenant_id = ${tn}`),
   ]);
 
   const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
@@ -111,6 +114,10 @@ async function load(user, q, isAdmin) {
   // cr (item 127): undefined = any row, null = not about a change, 'any' = about some change, a number = that change
   const crOk = (r, cr) => cr === undefined || (cr === null ? r.change_request_id == null : cr === 'any' ? r.change_request_id != null : Number(r.change_request_id) === Number(cr));
   const remind = (code, wrId, taskId, cr) => reminders.filter((r) => r.event_code === code && (wrId == null || r.work_request_id === wrId) && (taskId == null || r.task_id === taskId) && crOk(r, cr)).reduce((s, r) => s + Number(r.n), 0);
+  const briefBy = group(briefs, 'work_request_id');
+  // 'Yes' | 'Not yet' | 'N/A' (not asked): the manager side of a project, or one creative user
+  const briefOf = (wrId, userId) => { const r = (briefBy.get(wrId) || []).filter((x) => (userId === undefined ? x.side !== 'artist' : Number(x.user_id) === Number(userId)));
+    return !r.length ? 'N/A' : r.some((x) => Number(x.received)) ? 'Yes' : 'Not yet'; };
   const metricBy = new Map(); // revision_id -> { code: value }
   for (const m of metrics) { if (!metricBy.has(m.revision_id)) metricBy.set(m.revision_id, {}); metricBy.get(m.revision_id)[m.code] = Number(m.value_num); }
 
@@ -203,7 +210,7 @@ async function load(user, q, isAdmin) {
     changes: revs.filter((r) => r.revision_no > 1 && (!scope || scope.change.has(r.id))),
     allTasksByWr: tasksByWr, revByTask, W, U, D, RT, PT, TT, metricBy, defBy, hBy,
     name, divNames, join, steps, pagesOf, crBy, assignees, managersOf, taskManager, rateOf, remind,
-    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source, startFixed, cuManager,
+    defLast, lastArtist, acceptorOf, projectManagerOf, verticalOf, source, startFixed, cuManager, briefOf,
   };
 }
 

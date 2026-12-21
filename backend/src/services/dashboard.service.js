@@ -53,7 +53,7 @@ async function overview(actor, q = {}) {
   const div = q.divisionId ? Number(q.divisionId) : null;
 
   // base WHERE parts (tenant + not deleted + scope + optional division)
-  const WR = (alias = 'wr') => ({ sql: `${alias}.tenant_id = ? AND ${alias}.deleted_at IS NULL AND ${wrScope.sql}${div ? ` AND ${alias}.handling_division_id = ?` : ''}`,
+  const WR = (alias = 'wr') => ({ sql: `${alias}.tenant_id = ? AND ${alias}.deleted_at IS NULL AND ${alias}.status <> 'DRAFT' AND ${wrScope.sql}${div ? ` AND ${alias}.handling_division_id = ?` : ''}`,
     p: [actor.tenantId, ...wrScope.params, ...(div ? [div] : [])] });
   const TK = () => ({ sql: `tk.tenant_id = ? AND tk.deleted_at IS NULL AND EXISTS (SELECT 1 FROM work_requests twr WHERE twr.id = tk.work_request_id AND ${tkScope.sql})${div ? ' AND tk.handling_division_id = ?' : ''}`,
     p: [actor.tenantId, ...tkScope.params, ...(div ? [div] : [])] });
@@ -65,7 +65,7 @@ async function overview(actor, q = {}) {
 
   const [wrStatus, wrOpen, tkStatus, tkOpen, tkDone, crStatus, months, reqTypes, taskTypes, divisions, people] = await Promise.all([
     run(`SELECT wr.status k, COUNT(*) n FROM work_requests wr WHERE ${cat(wr, wrWin)} GROUP BY wr.status`, [wr, wrWin]),
-    run(`SELECT COUNT(*) n, SUM(wr.due_date < UTC_DATE()) overdue FROM work_requests wr WHERE ${wr.sql} AND wr.status NOT IN ${CLOSED_WR} AND wr.status <> 'DRAFT'`, [wr]),
+    run(`SELECT COUNT(*) n, SUM(${require('../utils/phase').wrDeadlineSql('wr')} < UTC_DATE()) overdue FROM work_requests wr WHERE ${wr.sql} AND wr.status NOT IN ${CLOSED_WR}`, [wr]),
     run(`SELECT tk.status k, COUNT(*) n, SUM(tk.quantity) q FROM tasks tk WHERE ${cat(tk, tkWin)} GROUP BY tk.status`, [tk, tkWin]),
     run(`SELECT COUNT(*) n, SUM(${ROUND} < ${IST_TODAY}) overdue, SUM(tk.status = 'UNASSIGNED') unassigned FROM tasks tk WHERE ${tk.sql} AND tk.status NOT IN ${CLOSED_TASK}`, [tk]),
     run(`SELECT COUNT(*) n, SUM(tk.quantity) q, SUM(tk.deadline IS NOT NULL AND DATE(tk.completed_at) <= tk.deadline) on_time, SUM(tk.deadline IS NOT NULL) with_deadline

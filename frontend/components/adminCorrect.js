@@ -12,7 +12,7 @@ const nice = (s) => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/^.
 const WORK = [['status', 'Status', 'status'], ['start_date', 'Start date', 'date'], ['end_date', 'End date', 'date'], ['deadline', 'Deadline', 'date'], ['quantity', 'Work pages', 'number']];
 const FIELDS = {
   project: [
-    ['Status and date', [['status', 'Status', 'status'], ['due_date', 'Needed by', 'date']]],
+    ['Status and date', [['status', 'Status', 'status'], ['due_date', 'Tentative date', 'date'], ['execution_date', 'Go live date', 'date']]],
     ['Details', [['title', 'Project name', 'text'], ['brand', 'Brand', 'text'], ['description', 'Description', 'area']]],
     ['Type and people', [['request_type_id', 'Type of work', 'pick', 'request_types'], ['project_type_id', 'Type of project', 'pick', 'project_types'],
       ['handling_division_id', 'Vertical', 'pick', 'divisions'], ['requester_user_id', 'Requester', 'pick', 'users'], ['manager_user_id', 'Project manager', 'pick', 'users']]],

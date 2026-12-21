@@ -119,6 +119,7 @@ module.exports = {
   daily_digest: alerts.dailyDigest, // item 80
   sla_alerts: alerts.slaAlerts, // item 82
   file_expiry: (a) => require('../../services/fileExpiry.service').run(a), // item 60
+  scheduled_requests: (a) => require('./scheduledRequests')(a), // item 144
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,
   idempotency_cleanup: idempotencyCleanup,

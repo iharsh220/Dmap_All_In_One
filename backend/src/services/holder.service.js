@@ -82,7 +82,8 @@ async function forProjects(rows, { pmtView = false } = {}) {
   const who = new Map(people.map((u) => [Number(u.id), u.name])); const div = new Map(divs.map((d) => [Number(d.id), d.name]));
   for (const w of rows) {
     let list = [];
-    if (['DRAFT', 'DEFERRED'].includes(w.status)) list = [{ user_id: w.requester_user_id, name: who.get(Number(w.requester_user_id)), role: 'Requester' }];
+    if (w.status === 'DRAFT' && (w.send_on || w.phase === 'scheduled')) list = []; // item 144: nobody has to act, it is sent on its day
+    else if (['DRAFT', 'DEFERRED'].includes(w.status)) list = [{ user_id: w.requester_user_id, name: who.get(Number(w.requester_user_id)), role: 'Requester' }];
     else if (w.status === 'REQUESTED') list = [{ name: `Manager · ${div.get(Number(w.handling_division_id)) || 'the creative team'}`, role: 'Manager', team: true }];
     else if (w.status === 'ON_HOLD') { const h = held.get(Number(w.id)); if (h) list = [{ user_id: h.by, name: h.name, role: 'Manager', on_hold: true }]; }
     else if (['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(w.status)) {

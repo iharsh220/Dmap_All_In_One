@@ -16,7 +16,7 @@ const VERB = {
   admin_correct: 'Corrected by the admin', // item 123
   auto_complete: 'Completed automatically', // item 127: old D-Map steps
 };
-const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Time given', due_date: 'Needed by', remarks: 'Remarks', brief: 'Where used and who it is for',
+const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Urgency', due_date: 'Tentative date', execution_date: 'Go live date', send_on: 'Send on', remarks: 'Remarks', brief: 'Where used and who it is for',
   request_type_id: 'Type of work', project_type_id: 'Type of project', handling_division_id: 'Team', complexity: 'Difficulty', change_reason: 'What has to change', change_description: 'Details of the change' };
 const TONE = { green: 'green', red: 'red', orange: 'orange', amber: 'orange', gray: 'gray' };
 // item 119 (A1): every step shows one of the 9 statuses (the same words as the lists, pages, Dashboard and Excel)
@@ -35,7 +35,8 @@ export function timeline(entity, history = []) {
   const rows = [...history].reverse();
   return scrollBox(h('ul.timeline', rows.map((x) => {
     const to = word(entity, x.to_status);
-    const what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
+    let what = VERB[x.transition_code] || (x.transition_code ? x.transition_code.replace(/_/g, ' ') : 'Status changed');
+    if (x.transition_code === 'save_draft' && x.send_on) what = `scheduled to be sent on ${fmtDate(x.send_on)}`; // item 144
     return h('li',
       h('span.tl-dot', { class: TONE[to.badge_color] || '' }),
       h('div.tl-t', to.label),

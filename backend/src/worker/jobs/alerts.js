@@ -96,6 +96,8 @@ async function pmtReviewReminder({ job, now }) {
 
 // ---- item 34: deadline close / overdue --------------------------------------------------------
 const ROUND = require('../../services/deadline.service').ROUND_SQL('tk'); // item 105: the deadline of the task or change it is in now
+const PH = require('../../utils/phase');
+const PROJECT_DL = PH.wrDeadlineSql('wr'); // item 144: the latest task / change deadline, else the tentative date
 async function deadlineAlerts({ job, now }) {
   const tz = TZ(job); const today = localDate(now, tz);
   const st = runner();
@@ -132,10 +134,10 @@ async function deadlineAlerts({ job, now }) {
     }
 
     const wrs = await select(`SELECT wr.id AS wr_id, wr.tenant_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title,
-                                     DATE_FORMAT(wr.due_date, '%Y-%m-%d') AS due
+                                     DATE_FORMAT(${PROJECT_DL}, '%Y-%m-%d') AS due
                                 FROM work_requests wr
                                WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status IN ('MANAGER_ACCEPTED','IN_PROGRESS')
-                                 AND wr.due_date IS NOT NULL AND wr.due_date <= ? ${skip ? `AND (wr.due_date >= ? OR ${touched('work_request', 'wr.id')})` : ''} ORDER BY wr.due_date, wr.id LIMIT 1000`, [tn.id, ahead, ...(skip ? [today] : [])]);
+                                 AND ${PROJECT_DL} IS NOT NULL AND ${PROJECT_DL} <= ? AND NOT ${PH.dateComingSql('wr')} ${skip ? `AND (${PROJECT_DL} >= ? OR ${touched('work_request', 'wr.id')})` : ''} ORDER BY due, wr.id LIMIT 1000`, [tn.id, ahead, ...(skip ? [today] : [])]);
     for (const r of wrs) {
       const w = when(r.due); const wr = wrOf(r);
       const to = [...(await notify.recipients('pmt', { workRequest: wr })), ...(await notify.recipients('manager', { workRequest: wr }))];

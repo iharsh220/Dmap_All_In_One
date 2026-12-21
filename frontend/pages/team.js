@@ -6,9 +6,9 @@
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
-import { debounce, errorBox, empty, initials, skeletonRows, prio, dueInfo, ago } from '../assets/js/core/ui.js';
+import { debounce, errorBox, empty, initials, skeletonRows, prio, ago } from '../assets/js/core/ui.js';
 import { query, setQuery } from '../assets/js/core/router.js';
-import { statusBadge, typeMark, withCell, lockedTag } from '../components/list.js';
+import { projectDue, statusBadge, typeMark, withCell, lockedTag } from '../components/list.js';
 import { tabsBar } from './tasks.js';
 
 const LOAD = { available: ['Available', 'b-green'], balanced: ['Balanced', 'b-blue'], overloaded: ['Overloaded', 'b-orange'] };
@@ -131,7 +131,6 @@ function memberTable(members, pmt) {
 }
 
 function projectTable(items) {
-  const CLOSED_WR = ['COMPLETED', 'CANCELLED', 'REJECTED'];
   return sortTable([
     { label: 'Project', cls: 'c-title', key: (p) => p.title, cell: (p) => h('div', p.can_open === false ? h('span', typeMark('project'), h('b', p.title))
       : h('a', { href: href(`/work-requests/${p.public_id || p.id}`) }, typeMark('project'), h('b', p.title)),
@@ -140,7 +139,7 @@ function projectTable(items) {
     { label: 'Status', cls: 'c-status', key: (p) => p.phase_label || p.status, cell: (p) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', p.status, null, p.phase), p.overdue ? h('span.overdue-pill', 'Overdue') : null) },
     { label: 'With', key: (p) => p.with, cell: (p) => withCell(p) },
     numCol('Tasks running', 'tasks_running', 'task'), numCol('Changes running', 'changes_running', 'change'), numCol('Done', 'tasks_done', 'green'),
-    { label: 'Due', key: (p) => p.due_date || '9999', cell: (p) => { const d = dueInfo(p.due_date, CLOSED_WR.includes(p.status)); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
+    { label: 'Final deadline', key: (p) => p.final_deadline || p.due_date || '9999', cell: (p) => { const d = projectDue(p); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
     // item 135: one fixed place for "can I open it", only when some rows are locked (artists)
     ...(items.some((p) => p.can_open === false) ? [{ label: 'Access', cls: 'c-access', key: (p) => (p.can_open === false ? 1 : 0),
       cell: (p) => (p.can_open === false ? lockedTag('No task of yours', 'c-grey')

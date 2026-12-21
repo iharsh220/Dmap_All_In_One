@@ -11,16 +11,18 @@ async function fill(p, P, { title, brand = 'Azithral', prio = 'low', div = 'Grap
   await p.locator('#worktype').selectOption(String(t.id)); if (t.project_type_id) await p.locator('#projtype').selectOption(String(t.project_type_id));
   if (await p.locator('#team').isVisible()) await p.locator('#team').selectOption(String(P.div[div]));
   for (const g of await p.locator('.check-grid').all()) await g.locator('label').first().click();
-  await p.locator(`input[name=prio][value=${prio}]`).locator('..').click(); return t;
+  await p.locator(`input[name=prio][value=${prio}]`).locator('..').click(); await useDay(p); return t;
 }
+// item 144: "When do you want to go live?": a day in the next month
+async function useDay(p) { await p.locator('#usedate').click(); await p.getByRole('button', { name: 'Next month' }).click(); await p.locator('.day-pop:not(.hidden) [data-day$="-28"]').click(); }
 const send = async (p) => { await p.locator('.form-foot button[type=submit]').click(); return write(p, btn(modal(p), 'Send request'), /\/work-requests$/); };
 
 test('PMT-01 Raise a new request', async ({ as, P }) => {
-  const p = await as('pmt'); const title = F.uniq('raise'); let r; const t = await fill(p, P, { title }); const due = await p.locator('#due').getAttribute('data-value');
+  const p = await as('pmt'); const title = F.uniq('raise'); let r; const t = await fill(p, P, { title }); const uses = await p.locator('#usedate').getAttribute('data-value');
   await p.locator('input[type=file]').first().setInputFiles(PDF);
   const ms = await mailsOf(async () => { r = await send(p); await expect(p.locator('.done-screen')).toContainText('Your request is sent'); });
   const w = await wrRow(r.body.id);
-  expect(w).toMatchObject({ title, description: F.DESC, brand: 'Azithral', priority: 'low', status: 'REQUESTED', requester_user_id: P.pmt.id, request_type_id: t.id, due_date: due, handling_division_id: P.div.Graphic });
+  expect(w).toMatchObject({ title, description: F.DESC, brand: 'Azithral', priority: 'low', status: 'REQUESTED', requester_user_id: P.pmt.id, request_type_id: t.id, execution_date: uses, handling_division_id: P.div.Graphic });
   expect(w.request_no).toMatch(/^WR-\d{4}-\d{6}$/); await tracked(r.corr, { who: 'pmt', to: 'REQUESTED' });
   expect((await q('SELECT * FROM attachments WHERE work_request_id = ? AND purpose = "request_brief"', [w.id])).length, 'brief file saved').toBe(1);
   expect((await q('SELECT * FROM notifications WHERE work_request_id = ? AND recipient_user_id = ?', [w.id, P.mgr.id])).length, 'bell for the manager').toBe(1);
@@ -35,14 +37,13 @@ test('PMT-03 Required fields are checked', async ({ as, P }) => {
   await expect(p.locator('.form-foot')).toContainText('Still needed: project name'); await expect(p.locator('.form-foot button[type=submit]')).toBeDisabled(); expect(await n()).toBe(a);
   const r = await api('pmt', 'POST', '/work-requests', { title: '', brand: '' }); expect(r.status).toBe(400); expect(await n(), 'server refuses it too').toBe(a);
 });
-test('PMT-04 Needed-by date rules', async ({ as, P }) => {
-  const p = await as('pmt'); await fill(p, P, { title: F.uniq('dates'), prio: 'low' }); const min = await p.locator('#due').getAttribute('data-value'); await p.locator('#due').click();
-  const early = p.locator('.day-pop [data-day][aria-disabled=true]').first(); await early.click({ force: true }); expect(await p.locator('#due').getAttribute('data-value'), 'a grey day cannot be chosen').toBe(min);
+test('PMT-04 Day of use and tentative date rules', async ({ as, P }) => {
+  const p = await as('pmt'); await fill(p, P, { title: F.uniq('dates'), prio: 'low' }); await expect(p.locator('.req-form')).toContainText('This timeline is tentative'); await p.locator('input[name=sendwhen][value=later]').locator('..').click(); await p.locator('#sendon').click();
   for (const [d, why] of [[ist(-1), 'past'], [ist(1), 'too close']]) { const r = await api('pmt', 'POST', '/work-requests', { title: F.uniq('x'), description: F.DESC, brand: 'Azithral', requestTypeId: (await F.typeFor(P.div.Graphic)).id,
-    projectTypeId: (await F.typeFor(P.div.Graphic)).project_type_id, priority: 'low', dueDate: d, requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } }); expect(r.status, `${why} date refused by the server`).toBe(400); }
+    projectTypeId: (await F.typeFor(P.div.Graphic)).project_type_id, priority: 'low', dueDate: d, executionDate: ist(40), requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } }); expect(r.status, `${why} date refused by the server`).toBe(400); }
   let s = 15; while (new Date(`${ist(s)}T00:00:00Z`).getUTCDay() !== 0) s++;
-  const day = p.locator(`.day-pop [data-day="${ist(s)}"]`); if (!(await day.count())) await p.getByRole('button', { name: 'Next month' }).click(); await expect(day, 'a Sunday is grey').toHaveAttribute('aria-disabled', 'true');
-  const t = await F.typeFor(P.div.Graphic); const r = await api('pmt', 'POST', '/work-requests', { title: F.uniq('sunday'), description: F.DESC, brand: 'Azithral', requestTypeId: t.id, projectTypeId: t.project_type_id, priority: 'low', dueDate: ist(s), requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } });
+  const day = p.locator(`.day-pop:not(.hidden) [data-day="${ist(s)}"]`); if (!(await day.count())) await p.getByRole('button', { name: 'Next month' }).click(); await expect(day, 'a Sunday cannot be the send day').toHaveAttribute('aria-disabled', 'true');
+  const t = await F.typeFor(P.div.Graphic); const r = await api('pmt', 'POST', '/work-requests', { title: F.uniq('sunday'), description: F.DESC, brand: 'Azithral', requestTypeId: t.id, projectTypeId: t.project_type_id, priority: 'low', dueDate: ist(s), executionDate: ist(40), requesterDivisionId: P.pmt.division_id, handlingDivisionId: P.div.Graphic, brief: { output_devices: ['Print'], target_audience: ['Doctors'] } });
   expect(r.status, 'a Sunday as needed-by date is refused by the server').toBe(400);
 });
 test('PMT-05 Edit a request before the manager accepts', async ({ as }) => {
@@ -86,7 +87,7 @@ test('PMT-10 Teammate\'s project is view only', async ({ as }) => {
 test('PMT-11 Repeat a project', async ({ as }) => {
   const { wr } = await F.taskIn('COMPLETED'); const p = await as('pmt'); await api('pmt', 'POST', `/work-requests/${wr.id}/feedback`, { ratingQuality: 5, ratingTimeliness: 5, ratingCommunication: 5, recommendation: 9 });
   await openWr(p, wr.public_id); await p.getByRole('link', { name: 'Repeat' }).click(); await p.locator('#worktype').waitFor(); await expect(p.locator('#brand')).toHaveValue(wr.brand); await expect(p.getByLabel(/Tell us about your project/)).toHaveValue(wr.description);
-  await p.locator('input[name=prio][value=low]').locator('..').click(); const r = await send(p); expect(r.status).toBe(201); const x = await wrRow(r.body.id); expect(x.request_no).not.toBe(wr.request_no); expect(x).toMatchObject({ status: 'REQUESTED', brand: wr.brand, request_type_id: wr.request_type_id });
+  await p.locator('input[name=prio][value=low]').locator('..').click(); await useDay(p); const r = await send(p); expect(r.status).toBe(201); const x = await wrRow(r.body.id); expect(x.request_no).not.toBe(wr.request_no); expect(x).toMatchObject({ status: 'REQUESTED', brand: wr.brand, request_type_id: wr.request_type_id });
 });
 test('PMT-12 My feedback list', async ({ as }) => { const { wr } = await F.taskIn('COMPLETED'); await api('pmt', 'POST', `/work-requests/${wr.id}/feedback`, { ratingQuality: 4, ratingTimeliness: 3, ratingCommunication: 5, recommendation: 8, comments: 'Nice' });
   const p = await as('pmt'); await p.goto('feedback'); await expect(p.locator('.fbv', { hasText: wr.request_no })).toContainText('8/10'); await p.locator('.fbv', { hasText: wr.request_no }).getByRole('link').click(); await expect(p.locator('.detail-head h1')).toHaveText(wr.title); });

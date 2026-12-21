@@ -21,7 +21,11 @@ INSERT INTO metric_definitions (tenant_id, code, label, value_type, unit, legacy
  (1,'shoot_setup',           'Shoot setup done',                 'boolean', NULL,      'shoot_setup',               120),
  (1,'responsive_screen',     'Responsive screen work done',      'boolean', NULL,      'responsive_screen',         130),
  (1,'responsive_screens',    'No. of responsive screens',        'integer', 'count',   'no_of_responsive_screen',   140),
- (1,'media_files',           'No. of images / videos / audio',   'integer', 'count',   'no_of_images_videos_audio', 150)
+ (1,'media_files',           'No. of images / videos / audio',   'integer', 'count',   'no_of_images_videos_audio', 150),
+ (1,'scene_work',            'Scenes',                           'boolean', NULL,      NULL,                        160), -- item 144
+ (1,'scenes',                'No. of scenes',                    'integer', 'count',   NULL,                        170),
+ (1,'voice_over',            'Voice over',                       'boolean', NULL,      NULL,                        180),
+ (1,'voice_overs',           'No. of voice overs',               'integer', 'count',   NULL,                        190)
 ON DUPLICATE KEY UPDATE label = VALUES(label), legacy_column = VALUES(legacy_column);
 
 -- --------------------------------- email templates (platform defaults)
@@ -63,6 +67,7 @@ INSERT INTO scheduled_jobs (tenant_id, code, description, cron_expression, timez
  (NULL,'daily_digest',            'Mon-Sat 09:00: one morning mail per manager / lead with the team\'s day (item 80)', '0 9 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'sla_alerts',              'Mon-Sat 11:00: a step waits longer than its limit (by How planned) -> the next level is told (item 82)', '0 11 * * 1-6', 'Asia/Kolkata', 1),
  (NULL,'artist_overdue_weekly',   'Monday 10:00: one mail per artist with their overdue tasks + changes (item 75)', '0 10 * * 1', 'Asia/Kolkata', 1),
+ (NULL,'scheduled_requests',      'Every day 08:00: send the requests that were scheduled for today (item 144)', '0 8 * * *', 'Asia/Kolkata', 1),
  (NULL,'file_expiry',             'Delete project files N days after the project ended + warn 7 days before (item 60)', '20 2 * * *', 'Asia/Kolkata', 1),
  (NULL,'outbox_dispatch_sweep',   'Re-dispatch outbox rows left PENDING (Redis outage recovery)',                        '* * * * *',   'UTC', 1),
  (NULL,'role_grant_expiry',       'Log ACCESS.GRANT_EXPIRED for grants past valid_to',                                   '*/15 * * * *','UTC', 1),

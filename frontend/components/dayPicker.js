@@ -7,7 +7,7 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
 const iso = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 const plus = (v, n) => new Date(Date.parse(`${v}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
-export function dayPicker({ id, value = '', min = '', holidays = [], disabled = false, soft = false, onChange = () => {} } = {}) {
+export function dayPicker({ id, value = '', min = '', holidays = [], disabled = false, soft = false, foot = '', onChange = () => {} } = {}) {
   const hol = new Map(holidays.map((x) => [x.date, x.name]));
   let val = value; let low = min; let view = null; let focusDay = null;
   const text = h('span.grow');
@@ -35,7 +35,7 @@ export function dayPicker({ id, value = '', min = '', holidays = [], disabled = 
         days.map((d) => { const why = off(d); const no = blocked(d);
           return h('button.day', { type: 'button', 'data-day': d, class: `${d === val ? 'on' : ''}${hol.has(d) ? ' hol' : ''}${why && !no ? ' soft' : ''}`, tabindex: d === focusDay ? '0' : '-1', 'aria-disabled': no ? 'true' : null,
             'aria-label': `${fmtDate(d)}${why ? `, ${why}` : ''}`, title: why || null, onclick: () => { if (!no) pick(d); } }, String(Number(d.slice(8)))); })),
-      h('div.day-foot.small.muted', soft ? 'Light days are weekends or holidays. Grey days are in the past.' : 'Grey days cannot be chosen: weekends, holidays and days that are too early.'));
+      h('div.day-foot.small.muted', foot || (soft ? 'Light days are weekends or holidays. Grey days are in the past.' : 'Grey days cannot be chosen: weekends, holidays and days that are too early.')));
     if (keepFocus) { const b = pop.querySelector(`[data-day="${focusDay}"]`); if (b) b.focus(); }
   }
   btn.addEventListener('click', () => {

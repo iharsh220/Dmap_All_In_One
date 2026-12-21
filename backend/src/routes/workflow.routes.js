@@ -19,6 +19,7 @@ router.put('/work-requests/:id', h((req) => wrs.update(req.user, req.params.id, 
 // soft delete only (deleted_at), reason in the body or ?reason= (user 2026-12-08)
 router.delete('/work-requests/:id', h((req) => wrs.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));
+router.put('/work-requests/:id/brief-received', h((req) => require('../services/brief.service').set(req.user, req.params.id, req.body || {}))); // item 144
 router.get('/work-requests/:id/assignees', h((req) => tasks.assignees(req.user, req.params.id, req.query)));
 router.get('/work-requests/:id/task-types', h((req) => tasks.taskTypes(req.user, req.params.id, req.query))); // item 61
 router.get('/work-requests/:id/activity', h((req) => wrs.activity(req.user, req.params.id, req.query)));

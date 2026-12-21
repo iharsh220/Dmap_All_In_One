@@ -21,7 +21,7 @@ const PHASES = [
   { key: 'cancelled', label: 'Cancelled' },
   { key: 'on_hold', label: 'On hold' },
 ];
-const LABEL = Object.fromEntries([...PHASES, { key: 'draft', label: 'Draft' }].map((p) => [p.key, p.label]));
+const LABEL = Object.fromEntries([...PHASES, { key: 'draft', label: 'Draft' }, { key: 'scheduled', label: 'Scheduled' }].map((p) => [p.key, p.label]));
 const KEYS = PHASES.map((p) => p.key);
 const WAITING = { pmt: 'Requester', manager: 'Manager', artist: 'Artist', none: 'Nobody' };
 
@@ -65,6 +65,7 @@ const WR = { DRAFT: 'draft', REQUESTED: 'acceptance_pending', DEFERRED: 'details
   ON_HOLD: 'on_hold', COMPLETED: 'completed', REJECTED: 'cancelled', CANCELLED: 'cancelled' };
 // tasks = the project's tasks (any order); only open ones count
 function wrPhase(wr, tasks = [], today = todayIndia()) {
+  if (wr.status === 'DRAFT' && wr.send_on) return 'scheduled'; // item 144: sent on its day
   const base = WR[wr.status] || 'in_progress';
   if (!['MANAGER_ACCEPTED', 'IN_PROGRESS'].includes(wr.status)) return base;
   const open = tasks.filter((t) => !['COMPLETED', 'CANCELLED'].includes(t.status) && !t.deleted_at);
@@ -78,6 +79,7 @@ function wrPhase(wr, tasks = [], today = todayIndia()) {
 const OPEN_T = (a, x) => `FROM tasks ${x} WHERE ${x}.work_request_id = ${a}.id AND ${x}.deleted_at IS NULL AND ${x}.status NOT IN ('COMPLETED','CANCELLED')`;
 const ALL_HELD = (a) => `EXISTS (SELECT 1 ${OPEN_T(a, 'px')}) AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND px.status <> 'ON_HOLD')`;
 const wrPhaseSql = (a = 'wr') => `(CASE
+  WHEN ${a}.status = 'DRAFT' AND ${a}.send_on IS NOT NULL THEN 'scheduled'
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND ${ALL_HELD(a)} THEN 'on_hold'
   WHEN ${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND EXISTS (SELECT 1 ${OPEN_T(a, 'px')})
        AND NOT EXISTS (SELECT 1 ${OPEN_T(a, 'px')} AND NOT (px.status = 'ARTIST_ACCEPTED' AND ${roundStartSql('px')} IS NOT NULL AND ${roundStartSql('px')} > ${TODAY_SQL})) THEN 'upcoming'
@@ -86,10 +88,32 @@ const wrPhaseSql = (a = 'wr') => `(CASE
   ${Object.entries(WR).map(([s, k]) => `WHEN ${a}.status = '${s}' THEN '${k}'`).join(' ')}
   ELSE 'in_progress' END)`;
 const WR_SHUT = ['DRAFT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'ON_HOLD'];
+/*
+ * Item 144 (user 2026-12-21): the project's final deadline = the latest deadline of its tasks and changes (the round each task is in now,
+ * cancelled ones left out). Before the creative manager sets one, there is only the tentative date (due_date).
+ * coming = open work still has no deadline, so a new final date is on its way (not overdue meanwhile).
+ */
+const roundDeadlineSql = (a = 't') => `(CASE WHEN ${a}.current_revision_no > 1
+  THEN (SELECT rdl.deadline FROM task_revisions rdl WHERE rdl.id = ${a}.current_revision_id) ELSE ${a}.deadline END)`;
+const FINAL_FROM = (a) => `FROM tasks fx LEFT JOIN task_revisions fr ON fr.id = fx.current_revision_id
+  WHERE fx.work_request_id = ${a}.id AND fx.deleted_at IS NULL AND fx.status <> 'CANCELLED'`;
+const ROUND_DL = 'IF(fx.current_revision_no > 1, fr.deadline, fx.deadline)';
+const finalDeadlineSql = (a = 'wr') => `(SELECT MAX(${ROUND_DL}) ${FINAL_FROM(a)})`;
+const wrDeadlineSql = (a = 'wr') => `COALESCE(${finalDeadlineSql(a)}, ${a}.due_date)`;
+const dateComingSql = (a = 'wr') => `(${finalDeadlineSql(a)} IS NOT NULL AND EXISTS (SELECT 1 ${FINAL_FROM(a)} AND fx.status <> 'COMPLETED' AND ${ROUND_DL} IS NULL))`;
+// t.round_deadline = the deadline of the round it is in now (when t.deadline is only version 1)
+const dlOf = (t) => day(t.round_deadline !== undefined ? t.round_deadline : t.deadline);
+function wrDeadline(wr, tasks = []) {
+  const live = (tasks || []).filter((t) => t.status !== 'CANCELLED' && !t.deleted_at);
+  const dates = live.map(dlOf).filter(Boolean).sort();
+  const final = dates.length ? dates[dates.length - 1] : null;
+  return { date: final || day(wr.due_date), final, coming: Boolean(final) && live.some((t) => t.status !== 'COMPLETED' && !dlOf(t)) };
+}
 // item 117: a project whose open tasks are all on hold is not overdue either (tasks given = the project's tasks)
-const wrOverdue = (wr, tasks = null, today = todayIndia()) => Boolean(day(wr.due_date) && day(wr.due_date) < today && !WR_SHUT.includes(wr.status)
+const pastDate = (d, today) => Boolean(d.date && d.date < today && !d.coming);
+const wrOverdue = (wr, tasks = null, today = todayIndia()) => Boolean(!WR_SHUT.includes(wr.status) && pastDate(wrDeadline(wr, tasks), today)
   && !(tasks && wrPhase(wr, tasks, today) === 'on_hold'));
-const wrOverdueSql = (a = 'wr') => `(${a}.due_date IS NOT NULL AND ${a}.due_date < ${TODAY_SQL} AND ${a}.status NOT IN (${WR_SHUT.map((s) => `'${s}'`).join(',')})
+const wrOverdueSql = (a = 'wr') => `(${a}.status NOT IN (${WR_SHUT.map((s) => `'${s}'`).join(',')}) AND ${wrDeadlineSql(a)} IS NOT NULL AND ${wrDeadlineSql(a)} < ${TODAY_SQL} AND NOT ${dateComingSql(a)}
   AND NOT (${a}.status IN ('MANAGER_ACCEPTED','IN_PROGRESS') AND ${ALL_HELD(a)}))`;
 
 const daysOver = (deadline, today = todayIndia()) => (day(deadline) && day(deadline) < today
@@ -100,7 +124,7 @@ const WAIT_WR = { DRAFT: 'pmt', REQUESTED: 'manager', DEFERRED: 'pmt', MANAGER_A
 const WAIT_TASK = { UNASSIGNED: 'manager', ASSIGNED: 'artist', ARTIST_ACCEPTED: 'artist', IN_PROGRESS: 'artist', MANAGER_REVIEW: 'manager',
   MANAGER_REWORK: 'artist', PMT_REVIEW: 'pmt', CHANGES_REQUESTED: 'manager', CHANGE_ACCEPTED: 'manager' };
 const waitingOf = (entity, status) => WAITING[(entity === 'work_request' ? WAIT_WR : WAIT_TASK)[status] || 'none'];
-const keysOf = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => KEYS.includes(x) || x === 'draft');
+const keysOf = (v) => String(v || '').split(',').map((x) => x.trim()).filter((x) => KEYS.includes(x) || x === 'draft' || x === 'scheduled');
 
 module.exports = { PHASES, LABEL, KEYS, WAITING, TODAY_SQL, todayIndia, TASK, WR, CHANGE, changePhase, taskPhase, taskPhaseSql, roundStartSql, taskOverdue, taskOverdueSql,
-  wrPhase, wrPhaseSql, wrOverdue, wrOverdueSql, daysOver, keysOf, waitingOf };
+  wrPhase, wrPhaseSql, wrOverdue, wrOverdueSql, roundDeadlineSql, finalDeadlineSql, wrDeadlineSql, dateComingSql, wrDeadline, daysOver, keysOf, waitingOf };

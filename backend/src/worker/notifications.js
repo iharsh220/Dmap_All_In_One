@@ -84,7 +84,7 @@ async function deliver(job) {
 
   // details shown in the email card (no artist names: D-016)
   const vars = await one(`SELECT wr.request_no, wr.title AS project, wr.brand, wr.priority, tk.task_no, tk.title AS task,
-                                 DATE_FORMAT(COALESCE(${require('../services/deadline.service').ROUND_SQL('tk')}, IF(tk.id IS NULL, wr.due_date, NULL)), '%d %b %Y') AS deadline, cr.change_no FROM notifications x
+                                 DATE_FORMAT(COALESCE(${require('../services/deadline.service').ROUND_SQL('tk')}, IF(tk.id IS NULL, ${require('../utils/phase').wrDeadlineSql('wr')}, NULL)), '%d %b %Y') AS deadline, cr.change_no FROM notifications x
                             LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id
                             LEFT JOIN change_requests cr ON cr.id = x.change_request_id WHERE x.id = ?`, [n.id]);
   const msg = await mail.render(n, u, vars || {});

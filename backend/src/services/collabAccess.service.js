@@ -28,6 +28,7 @@ async function loadTarget(user, { workRequestId, taskId }, t) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(workRequestId) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`,
     [workRequestId, user.tenantId], t);
   if (!wr) throw E.notFound('Work request');
+  await wrs.draftGate(user, wr); // item 144
   return { wr, task };
 }
 

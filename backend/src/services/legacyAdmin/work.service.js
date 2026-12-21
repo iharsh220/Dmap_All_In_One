@@ -23,7 +23,7 @@ const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const PH = require('../../utils/phase');
 const second = (entity, status, overdue, deadline, open = true) => ({ waiting_on: open ? PH.waitingOf(entity, status) : 'Nobody',
   overdue: overdue ? 'Yes' : 'No', days_overdue: overdue ? PH.daysOver(deadline) : 0 });
-const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr.get(w.id) || [])], ...second('work_request', w.status, PH.wrOverdue(w, m.allTasksByWr.get(w.id) || []), w.due_date) });
+const wrNow = (m, w) => ({ current_status: PH.LABEL[PH.wrPhase(w, m.allTasksByWr.get(w.id) || [])], ...second('work_request', w.status, PH.wrOverdue(w, m.allTasksByWr.get(w.id) || []), PH.wrDeadline(w, m.allTasksByWr.get(w.id) || []).date) });
 // a task in the Dashboard = its first version: once a change was asked, version 1 is done
 const v1Now = (t) => (Number(t.current_revision_no) > 1 ? { current_status: t.status === 'CANCELLED' ? 'Cancelled' : 'Completed', ...second('task', t.status, false, null, false) }
   : { current_status: PH.LABEL[PH.taskPhase(t)], ...second('task', t.status, PH.taskOverdue(t), t.deadline) });
@@ -50,7 +50,7 @@ const metricRow = (m) => ({
   resizes: m.resizes || 0, ai: m.media_files || 0, video: (m.duration_minutes || 0) + Math.round((m.duration_seconds || 0) / 60 * 100) / 100,
   videoSec: Math.round((m.duration_minutes || 0) * 60 + (m.duration_seconds || 0)), // admin table: Video Duration in seconds
   products: m.products_shot || 0, words: m.words_written || 0, responsive: m.responsive_screens || 0, resize: m.resize_work ? 1 : 0,
-  shoot: m.shoot_setup || m.product_shoot ? 1 : 0,
+  shoot: m.shoot_setup || m.product_shoot ? 1 : 0, scenes: m.scenes || 0, voices: m.voice_overs || 0, // item 144
 });
 
 async function ctx(user, q) {
@@ -197,10 +197,12 @@ async function projects(user, q) {
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       request_accepted_by: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
       project_start_date: x.start, project_end_date: x.end,
+      project_execution_date: day(w.execution_date), project_deadline: PH.wrDeadline(w, x.tasks).final, brief_received_by_manager: m.briefOf(w.id), // item 144
       client_change_requested_counter: tasksLive.reduce((s, { i }) => s + i.clientChanges, 0), cm_change_requested_counter: tasksLive.reduce((s, { i }) => s + i.cmChanges, 0),
       task_no_of_work_pages: tasksLive.reduce((s, { i }) => s + i.pages, 0), issue_no_of_work_pages: tasksLive.reduce((s, { i }) => s + i.changePages, 0),
       task_no_of_options_provided: sumM('options'), task_concept_work: sumM('concepts'), task_no_of_resize: sumM('resizes'), task_no_of_ai_page: sumM('ai'),
       video_duration: sumM('videoSec'), task_no_of_products_shot: sumM('products'), task_no_of_words_written: sumM('words'), task_no_of_responsive_screen: sumM('responsive'),
+      task_no_of_scenes: sumM('scenes'), task_no_of_voice_overs: sumM('voices'),
       task_resize_work: sumM('resize'), task_ai: sumM('ai') > 0 ? 1 : 0, task_shoot_setup: sumM('shoot'),
       project_request_timestamp: ist(x.requested), project_acceptance_timestamp: ist(x.accepted), project_completion_timestamp: ist(x.completed),
       project_marked_completed_timestamp: ist(w.status === 'COMPLETED' ? x.completed : null), project_marked_completed_by: w.status === 'COMPLETED' ? NA(x.doneBy) : 'N/A',
@@ -270,10 +272,11 @@ async function tasks(user, q) {
       // item 131: the manager of the creative user (their vertical's top manager); no creative user / no manager -> the task's manager as before
       ...managerColumns(m, t, i.r1),
       assigned_creative_user: cu ? cu.name : 'N/A', cu_vertical: cu ? NA(m.verticalOf(cu, t.handling_division_id)) : 'N/A',
+      brief_received_by_cu: cu ? m.briefOf(w.id, cu.id) : 'N/A', // item 144
       task_start_date: v1Start, task_end_date: end, task_deadline: day(i.r1.deadline) || day(t.deadline),
       task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concepts, task_no_of_concepts: i.mt.concepts,
       task_no_of_resize: i.mt.resizes, task_no_of_ai_page: i.mt.ai, video_duration: i.mt.videoSec, task_no_of_products_shot: i.mt.products,
-      task_no_of_words_written: i.mt.words, task_no_of_responsive_screen: i.mt.responsive, task_resize_work: i.mt.resize, task_ai: i.mt.ai > 0 ? 1 : 0, task_shoot_setup: i.mt.shoot,
+      task_no_of_words_written: i.mt.words, task_no_of_responsive_screen: i.mt.responsive, task_no_of_scenes: i.mt.scenes, task_no_of_voice_overs: i.mt.voices, task_resize_work: i.mt.resize, task_ai: i.mt.ai > 0 ? 1 : 0, task_shoot_setup: i.mt.shoot,
       task_request_timestamp: ist(i.st.requested), task_request_response_timestamp: ist(i.st.accepted), task_request_to_response_tat: tat(x.reqResp),
       task_output_shared_with_cm_timestamp: ist(i.st.submitted), task_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
       task_output_response_by_cm_timestamp: ist(i.st.cmResp), task_output_shared_to_response_by_cm_tat: tat(x.subToCm),
@@ -337,7 +340,7 @@ async function changes(user, q) {
       issue_start_date: hasSteps && !m.startFixed(r.id) ? (st.started ? ist(st.started).slice(0, 10) : null) : day(r.start_date), issue_end_date: end, issue_deadline: day(r.deadline),
       task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,
       issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.videoSec, issue_no_of_products_shot: mt.products,
-      issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
+      issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_no_of_scenes: mt.scenes, issue_no_of_voice_overs: mt.voices, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
       issue_request_timestamp: ist(st.requested), issue_request_response_timestamp: ist(st.accepted), issue_request_to_response_tat: tat(x.reqResp),
       issue_output_shared_with_cm_timestamp: ist(st.submitted), issue_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
       issue_output_response_by_cm_timestamp: ist(st.cmResp), issue_output_shared_to_response_by_cm_tat: tat(x.subToCm),

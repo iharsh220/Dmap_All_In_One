@@ -2,6 +2,7 @@
 //   complexityBadge(value)       small coloured pill (nothing for older tasks without one)
 //   complexityPicker({ value })  4 buttons in a row (radio group); .value() / .el
 import { h } from '../assets/js/core/dom.js';
+import { kind } from '../assets/js/core/session.js';
 
 export const LEVELS = [
   { code: 'low', label: 'Low', hint: 'Simple resize / small edit' },
@@ -16,6 +17,9 @@ export function complexityBadge(value, { withLabel = false } = {}) {
   if (!l) return null;
   return h(`span.cx.cx-${l.code}`, { title: `Complexity: ${l.label}` }, withLabel ? `Complexity: ${l.label}` : l.label);
 }
+
+// item 144: always a line in the details; the requester sees no "Not set" (nothing they can do about it)
+export const complexityText = (value) => { const l = byCode[String(value || '').toLowerCase()]; return l ? l.label : kind() === 'pmt' ? null : 'Not set'; };
 
 export function complexityPicker({ value = '', name = 'complexity' } = {}) {
   let current = String(value || '').toLowerCase();

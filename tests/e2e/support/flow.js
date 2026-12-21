@@ -12,7 +12,7 @@ async function typeFor(divisionId) {
 async function newWr({ by = 'pmt', div = 'Graphic', title = uniq('project'), ...x } = {}) {
   const P = await loadPeople(); const t = await typeFor(P.div[div]);
   const r = ok(await api(by, 'POST', '/work-requests', { title, description: DESC, brand: 'Azithral', requestTypeId: t.id, projectTypeId: t.project_type_id || undefined, priority: 'low',
-    dueDate: workday(20), requesterDivisionId: P[by].division_id, handlingDivisionId: P.div[div], brief: { output_devices: ['Print'], target_audience: ['Doctors'] }, ...x }), 'new request');
+    dueDate: workday(20), executionDate: workday(25), requesterDivisionId: P[by].division_id, handlingDivisionId: P.div[div], brief: { output_devices: ['Print'], target_audience: ['Doctors'] }, ...x }), 'new request');
   return wrRow(r.id);
 }
 const act = async (kind, id, who, code, body = {}) => { const row = kind === 'task' ? await taskRow(id) : await wrRow(id);

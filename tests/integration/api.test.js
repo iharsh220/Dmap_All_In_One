@@ -162,7 +162,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     console.log('\n-- work request');
     const FAR = ((d) => { while ([0, 6].includes(d.getUTCDay())) d = new Date(+d + 86400000); return d.toISOString().slice(0, 10); })(new Date(Date.now() + 60 * 86400000)); // Mon-Fri (item 105, U5); // far enough for every "how planned"
     const wrBody = { title: 'Diwali campaign banner', description: 'Need 3 sizes', requestTypeId: rtd.request_type_id,
-      requesterDivisionId: reqDiv.id, priority: 'high', dueDate: FAR };
+      requesterDivisionId: reqDiv.id, priority: 'high', dueDate: FAR, executionDate: FAR };
     r = await call('POST', '/work-requests', { token: T.art, body: wrBody });
     ok('artist cannot raise a request (403)', r.status === 403, r.body);
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, requesterDivisionId: handling } });
@@ -192,7 +192,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('the earliest date itself is fine (Delayed, 2 working days)', x.status === 201, x.body);
       const ex = x.body;
       x = await call('PUT', `/work-requests/${ex.id}`, { token: T.pmt, body: { priority: 'low' } });
-      ok('edit: switch to Visionary keeps a date that is now too early -> 400', x.status === 400, x.body);
+      const [vd] = await q("SELECT DATE_FORMAT(due_date, '%Y-%m-%d') d FROM work_requests WHERE id = ?", [ex.id]);
+      ok('144: edit to Visionary without a date -> the tentative date follows the urgency', x.status === 200 && vd.d === byP.low.earliest, { b: x.body, vd });
       x = await call('PUT', `/work-requests/${ex.id}`, { token: T.pmt, body: { priority: 'low', dueDate: byP.low.earliest } });
       ok('edit: Visionary with a later date -> OK', x.status === 200, x.body);
       await root.query("UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE title IN ('Auto date', 'Exact earliest')"); // keep later counts as they were
@@ -3282,6 +3283,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const [st] = await q('SELECT (SELECT status FROM tasks WHERE id = ?) b, (SELECT status FROM tasks WHERE id = ?) d', [tB.id, tD.id]);
       ok('setup: one task waits for the PMT, one for the manager', st.b === 'PMT_REVIEW' && st.d === 'MANAGER_REVIEW', st);
 
+      // item 144: the project is due with its latest task: here no task yet, so the tentative date counts
+      const ad = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Alerts test: due today' } })).body;
+      await call('POST', `/work-requests/${ad.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      await root.query('UPDATE work_requests SET due_date = ? WHERE id = ?', [today, ad.id]);
+
       // item 34: deadlines
       const d1 = await jobs.deadline_alerts({ job, now: at(9, 30) });
       const d2 = await jobs.deadline_alerts({ job, now: at(9, 30) });
@@ -3294,8 +3300,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 75: weekly job -> ONE mail to the artist listing the overdue task (not the ones waiting for review), no repeat the same day',
         wk.length === 1 && /Overdue this week: .*task/.test(wk[0].title) && wk[0].body.includes('Alert: overdue') && !wk[0].body.includes('Alert: waits for')
         && w1.summary.artist_overdue >= 1, { wk, s: w1.summary });
-      const pd = await notes('WORK_REQUEST.DEADLINE_NEAR', 'work_request_id', aw.id);
+      const pd = await notes('WORK_REQUEST.DEADLINE_NEAR', 'work_request_id', ad.id);
       ok('item 34: project due today -> PMT + manager', pd.some((n) => n.u === U.pmt) && pd.some((n) => n.u === pm.id) && /is due today/.test(pd[0].title), pd);
+      ok('144: a tentative date of today is no alert while the tasks end later', (await notes('WORK_REQUEST.DEADLINE_NEAR', 'work_request_id', aw.id)).length === 0, 0);
       const far = await q("SELECT COUNT(*) n FROM notifications WHERE event_code IN ('TASK.OVERDUE','TASK.DEADLINE_NEAR') AND task_id IN (?, ?, ?)", [tA.id, tB.id, tD.id]);
       ok('item 34: tasks far from the deadline get nothing', far[0].n === 0, far);
       const ov2 = await notes('TASK.OVERDUE', 'task_id', tC.id);
@@ -4248,7 +4255,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const src = (await call('GET', `/work-requests/${old.public_id}`, { token: T.pmt })).body;
         const due = (await call('GET', '/reference/lead-times', { token: T.pmt })).body.items.find((x) => x.priority === 'low').earliest;
         const rb = { title: src.title, description: src.description, brand: src.brand, requestTypeId: src.request_type_id, projectTypeId: src.project_type_id || undefined,
-          requesterDivisionId: src.requester_division_id, handlingDivisionId: src.handling_division_id, priority: 'low', dueDate: due, brief: src.brief || undefined, repeatOf: old.public_id };
+          requesterDivisionId: src.requester_division_id, handlingDivisionId: src.handling_division_id, priority: 'low', dueDate: due, executionDate: due, brief: src.brief || undefined, repeatOf: old.public_id };
         let rr = await call('POST', '/work-requests', { token: T.pmt, body: rb });
         const nw = rr.body || {};
         const [al] = rr.status === 201 ? await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.repeat_of')) AS ro FROM audit_logs WHERE entity_type = 'work_request' AND entity_id = ? ORDER BY id LIMIT 1", [nw.id]) : [{}];
@@ -4849,7 +4856,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           SELECT 1 AS work_request_id, ? AS status, NULL AS deleted_at, 1 AS current_revision_no, NULL AS current_revision_id, NULL AS start_date
           UNION ALL SELECT 1, 'ON_HOLD', NULL, 1, NULL, NULL
           UNION ALL SELECT 1, 'COMPLETED', NULL, 1, NULL, NULL
-        ) SELECT ${PH.wrPhaseSql('wr')} AS phase FROM (SELECT 1 AS id, 'IN_PROGRESS' AS status) wr`, [first]);
+        ) SELECT ${PH.wrPhaseSql('wr')} AS phase FROM (SELECT 1 AS id, 'IN_PROGRESS' AS status, NULL AS send_on) wr`, [first]);
         ok('project status with ' + first + ', held and completed tasks (dashboard and list)',
           row.phase === expected && PH.wrPhase({ status: 'IN_PROGRESS' }, tasks) === expected, row);
       }
@@ -5092,6 +5099,131 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await call('POST', `/admin/users/${PA}/activate`, { token: T.admin, body: {} });
       const [{ n: noRole }] = await q(`SELECT COUNT(*) n FROM audit_logs a WHERE a.actor_type = 'user' AND a.actor_role_code IS NULL AND EXISTS (SELECT 1 FROM user_role_scopes g WHERE g.user_id = a.actor_user_id AND g.revoked_at IS NULL) AND a.occurred_at > UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE`);
       ok('B-29: no log row of a person without the role', noRole === 0, noRole);
+    }
+
+    console.log('\n-- item 144: own projects, urgency + execution date, scheduled requests, brief received, complexity, video numbers');
+    {
+      const P = (tok, p, b) => call('POST', p, { token: tok, body: b }); const G = (tok, p) => call('GET', p, { token: tok });
+      const sched = require('../../backend/src/worker/scheduler'); const lt = require('../../backend/src/utils/leadTime');
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      T.pa = (await login('pinartist')).body.token; // B-08 above ended the old session
+      const today = lt.todayIndia(); const dayOf = async (id) => (await q("SELECT status, DATE_FORMAT(due_date, '%Y-%m-%d') AS due, DATE_FORMAT(execution_date, '%Y-%m-%d') AS uses, DATE_FORMAT(send_on, '%Y-%m-%d') AS send_on, requested_at FROM work_requests WHERE id = ?", [id]))[0];
+      const hol = await require('../../backend/src/services/holiday.service').set(1);
+      let sendDay = lt.addDays(today, 3); while (!lt.isWorkingDay(sendDay, hol)) sendDay = lt.addDays(sendDay, 1);
+      const useDay = lt.addDays(sendDay, 40); const base = { ...wrBody, dueDate: undefined, executionDate: useDay };
+
+      // 1. my own projects, tasks, changes
+      let x = await G(T.pmt, '/work-requests?owner=me&limit=200'); const all = await G(T.pmt, '/work-requests?limit=200');
+      const own = Number((await q('SELECT COUNT(*) AS n FROM work_requests WHERE requester_user_id = ? AND deleted_at IS NULL', [U.pmt]))[0].n);
+      ok('144: projects "only mine" = exactly the ones I asked for', x.status === 200 && x.body.total === own && x.body.total <= all.body.total && own > 0, { mine: x.body.total, own, all: all.body.total });
+      const mineIds = new Set((await q('SELECT id FROM work_requests WHERE requester_user_id = ?', [U.pmt])).map((r1) => Number(r1.id)));
+      for (const k of ['task', 'change']) {
+        x = await G(T.pmt, `/tasks?owner=me&kind=${k}&limit=200`);
+        const ids = x.body.items.map((i) => i.id); const wrs = ids.length ? await q(`SELECT DISTINCT work_request_id AS w FROM tasks WHERE id IN (${ids.map(Number).join(',')})`) : [];
+        ok(`144: ${k}s "only mine" are of my projects`, x.status === 200 && ids.length > 0 && wrs.every((w1) => mineIds.has(Number(w1.w))), { n: ids.length, wrs });
+      }
+
+      // 2. the day of use is required; the tentative date is counted by the server
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'No day of use', executionDate: undefined });
+      ok('144: without the day of use -> 400, says what is missing', x.status === 400 && /executionDate/.test(JSON.stringify(x.body)), x.body);
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Used yesterday', executionDate: lt.addDays(today, -1) });
+      ok('144: a day of use in the past -> 400', x.status === 400, x.body);
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Not a date', executionDate: '2027-02-31' }); ok('144: 31 February -> 400', x.status === 400, x.body);
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Item 144 main', priority: 'medium' });
+      const a = x.body; let d = await dayOf(a.id);
+      ok('144: sent: tentative date = 5 working days, day of use saved', x.status === 201 && d.due === lt.earliestDue('medium', today, hol) && d.uses === useDay && d.send_on === null, { b: x.body, d });
+
+      // 3. scheduled for a later day
+      let sun = lt.addDays(today, 1); while (new Date(`${sun}T00:00:00Z`).getUTCDay() !== 0) sun = lt.addDays(sun, 1);
+      const bad = [];
+      for (const v of [today, sun, lt.addDays(today, 500), 'soon']) bad.push((await P(T.pmt, '/work-requests', { ...base, title: 'Bad day', sendOn: v })).status);
+      bad.push((await P(T.pmt, '/work-requests', { ...base, title: 'Used before sent', sendOn: sendDay, executionDate: today })).status);
+      ok('144: send day today, on a Sunday, too far, not a date, or after the day of use -> 400', bad.every((s1) => s1 === 400), bad);
+      const [{ n: bell0 }] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code IN ('WORK_REQUEST.CREATED','WORK_REQUEST.SUBMITTED')");
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Item 144 later', priority: 'high', sendOn: sendDay });
+      const b = x.body; d = await dayOf(b.id);
+      const [{ n: bell1 }] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code IN ('WORK_REQUEST.CREATED','WORK_REQUEST.SUBMITTED')");
+      ok('144: scheduled: a draft with its day, tentative date counted from that day, nobody told', x.status === 201 && b.status === 'DRAFT' && b.sendOn === sendDay && d.send_on === sendDay
+        && d.due === lt.earliestDue('high', sendDay, hol) && d.requested_at === null && bell0 === bell1, { b, d, bell0, bell1 });
+      x = [await G(T.pm, `/work-requests/${b.id}`), await G(T.pmt, `/work-requests/${b.id}`), await G(T.pmt, '/work-requests?phase=scheduled'), await G(T.pm, '/work-requests?limit=200')];
+      ok('144: the manager does not see it; the requester sees it as Scheduled', [403, 404].includes(x[0].status) && x[1].body.phase === 'scheduled' && x[1].body.phase_label === 'Scheduled'
+        && x[2].body.items.some((i) => i.id === b.id && i.send_on) && !x[3].body.items.some((i) => i.id === b.id), [x[0].status, x[1].body.phase, x[2].body.items && x[2].body.items.length]);
+      x = [await G(T.pm, `/work-requests/${b.id}/attachments`), await G(T.pm, `/work-requests/${b.id}/comments`), await G(T.pm, '/search?q=Item%20144%20later'), await G(T.pm, '/team/projects?q=Item%20144%20later'), await G(T.pmt, '/search?q=Item%20144%20later')];
+      ok('144: not by its files, comments, the search or My Team either; the requester finds it', [403, 404].includes(x[0].status) && [403, 404].includes(x[1].status) && x[2].status === 200 && x[2].body.projects.length === 0
+        && x[3].status === 200 && x[3].body.items.length === 0 && x[4].body.projects.length === 1, x.map((i) => [i.status, JSON.stringify(i.body).slice(0, 160)]));
+      x = await call('PUT', `/work-requests/${b.id}`, { token: T.pmt, body: { title: 'Item 144 later (edited)', rowVersion: 1 } });
+      ok('144: it can be edited while it waits, the day stays', x.status === 200 && (await dayOf(b.id)).send_on === sendDay, x.body);
+      await sched.runNow('scheduled_requests');
+      ok('144: the job sends nothing before the day', (await dayOf(b.id)).status === 'DRAFT', await dayOf(b.id));
+      await root.query('UPDATE work_requests SET send_on = ? WHERE id = ?', [today, b.id]); // its day has come
+      await sched.runNow('scheduled_requests'); d = await dayOf(b.id);
+      const [h1] = await q("SELECT actor_user_id, transition_code FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? ORDER BY id DESC LIMIT 1", [b.id]);
+      const tell = await q("SELECT recipient_user_id AS u, event_code FROM notifications WHERE work_request_id = ?", [b.id]);
+      ok('144: on its day the job sends it: with the manager, date counted from today, logged, manager + requester told', d.status === 'REQUESTED' && d.send_on === null && d.requested_at && d.due === lt.earliestDue('high', today, hol)
+        && h1.transition_code === 'submit_draft' && h1.actor_user_id === null && tell.some((n) => n.u === U.pmt && n.event_code === 'WORK_REQUEST.SCHEDULE_SENT') && tell.some((n) => n.u !== U.pmt)
+        && (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'WORK_REQUEST.SCHEDULE_SENT' AND work_request_id = ?", [b.id]))[0].n === 1, { d, h1, tell });
+      await sched.runNow('scheduled_requests');
+      ok('144: a second run does not send it again', (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'WORK_REQUEST.SCHEDULE_SENT' AND work_request_id = ?", [b.id]))[0].n === 1, 0);
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Item 144 send now', sendOn: sendDay }); const c = x.body;
+      x = await P(T.pmt, `/work-requests/${c.id}/transitions/submit_draft`, { rowVersion: 1 }); d = await dayOf(c.id);
+      ok('144: "Send now": sent today, no day left', x.status === 200 && d.status === 'REQUESTED' && d.send_on === null && d.due === lt.earliestDue(wrBody.priority, today, hol), { b: x.body, d });
+      x = await call('PUT', `/work-requests/${c.id}`, { token: T.pmt, body: { sendOn: sendDay } }); ok('144: a sent request cannot be scheduled any more (400)', x.status === 400, x.body);
+      x = await P(T.pmt, '/work-requests', { ...base, title: 'Item 144 cancelled', sendOn: sendDay }); const c2 = x.body;
+      x = await P(T.pmt, `/work-requests/${c2.id}/transitions/cancel`, { rowVersion: 1, reason: 'Not needed' });
+      await root.query('UPDATE work_requests SET send_on = ? WHERE id = ?', [today, c2.id]); await sched.runNow('scheduled_requests');
+      ok('144: a cancelled one is never sent', x.status === 200 && (await dayOf(c2.id)).status === 'CANCELLED', { b: x.body, d: await dayOf(c2.id) });
+
+      // 4. brief received: asked with the acceptance, or ticked later
+      x = await G(T.pm, `/work-requests/${a.id}`);
+      ok('144: the manager is asked at the acceptance (nothing answered yet)', x.body.brief_receipts.mine && x.body.brief_receipts.mine.received === null, x.body.brief_receipts);
+      x = await P(T.pm, `/work-requests/${a.id}/transitions/accept`, { rowVersion: 1, briefReceived: false });
+      const brief = async (tok) => (await G(tok, `/work-requests/${a.id}`)).body.brief_receipts;
+      let br = await brief(T.pm);
+      ok('144: accepted with "Not yet": saved for this manager', x.status === 200 && br.mine.received === false && br.mine.can === true, { b: x.body, br });
+      x = await P(T.pm, `/work-requests/${a.id}/tasks`, { title: 'Item 144 film', taskTypeId: tt.id, complexity: 'high', assigneeUserId: PA, deadline: FAR }); const k1 = x.body;
+      x = await P(T.pa, `/tasks/${k1.id}/transitions/artist_accept`, { rowVersion: 1, briefReceived: true });
+      const tv = (await G(T.pa, `/tasks/${k1.id}`)).body;
+      ok('144: the creative user answers with the task', x.status === 200 && tv.brief_receipts.mine.received === true, { b: x.body, br: tv.brief_receipts });
+      x = await call('PUT', `/work-requests/${a.id}/brief-received`, { token: T.pm, body: { received: true } }); br = await brief(T.pm);
+      ok('144: the manager ticks it later', x.status === 200 && br.mine.received === true && Boolean(br.mine.received_at) && br.people.length === 2, br);
+      ok('144: every answer is logged (3)', (await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'WORK_REQUEST.BRIEF_ANSWERED' AND work_request_id = ?", [a.id]))[0].n === 3, 0);
+      const [{ name: paName }] = await q('SELECT name FROM users WHERE id = ?', [PA]); br = await brief(T.pmt);
+      ok('144: the requester sees who has the brief, but no name of a creative user, and cannot answer', br.people.length === 2 && br.mine === null && !JSON.stringify(br).includes(paName), br);
+      x = [await call('PUT', `/work-requests/${a.id}/brief-received`, { token: T.pmt, body: { received: true } }), await call('PUT', `/work-requests/${a.id}/brief-received`, { token: T.other, body: { received: true } }), await call('PUT', `/work-requests/${a.id}/brief-received`, { token: T.pm, body: { received: 'yes' } })];
+      ok('144: requester and another vertical -> refused; a wrong value -> 400', [403, 404].includes(x[0].status) && [403, 404].includes(x[1].status) && x[2].status === 400, x.map((i) => i.status));
+
+      // 5. final deadline = the latest deadline of the tasks; overdue follows it
+      x = (await G(T.pmt, `/work-requests/${a.id}`)).body;
+      ok('144: the project shows the latest task deadline as final', String(x.final_deadline).slice(0, 10) === FAR && x.tracker.tentative === false && String(x.tracker.used_on).slice(0, 10) === useDay, [x.final_deadline, x.tracker]);
+      await root.query('UPDATE work_requests SET due_date = ? WHERE id = ?', [lt.addDays(today, -5), a.id]);
+      const inList = async () => (await G(T.pmt, '/work-requests?limit=200')).body.items.find((i) => i.id === a.id);
+      const l1 = await inList(); await root.query('UPDATE tasks SET deadline = ? WHERE id = ?', [lt.addDays(today, -2), k1.id]); const l2 = await inList(); const p2 = (await G(T.pmt, `/work-requests/${a.id}`)).body;
+      ok('144: a passed tentative date is not overdue; a passed final deadline is (list = page)', !l1.overdue && Boolean(Number(l2.overdue)) && p2.overdue === true && p2.days_overdue === 2 && l2.days_overdue === 2, [l1.overdue, l2.overdue, p2.days_overdue]);
+      await root.query('UPDATE tasks SET deadline = ? WHERE id = ?', [FAR, k1.id]);
+
+      // 6. complexity in the details of a task (also for the requester) and 7. the numbers of a video
+      ok('144: complexity comes with the task for the requester too', (await G(T.pmt, `/tasks/${k1.id}`)).body.complexity === 'high', 0);
+      const SF = require('../../backend/src/utils/submitForm');
+      ok('144: scenes + voice overs only on the video form', ['scenes', 'voice_overs'].every((k) => SF.codesOf(SF.formFor('Video')).has(k)) && ['Graphic', 'Shoot', 'Content', 'Web Application'].every((v) => !SF.codesOf(SF.formFor(v)).has('scenes')), 0);
+      const [vid] = await q("SELECT id FROM divisions WHERE name = 'Video' LIMIT 1"); const [k0] = await q('SELECT handling_division_id AS h FROM tasks WHERE id = ?', [k1.id]);
+      if (vid) await root.query('UPDATE tasks SET handling_division_id = ? WHERE id = ?', [vid.id, k1.id]);
+      x = await P(T.pa, `/tasks/${k1.id}/transitions/start`, { rowVersion: 2 });
+      const put = (m, v) => P(T.pa, `/tasks/${k1.id}/transitions/submit`, { rowVersion: v, link: 'https://example.com/film', quantity: 1, metrics: m });
+      const e0 = await put({ scene_work: true }, x.body.rowVersion);
+      x = await put({ scene_work: true, scenes: 12, voice_over: true, voice_overs: 2 }, x.body.rowVersion);
+      ok('144: "Scenes" ticked without a number -> 400; with numbers -> sent', Boolean(vid) && e0.status === 400 && x.status === 200, { vid, e0: e0.body, b: x.body });
+      await root.query('UPDATE tasks SET handling_division_id = ? WHERE id = ?', [k0.h, k1.id]);
+      const grid = async (pg, key, id) => (await G(T.admin, `/datatable/admin/${pg}/data?page=1&limit=-1`)).body.data.find((r1) => r1[key] === id) || {};
+      const gt = await grid('taskdetails', 'task_id', k1.id); const gp = await grid('projectsdetails', 'work_request_id', a.id);
+      ok('144: admin tables: numbers, brief, final deadline and day of use', gt.task_no_of_scenes === 12 && gt.task_no_of_voice_overs === 2 && gt.brief_received_by_cu === 'Yes' && gp.brief_received_by_manager === 'Yes'
+        && String(gp.project_deadline).slice(0, 10) === FAR && String(gp.project_execution_date).slice(0, 10) === useDay && gp.task_no_of_scenes === 12, [gt.task_no_of_scenes, gt.task_no_of_voice_overs, gt.brief_received_by_cu, gp.brief_received_by_manager, gp.project_deadline, gp.project_execution_date, gp.task_no_of_scenes]);
+
+      // 8. links stay when the files of a finished project expire
+      await root.query("UPDATE work_requests SET status = 'COMPLETED', completed_at = UTC_TIMESTAMP(3) - INTERVAL 70 DAY WHERE id = ?", [a.id]);
+      await upload(`/work-requests/${a.id}/attachments`, T.pm, 'old.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(80)]));
+      await require('../../backend/src/services/fileExpiry.service').run({ workRequestId: a.id, now: new Date(Date.now() + 90 * 86400000), mode: 'on' });
+      const [fx1] = await q('SELECT COUNT(*) AS n, SUM(expired_at IS NOT NULL) AS gone FROM attachments WHERE work_request_id = ?', [a.id]); x = (await G(T.pm, `/tasks/${k1.id}`)).body;
+      ok('144: files expired, the link of the output is still there', Number(fx1.n) >= 1 && Number(fx1.gone) === Number(fx1.n) && x.submissions.some((s1) => s1.link === 'https://example.com/film'), { fx1, l: (x.submissions || []).map((s1) => s1.link) });
     }
 
     console.log('\n-- logout');

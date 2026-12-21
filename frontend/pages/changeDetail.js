@@ -14,6 +14,8 @@ import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
+import { briefBox } from '../components/brief.js'; // item 144
+import { complexityText } from '../components/complexity.js';
 import { changeBox, deliveriesCard, datesCard, latestBox, extraCards, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
@@ -75,6 +77,8 @@ export default async function changeDetail({ el, params, title }) {
   }
 
   if (outFirst) el.append(asked);
+  const brief = d.is_current ? briefBox(t, { workRequestId: t.request_id, onDone: () => refreshPage() }) : null;
+  if (brief) el.append(brief);
 
   const rev = d.revision || {};
   // item 105 (U4): the dates of THIS change: who accepted it when, its own deadline
@@ -85,7 +89,7 @@ export default async function changeDetail({ el, params, title }) {
       kv('Asked by', c.requested_by_name), kv('Asked on', c.requested_at ? fmtDateTime(c.requested_at) : null),
       kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : d.artist_stopped ? ' (stopped)' : ''}` : 'Nobody yet'),
       kv('Deadline', c.deadline ? fmtDate(c.deadline) : rev.deadline ? fmtDate(rev.deadline) : null),
-      kv('Work pages', c.quantity || null),
+      kv('Complexity', complexityText(t.complexity)), kv('Work pages', c.quantity || null),
       kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),
       kv('Cancelled', c.cancelled_at ? `${fmtDateTime(c.cancelled_at)}${c.cancel_reason ? ` · ${c.cancel_reason}` : ''}` : null),
       kv('Task', `${t.task_no} · ${t.task_type || ''}`.replace(/ · $/, '')), kv('Creative team', t.handling_division))));

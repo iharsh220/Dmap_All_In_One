@@ -20,7 +20,7 @@ export default async function projects({ el, title }) {
   title('Projects');
   const q = query();
   const state = { tab: TABS.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
-    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '' };
+    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '', owner: q.get('owner') === 'me' ? 'me' : '' };
   const tabs = typedTabs(TABS, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
   const { setCount } = tabs;
 
@@ -35,7 +35,7 @@ export default async function projects({ el, title }) {
     else ask('/work-requests', (r) => setCount('project', r.total));
   }
   function paint() {
-    setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId });
+    setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner });
     const tab = TABS.find((t) => t.id === state.tab);
     hint.textContent = tab.sub || '';
     bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ ...state }); list.reload(); otherCounts(); },

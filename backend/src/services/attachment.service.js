@@ -183,7 +183,7 @@ async function upload(user, target, file, b = {}) {
         after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null } }, t);
       // item 105 (T4): a file added on its own rings the bell; files of a delivery, a comment, a change or a new request are told with that step.
       // Several files in 10 minutes = one notice
-      if (purpose === 'pmt_upload' || purpose === 'other') {
+      if (a.wr.status !== 'DRAFT' && (purpose === 'pmt_upload' || purpose === 'other')) { // item 144: not sent yet = nobody is told
         const to = side === 'artist' ? ['manager'] : side === 'pmt' ? ['manager', 'artist'] : ['artist'];
         await require('./notify.service').tell(t, { user, workRequest: a.wr, task: a.task || null, to: a.task ? to : to.filter((x) => x !== 'artist'), eventCode: 'ATTACHMENT.UPLOADED',
           version: `f${user.id}-${Math.floor(Date.now() / 600000)}`, title: `New file from ${side === 'pmt' ? 'the requester' : user.name}: ${row.original_name.slice(0, 80)} (${a.task ? a.task.title : a.wr.title})` });

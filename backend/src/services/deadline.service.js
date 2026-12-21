@@ -18,8 +18,7 @@ const wrs = require('./workRequest.service');
 const holiday = require('./holiday.service');
 
 // SQL: the deadline of the round the task is in now (a = alias of tasks)
-const ROUND_SQL = (a) => `(CASE WHEN ${a}.current_revision_no > 1
-  THEN (SELECT rdl.deadline FROM task_revisions rdl WHERE rdl.id = ${a}.current_revision_id) ELSE ${a}.deadline END)`;
+const ROUND_SQL = require('../utils/phase').roundDeadlineSql;
 
 // item 119 (C): the last deadline ever set on the task (any round, newest first); shown only when the round has none
 const LAST_SQL = (a) => `(SELECT lrd.deadline FROM task_revisions lrd WHERE lrd.task_id = ${a}.id AND lrd.deadline IS NOT NULL ORDER BY lrd.revision_no DESC LIMIT 1)`;
@@ -30,13 +29,7 @@ const day = (v) => (v ? String(v).slice(0, 10) : null);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const nice = (ymd) => (ymd ? `${Number(ymd.slice(8, 10))} ${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${ymd.slice(0, 4)}` : 'no date');
 
-// a real calendar date (2026-02-31 is not one)
-function isDate(v) {
-  const s = String(v || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-  const d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-}
+const { isDate } = lead;
 // today when it is a working day, else the next one
 const nextWorkingDay = (ymd, hol) => (lead.isWorkingDay(ymd, hol) ? ymd : lead.addWorkingDays(ymd, 1, hol));
 
@@ -102,7 +95,10 @@ async function warnings(t, { task, wr, deadline, assigneeId = null, expected = n
   const hol = await holiday.set(task ? task.tenant_id : wr.tenant_id);
   if (!lead.isWorkingDay(deadline, hol)) out.push({ code: 'NOT_A_WORKING_DAY', message: `${nice(deadline)} is ${hol.has(deadline) ? 'a company holiday' : 'a weekend'}. The next working day is ${nice(nextWorkingDay(deadline, hol))}.`, suggest: nextWorkingDay(deadline, hol) });
   if (expected && deadline > expected) out.push({ code: 'LATER_THAN_EXPECTED', message: `The project manager asked for ${nice(expected)}. This is later.` });
-  const need = wr && day(wr.due_date);
+  // item 144: the day the requester uses the work; older requests only have the date they needed it by
+  const uses = wr && day(wr.execution_date);
+  if (uses && deadline > uses) out.push({ code: 'LATER_THAN_NEEDED', message: `The requester wants to go live on ${nice(uses)}. This is later.` });
+  const need = wr && !uses && day(wr.due_date);
   if (need && deadline > need) out.push({ code: 'LATER_THAN_NEEDED', message: `The requester needs the project by ${nice(need)}. This is later.` });
   if (assigneeId) {
     const l = await one(`SELECT u.name, DATE_FORMAT(l.from_date, '%Y-%m-%d') AS f, DATE_FORMAT(l.to_date, '%Y-%m-%d') AS e FROM leaves l JOIN users u ON u.id = l.user_id

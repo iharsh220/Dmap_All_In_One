@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.101.0 (2026-12-21): Clear dates, scheduled requests, brief received (item 144)
+**Run `database/patches/2026-12-21_execution_schedule_brief.sql` before the new version starts.** Details: `docs/progress/PLAN-144-SCHEDULE-BRIEF-EXECUTION.md`.
+- Projects page: requesters can choose "Only my projects" for projects, tasks and changes.
+- Request form: "How urgent is your request?" (tentative timeline) and "When do you want to go live?" (required) replace the two old date questions. A note says that files can be added later.
+- A request can be sent on a later working day. Until then only the requester, their cover and the admin see it.
+- The final deadline of a project is the latest deadline of its tasks and changes. Overdue and the deadline alerts follow it, so the counts of old projects can change.
+- "Did you receive the brief?" is asked when a project or task is accepted, or ticked later. Every answer is logged.
+- Complexity is in the details of tasks and changes. Video output: number of scenes and voice overs.
+- Links stay when files expire; the page and the warning mail say so.
+- Dashboard: six new columns. Fixed: the raw data had lost its project deadline.
+- API tests: 1399 passed, 0 failed.
+
 ## 0.100.1 (2026-12-21): TATs and all columns in the Excel downloads (item 143)
 No database change, no patch. Details: `docs/progress/PLAN-143-EXCEL-TAT.md`.
 - The Projects, Tasks and Changes sheets of the Overview report had no TAT columns. They now have every column of the three tables.

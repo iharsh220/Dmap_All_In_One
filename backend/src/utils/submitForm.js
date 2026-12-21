@@ -11,6 +11,9 @@ const COUNT = (code, label) => ({ code, label });
 const CONCEPT = { code: 'concept_work', label: 'Concept work', count: COUNT('concepts', 'No. of concepts') };
 const RESIZE = { code: 'resize_work', label: 'Resize work', count: COUNT('resizes', 'No. of resizes') };
 const AI = { code: null, key: 'ai_work', label: 'AI work', count: COUNT('media_files', 'No. of AI tasks') };
+// item 144 (user 2026-12-21): video only
+const SCENES = { code: 'scene_work', label: 'Scenes', count: COUNT('scenes', 'No. of scenes') };
+const VOICE = { code: 'voice_over', label: 'Voice over', count: COUNT('voice_overs', 'No. of voice overs') };
 const DURATION = (title) => [
   { code: 'duration_minutes', label: 'mins', group: title },
   { code: 'duration_seconds', label: 'secs', group: title },
@@ -22,7 +25,7 @@ const FORMS = {
     quantity: 'Final number of pages', fields: [COUNT('options_submitted', 'Options submitted')],
     checks: [{ code: 'responsive_screen', label: 'Responsive screen', count: COUNT('responsive_screens', 'No. of responsive screens') }],
   },
-  Video: { quantity: 'Final number of pages', fields: DURATION('Output duration'), checks: [CONCEPT, RESIZE, AI] },
+  Video: { quantity: 'Final number of pages', fields: DURATION('Output duration'), checks: [SCENES, VOICE, CONCEPT, RESIZE, AI] },
   Shoot: {
     quantity: 'No. of video collaterals shot', fields: DURATION('Shoot duration'),
     checks: [CONCEPT, { code: 'product_shoot', label: 'Product shoot', count: COUNT('products_shot', 'No. of products shot') },

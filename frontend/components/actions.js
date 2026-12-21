@@ -8,6 +8,7 @@ import { modal, toast, field, fmtDate } from '../assets/js/core/ui.js';
 import { go } from '../assets/js/core/router.js';
 import { fileDrop, uploadFiles } from './files.js';
 import { canPreview, openPreview } from './preview.js';
+import { briefQuestion } from './brief.js'; // item 144
 import { personDeadline, searchSelect, todayIndia } from './workForm.js';
 
 // label, style, main = "this is real work for me" (hold / cancel / reassign are side actions)
@@ -56,7 +57,7 @@ export async function askChanges({ tasks, dueDate, onDone }) {
   return modal({ title: 'Ask for changes', wide: true,
     body: h('div.stack', pickBox, field('What should change?', r, { required: true }),
       types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null,
-      h('div.info-box', icon('calendar'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (you need it by ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
+      h('div.info-box', icon('calendar'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
       h('div.field', h('span.label', 'Reference files (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
     actions: [{ label: 'Cancel' }, { label: 'Send changes', kind: 'warn', onClick: async () => {
       const chosen = picks.length ? picks.filter((p) => p.cb.checked).map((p) => p.t) : tasks;
@@ -122,7 +123,7 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
     return h('div.action-bar.calm', h('div.msg', icon('clock'), who ? `Waiting for ${who}. You have nothing to do now.` : 'You have nothing to do now.'));
   }
   const btn = (t) => {
-    const [label, kind] = meta[t.transition_code];
+    const [label, kind] = t.transition_code === 'submit_draft' && row.send_on ? ['Send now', 'primary'] : meta[t.transition_code];
     const b = h('button.btn', { type: 'button', class: `btn-${kind}` }, label);
     b.addEventListener('click', () => run(entity, row, t, { workRequestId, onDone }));
     return b;
@@ -155,6 +156,10 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     return { el: field(required ? 'Reason' : 'Note (optional)', ta, { required }), get: () => ta.value.trim(), ta, required };
   };
   const needReason = (r) => { if (r.required && !r.get()) { r.ta.setAttribute('aria-invalid', 'true'); r.ta.focus(); return false; } return true; };
+
+  // item 144: "Did you receive the brief?" goes with the acceptance of the project (manager / lead) and of the task (creative user)
+  const brief = (code === 'accept' && entity === 'work_request') || code === 'artist_accept' ? briefQuestion(row) : null;
+  const withBrief = (x) => (brief && brief.value() !== undefined ? { ...x, briefReceived: brief.value() } : x);
 
   // ---- dialogs per action
   if (['assign', 'reassign', 'assign_change', 'accept_change'].includes(code)) {
@@ -252,7 +257,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
   }
   if (code === 'pmt_request_changes' || code === 'post_completion_change') {
     // items 66 + 71: one dialog for "ask changes" (files + deadline filled with the project's deadline)
-    return askChanges({ tasks: [row], dueDate: row.request_due_date, onDone });
+    return askChanges({ tasks: [row], dueDate: row.request_execution_date || row.request_due_date, onDone });
   }
   if (t.requires_reason) {
     const r = reasonBox('Write the reason…');
@@ -284,11 +289,11 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const last = dl > soon ? dl : soon; // a deadline that is over does not block the work (item 105)
     const sd = h('input.input', { type: 'date', min: today, max: last, value: soon });
     return dlg(h('div.stack', dl < today ? h('div.warn-box', icon('alert'), h('div', `The deadline was ${fmtDate(dl)}. Please start as soon as you can.`)) : h('p.muted', h('span', 'Deadline: ', h('b', fmtDate(dl)))),
-      field('When will you start?', sd, { required: true, hint: 'Monday to Friday, not later than the deadline.' })), () => {
+      field('When will you start?', sd, { required: true, hint: 'Monday to Friday, not later than the deadline.' }), brief ? brief.el : null), () => {
       const v = sd.value;
       if (!v || v < today || v > last) { toast(`Choose a date from today to ${fmtDate(last)}`, 'err'); return false; }
       if (off(v)) { toast('This is a weekend. Choose Monday to Friday.', 'err'); return false; }
-      return { startDate: v };
+      return withBrief({ startDate: v });
     }, 'Accept');
   }
   // item 114: a project moved from another vertical: the new manager sets the type of work + project type of their team
@@ -311,11 +316,16 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     work.addEventListener('change', fill); fill();
     return dlg(h('div.stack',
       h('p.muted', `This project came from another vertical. It still says "${row.request_type || 'the old type of work'}${row.project_type ? ` · ${row.project_type}` : ''}". Choose what it is for your team, so the reports stay right. You become its project manager.`),
-      field('Type of work', work, { required: true, hint: mine.length === 1 ? 'Your vertical has one type of work: it is filled in.' : null }), field('Project type', proj, { required: true })), () => {
+      field('Type of work', work, { required: true, hint: mine.length === 1 ? 'Your vertical has one type of work: it is filled in.' : null }), field('Project type', proj, { required: true }), brief ? brief.el : null), () => {
       if (!work.value) { work.setAttribute('aria-invalid', 'true'); work.focus(); return false; }
       if (!proj.disabled && !proj.value) { proj.setAttribute('aria-invalid', 'true'); proj.focus(); return false; }
-      return { requestTypeId: Number(work.value), projectTypeId: Number(proj.value) || null };
+      return withBrief({ requestTypeId: Number(work.value), projectTypeId: Number(proj.value) || null });
     }, 'Accept request');
+  }
+  if (brief) return dlg(h('div.stack', h('p.muted', code === 'accept' ? 'You become the project manager. The requester is told that the project is accepted.' : 'You take this task. The manager is told.'), brief.el), () => withBrief({}));
+  if (code === 'submit_draft' && row.send_on) {
+    return modal({ title: 'Send this request now?', body: h('p.muted', `It is scheduled for ${fmtDate(row.send_on)}. If you send it now, the creative manager gets it today and the tentative timeline starts today.`),
+      actions: [{ label: 'Close' }, { label: 'Send now', kind: 'primary', onClick: async () => { await send(); return true; } }] });
   }
   if (['accept', 'artist_accept', 'start', 'resume', 'pmt_resume', 'submit_draft', 'resubmit'].includes(code)) {
     try { await send(); } catch (e) { toast(e.message, 'err'); }
@@ -481,7 +491,7 @@ function whatNext(t) {
   m = modal({ title: 'What do you want to do with this work?', body: h('div.stack', h('p.muted', h('b', t.title), done ? ' is approved, as before.' : ' waits for your answer again.'), h('div.choice-grid',
     done ? card('checkCircle', 'Keep it approved', 'Nothing more to do.', async () => { toast('It stays approved'); })
       : card('checkCircle', 'Approve the work', 'The work is final.', async () => { await step('pmt_approve'); toast('Approved'); again(); }),
-    card('undo', 'Ask for other changes', 'Tell the team what should change.', () => { m.close(); askChanges({ tasks: [t], dueDate: t.request_due_date, onDone: async () => { const x = await get(`/tasks/${t.id}`); go(WHERE(x), { replace: true }); } }); return false; }),
+    card('undo', 'Ask for other changes', 'Tell the team what should change.', () => { m.close(); askChanges({ tasks: [t], dueDate: t.request_execution_date || t.request_due_date, onDone: async () => { const x = await get(`/tasks/${t.id}`); go(WHERE(x), { replace: true }); } }); return false; }),
     card('clock', 'Put on hold', 'Stop for now and decide later.', hold))), actions: [{ label: 'Decide later' }] });
 }
 export const latestPath = WHERE;

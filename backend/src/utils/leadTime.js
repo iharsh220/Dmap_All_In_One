@@ -21,6 +21,15 @@ function addWorkingDays(ymd, n, hol = null) {
   return d.toISOString().slice(0, 10);
 }
 
+const addDays = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+// a real calendar date (2026-02-31 is not one)
+function isDate(v) {
+  const s = String(v || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 // earliest allowed needed-by date for a priority (from today, India time)
 const earliestDue = (priority, from = todayIndia(), hol = null) => addWorkingDays(from, LEAD_DAYS[priority] || LEAD_DAYS.medium, hol);
 
@@ -32,4 +41,4 @@ const table = (from = todayIndia(), hol = null) => ({
   items: Object.keys(LEAD_DAYS).map((p) => ({ priority: p, label: LABEL[p], days: LEAD_DAYS[p], earliest: earliestDue(p, from, hol) })),
 });
 
-module.exports = { LEAD_DAYS, todayIndia, addWorkingDays, earliestDue, table, isWorkingDay };
+module.exports = { LEAD_DAYS, todayIndia, addWorkingDays, earliestDue, table, isWorkingDay, isDate, addDays };

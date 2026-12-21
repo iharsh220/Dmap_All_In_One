@@ -17,6 +17,7 @@ const metricsOf = (m) => ({
   no_of_ai_page: m.media_files || 0, responsive_screen: m.responsive_screen ? 1 : 0, no_of_responsive_screen: m.responsive_screens || 0, duration_minutes: m.duration_minutes || 0,
   duration_seconds: m.duration_seconds || 0, video_duration: (m.duration_minutes || 0) + Math.round(((m.duration_seconds || 0) / 60) * 100) / 100,
   product_shoot: m.product_shoot ? 1 : 0, no_of_products_shot: m.products_shot || 0, shoot_setup: m.shoot_setup ? 1 : 0,
+  no_of_scenes: m.scenes || 0, no_of_voice_overs: m.voice_overs || 0, // item 144
 });
 const PH = require('../../utils/phase'); // item 107: the one status + second status in the raw Excel too
 const yes = (b) => (b ? 'Yes' : 'No');
@@ -46,7 +47,9 @@ async function data(user, q) {
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_type_description: null, priority: w.priority, task_count: wTasks.length,
       issue_task_count: wTasks.reduce((s, t) => s + (m.revByTask.get(t.id) || []).filter((r) => r.revision_no > 1).length, 0),
       requested_at: ist(Mdl.ms(w.requested_at || w.created_at)), project_requested_accept_at_cm: ist(acc ? acc.t : Mdl.ms(w.accepted_at)),
-      project_start_date: starts.sort()[0] || null, project_end_date: ends.sort().pop() || (w.status === 'COMPLETED' && w.completed_at ? ist(Mdl.ms(w.completed_at)).slice(0, 10) : null), // item 67 project_deadline: day(w.due_date), project_review: null, project_stage: null,
+      project_start_date: starts.sort()[0] || null, project_end_date: ends.sort().pop() || (w.status === 'COMPLETED' && w.completed_at ? ist(Mdl.ms(w.completed_at)).slice(0, 10) : null), // item 67
+      project_deadline: PH.wrDeadline(w, wTasks).final, project_execution_date: day(w.execution_date), project_review: null, project_stage: null, // item 144: latest task / change deadline
+      brief_received_by_manager: m.briefOf(w.id),
       work_request_status: w.lstatus, work_request_current_status: PH.LABEL[PH.wrPhase(w, wTasks)], work_request_waiting_on: PH.waitingOf('work_request', w.status), work_request_overdue: yes(PH.wrOverdue(w, wTasks)), work_request_created_at: ist(Mdl.ms(w.created_at)), work_request_updated_at: ist(Mdl.ms(w.updated_at)),
       work_request_digi_comments: null, work_request_description: w.description, about_project: null, remarks: w.remarks,
       project_type_id: w.project_type_id, work_request_type_id: w.request_type_id, work_request_project_id: w.project_id,

@@ -56,6 +56,9 @@ document.addEventListener('DOMContentLoaded', function () {
             C('change_count', 'Change Count', 'number'),
             C('project_start_date', 'Project Start Date', 'date'),
             C('project_end_date', 'Project End Date', 'date'),
+            C('project_deadline', 'Final Deadline', 'date'), // item 144: the latest task / change deadline
+            C('project_execution_date', 'Go Live Date', 'date'),
+            C('brief_received_by_manager', 'Brief Received by Manager', 'enum', { options: ['Yes', 'Not yet', 'N/A'] }),
             C('client_change_requested_counter', 'Client Change Requested Counter', 'number'),
             C('cm_change_requested_counter', 'CM Change Requested Counter', 'number'),
             C('task_no_of_work_pages', 'No. of Work Pages', 'number'),
@@ -68,6 +71,8 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_no_of_products_shot', 'No. of Products Used', 'number'),
             C('task_no_of_words_written', 'No. of Words Written', 'number'),
             C('task_no_of_responsive_screen', 'No. of Responsive UI Created', 'number'),
+            C('task_no_of_scenes', 'No. of Scenes', 'number'),
+            C('task_no_of_voice_overs', 'No. of Voice Overs', 'number'),
             C('task_resize_work', 'Includes Resize Work', 'number'),
             C('task_ai', 'Includes AI Work', 'number'),
             C('task_shoot_setup', 'Includes Shoot Setup', 'number'),
@@ -111,9 +116,9 @@ document.addEventListener('DOMContentLoaded', function () {
         detailSubtitle: row => `Request #${row.work_request_id} · ${row.request_type_name || ''}`,
         detailGroups: [
             { title: 'Project', keys: ['project_request_status', 'work_request_id', 'project_name', 'request_type_name', 'project_type_name', 'project_priority', 'month', 'fy'] },
-            { title: 'People', keys: ['project_requester_name', 'client_division', 'request_accepted_by', 'project_marked_completed_by'] },
-            { title: 'Volume', keys: ['project_count', 'task_count', 'change_count', 'client_change_requested_counter', 'cm_change_requested_counter', 'task_no_of_work_pages', 'issue_no_of_work_pages', 'task_no_of_options_provided', 'task_concept_work', 'task_no_of_resize', 'task_no_of_ai_page', 'video_duration', 'task_no_of_products_shot', 'task_no_of_words_written', 'task_no_of_responsive_screen', 'task_resize_work', 'task_ai', 'task_shoot_setup'] },
-            { title: 'Timeline', keys: ['project_start_date', 'project_end_date', 'project_request_timestamp', 'project_acceptance_timestamp', 'project_completion_timestamp', 'project_marked_completed_timestamp'] },
+            { title: 'People', keys: ['project_requester_name', 'client_division', 'request_accepted_by', 'brief_received_by_manager', 'project_marked_completed_by'] },
+            { title: 'Volume', keys: ['project_count', 'task_count', 'change_count', 'client_change_requested_counter', 'cm_change_requested_counter', 'task_no_of_work_pages', 'issue_no_of_work_pages', 'task_no_of_options_provided', 'task_concept_work', 'task_no_of_resize', 'task_no_of_ai_page', 'video_duration', 'task_no_of_products_shot', 'task_no_of_words_written', 'task_no_of_responsive_screen', 'task_no_of_scenes', 'task_no_of_voice_overs', 'task_resize_work', 'task_ai', 'task_shoot_setup'] },
+            { title: 'Timeline', keys: ['project_start_date', 'project_end_date', 'project_deadline', 'project_execution_date', 'project_request_timestamp', 'project_acceptance_timestamp', 'project_completion_timestamp', 'project_marked_completed_timestamp'] },
             { title: 'Turnaround', keys: ['internal_project_tat', 'project_tat', 'project_request_to_response_tat', 'task_request_to_response_tat_avg', 'task_acceptance_to_completion_tat_by_cu_avg', 'task_output_shared_to_response_by_cm_tat_avg', 'task_internal_tat_avg', 'task_whole_tat_avg', 'change_request_to_response_tat_avg', 'change_acceptance_to_completion_tat_by_cu_avg', 'change_output_shared_to_response_by_cm_tat_avg', 'change_internal_tat_avg', 'change_whole_tat_avg'] }
         ]
     });

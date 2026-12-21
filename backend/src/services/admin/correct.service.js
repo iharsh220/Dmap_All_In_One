@@ -21,7 +21,7 @@ const WR_STATUSES = ['DRAFT', 'REQUESTED', 'DEFERRED', 'MANAGER_ACCEPTED', 'IN_P
 const TASK_STATUSES = ['UNASSIGNED', 'ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REVIEW', 'MANAGER_REWORK', 'PMT_REVIEW',
   'CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
 const CR_STATUSES = ['OPEN', 'ACCEPTED', 'IN_PROGRESS', 'RESOLVED', 'REJECTED', 'CANCELLED'];
-const LABEL = { status: 'Status', start_date: 'Start date', end_date: 'End date', deadline: 'Deadline', quantity: 'Work pages', due_date: 'Needed by',
+const LABEL = { status: 'Status', start_date: 'Start date', end_date: 'End date', deadline: 'Deadline', quantity: 'Work pages', due_date: 'Tentative date', execution_date: 'Go live date',
   title: 'Name', brand: 'Brand', description: 'Description', reason: 'What has to change', request_type_id: 'Type of work', project_type_id: 'Type of project',
   handling_division_id: 'Vertical', requester_user_id: 'Requester', manager_user_id: 'Manager', task_type_id: 'Task type', artist_user_id: 'Artist' };
 // item 125: text fields (name and change reason may not be empty) and links to master data / people
@@ -178,7 +178,7 @@ async function get(actor, type, idRaw) {
     if (!w) throw E.notFound('Project');
     const pm = await projectManagerRow(null, w);
     return { type, id, no: w.request_no, title: w.title, statuses: WR_STATUSES, options: await options(actor),
-      values: { status: w.status, due_date: dbDay(w.due_date), title: w.title, brand: w.brand, description: w.description,
+      values: { status: w.status, due_date: dbDay(w.due_date), execution_date: dbDay(w.execution_date), title: w.title, brand: w.brand, description: w.description,
         request_type_id: w.request_type_id, project_type_id: w.project_type_id, handling_division_id: w.handling_division_id,
         requester_user_id: w.requester_user_id, manager_user_id: pm ? Number(pm.manager_user_id) : null } };
   }
@@ -222,11 +222,12 @@ async function saveProject(t, actor, id, b, reason) {
   if (!w) throw E.notFound('Project');
   const pm = await projectManagerRow(t, w);
   const cur = { ...w, manager_user_id: pm ? Number(pm.manager_user_id) : null };
-  const ch = wanted(b, cur, ['status', 'due_date', 'title', 'brand', 'description', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id', 'manager_user_id'], WR_STATUSES);
+  const ch = wanted(b, cur, ['status', 'due_date', 'execution_date', 'title', 'brand', 'description', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id', 'manager_user_id'], WR_STATUSES);
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
   const set = []; const args = [];
   if (ch.due_date) { set.push('due_date = ?'); args.push(ch.due_date.to); }
+  if (ch.execution_date) { set.push('execution_date = ?'); args.push(ch.execution_date.to); } // item 144
   for (const k of ['title', 'brand', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id']) if (ch[k]) { set.push(`${k} = ?`); args.push(ch[k].to); }
   if (ch.description) { set.push('description = ?'); args.push(ch.description.to || ''); } // NOT NULL column
   if (ch.requester_user_id) { // the requester's vertical goes with them

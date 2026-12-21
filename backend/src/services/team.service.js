@@ -65,8 +65,8 @@ async function workload(ids) {
                        AND ${ROUND} <= DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) + INTERVAL 7 DAY) AS due_week
               FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
              WHERE ta.assignee_user_id IN (${inList(ids)}) AND ta.status IN ('PENDING','ACCEPTED') GROUP BY ta.assignee_user_id`, ids),
-    select(`SELECT requester_user_id AS uid, SUM(status NOT IN ${CLOSED_WR}) AS open_projects,
-                   SUM(status IN ('DRAFT','DEFERRED')) AS waiting_projects
+    select(`SELECT requester_user_id AS uid, SUM(status <> 'DRAFT' AND status NOT IN ${CLOSED_WR}) AS open_projects,
+                   SUM(status = 'DEFERRED') AS waiting_projects
               FROM work_requests WHERE requester_user_id IN (${inList(ids)}) AND deleted_at IS NULL GROUP BY requester_user_id`, ids),
     select(`SELECT u.id AS uid FROM users u WHERE u.id IN (${inList(ids)}) AND ${cover.ON_LEAVE('u.id')}`, ids),
     select(`SELECT c.absent_user_id AS uid, b.name FROM access_covers c JOIN users b ON b.id = c.cover_user_id
@@ -152,6 +152,7 @@ async function member(user, memberId) {
   }
   const divF = (col) => (divs ? ` AND ${col} IN (${inList(divs)})` : '');
   const dp = divs || [];
+  const notSent = (a) => `(${a}.status <> 'DRAFT' OR ${a}.requester_user_id = ${Number(user.id)})`; // item 144: only the requester sees a request that is not sent yet
   // item 135: what the viewer may open (an artist: only their own tasks and the projects of those tasks)
   const rbac = require('./rbac.service');
   const mayT = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
@@ -162,7 +163,7 @@ async function member(user, memberId) {
              WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}${divF('t.handling_division_id')}
              ORDER BY ${ROUND} IS NULL, ${ROUND}, t.id DESC LIMIT 100`, [...mayT.params, id, ...dp]),
     select(`SELECT (${mayW.sql}) AS can_open, wr.id, wr.request_no, wr.title, wr.status, wr.priority, wr.brand, wr.updated_at
-              FROM work_requests wr WHERE wr.requester_user_id = ? AND wr.deleted_at IS NULL AND wr.status NOT IN ${CLOSED_WR}${divF('wr.requester_division_id')}
+              FROM work_requests wr WHERE wr.requester_user_id = ? AND wr.deleted_at IS NULL AND ${notSent('wr')} AND wr.status NOT IN ${CLOSED_WR}${divF('wr.requester_division_id')}
              ORDER BY wr.updated_at DESC LIMIT 100`, [...mayW.params, id, ...dp]),
     workload([id]),
     select(`SELECT DISTINCT r.code AS role, r.name AS role_name, g.scope_type, d.name AS division FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
@@ -211,7 +212,8 @@ async function projects(user, q = {}) {
   const params = [];
   if (req.length) { scope.push(`w.requester_division_id IN (${inList(req)})`); params.push(...req); }
   if (cre.length) { scope.push(`w.handling_division_id IN (${inList(cre)})`); params.push(...cre); }
-  const where = ['w.tenant_id = ?', 'w.deleted_at IS NULL', `(${scope.join(' OR ')})`];
+  const where = ['w.tenant_id = ?', 'w.deleted_at IS NULL', `(w.status <> 'DRAFT' OR w.requester_user_id = ${Number(user.id)})`, // item 144
+    `(${scope.join(' OR ')})`];
   params.unshift(user.tenantId);
   if (q.status !== 'all') where.push(`w.status NOT IN ${CLOSED_WR}`);
   if (q.q) { where.push('(w.title LIKE ? OR w.request_no LIKE ? OR w.brand LIKE ?)'); const k = `%${String(q.q).slice(0, 80)}%`; params.push(k, k, k); }
@@ -220,7 +222,7 @@ async function projects(user, q = {}) {
   const PH = require('../utils/phase');
   // item 135: an artist sees the whole team's projects but may open only the ones with a task of theirs (same rule as the Projects page)
   const may = await require('./rbac.service').scopeFilter(user, 'work_request.view', 'w', { wrDelegated: 'w' });
-  const items = await select(`SELECT (${may.sql}) AS can_open, w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date,
+  const items = await select(`SELECT (${may.sql}) AS can_open, w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date, DATE_FORMAT(${PH.finalDeadlineSql('w')}, '%Y-%m-%d') AS final_deadline,
           w.requester_user_id, w.handling_division_id, ${PH.wrPhaseSql('w')} AS phase, ${PH.wrOverdueSql('w')} AS overdue, -- item 120: table with status + With
           w.updated_at, ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
           (SELECT GROUP_CONCAT(DISTINCT mu.name ORDER BY mu.name SEPARATOR ', ') FROM work_request_managers m JOIN users mu ON mu.id = m.manager_user_id
