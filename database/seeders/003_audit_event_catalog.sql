@@ -137,6 +137,8 @@ INSERT INTO audit_event_types (code, category, description, severity, log_table,
  ('TASK.RESPONSIBLE_MANAGER_CHANGED','TASK','Responsible manager changed',                     'notice',  'audit_logs', 0, 1),
 -- ------------------------------------------------------------- REVIEW
  ('REVIEW.MANAGER_APPROVED',       'REVIEW', 'Manager approved submission -> PMT',             'info',    'audit_logs', 0, 1),
+ ('REVIEW.APPROVED_INTERNAL',      'REVIEW', 'Manager approved internal work: completed without the requester (item 151)', 'info', 'audit_logs', 0, 1),
+ ('REVIEW.SENT_TO_REQUESTER',      'REVIEW', 'Internal task sent to the requester later (item 151)', 'info', 'audit_logs', 0, 1),
  ('REVIEW.MANAGER_REJECTED',       'REVIEW', 'Manager rejected submission -> rework (reason)', 'notice',  'audit_logs', 0, 1),
  ('REVIEW.PMT_APPROVED',           'REVIEW', 'PMT final approval',                             'info',    'audit_logs', 0, 1),
  ('REVIEW.PMT_CHANGES_REQUESTED',  'REVIEW', 'PMT requested changes (reason)',                 'notice',  'audit_logs', 0, 1),

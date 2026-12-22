@@ -39,6 +39,7 @@ async function isCreative(user, wr, t) {
 // Checks `permission` on the target; returns { wr, task, grant, creative, side }.
 async function resolve(user, permission, target, { t, resourceType } = {}) {
   const { wr, task } = await loadTarget(user, target, t);
+  if (task && Number(task.is_internal) && await rbac.hidesArtists(user, t)) throw E.notFound('Task'); // item 151: internal work is not for the requester
   // item 26: a task given to another division: its task manager / artists of that division too
   const rec = task ? wrs.taskScope(wr, task) : await wrs.viewScope(wr, t);
   const grant = await rbac.authorize(user, permission, rec, { resourceType: resourceType || (task ? 'task' : 'work_request'),

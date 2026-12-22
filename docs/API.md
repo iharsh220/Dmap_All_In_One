@@ -55,7 +55,9 @@ While `mustChangePassword` is true, only `me`, `change-password` and `logout` wo
 | GET | /reference/brief-options | `{ output_devices: [labels], target_audience: [labels] }` for the request form checkboxes. `/reference/request-types` and `/reference/project-types` now also return `description` |
 | POST | /work-requests/:id/transitions/:code | `{ rowVersion, reason?, deferReason? }` |
 | GET | /work-requests/:id/assignees | artists who may take tasks of this request (task.accept on its creative team, admins left out), least busy first: `{ items: [{ id, name, email, open_tasks, on_leave }] }`. Needs task.assign. With `?taskId=`: rows also get `worked_on` (did this task before) and `has_it_now`; those who worked on it come first, then not on leave, then least busy |
-| POST | /work-requests/:id/tasks | `{ title, taskTypeId, assigneeUserId?, description?, deadline?, startDate?, endDate?, quantity?, link?, notifyTeam? }` |
+| POST | /work-requests/:id/tasks | `{ title, taskTypeId, assigneeUserId?, description?, deadline?, startDate?, endDate?, quantity?, link?, notifyTeam?, internal? }`. `internal: true` (item 151) = internal work: never shown to the requester |
+| POST | /tasks/:id/transitions/manager_complete | item 151: "Approve only (internal)" from MANAGER_REVIEW -> COMPLETED, nothing to the requester. 422 `NOT_INTERNAL` when the task went to the requester before. Task detail: `is_internal`, `can_complete_internal` |
+| POST | /tasks/:id/transitions/send_to_requester | item 151: internal COMPLETED task -> PMT_REVIEW (all outputs of the last version shared), not internal any more. 422 `NOT_INTERNAL` for other tasks |
 
 Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = insufficient_details / incorrect_request_type / other), `resubmit`, `reject` (reason), `cancel` (reason; cancels open tasks).
 `start`, `complete` and `reopen` are done by the system only.

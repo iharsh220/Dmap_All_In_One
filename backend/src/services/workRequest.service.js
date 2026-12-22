@@ -629,7 +629,7 @@ async function get(user, id) {
                    IF(t.current_revision_no > 1, (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id),
                       COALESCE(DATE_FORMAT(t.start_date, '%Y-%m-%d'), (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id))) AS round_start, -- item 119 (A3)
                    ${require('./deadline.service').LAST_SQL('t')} AS last_deadline, -- item 119 (C) -- item 78: "Save as template"; item 107: start date for "Upcoming"
-                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at,
+                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at, t.is_internal, -- item 151
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
                    (t.handling_division_id <> ?) AS delegated,
                    (SELECT COUNT(*) FROM task_dependencies dd WHERE dd.task_id = t.id) AS links_total, -- item 73: linked work
@@ -665,6 +665,10 @@ async function get(user, id) {
     divisionId: wr.handling_division_id, workRequestId: wr.id });
   // item 105 (U16, C16): also finished work says who did it; the PMT reads a name only when a manager did the work
   const hideNames = await rbac.hidesArtists(user);
+  if (hideNames) { // item 151: internal work of the creative team is not shown to the requester
+    for (let i = tasks.length - 1; i >= 0; i -= 1) if (Number(tasks[i].is_internal)) tasks.splice(i, 1);
+  }
+  for (const x of tasks) x.is_internal = Boolean(Number(x.is_internal));
   const mgrIds = hideNames ? await rbac.managersAmong(tasks.map((x) => x.assignee_user_id)) : null;
   for (const x of tasks) {
     if (hideNames && x.assignee_name && !mgrIds.has(Number(x.assignee_user_id))) x.assignee_name = rbac.CREATIVE_TEAM;
@@ -680,7 +684,7 @@ async function get(user, id) {
           IF(r.revision_no = t.current_revision_no, t.status, IF(c.status = 'CANCELLED', 'CANCELLED', 'COMPLETED')) AS status
      FROM change_requests c JOIN tasks t ON t.id = c.task_id AND t.deleted_at IS NULL
      JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by LEFT JOIN users ua ON ua.id = c.accepted_by
-    WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
+    WHERE c.work_request_id = ? AND c.deleted_at IS NULL${hideNames ? ' AND t.is_internal = 0' : ''} ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
   // item 119 (A2, A9): each task shows its versions (V1, V2 ...) with their status, and who has it now
   const holders = await require('./holder.service').forTasks(tasks, { pmtView: hideNames });

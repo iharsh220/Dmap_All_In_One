@@ -1618,3 +1618,26 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 /* item 149: my pins on top of My work and Projects */
 .pinned-section { margin-bottom: 18px; }
 .pinned-section .section-title { margin-top: 0; }
+
+/* item 151: internal work (approved by the manager, not for the requester) */
+.mchip.c-internal { background: #47556914; color: #334155; }
+.mchip.c-internal .svg-icon { width: 12px; height: 12px; vertical-align: -1px; }
+[data-theme="dark"] .mchip.c-internal { background: #94a3b829; color: #cbd5e1; }
+.check-line { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.check-line input { margin-top: 3px; flex: none; }
+.check-line > span { display: flex; flex-direction: column; gap: 2px; }
+
+/* item 152: list choices with a description line (request form: type of work / type of project) */
+.ss-list li.has-desc { display: flex; flex-direction: column; gap: 3px; padding: 11px 14px; }
+.ss-list li .ss-name { font-weight: 700; color: var(--text-1, #10131f); }
+.ss-list li .ss-desc { font-size: 13px; line-height: 1.4; color: var(--text-gray, #7c8396); font-weight: 400; }
+.ss-list li.has-desc.on .ss-name, .ss-list li.has-desc:hover .ss-name { color: var(--primary-dark); }
+.ss-list:has(li.has-desc) { max-height: min(420px, 60vh); }
+.ss.is-off .input { background: var(--surface-2, #f4f5f8); cursor: not-allowed; }
+/* item 152: live word count with a small bar */
+.wordcount { align-items: center; gap: 10px; }
+.wc-bar { flex: 1; max-width: 160px; height: 6px; border-radius: 99px; background: var(--surface-3, #eef0f6); overflow: hidden; }
+.wc-bar > span { display: block; height: 100%; border-radius: 99px; background: #f59e0b; transition: width .2s ease; }
+.wc-bar > span.ok { background: var(--success, #12805c); }
+.wc-bar > span.over { background: var(--error, #c42b3c); }
+.wc-n { white-space: nowrap; }

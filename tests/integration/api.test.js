@@ -5406,6 +5406,91 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('144: files expired, the link of the output is still there', Number(fx1.n) >= 1 && Number(fx1.gone) === Number(fx1.n) && x.submissions.some((s1) => s1.link === 'https://example.com/film'), { fx1, l: (x.submissions || []).map((s1) => s1.link) });
     }
 
+    console.log('\n-- item 151: internal work (approved by the manager, the requester never sees it)');
+    {
+      const P = (tok, p, b) => call('POST', p, { token: tok, body: b }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Video Framer website' }); const iw = x.body;
+      await P(T.pm, `/work-requests/${iw.id}/transitions/accept`, { rowVersion: 1 });
+      x = await P(T.pm, `/work-requests/${iw.id}/tasks`, { title: 'Backend Node.js', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far, internal: true });
+      const ti = x.body;
+      x = await P(T.pm, `/work-requests/${iw.id}/tasks`, { title: 'Website (final URL)', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far });
+      const tf = x.body;
+      const [ir] = await q('SELECT is_internal FROM tasks WHERE id IN (?, ?) ORDER BY id', [ti.id, tf.id]);
+      ok('151: "Internal work" ticked -> is_internal = 1 (the other task 0)', ti.id && ir.is_internal === 1 && (await q('SELECT is_internal FROM tasks WHERE id = ?', [tf.id]))[0].is_internal === 0, ir);
+      // the requester sees only the final task
+      let pv = await G(T.pmt, `/work-requests/${iw.id}`);
+      ok('151: project page of the requester: only the final task', pv.status === 200 && pv.body.tasks.length === 1 && pv.body.tasks[0].id === tf.id, pv.body.tasks && pv.body.tasks.map((t1) => t1.title));
+      const mv = await G(T.pm, `/work-requests/${iw.id}`);
+      ok('151: the manager sees both, the internal one marked', mv.body.tasks.length === 2 && mv.body.tasks.find((t1) => t1.id === ti.id).is_internal === true, mv.body.tasks.map((t1) => [t1.title, t1.is_internal]));
+      x = await G(T.pmt, `/tasks/${ti.id}`);
+      const li = await G(T.pmt, '/tasks?limit=500'); const sr = await G(T.pmt, '/search?q=Backend%20Node');
+      ok('151: requester: internal task page 404, not in the task list, not in search', x.status === 404 && !li.body.items.some((t1) => t1.id === ti.id)
+        && !JSON.stringify(sr.body).includes('Backend Node.js'), { s: x.status });
+      x = await G(T.pmt, `/tasks/${ti.id}/comments`);
+      ok('151: requester cannot read the comments of the internal task', x.status === 404, x.status);
+      // the creative user does it
+      let iv = 1; const art = async (code, b = {}) => { const res = await P(T.pa, `/tasks/${ti.id}/transitions/${code}`, { rowVersion: iv, ...b }); if (res.status === 200) iv = res.body.rowVersion; return res; };
+      await art('artist_accept', { startDate: start }); await art('start');
+      x = await art('submit', { link: 'https://example.com/api', comment: 'API done', quantity: 1 });
+      ok('151: the creative user submits the internal task as usual', x.status === 200, x.body);
+      let md = await G(T.pm, `/tasks/${ti.id}`);
+      ok('151: manager review offers "Approve only"', md.body.is_internal === true && md.body.can_complete_internal === true, { i: md.body.is_internal, c: md.body.can_complete_internal });
+      x = await P(T.pmt, `/tasks/${ti.id}/transitions/manager_complete`, { rowVersion: iv });
+      ok('151: the requester cannot approve internal work', [403, 404].includes(x.status), x.status);
+      x = await P(T.pm, `/tasks/${ti.id}/transitions/manager_complete`, { rowVersion: iv });
+      const [dec] = await q("SELECT COUNT(*) AS n FROM review_decisions WHERE task_id = ? AND stage = 'manager' AND decision = 'approved'", [ti.id]);
+      const [ev] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.APPROVED_INTERNAL' AND task_id = ?", [ti.id]);
+      const [fb] = await q('SELECT COUNT(*) AS n FROM feedback_asks WHERE task_id = ?', [ti.id]);
+      const [rv] = await q("SELECT r.status, (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id = r.task_id AND a.status = 'COMPLETED') AS done FROM task_revisions r WHERE r.task_id = ?", [ti.id]);
+      ok('151: "Approve only" -> COMPLETED, manager decision + log, round closed, no feedback asked', x.status === 200 && x.body.to === 'COMPLETED'
+        && dec.n === 1 && ev.n === 1 && fb.n === 0 && rv.status === 'completed' && Number(rv.done) === 1, { b: x.body, dec, ev, fb, rv });
+      const [pn] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ?", [U.pmt, ti.id]);
+      ok('151: the requester got no message at all about the internal task', Number(pn.n) === 0, pn);
+      const [wst] = await q('SELECT status FROM work_requests WHERE id = ?', [iw.id]);
+      ok('151: the project stays open while the final task is open', wst.status === 'IN_PROGRESS', wst);
+      // Dashboard: internal, the requester columns "Not needed"
+      const dd = await G(T.admin, `/datatable/admin/taskdetails/data?page=1&limit=-1`);
+      const drow = dd.body.data.find((r1) => r1.task_id === ti.id) || {};
+      ok('151: Dashboard: Internal Work = Yes, requester columns "Not needed", CM response = the approval', drow.task_internal === 'Yes'
+        && drow.task_output_shared_with_client_timestamp === 'Not needed' && drow.task_output_response_by_client_timestamp === 'Not needed' && drow.task_output_response_by_cm_timestamp
+        && drow.task_output_response_by_cm_timestamp !== 'Not needed', drow);
+      // the final task goes to the requester as before; once it went there it can never be internal
+      let fv = 1; const fa = async (code, b = {}) => { const res = await P(T.pa, `/tasks/${tf.id}/transitions/${code}`, { rowVersion: fv, ...b }); if (res.status === 200) fv = res.body.rowVersion; return res; };
+      await fa('artist_accept', { startDate: start }); await fa('start'); await fa('submit', { link: 'https://example.com/site', comment: 'site', quantity: 1 });
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/manager_approve`, { rowVersion: fv }); fv = x.body.rowVersion;
+      x = await P(T.pmt, `/tasks/${tf.id}/transitions/pmt_request_changes`, { rowVersion: fv, reason: 'Make the logo bigger' }); fv = x.body.rowVersion;
+      ok('151: the requester asks a change on the final task (V2)', x.status === 200, x.body);
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/accept_change`, { rowVersion: fv, assigneeUserId: PA, deadline: far }); fv = x.body.rowVersion;
+      await fa('artist_accept', { startDate: start }); await fa('start'); await fa('submit', { link: 'https://example.com/site2', comment: 'v2', quantity: 1 });
+      md = await G(T.pm, `/tasks/${tf.id}`);
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/manager_complete`, { rowVersion: fv });
+      ok('151: a task that went to the requester cannot be approved internally (422 NOT_INTERNAL), the button is not offered', md.body.can_complete_internal === false
+        && x.status === 422 && x.body.error.code === 'NOT_INTERNAL', { c: md.body.can_complete_internal, s: x.status, b: x.body });
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/manager_approve`, { rowVersion: fv }); fv = x.body.rowVersion;
+      x = await P(T.pmt, `/tasks/${tf.id}/transitions/pmt_approve`, { rowVersion: fv }); fv = x.body.rowVersion;
+      const [wst2] = await q('SELECT status FROM work_requests WHERE id = ?', [iw.id]);
+      ok('151: requester approves the final task -> the project is complete (internal task counted as done)', x.status === 200 && wst2.status === 'COMPLETED', { s: x.status, wst2 });
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/send_to_requester`, { rowVersion: fv });
+      ok('151: "Send to requester" only for internal work (422)', x.status === 422 && x.body.error.code === 'NOT_INTERNAL', x.body);
+      // later the requester should see the internal task after all
+      md = await G(T.pm, `/tasks/${ti.id}`);
+      x = await P(T.pm, `/tasks/${ti.id}/transitions/send_to_requester`, { rowVersion: md.body.row_version });
+      const [after] = await q('SELECT t.is_internal, t.status, w.status AS wr_status FROM tasks t JOIN work_requests w ON w.id = t.work_request_id WHERE t.id = ?', [ti.id]);
+      const [pn2] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ?", [U.pmt, ti.id]);
+      pv = await G(T.pmt, `/tasks/${ti.id}`);
+      ok('151: "Send to requester": requester review, not internal any more, project open again, requester told and can open it', x.status === 200 && after.status === 'PMT_REVIEW'
+        && after.is_internal === 0 && after.wr_status === 'IN_PROGRESS' && Number(pn2.n) >= 1 && pv.status === 200 && (pv.body.submissions || []).length >= 1, { s: x.status, after, pn2, pv: pv.status });
+      x = await P(T.pmt, `/tasks/${ti.id}/transitions/pmt_approve`, { rowVersion: pv.body.row_version });
+      const [wst3] = await q('SELECT status FROM work_requests WHERE id = ?', [iw.id]);
+      ok('151: the requester approves it -> the project is complete again', x.status === 200 && wst3.status === 'COMPLETED', { s: x.status, wst3 });
+      const [ev2] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.SENT_TO_REQUESTER' AND task_id = ?", [ti.id]);
+      ok('151: REVIEW.SENT_TO_REQUESTER logged', ev2.n === 1, ev2);
+    }
+
     console.log('\n-- logout');
     r = await call('POST', '/auth/logout', { token: T.pmt });
     r = await call('GET', '/auth/me', { token: T.pmt });

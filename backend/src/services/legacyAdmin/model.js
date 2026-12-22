@@ -130,7 +130,7 @@ async function load(user, q, isAdmin) {
     const requested = rev.revision_no === 1 ? (first(['create_assign', 'create_unassigned']) || h[0] || { t: ms(task.created_at) }).t : ms(rev.opened_at);
     const accepted = first(['artist_accept']);
     const submitted = first(['submit'], accepted ? accepted.t : 0);
-    const cmResp = submitted ? first(['manager_approve', 'manager_reject'], submitted.t) : null;
+    const cmResp = submitted ? first(['manager_approve', 'manager_reject', 'manager_complete'], submitted.t) : null; // item 151: internal approval too
     const shared = first(['manager_approve']);
     // admin table (user 2026-12-17): the client's first reaction to the shared output, whatever it was (approve, ask changes,
     // hold, cancel a change, ask after approving). Searched in the whole task history: "ask changes" opens the next round at the same moment.

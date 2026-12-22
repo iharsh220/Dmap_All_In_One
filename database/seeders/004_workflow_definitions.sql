@@ -83,6 +83,8 @@ INSERT INTO workflow_transitions
  ('task','submit',          'IN_PROGRESS',       'MANAGER_REVIEW',   'task.submit',           'artist', 0,'manager',    'TASK.SUBMITTED',        'Creates submission row'),
  ('task','submit',          'MANAGER_REWORK',    'MANAGER_REVIEW',   'task.submit',           'artist', 0,'manager',    'TASK.SUBMITTED',        'Rework => next submission_no'),
  ('task','manager_approve', 'MANAGER_REVIEW',    'PMT_REVIEW',       'review.manager_decide', 'manager',0,'pmt',        'REVIEW.MANAGER_APPROVED',NULL),
+ ('task','manager_complete','MANAGER_REVIEW',    'COMPLETED',        'review.manager_decide', 'manager',0,'artist',     'REVIEW.APPROVED_INTERNAL','Internal work: approved and completed without the requester (item 151)'),
+ ('task','send_to_requester','COMPLETED',        'PMT_REVIEW',       'review.manager_decide', 'manager',0,'pmt',        'REVIEW.SENT_TO_REQUESTER','Internal task sent to the requester later (item 151)'),
  ('task','manager_reject',  'MANAGER_REVIEW',    'MANAGER_REWORK',   'review.manager_decide', 'manager',1,'artist',     'REVIEW.MANAGER_REJECTED',NULL),
  ('task','pmt_approve',     'PMT_REVIEW',        'COMPLETED',        'review.pmt_decide',     'pmt',    0,'all_parties','REVIEW.PMT_APPROVED',   'Final approval'),
  ('task','pmt_request_changes','PMT_REVIEW',     'CHANGES_REQUESTED','review.pmt_decide',     'pmt',    1,'manager',    'REVIEW.PMT_CHANGES_REQUESTED','Opens change request + new revision'),

@@ -387,7 +387,7 @@ async function createOne(user, wrId, b, others) {
       handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId) || null,
       title: String(b.title).trim().slice(0, 255), description: b.description || null, status: tr.to_state,
       current_revision_no: 1, responsible_manager_id: user.id, quantity: count || 0, complexity: b.complexity ? String(b.complexity).toLowerCase() : null, link: b.link || null,
-      notify_team: b.notifyTeam ? 1 : 0, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
+      notify_team: b.notifyTeam ? 1 : 0, is_internal: b.internal === true || b.internal === 'true' ? 1 : 0 /* item 151 */, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
     const id = await insert('tasks', row, t);
@@ -410,7 +410,7 @@ async function createOne(user, wrId, b, others) {
 
     await wf.record(t, { user, tr, grant, entityType: 'task', entityId: id, entityPublicId: row.public_id, entityLabel: label(task),
       from: null, version: 1, workRequest: wr, task, divisionId: wr.handling_division_id,
-      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, complexity: row.complexity, assignee_user_id: b.assigneeUserId || null, ...when } });
+      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, complexity: row.complexity, assignee_user_id: b.assigneeUserId || null, ...(row.is_internal ? { internal: true } : {}), ...when } });
     // item 105 (T4): the requester hears in the bell that a task was added (no names)
     await require('./notify.service').tell(t, { user, workRequest: wr, task, to: ['pmt'], eventCode: 'TASK.ADDED', version: 1, title: `New task in your project: ${label(task)}` });
     await wrs.systemSync(t, user, wr.id);
@@ -720,6 +720,31 @@ async function transition(user, id, code, body = {}) {
           metadata: { ...(fixed.quantity !== undefined ? { quantity: fixed.quantity } : {}), ...(fixed.list.length ? { corrected: fixed.list } : {}), shared_with_pmt: shared, ...(self ? { self_approved: true } : {}), ...(raw ? { raw_file_offered: true } : {}) } };
       },
       manager_reject: async () => ({ result: { decisionId: await decide('manager', 'rejected') } }),
+      // item 151 (user 2026-12-22): internal work (for example the backend of a website): the manager approves and the task is
+      // completed. Nothing goes to the requester: no review, no feedback, no QC questions, no message. Only for work that never
+      // went to the requester (a change asked by the requester always goes back to them).
+      manager_complete: async () => {
+        if (await sentToRequester(task.id, t)) throw E.unprocessable('This task already went to the requester. Use "Check and approve" to send it to them.', 'NOT_INTERNAL');
+        const decisionId = await decide('manager', 'approved', null, { share_link: 0, share_note: 0 }); // nothing is shared with the requester
+        await exec("UPDATE task_revisions SET status = 'completed', closed_at = UTC_TIMESTAMP(3) WHERE id = ?", [task.current_revision_id], t);
+        await exec("UPDATE task_assignments SET status = 'COMPLETED' WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')", [task.id], t);
+        syncRequest = true;
+        const self = await one('SELECT submitted_by FROM submissions WHERE id = ?', [task.current_submission_id], t);
+        return { patch: { is_internal: 1, completed_at: new Date() }, result: { decisionId, internal: true }, after: { internal: true },
+          metadata: { internal: true, ...(self && Number(self.submitted_by) === Number(user.id) ? { self_approved: true } : {}) } };
+      },
+      // item 151: an internal task the requester should see after all: their normal review starts (with every output of the last version)
+      send_to_requester: async () => {
+        if (!Number(task.is_internal)) throw E.unprocessable('This task is not internal work', 'NOT_INTERNAL');
+        if (['CANCELLED', 'ON_HOLD'].includes(wr.status)) throw E.unprocessable('The project is not open', 'PROJECT_CLOSED');
+        const subId = await currentSubmission();
+        await exec(`UPDATE attachments SET shared_with_pmt = 1, shared_with_pmt_at = UTC_TIMESTAMP(3), shared_by = ?
+                     WHERE submission_id = ? AND deleted_at IS NULL AND upload_status = 'UPLOADED' AND shared_with_pmt = 0`, [user.id, subId], t);
+        await exec("UPDATE task_revisions SET status = 'open', closed_at = NULL WHERE id = ?", [task.current_revision_id], t);
+        task.is_internal = 0; // the step's message goes to the requester now
+        syncRequest = true;
+        return { patch: { is_internal: 0, completed_at: null }, after: { internal: false }, metadata: { internal: false } };
+      },
       pmt_approve: async () => {
         const decisionId = await decide('pmt', 'approved');
         await exec("UPDATE task_revisions SET status = 'completed', closed_at = UTC_TIMESTAMP(3) WHERE id = ?", [task.current_revision_id], t);
@@ -805,7 +830,7 @@ async function transition(user, id, code, body = {}) {
 
     // item 73: was this task already "done" for the tasks that wait for it? (approval / cancel may free them)
     const links = require('./links.service');
-    const freesOthers = ['manager_approve', 'cancel'].includes(code) && !(await links.isDone(task.id, t));
+    const freesOthers = ['manager_approve', 'manager_complete', 'cancel'].includes(code) && !(await links.isDone(task.id, t));
     let backTo = null;
     if (code === 'withdraw_change') {
       if (['IN_PROGRESS', 'MANAGER_REVIEW', 'MANAGER_REWORK'].includes(task.status) && Number(task.current_revision_no) > 1) throw E.unprocessable(WORK_STARTED, 'WORK_STARTED');
@@ -854,6 +879,7 @@ async function list(user, q = {}) {
   if (q.owner === 'me') { where.push('wr.requester_user_id = ?'); params.push(user.id); } // item 144: work of a requester's own projects
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
+  if (await rbac.hidesArtists(user)) where.push('t.is_internal = 0'); // item 151: internal work is not shown to the requester
   // item 119 (D1): tasks I put on hold myself (Home "On hold" box: find them and start them again)
   if (q.held === 'mine') {
     where.push(`t.status = 'ON_HOLD' AND (SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = 'task' AND hb.entity_id = t.id
@@ -886,7 +912,7 @@ async function list(user, q = {}) {
     : "pinned DESC, my_turn DESC, t.status NOT IN ('COMPLETED','CANCELLED') DESC, t.updated_at DESC, t.id DESC";
   const rows = await select(
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${dl.ROUND_SQL('t')} AS deadline, t.row_version, t.complexity,
-            t.responsible_manager_id, t.current_revision_id, ${dl.LAST_SQL('t')} AS last_deadline, -- item 119 (A9, C)
+            t.responsible_manager_id, t.current_revision_id, ${dl.LAST_SQL('t')} AS last_deadline, t.is_internal, -- item 119 (A9, C); item 151
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
             ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change,
             ${phase.taskPhaseSql('t')} AS phase, ${phase.taskOverdueSql('t', dl.ROUND_SQL('t'))} AS overdue,
@@ -920,11 +946,20 @@ async function list(user, q = {}) {
     kinds: { task: Number(c.task), change: Number(c.change_), taskTurn: Number(c.task_turn), changeTurn: Number(c.change_turn) } };
 }
 
+// item 151: the task went to the requester before (a manager approval to them, a requester decision or a change they asked)
+async function sentToRequester(taskId, t) {
+  const r = await one(`SELECT (EXISTS (SELECT 1 FROM status_history h WHERE h.entity_type = 'task' AND h.entity_id = ? AND h.transition_code IN ('manager_approve','send_to_requester'))
+            OR EXISTS (SELECT 1 FROM review_decisions d WHERE d.task_id = ? AND d.stage = 'pmt')
+            OR EXISTS (SELECT 1 FROM change_requests c WHERE c.task_id = ? AND c.deleted_at IS NULL)) AS sent`, [taskId, taskId, taskId], t);
+  return Boolean(r && Number(r.sent));
+}
+
 async function get(user, id) {
   const task = await one(`SELECT * FROM tasks WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
   if (!task) throw E.notFound('Task');
   const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id]);
   const g = await rbac.authorize(user, 'task.view', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id });
+  if (Number(task.is_internal) && await rbac.hidesArtists(user)) throw E.notFound('Task'); // item 151: internal work is not shown to the requester
   if (g.role_code === 'ARTIST' && !['tenant', 'platform'].includes(g.scope_type)) {
     const mine = await one('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [task.id, user.id]);
     if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', resourceType: 'task', resourceId: task.id });
@@ -1053,6 +1088,8 @@ async function get(user, id) {
   return { ...task, ...extra, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_public_id: wr.public_id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, request_execution_date: wr.execution_date ? String(wr.execution_date).slice(0, 10) : null,
     brief_receipts: await require('./brief.service').forProject(user, wr, { hideNames }), // item 144
     pinned: Boolean(pinned), view_only: viewOnly,
+    is_internal: Boolean(Number(task.is_internal)), // item 151
+    can_complete_internal: task.status === 'MANAGER_REVIEW' && !hideNames && !(await sentToRequester(task.id)),
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)

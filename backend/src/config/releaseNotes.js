@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.106.0', date: '2026-12-22', title: 'Internal work',
+    items: [
+      { for: ['pmt'], title: 'Easier type of work and project', text: 'On the request form each type now shows a short description under its name. You can also type to search. The description field tells you live how many words are still needed.', link: '/work-requests/new' },
+      { for: MGR, title: 'Internal work', text: 'Tick "Internal work" when you add a task the requester does not need to check, for example the backend of a website. At review choose "Approve only (internal)" and the task is done. The requester gets the final work from the other task.', link: '/projects' },
+      { for: MGR, title: 'Send it to the requester later', text: 'Changed your mind? Open the internal task and press "Send to requester". Their normal review starts.' },
+    ],
+  },
+  {
     version: '0.105.0', date: '2026-12-22', title: 'Your pins on every list',
     items: [
       { for: ALL, title: 'Pinned tab', text: 'My work and Projects have a Pinned tab next to the others, with the number of your pins. Tap the pin on any row to add it or take it off.', link: '/my-work?kind=pinned' },

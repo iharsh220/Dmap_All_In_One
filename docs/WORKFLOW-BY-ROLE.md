@@ -118,12 +118,16 @@ flowchart TD
   G -->|Send back to fix + reason| R{{"In progress (to be fixed)"}}
   R -->|Artist sends again| G
   H -->|Requester approves| K{{Completed}}
+  G -->|"Approve only (internal work, item 151)"| K
+  K -->|"Send to requester (internal task only)"| H
   H -->|Requester asks for changes| L{{"Change: Acceptance pending<br/>your turn"}}
   L -->|Accept change: person + deadline| D
   D -->|Give to someone else| D
   E -->|Give to someone else| D
   F -->|Give to someone else| D
 ```
+
+**Internal work (item 151):** tick "Internal work" on Add task (or use "Approve only (internal)" at review) for work the requester does not need to check, for example the backend of a website. The requester never sees it and gets no message, feedback or QC question about it; the final task goes to them as usual. "Approve only" is not offered for a task that already went to the requester.
 
 ### 2c. Hold, cancel and deadlines (any open task or project)
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.106.1 (2026-12-22): Request form: types with what they include, live word count (item 152 A)
+No database change, no patch. Details: `docs/progress/PLAN-152-REQUEST-FORM-TYPES.md`.
+- "What type of work" and "What type of project" are lists with a search box, one below the other. Each choice shows its description from the master data as a grey line.
+- The project description counts live: words written, words still needed, words left.
+- Screen change only: lint is clean, the API tests were not run again (1476 passed in 0.106.0).
+
+## 0.106.0 (2026-12-22): Internal work, approved without the requester (item 151)
+**Run `database/patches/2026-12-22_internal_tasks.sql` before the new version starts.** Details: `docs/progress/PLAN-151-INTERNAL-TASKS.md`.
+- Add task: "Internal work" tick. Manager review: "Approve only (internal)" completes the task without the requester (only for work that never went to them).
+- The requester does not see internal work anywhere and gets no message, feedback or QC question about it. The final task goes to them as before.
+- "Send to requester" on a completed internal task starts the requester's review after all.
+- Dashboard: Internal Work column; the requester columns of internal tasks say "Not needed".
+- API tests: 1476 passed, 0 failed. Database tests: 52 passed.
+
 ## 0.105.1 (2026-12-22): Sign-in pages on phones look like the PC (item 150)
 No database change, no patch. CSS only. Details: `docs/progress/PLAN-150-LOGIN-MOBILE.md`.
 - Phones: one purple scene with moving aurora lights; the brand, headline and the 3 features on top, the form as a white card in the same scene. Nothing goes wider than the screen.

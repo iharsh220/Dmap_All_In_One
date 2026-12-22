@@ -21,6 +21,7 @@ const NA = (v) => (v === null || v === undefined || v === '' ? 'N/A' : v);
 // item 146 (user 2026-12-21, "jiska mila nahi woh mila nahi karke batao"): old D-Map work, a step that clearly happened but
 // no time was found for it in any old table -> "Not found" (instead of an empty cell or a made-up time)
 const NF = 'Not found';
+const NN = 'Not needed'; // item 151: internal work never goes to the requester
 const STAGE = { UNASSIGNED: 0, ASSIGNED: 1, ARTIST_ACCEPTED: 2, IN_PROGRESS: 2, MANAGER_REVIEW: 3, MANAGER_REWORK: 3, PMT_REVIEW: 4, CHANGES_REQUESTED: 0, CHANGE_ACCEPTED: 0, COMPLETED: 9 };
 // how far a round went: 1 given, 2 accepted, 3 submitted, 4 shared with the client, 9 answered by the client; -1 cancelled
 function roundStage(t, r) {
@@ -120,7 +121,7 @@ function wrInfo(m, w) {
   const realStarts = []; const approvals = []; const shares = [];
   live.forEach((t) => {
     const th = m.hBy.task.get(t.id) || [];
-    th.forEach((e) => { if (['start', 'auto_start'].includes(e.code)) realStarts.push(e.t); if (e.code === 'pmt_approve') approvals.push(e.t); if (e.code === 'manager_approve') shares.push(e.t); });
+    th.forEach((e) => { if (['start', 'auto_start'].includes(e.code)) realStarts.push(e.t); if (e.code === 'pmt_approve' || e.code === 'manager_complete') approvals.push(e.t); if (e.code === 'manager_approve') shares.push(e.t); });
     // old rows without a Start step (item 127: old D-Map work has its other steps, but never "Start"): the saved start date
     if (!th.length || (oldRow(t.task_no) && !th.some((e) => START.includes(e.code)))) (m.revByTask.get(t.id) || []).forEach((r) => { if (r.start_date) realStarts.push(Date.parse(`${day(r.start_date)}T00:00:00+05:30`)); });
   });
@@ -262,8 +263,10 @@ async function tasks(user, q) {
   const rows = m.tasks.map((t) => {
     const w = m.W.get(t.work_request_id) || {};
     const i = taskInfo(m, t);
-    const x = tats(i.st);
+    const internal = Number(t.is_internal) === 1; // item 151: approved by the manager without the requester
+    const x = tats(internal ? { ...i.st, clientResp: i.st.cmResp } : i.st);
     const ts = stepStamps(i.st, oldRow(t.task_no), roundStage(t, i.r1)); // item 146
+    if (internal) { ts.shared = NN; ts.clientResp = NN; x.internal = null; }
     const requester = m.U.get(w.requester_user_id);
     const pms = m.managersOf(w.id);
     // 103 (user 2026-12-16 "task ka start date end date"): the task = its first version (V1). tasks.start_date / end_date follow
@@ -286,6 +289,7 @@ async function tasks(user, q) {
     return {
       task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id, data_source: m.source(t.task_no),
       change_id: i.changes.length ? i.changes.map((r) => r.id).join(', ') : 'N/A', task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
+      task_internal: internal ? 'Yes' : 'No', // item 151
       task_requester_name: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       // admin table (user 2026-12-17): the project's manager + their vertical; the task's manager + the task's vertical;
       // the person who has / did V1 + their vertical

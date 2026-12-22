@@ -23,6 +23,7 @@ const META = {
     assign: ['Choose person and deadline', 'primary', 1], assign_change: ['Choose person and deadline', 'primary', 1], accept_change: ['Accept change', 'success', 1],
     artist_accept: ['Accept', 'success', 1], start: ['Start work', 'primary', 1], // item 113 (user 2026-12-17): no "Say no"; the manager reassigns or cancels
     submit: ['Send work to the manager', 'primary', 1], manager_approve: ['Check and approve', 'success', 1], manager_reject: ['Send back to fix', 'warn', 1],
+    manager_complete: ['Approve only (internal)', 'success', 1], send_to_requester: ['Send to requester', 'secondary', 0], // item 151
     pmt_approve: ['Approve', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
     post_completion_change: ['Ask for changes', 'warn', 1], reassign: ['Give to someone else', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Start again', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
@@ -98,7 +99,9 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   const pmt = sideOf() === 'pmt';
   if (entity === 'task') { // item 105: what the server says is possible now
     list = list.filter((t) => ({ withdraw_change: () => row.can_cancel_change !== false, pmt_hold: () => pmt, pmt_resume: () => pmt && row.held_by_requester !== false,
-      resume: () => !pmt }[t.transition_code] || (() => true))());
+      resume: () => !pmt, manager_complete: () => row.can_complete_internal === true, send_to_requester: () => row.is_internal === true && !pmt }[t.transition_code] || (() => true))());
+    // item 151: internal work: "Approve only" first, sending it to the requester is the other choice
+    if (row.is_internal && list.some((t) => t.transition_code === 'manager_complete')) list.sort((a, b) => (a.transition_code === 'manager_complete' ? -1 : b.transition_code === 'manager_complete' ? 1 : 0));
   }
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
@@ -134,7 +137,7 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
 }
 
 const DONE = { accept: 'Request accepted', assign: 'Task given', reassign: 'Task given to someone else', assign_change: 'Change given', accept_change: 'Change accepted and given', artist_accept: 'Accepted',
-  artist_decline: 'The manager is told', start: 'Work started', manager_approve: 'Approved and sent to the requester', manager_reject: 'Sent back', pmt_approve: 'Approved', hold: 'Now on hold', pmt_hold: 'Now on hold', resume: 'Started again', pmt_resume: 'Started again',
+  artist_decline: 'The manager is told', start: 'Work started', manager_approve: 'Approved and sent to the requester', manager_complete: 'Approved. The internal task is done.', send_to_requester: 'Sent to the requester', manager_reject: 'Sent back', pmt_approve: 'Approved', hold: 'Now on hold', pmt_hold: 'Now on hold', resume: 'Started again', pmt_resume: 'Started again',
   cancel: 'Cancelled', delegate: 'Sent to the sister vertical', give_back: 'Given back to the project team' };
 
 async function run(entity, row, t, { workRequestId, onDone }) {
@@ -265,6 +268,13 @@ async function run(entity, row, t, { workRequestId, onDone }) {
   }
   // simple confirm for the rest (accept, start, approve…): one tap
   if (code === 'manager_approve') return forwardDialog(row, label, send);
+  if (code === 'manager_complete') { // item 151
+    return dlg(h('div.stack', h('p', 'The task is approved and done. It does not go to the requester: no review and no feedback.'),
+      h('p.small.muted', 'Use this for internal work, for example the backend or the database of a website. The requester gets the final work from the other task.')), () => ({}), 'Approve and finish');
+  }
+  if (code === 'send_to_requester') { // item 151
+    return dlg(h('div.stack', h('p', 'The requester gets this task to check, with every file and the link of the last version. They can approve it or ask for changes.')), () => ({}), 'Send to requester');
+  }
   if (code === 'delegate') { // item 26: pick a manager of another division (task manager)
     const pk = await managerPicker(workRequestId);
     const r = reasonBox('Anything the sister vertical should know? (optional)', false);

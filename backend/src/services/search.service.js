@@ -52,7 +52,7 @@ async function tasks(user, term, limit) {
                         wr.id AS request_id, wr.request_no, wr.title AS request_title
                    FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
                    LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
-                  WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND ${f.sql}
+                  WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND ${f.sql}${await rbac.hidesArtists(user) ? ' AND t.is_internal = 0' : ''} -- item 151
                     AND (${cols.map((c) => `${c} LIKE ?`).join(' OR ')})
                   ORDER BY (t.task_no = ?) DESC, (t.title LIKE ?) DESC, t.updated_at DESC LIMIT ?`,
   [user.tenantId, ...f.params, ...cols.map(() => like(term)), term, like(term), limit]);

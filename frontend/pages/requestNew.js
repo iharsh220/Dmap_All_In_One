@@ -14,7 +14,7 @@ import { session, can } from '../assets/js/core/session.js';
 import { busy, toast, toastError, field, errorBox, empty, confirmBox, modal, fmtDate } from '../assets/js/core/ui.js';
 import { fileDrop, uploadFiles } from '../components/files.js';
 import { requesterPick } from '../components/requesterPick.js';
-import { todayIndia } from '../components/workForm.js';
+import { todayIndia, searchSelect } from '../components/workForm.js';
 
 export const PRIORITY = [
   { value: 'low', label: 'Planned early (Visionary)', text: 'You have a lot of time.', tone: 'ok' },
@@ -69,41 +69,50 @@ export default async function requestNew({ el, params = {}, title }) {
   const desc = h('textarea.textarea', { id: 'desc', rows: '4', placeholder: 'What do you need? What is it for? Write sizes, text and anything the team should know.' });
   desc.value = pre ? pre.description || '' : '';
   const wc = h('div.wordcount');
+  // item 152 (user 2026-12-22): live count while typing: how many written, how many still needed / left
+  const plural = (k) => `${k} word${k === 1 ? '' : 's'}`;
   const paintWords = () => {
     const n = words(desc.value);
     const bad = n < MIN_WORDS || n > MAX_WORDS;
-    wc.replaceChildren(h('span', { class: bad ? 'bad' : 'good' }, n < MIN_WORDS ? `Write at least ${MIN_WORDS} words` : n > MAX_WORDS ? `Too long: at most ${MAX_WORDS} words` : 'Looks good'),
-      h('span', `${n} / ${MAX_WORDS} words`));
+    const say = n === 0 ? `Write at least ${plural(MIN_WORDS)}` : n < MIN_WORDS ? `${plural(MIN_WORDS - n)} more needed`
+      : n > MAX_WORDS ? `${plural(n - MAX_WORDS)} too many: at most ${MAX_WORDS}` : `Looks good · ${plural(MAX_WORDS - n)} left`;
+    const bar = h('span.wc-bar', h('span', { style: { width: `${Math.min(100, Math.round((n / MIN_WORDS) * 100))}%` }, class: n >= MIN_WORDS && n <= MAX_WORDS ? 'ok' : n > MAX_WORDS ? 'over' : '' }));
+    wc.replaceChildren(h('span', { class: bad ? 'bad' : 'good', 'aria-live': 'polite' }, say), bar, h('span.wc-n', `${plural(n)} written`));
     desc.classList.toggle('invalid', bad && desc.value.length > 0);
   };
   desc.addEventListener('input', () => { paintWords(); check(); });
   paintWords();
   const brand = h('input.input', { id: 'brand', maxlength: String(MAX_BRAND), placeholder: 'Name of the brand or product', value: pre ? pre.brand || '' : '' });
 
-  const workSel = h('select.select', { id: 'worktype' }, h('option', { value: '' }, 'Choose the type of work'),
-    usable.map((t) => h('option', { value: String(t.id) }, t.name)));
+  // item 152 (user 2026-12-22): both types as a list with a search box; each choice shows its description under the name
+  // (Dashboard > Master data: Request types / Project types > Description, for example "VA, LBL, Standees, SNS post, …")
+  const workSel = searchSelect(usable.map((t) => ({ value: t.id, label: t.name, desc: t.description || '' })),
+    { id: 'worktype', placeholder: 'Choose or type the type of work', label: 'Type of work' });
   const workHint = h('div.small.muted.hint-line');
-  const projSel = h('select.select', { id: 'projtype', disabled: true }, h('option', { value: '' }, 'Choose the type of project'));
+  // the grey line under a project type = its description (Dashboard > Master data > Project types), user 2026-12-22
+  const ptDesc = (id) => (pt[id] && pt[id].description) || '';
+  const projSel = searchSelect([], { id: 'projtype', placeholder: 'Choose the type of work first', label: 'Type of project' });
+  projSel.setDisabled(true);
   const projHint = h('div.small.muted.hint-line');
   const teamSel = h('select.select', { id: 'team' });
   const teamField = field('Which team should do it?', teamSel); teamField.classList.add('hidden');
 
   function fillProjects(keep) {
-    const t = usable.find((x) => String(x.id) === workSel.value);
+    const t = usable.find((x) => String(x.id) === String(workSel.value()));
     workHint.textContent = t && t.description ? t.description : '';
     const ids = t ? t.projectTypeIds || [] : [];
-    projSel.replaceChildren(h('option', { value: '' }, t ? (ids.length ? 'Choose the type of project' : 'Not needed for this work') : 'Choose the type of work first'),
-      ...ids.map((id) => h('option', { value: String(id) }, (pt[id] && pt[id].name) || `#${id}`)));
-    projSel.disabled = !ids.length;
-    if (keep && ids.includes(Number(keep))) projSel.value = String(keep);
-    projHint.textContent = '';
+    projSel.setOptions(ids.map((id) => ({ value: id, label: (pt[id] && pt[id].name) || `#${id}`, desc: ptDesc(id) })),
+      keep && ids.includes(Number(keep)) ? keep : '');
+    projSel.setPlaceholder(t ? (ids.length ? 'Choose or type the type of project' : 'Not needed for this work') : 'Choose the type of work first');
+    projSel.setDisabled(!ids.length);
+    projHint.textContent = ptDesc(projSel.value());
     teamSel.replaceChildren(...(t ? t.divisionIds : []).map((id) => h('option', { value: String(id) }, divName[id] || `#${id}`)));
     teamField.classList.toggle('hidden', !t || t.divisionIds.length < 2 || editing);
   }
-  workSel.addEventListener('change', () => { fillProjects(); check(); });
-  projSel.addEventListener('change', () => { const p = pt[projSel.value]; projHint.textContent = p && p.description ? p.description : ''; check(); });
+  workSel.onChange(() => { fillProjects(); check(); });
+  projSel.onChange(() => { projHint.textContent = ptDesc(projSel.value()); check(); });
   if (pre && usable.some((x) => Number(x.id) === Number(pre.request_type_id))) {
-    workSel.value = String(pre.request_type_id); fillProjects(pre.project_type_id);
+    workSel.set(pre.request_type_id, true); fillProjects(pre.project_type_id);
     if (src && src.handling_division_id && [...teamSel.options].some((o) => Number(o.value) === Number(src.handling_division_id))) teamSel.value = String(src.handling_division_id);
   } else fillProjects();
 
@@ -218,8 +227,8 @@ export default async function requestNew({ el, params = {}, title }) {
     if (!name.value.trim()) p.push('project name');
     const n = words(desc.value); if (n < MIN_WORDS || n > MAX_WORDS) p.push(`description (${MIN_WORDS}-${MAX_WORDS} words)`);
     if (!brand.value.trim()) p.push('brand');
-    if (!workSel.value) p.push('type of work');
-    if (!projSel.disabled && !projSel.value) p.push('type of project');
+    if (!workSel.value()) p.push('type of work');
+    if (!projSel.disabled() && !projSel.value()) p.push('type of project');
     if (!picked(devices).length) p.push('where it will be used');
     if (!picked(audience).length) p.push('who it is for');
     if (!prioValue) p.push('how urgent it is');
@@ -246,8 +255,9 @@ export default async function requestNew({ el, params = {}, title }) {
       h('div', field(`Tell us about ${forOther ? 'the' : 'your'} project (at least ${MIN_WORDS} words)`, desc, { required: true }), wc),
       field(`Which brand is this for? (at most ${MAX_BRAND} letters)`, brand, { required: true }),
       h('div.form-grid',
-        h('div', field('What type of work do you need?', workSel, { required: true }), workHint),
-        h('div', field('What type of project do you need?', projSel, { required: true }), projHint),
+        // item 152: the two types one below the other, full width (long descriptions)
+        h('div.span-2', h('div.field', h('label', { for: 'worktype', class: 'req' }, 'What type of work do you need?'), workSel.el), workHint),
+        h('div.span-2', h('div.field', h('label', { for: 'projtype', class: 'req' }, 'What type of project do you need?'), projSel.el), projHint),
         teamField, rdField),
       h('div.field', h('span.label.req', 'Where will it be used?'), devices),
       h('div.field', h('span.label.req', 'Who is it for?'), audience),
@@ -266,7 +276,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   const send = async (draft) => {
     if (draft) { // a draft needs only what the system cannot save without
-      const need = [!name.value.trim() && 'project name', !desc.value.trim() && 'a description', !workSel.value && 'type of work', !editing && !rdSel.value && 'your division'].filter(Boolean);
+      const need = [!name.value.trim() && 'project name', !desc.value.trim() && 'a description', !workSel.value() && 'type of work', !editing && !rdSel.value && 'your division'].filter(Boolean);
       if (need.length) { toast(`For a draft, fill in: ${need.join(', ')}.`, 'err'); return; }
     } else if (problems().length) return;
     const ok = draft || await confirmBox(later ? 'Schedule this request?' : isDraft ? 'Send this request?' : editing ? 'Save changes?' : forOther ? 'Start this project?' : 'Send this request?',
@@ -276,8 +286,8 @@ export default async function requestNew({ el, params = {}, title }) {
     if (!ok) return;
     msg.classList.add('hidden');
     const stop = busy(draft ? draftBtn : submit);
-    const body = { title: name.value.trim(), description: desc.value.trim(), brand: brand.value.trim(), requestTypeId: Number(workSel.value),
-      projectTypeId: Number(projSel.value) || null, priority: prioValue || undefined, executionDate: use.value || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
+    const body = { title: name.value.trim(), description: desc.value.trim(), brand: brand.value.trim(), requestTypeId: Number(workSel.value()),
+      projectTypeId: Number(projSel.value()) || null, priority: prioValue || undefined, executionDate: use.value || undefined, brief: { output_devices: picked(devices), target_audience: picked(audience) } };
     try {
       if (!editing) {
         const res = await post(forOther ? '/work-requests/for-requester' : '/work-requests', { ...body, ...(draft ? { draft: true } : {}), ...(forOther ? { requester: who.value() } : { requesterDivisionId: Number(rdSel.value) }), projectTypeId: body.projectTypeId || undefined,

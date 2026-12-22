@@ -8,11 +8,14 @@ import { toast, fmtDate, debounce } from '../assets/js/core/ui.js';
 export const todayIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 /*
- * searchSelect(options [{ value, label, sub }], { value, placeholder, label })
- * -> { el, value(), set(v), onChange(fn) }. Type to filter, arrow keys + Enter, Escape closes the list only.
+ * searchSelect(options [{ value, label, sub, desc }], { value, placeholder, label, id })
+ * -> { el, input, value(), set(v, silent), onChange(fn), setOptions(list, keep), setDisabled(b), disabled(), setPlaceholder(t) }.
+ * Type to filter (also in the description), arrow keys + Enter, Escape closes the list only.
+ * item 152: `desc` = a second line under the name (request form: "VA, LBL, Standees, …" from the master data).
  */
 export function searchSelect(options, { value = '', placeholder = 'Type to search…', label = 'Choose', id } = {}) {
   const uid = `ss${Math.random().toString(36).slice(2, 8)}`;
+  let off = false;
   let chosen = options.find((o) => String(o.value) === String(value)) || null;
   let shown = []; let at = -1; const subs = [];
   const input = h('input.input', { id, type: 'text', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': uid, 'aria-autocomplete': 'list', 'aria-label': label,
@@ -27,15 +30,16 @@ export function searchSelect(options, { value = '', placeholder = 'Type to searc
   };
   const paint = (term) => {
     const words = String(term || '').toLowerCase().split(/\s+/).filter(Boolean);
-    shown = options.filter((o) => words.every((w) => `${o.label} ${o.sub || ''}`.toLowerCase().includes(w)));
+    shown = options.filter((o) => words.every((w) => `${o.label} ${o.sub || ''} ${o.desc || ''}`.toLowerCase().includes(w)));
     list.replaceChildren(...(shown.length ? shown.map((o, i) => h('li', { id: `${uid}-${i}`, role: 'option', 'aria-selected': String(Boolean(chosen && chosen.value === o.value)),
-      onmousedown: (e) => { e.preventDefault(); pick(o); } }, o.label, o.sub ? h('span.small.muted', ` · ${o.sub}`) : null)) : [h('li.none', 'Nothing found. Try another word.')]));
+      class: o.desc ? 'has-desc' : null, onmousedown: (e) => { e.preventDefault(); pick(o); } },
+      o.desc ? h('span.ss-name', o.label) : o.label, o.sub ? h('span.small.muted', ` · ${o.sub}`) : null, o.desc ? h('span.ss-desc', o.desc) : null)) : [h('li.none', 'Nothing found. Try another word.')]));
     list.classList.remove('hidden'); input.setAttribute('aria-expanded', 'true'); at = -1;
   };
-  const pick = (o) => { chosen = o; input.value = o ? o.label : ''; input.removeAttribute('aria-invalid'); close(); subs.forEach((f) => f(o)); };
+  const pick = (o, silent = false) => { chosen = o; input.value = o ? o.label : ''; input.removeAttribute('aria-invalid'); close(); if (!silent) subs.forEach((f) => f(o)); };
   input.addEventListener('focus', () => { input.select(); });
-  input.addEventListener('click', () => { if (!open()) paint(''); });
-  input.addEventListener('input', () => { chosen = null; paint(input.value); });
+  input.addEventListener('click', () => { if (!off && !open()) paint(''); });
+  input.addEventListener('input', () => { const had = chosen; chosen = null; paint(input.value); if (had) subs.forEach((f) => f(null)); }); // typing over a choice clears it
   input.addEventListener('blur', () => { // a typed text that is not in the list does not count
     const same = options.find((o) => o.label.toLowerCase() === input.value.trim().toLowerCase());
     if (!chosen && same) pick(same); else if (!chosen) input.value = '';
@@ -48,7 +52,11 @@ export function searchSelect(options, { value = '', placeholder = 'Type to searc
       if (shown.length) mark((at + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
     } else if (e.key === 'Enter' && open()) { e.preventDefault(); if (shown[at >= 0 ? at : 0]) pick(shown[at >= 0 ? at : 0]); } else if (e.key === 'Escape' && open()) { e.stopPropagation(); close(); }
   });
-  return { el, input, value: () => (chosen ? chosen.value : ''), set: (v) => pick(options.find((o) => String(o.value) === String(v)) || null), onChange: (f) => subs.push(f) };
+  return { el, input, value: () => (chosen ? chosen.value : ''), set: (v, silent = false) => pick(options.find((o) => String(o.value) === String(v)) || null, silent), onChange: (f) => subs.push(f),
+    // item 152: the list can change (project types follow the type of work), keeping the choice when it is still there
+    setOptions: (list, keep) => { options = list; const k = keep !== undefined ? keep : chosen && chosen.value; chosen = options.find((o) => String(o.value) === String(k)) || null; input.value = chosen ? chosen.label : ''; close(); },
+    setDisabled: (b) => { off = Boolean(b); input.disabled = off; el.classList.toggle('is-off', off); if (off) close(); }, disabled: () => off,
+    setPlaceholder: (t) => { input.placeholder = t; } };
 }
 
 const roleTag = (p) => (p.is_me ? h('span.ptag.t-me', 'You') : p.role_code === 'CREATIVE_HEAD' ? h('span.ptag.t-role', 'Creative Head') : p.role_code === 'MANAGER' ? h('span.ptag.t-role', 'Manager') : p.role_code === 'CREATIVE_LEAD' ? h('span.ptag.t-role', 'Lead') : null);

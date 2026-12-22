@@ -79,6 +79,7 @@ export function secondPills(row, { withCol = false } = {}) {
   // item 119 (A9, A10): everyone sees who has it now ("With: Ravi (Artist)"); my own turn stays "Your turn"
   // (also when I put it on hold myself: only I can start it again)
   const closed = ['completed', 'cancelled'].includes(row.phase);
+  if (row.is_internal && Number(row.is_internal)) out.push(h('span.mchip.c-internal', { title: 'Internal work: approved by the manager, the requester does not see it' }, icon('lock'), ' Internal')); // item 151
   if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
   else if (!closed && row.with && !withCol) out.push(withPill(row));
   else if (kind() === 'admin' && !withCol) { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }

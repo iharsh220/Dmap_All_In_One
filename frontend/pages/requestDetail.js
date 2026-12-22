@@ -489,19 +489,23 @@ async function newTaskSelf(wr, done) {
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should they do? (optional)' });
   const wf = waitsForPicker(wr.tasks, { onChange: () => pd.refreshMode() }); // item 73
   const pd = personDeadline({ workRequestId: wr.id, code: 'create', canWait: () => wf.open() });
+  // item 151: internal work (for example backend / database of a website): the manager approves it, the requester never sees it
+  const internal = h('input', { type: 'checkbox', id: 'nt-internal' });
+  const internalBox = h('label.check-line', { for: 'nt-internal' }, internal,
+    h('span', h('b', 'Internal work'), h('span.small.muted', ' The requester does not see this task. You approve it and it is done. Use it for work the requester does not need to check, for example the backend of a website.')));
   modal({ title: 'New task for my team', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Task name', titleIn, { required: true })),
       h('div.field', h('span.label.req', 'Task type'), typeSel.el), field('How many?', qty),
       h('div.span-2', field('How difficult is it?', cx.el, { required: true })),
-      wf.el ? h('div.span-2', wf.el) : null, h('div.span-2', pd.el), h('div.span-2', field('Instructions', desc))),
+      wf.el ? h('div.span-2', wf.el) : null, h('div.span-2', pd.el), h('div.span-2', field('Instructions', desc)), h('div.span-2', internalBox)),
     actions: [{ label: 'Close' }, { label: 'Create and give task', kind: 'primary', onClick: async () => {
       if (!titleIn.value.trim()) { toast('Write the task name', 'err'); titleIn.focus(); return false; }
       if (!typeSel.value()) { toast('Choose the task type', 'err'); typeSel.input.focus(); return false; }
       if (!cx.value()) { toast('Choose how difficult it is: Low, Medium, High or Ultra', 'err'); return false; }
       const who = pd.read(); if (who === false) return false;
       const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), taskTypeId: Number(typeSel.value()), complexity: cx.value(),
-        ...who, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined });
-      toast(`Task ${res.taskNo || ''} created and given`);
+        ...who, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined, internal: internal.checked || undefined });
+      toast(`Task ${res.taskNo || ''} created and given${internal.checked ? ' (internal)' : ''}`);
       for (const w of res.warnings || []) toast(w.message, 'info');
       await done();
       return true;

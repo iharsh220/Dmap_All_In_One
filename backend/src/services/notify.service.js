@@ -14,7 +14,8 @@ async function recipients(target, { workRequest, task }, t) {
   if (!target || target === 'none') return [];
   const ids = new Set();
   const want = (k) => target === k || target === 'all_parties';
-  if (want('pmt') && workRequest) {
+  // item 151: internal work of the creative team: the requester (and their backup) hears nothing about it
+  if (want('pmt') && workRequest && !(task && Number(task.is_internal))) {
     ids.add(workRequest.requester_user_id);
     (await cover.backupsOf(workRequest.requester_user_id, t)).forEach((u) => ids.add(u)); // leave backup (D-038)
   }

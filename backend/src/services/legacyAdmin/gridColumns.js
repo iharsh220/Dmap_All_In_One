@@ -83,6 +83,7 @@ module.exports = {
     ['change_id', 'Change ID', 'text'],
     ['task_name', 'Task Name', 'name'],
     ['task_type_name', 'Task Type', 'text'],
+    ['task_internal', 'Internal Work', 'text'], // item 151
     ['task_requester_name', 'Client Name', 'text'],
     ['client_division', 'Client Division', 'text'],
     ['project_manager', 'Project Manager', 'text'],
