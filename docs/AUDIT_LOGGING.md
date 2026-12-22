@@ -129,3 +129,8 @@ Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave
 | Event | When | Notes |
 |---|---|---|
 | `WORK_REQUEST.DETAILS_CORRECTED` | a manager corrects project details the requester gave wrong | reason, before / after of each field; status_history `details_corrected`; the requester is told (bell + email) |
+
+## Item 153 (2026-12-22): task / change edits
+| Event | When | Notes |
+|---|---|---|
+| `TASK.UPDATED` | a manager edits a task ("Edit task": name, type, how many, difficulty, instructions, internal) or a change ("Edit change", action `update_change`) | reason required from the app; before / after + changed fields; status_history `task_edited` with one line per field (not shown to the requester); bell to artist + managers |

@@ -70,6 +70,11 @@ router.post('/tasks/:id/transitions/:code', h((req) => tasks.transition(req.user
 router.get('/qc/pending', h((req) => qc.pending(req.user)));
 router.get('/tasks/:id/qc', h((req) => qc.forTask(req.user, req.params.id)));
 router.post('/tasks/:id/qc', h((req) => qc.answer(req.user, req.params.id, req.body || {})));
+router.put('/tasks/:id/details', h((req) => tasks.editTask(req.user, req.params.id, req.body || {}))); // item 153 / 156: "Edit task"
+router.put('/changes/:changeId/details', h(async (req) => { // item 153: "Edit change"
+  const cr = await require('../services/change.service').find(req.user, req.params.changeId);
+  return tasks.editChange(req.user, cr.revision_id, req.body || {}, { needReason: true });
+}));
 router.put('/tasks/:id/complexity', h((req) => tasks.setComplexity(req.user, req.params.id, req.body || {}))); // item 46
 // item 49: raw file (side request, the task does not move)
 router.post('/tasks/:id/raw-file/answer', h((req) => rawFiles.answer(req.user, req.params.id, req.body || {})));

@@ -15,6 +15,15 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.108.0', date: '2026-12-22', title: 'Edit a task, internal work at approval',
+    items: [
+      { for: MGR, title: 'Edit task', text: 'Gave a wrong name, type or count, or is it internal work? Open the task and press "Edit task". Write why you change it. The artist gets a message. Unticking "Internal work" on a task done internally sends it to the requester.', link: '/my-work' },
+      { for: MGR, title: 'Edit change', text: 'Open a change and press "Edit change" to correct what it asks.' },
+      { for: MGR, title: 'Internal work at approval', text: 'When you press "Approve & send to requester", tick "Internal work" at the top if the requester does not need to check it. It is done at once: the requester sees it as "Done internally" and has nothing to check.' },
+      { for: ['pmt'], title: '"Done internally"', text: 'Some tasks are finished inside the creative team, for example the backend of a website. They show "Done internally": there is nothing for you to check.' },
+    ],
+  },
+  {
     version: '0.107.0', date: '2026-12-22', title: 'Managers correct project details',
     items: [
       { for: MGR, title: 'Edit details of a project', text: 'Did the requester give a wrong brand, type or date? Open the project and press "Edit details". Write why you change it: the requester gets a message with each change and your reason.', link: '/projects' },

@@ -5,7 +5,7 @@ import { href } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind, refreshSummary } from '../assets/js/core/session.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
-import { itemList, statusBadge, typeMark } from '../components/list.js';
+import { itemList, statusBadge, typeMark, internalTag } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
 import { feedbackDueBox } from '../components/feedback.js';
 import { awayCard } from '../components/away.js';
@@ -93,7 +93,7 @@ export default async function home({ el, title }) {
       h('span.small.muted', 'Open one and press "Start again" when it can go on')),
     h('div.dc-list.held-list', held.map((t) => h('div.dc-row',
       typeMark(t.kind === 'change' ? 'change' : 'task'), h('div.grow', h('b', t.title), h('div.small.muted', `${t.task_no} · ${t.request_no || ''}`)),
-      statusBadge('task', t.status, null, t.phase),
+      statusBadge('task', t.status, null, t.phase), internalTag(t),
       h('a.btn.btn-sm.btn-secondary', { href: href(taskLink(t)) }, 'Open')))));
   }
 

@@ -3,7 +3,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, showPublicId } from '../assets/js/core/router.js';
 import { initials, dueInfo, prio, ago } from '../assets/js/core/ui.js';
-import { statusBadge, lockedTag } from '../components/list.js';
+import { statusBadge, lockedTag, internalTag } from '../components/list.js';
 
 export default async function teamMember({ el, params, title }) {
   const m = await get(`/team/members/${encodeURIComponent(params.id)}`);
@@ -59,7 +59,7 @@ export default async function teamMember({ el, params, title }) {
         return row(x, `/tasks/${x.public_id || x.id}`, `k-${t.id}`,
           h('div.top', h('div.t', x.title, h('div.small.light', { style: { fontWeight: 500 } },
             `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`)), x.can_open === false ? lockedTag('Not your task', 'c-grey lock-end') : null),
-          h('div.meta', statusBadge('task', x.status, null, x.phase), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
+          h('div.meta', statusBadge('task', x.status, null, x.phase), internalTag(x), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
       })));
   }
   if (tabs.length) {

@@ -706,9 +706,6 @@ async function get(user, id) {
     divisionId: wr.handling_division_id, workRequestId: wr.id });
   // item 105 (U16, C16): also finished work says who did it; the PMT reads a name only when a manager did the work
   const hideNames = await rbac.hidesArtists(user);
-  if (hideNames) { // item 151: internal work of the creative team is not shown to the requester
-    for (let i = tasks.length - 1; i >= 0; i -= 1) if (Number(tasks[i].is_internal)) tasks.splice(i, 1);
-  }
   for (const x of tasks) x.is_internal = Boolean(Number(x.is_internal));
   const mgrIds = hideNames ? await rbac.managersAmong(tasks.map((x) => x.assignee_user_id)) : null;
   for (const x of tasks) {
@@ -725,7 +722,7 @@ async function get(user, id) {
           IF(r.revision_no = t.current_revision_no, t.status, IF(c.status = 'CANCELLED', 'CANCELLED', 'COMPLETED')) AS status
      FROM change_requests c JOIN tasks t ON t.id = c.task_id AND t.deleted_at IS NULL
      JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by LEFT JOIN users ua ON ua.id = c.accepted_by
-    WHERE c.work_request_id = ? AND c.deleted_at IS NULL${hideNames ? ' AND t.is_internal = 0' : ''} ORDER BY c.id DESC`, [wr.id]);
+    WHERE c.work_request_id = ? AND c.deleted_at IS NULL ORDER BY c.id DESC`, [wr.id]);
   for (const c of changes) c.current = Boolean(c.current);
   // item 119 (A2, A9): each task shows its versions (V1, V2 ...) with their status, and who has it now
   const holders = await require('./holder.service').forTasks(tasks, { pmtView: hideNames });
@@ -866,7 +863,7 @@ async function remove(user, id, b = {}) {
 
 // item 32 (user 2026-12-08): every update of a project in one list (project steps + every task's steps), newest first.
 // PMT (flow rule): no artist names, no unforwarded work (submit / rework), no rework notes, no hand-over details.
-const PMT_HIDDEN = new Set(['submit', 'manager_reject', 'change_expected_deadline', 'admin_correct']); // item 123: admin corrections are internal
+const PMT_HIDDEN = new Set(['submit', 'manager_reject', 'change_expected_deadline', 'admin_correct', 'task_edited']); // item 153: task edits // item 123: admin corrections are internal
 const INTERNAL_REASON = new Set(['change_deadline', 'artist_decline', 'reassign']); // item 105 (C3): the requester sees the new date, not why
 async function activity(user, id, q = {}) {
   const wr = await one(`SELECT * FROM work_requests WHERE ${isNaN(id) ? 'public_id' : 'id'} = ? AND tenant_id = ? AND deleted_at IS NULL`, [id, user.tenantId]);
@@ -894,7 +891,7 @@ async function activity(user, id, q = {}) {
   const all = edits.length ? [...rows, ...edits].sort((x, y) => String(y.occurred_at).localeCompare(String(x.occurred_at))).slice(0, limit) : rows;
   let items = all;
   if (await rbac.hidesArtists(user)) {
-    items = all.filter((x) => !PMT_HIDDEN.has(x.transition_code) && !(x.transition_code === 'edit' && x.entity_type === 'task') && !Number(x.is_internal)).map((x) => ({ ...x, // item 151: no steps of internal work
+    items = all.filter((x) => !PMT_HIDDEN.has(x.transition_code) && !(x.transition_code === 'edit' && x.entity_type === 'task')).map((x) => ({ ...x, // item 154: the requester sees internal tasks too
       ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null,
       ...(INTERNAL_REASON.has(x.transition_code) ? { reason: null } : {}) }));
   }

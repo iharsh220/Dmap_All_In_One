@@ -6,7 +6,7 @@ import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill } from '../components/list.js';
+import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill, internalTag } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editDetailsButton } from '../components/editDetails.js'; // item 152 B
 import { phaseOf } from '../assets/js/core/phase.js';
@@ -333,7 +333,7 @@ function taskRow(t, changes, act, pmt, reload) {
     h('div.top', h('div.t', locked ? h('span.nm', t.title) : h('a', { href: href(`/tasks/${t.public_id || t.id}`), onclick: (e) => e.stopPropagation() }, t.title),
       h('div.small.light', { style: { fontWeight: 500 } }, t.task_no)),
       act && firstRoundWaits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
-    h('div.meta', statusBadge('task', t.status, null, t.phase), versionChips(t), t.overdue ? h('span.overdue-pill', 'Overdue') : null,
+    h('div.meta', statusBadge('task', t.status, null, t.phase), internalTag(t), versionChips(t), t.overdue ? h('span.overdue-pill', 'Overdue') : null,
       t.delegated ? h('span.dlg-tag', { title: 'With a sister vertical' }, icon('users'), ` ${t.handling_division || 'Sister vertical'}${t.task_manager_name ? ` · ${t.task_manager_name}` : ''}`) : null,
       // item 73: linked work
       t.links_total ? (t.links_open ? h('span.mchip.c-change', { title: 'Waits for other tasks of this project' }, `Waiting for linked work (${t.links_total - t.links_open}/${t.links_total} done)`)
@@ -372,7 +372,7 @@ function changeRow(c, t, act, pmt, reload) {
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
-    h('div.meta', statusBadge('task', c.status, null, c.phase),
+    h('div.meta', statusBadge('task', c.status, null, c.phase), internalTag(t), // item 153
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
       c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
       c.current && t && t.with && !['completed', 'cancelled'].includes(c.phase) ? h('span.light', `With: ${t.with}`) : c.current ? h('span.light', waitingOn(c.status, pmt)) : null),
@@ -491,23 +491,20 @@ async function newTaskSelf(wr, done) {
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should they do? (optional)' });
   const wf = waitsForPicker(wr.tasks, { onChange: () => pd.refreshMode() }); // item 73
   const pd = personDeadline({ workRequestId: wr.id, code: 'create', canWait: () => wf.open() });
-  // item 151: internal work (for example backend / database of a website): the manager approves it, the requester never sees it
-  const internal = h('input', { type: 'checkbox', id: 'nt-internal' });
-  const internalBox = h('label.check-line', { for: 'nt-internal' }, internal,
-    h('span', h('b', 'Internal work'), h('span.small.muted', ' The requester does not see this task. You approve it and it is done. Use it for work the requester does not need to check, for example the backend of a website.')));
+  // item 154 (user 2026-12-22): no "Internal work" here any more: the manager chooses it when approving ("Approve as internal")
   modal({ title: 'New task for my team', wide: true,
     body: h('div.form-grid', h('div.span-2', field('Task name', titleIn, { required: true })),
       h('div.field', h('span.label.req', 'Task type'), typeSel.el), field('How many?', qty),
       h('div.span-2', field('How difficult is it?', cx.el, { required: true })),
-      wf.el ? h('div.span-2', wf.el) : null, h('div.span-2', pd.el), h('div.span-2', field('Instructions', desc)), h('div.span-2', internalBox)),
+      wf.el ? h('div.span-2', wf.el) : null, h('div.span-2', pd.el), h('div.span-2', field('Instructions', desc))),
     actions: [{ label: 'Close' }, { label: 'Create and give task', kind: 'primary', onClick: async () => {
       if (!titleIn.value.trim()) { toast('Write the task name', 'err'); titleIn.focus(); return false; }
       if (!typeSel.value()) { toast('Choose the task type', 'err'); typeSel.input.focus(); return false; }
       if (!cx.value()) { toast('Choose how difficult it is: Low, Medium, High or Ultra', 'err'); return false; }
       const who = pd.read(); if (who === false) return false;
       const res = await post(`/work-requests/${wr.id}/tasks`, { title: titleIn.value.trim(), taskTypeId: Number(typeSel.value()), complexity: cx.value(),
-        ...who, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined, internal: internal.checked || undefined });
-      toast(`Task ${res.taskNo || ''} created and given${internal.checked ? ' (internal)' : ''}`);
+        ...who, quantity: Number(qty.value) || undefined, description: desc.value.trim() || undefined, waitsFor: wf.value().length ? wf.value() : undefined });
+      toast(`Task ${res.taskNo || ''} created and given`);
       for (const w of res.warnings || []) toast(w.message, 'info');
       await done();
       return true;

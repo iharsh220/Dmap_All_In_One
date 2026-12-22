@@ -5419,26 +5419,20 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const ti = x.body;
       x = await P(T.pm, `/work-requests/${iw.id}/tasks`, { title: 'Website (final URL)', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far });
       const tf = x.body;
-      const [ir] = await q('SELECT is_internal FROM tasks WHERE id IN (?, ?) ORDER BY id', [ti.id, tf.id]);
-      ok('151: "Internal work" ticked -> is_internal = 1 (the other task 0)', ti.id && ir.is_internal === 1 && (await q('SELECT is_internal FROM tasks WHERE id = ?', [tf.id]))[0].is_internal === 0, ir);
-      // the requester sees only the final task
+      const [ir] = await q('SELECT is_internal FROM tasks WHERE id = ?', [ti.id]);
+      ok('154: internal is not chosen on create any more (internal: true ignored -> 0)', ti.id && ir.is_internal === 0, ir);
+      // the requester sees both tasks while they run
       let pv = await G(T.pmt, `/work-requests/${iw.id}`);
-      ok('151: project page of the requester: only the final task', pv.status === 200 && pv.body.tasks.length === 1 && pv.body.tasks[0].id === tf.id, pv.body.tasks && pv.body.tasks.map((t1) => t1.title));
-      const mv = await G(T.pm, `/work-requests/${iw.id}`);
-      ok('151: the manager sees both, the internal one marked', mv.body.tasks.length === 2 && mv.body.tasks.find((t1) => t1.id === ti.id).is_internal === true, mv.body.tasks.map((t1) => [t1.title, t1.is_internal]));
+      ok('154: the requester sees every task while it runs', pv.status === 200 && pv.body.tasks.length === 2, pv.body.tasks && pv.body.tasks.map((t1) => t1.title));
       x = await G(T.pmt, `/tasks/${ti.id}`);
-      const li = await G(T.pmt, '/tasks?limit=500'); const sr = await G(T.pmt, '/search?q=Backend%20Node');
-      ok('151: requester: internal task page 404, not in the task list, not in search', x.status === 404 && !li.body.items.some((t1) => t1.id === ti.id)
-        && !JSON.stringify(sr.body).includes('Backend Node.js'), { s: x.status });
-      x = await G(T.pmt, `/tasks/${ti.id}/comments`);
-      ok('151: requester cannot read the comments of the internal task', x.status === 404, x.status);
+      ok('154: the requester can open the task', x.status === 200, x.status);
       // the creative user does it
       let iv = 1; const art = async (code, b = {}) => { const res = await P(T.pa, `/tasks/${ti.id}/transitions/${code}`, { rowVersion: iv, ...b }); if (res.status === 200) iv = res.body.rowVersion; return res; };
       await art('artist_accept', { startDate: start }); await art('start');
       x = await art('submit', { link: 'https://example.com/api', comment: 'API done', quantity: 1 });
       ok('151: the creative user submits the internal task as usual', x.status === 200, x.body);
       let md = await G(T.pm, `/tasks/${ti.id}`);
-      ok('151: manager review offers "Approve only"', md.body.is_internal === true && md.body.can_complete_internal === true, { i: md.body.is_internal, c: md.body.can_complete_internal });
+      ok('154: manager review offers "Approve as internal" (not internal yet)', md.body.is_internal === false && md.body.can_complete_internal === true, { i: md.body.is_internal, c: md.body.can_complete_internal });
       x = await P(T.pmt, `/tasks/${ti.id}/transitions/manager_complete`, { rowVersion: iv });
       ok('151: the requester cannot approve internal work', [403, 404].includes(x.status), x.status);
       x = await P(T.pm, `/tasks/${ti.id}/transitions/manager_complete`, { rowVersion: iv });
@@ -5449,11 +5443,19 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('151: "Approve only" -> COMPLETED, manager decision + log, round closed, no feedback asked', x.status === 200 && x.body.to === 'COMPLETED'
         && dec.n === 1 && ev.n === 1 && fb.n === 0 && rv.status === 'completed' && Number(rv.done) === 1, { b: x.body, dec, ev, fb, rv });
       const [pn] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ?", [U.pmt, ti.id]);
-      ok('151: the requester got no message at all about the internal task', Number(pn.n) === 0, pn);
+      const [pb] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ? AND event_code = 'REVIEW.APPROVED_INTERNAL' AND title LIKE 'Done internally%'", [U.pmt, ti.id]);
+      ok('154: the requester gets a bell "Done internally"', Number(pn.n) >= 1 && Number(pb.n) === 1, { pn, pb });
+      pv = await G(T.pmt, `/work-requests/${iw.id}`); const pt = await G(T.pmt, `/tasks/${ti.id}`);
+      const li = await G(T.pmt, '/tasks?limit=500'); const sr = await G(T.pmt, '/search?q=Backend%20Node');
+      ok('154: after "Approve as internal" the requester still sees the task (project, page, list, search), marked internal, without its work',
+        pv.body.tasks.some((t1) => t1.id === ti.id && t1.is_internal === true) && pt.status === 200 && pt.body.is_internal === true && pt.body.submissions.length === 0
+        && pt.body.decisions.length === 0 && li.body.items.some((t1) => t1.id === ti.id) && JSON.stringify(sr.body).includes('Backend Node.js'), { s: pt.status, subs: pt.body.submissions && pt.body.submissions.length });
+      const af = await G(T.pmt, `/work-requests/${iw.id}/attachments`);
+      ok('154: no file of the internal task reaches the requester', af.status === 200 && !(af.body.items || []).some((f1) => Number(f1.task_id) === Number(ti.id)), af.body.items && af.body.items.length);
       const [wst] = await q('SELECT status FROM work_requests WHERE id = ?', [iw.id]);
       ok('151: the project stays open while the final task is open', wst.status === 'IN_PROGRESS', wst);
       const act = await G(T.pmt, `/work-requests/${iw.id}/activity`);
-      ok('151: the requester\'s Updates have no step of the internal task', act.status === 200 && !act.body.items.some((i1) => Number(i1.entity_id) === Number(ti.id) && i1.entity_type === 'task'), act.body.items && act.body.items.map((i1) => i1.task_no));
+      ok('154: the requester\'s Updates show the internal approval step', act.status === 200 && act.body.items.some((i1) => Number(i1.entity_id) === Number(ti.id) && i1.transition_code === 'manager_complete'), act.body.items && act.body.items.map((i1) => i1.transition_code));
       // Dashboard: internal, the requester columns "Not needed"
       const dd = await G(T.admin, `/datatable/admin/taskdetails/data?page=1&limit=-1`);
       const drow = dd.body.data.find((r1) => r1.task_id === ti.id) || {};
@@ -5525,6 +5527,116 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('152: the requester sees the correction in Updates', act.body.items.some((i1) => i1.transition_code === 'details_corrected'), act.body.items.map((i1) => i1.transition_code));
       x = await P(T.pm, `/work-requests/${dw.id}/details`, { brand: 'Other', reason: 'again', rowVersion: pg.body.row_version });
       ok('152: an old page cannot overwrite (409)', x.status === 409, x.status);
+    }
+
+    console.log('\n-- item 153: the manager edits a task / a change after giving it (internal work too)');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Edit task project' }); const ew = x.body;
+      await P(T.pm, `/work-requests/${ew.id}/transitions/accept`, { rowVersion: 1 });
+      x = await P(T.pm, `/work-requests/${ew.id}/tasks`, { title: 'Backend APIs', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far, quantity: 1 });
+      const et = x.body;
+      let md = await G(T.pm, `/tasks/${et.id}`); const pd = await G(T.pmt, `/tasks/${et.id}`);
+      ok('153: "Edit task" for the manager, not for the requester or the artist', md.body.can_edit === true && pd.body.can_edit === false
+        && (await G(T.pa, `/tasks/${et.id}`)).body.can_edit === false, { m: md.body.can_edit, p: pd.body.can_edit });
+      x = await U1(T.pm, `/tasks/${et.id}/details`, { title: 'No reason', rowVersion: md.body.row_version });
+      ok('153: no reason -> 400', x.status === 400 && /reason/.test(JSON.stringify(x.body)), x.body);
+      x = await U1(T.pmt, `/tasks/${et.id}/details`, { title: 'mine', reason: 'x', rowVersion: md.body.row_version });
+      ok('153: the requester cannot edit a task (403)', x.status === 403, x.status);
+      x = await U1(T.pa, `/tasks/${et.id}/details`, { title: 'mine', reason: 'x', rowVersion: md.body.row_version });
+      ok('153: the artist cannot edit a task (403)', x.status === 403, x.status);
+      const types = (await G(T.pm, `/work-requests/${ew.id}/task-types?taskId=${et.id}`)).body.items;
+      const other = types.find((y) => Number(y.id) !== Number(tt.id));
+      x = await U1(T.pm, `/tasks/${et.id}/details`, { taskTypeId: 999999, reason: 'x', rowVersion: md.body.row_version });
+      ok('153: a task type outside the team -> 400', x.status === 400, x.status);
+      const [pn0] = await q('SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ?', [U.pmt, et.id]);
+      x = await U1(T.pm, `/tasks/${et.id}/details`, { title: 'Backend APIs (Node)', quantity: 3, complexity: 'high', internal: true, description: 'Only the API',
+        ...(other ? { taskTypeId: other.id } : {}), reason: 'Wrong count and name', rowVersion: md.body.row_version });
+      const [row] = await q('SELECT title, quantity, complexity, is_internal, task_type_id, description, row_version, status FROM tasks WHERE id = ?', [et.id]);
+      ok('153: saved: name, how many, difficulty, instructions (+ type), internal mark (156); status unchanged, version up', x.status === 200 && row.title === 'Backend APIs (Node)' && row.quantity === 3
+        && row.complexity === 'high' && row.is_internal === 1 && row.description === 'Only the API' && (!other || Number(row.task_type_id) === Number(other.id))
+        && row.row_version === md.body.row_version + 1 && row.status === md.body.status, { b: x.body, row });
+      const [al] = await q("SELECT reason, changed_fields, JSON_EXTRACT(before_data, '$.quantity') AS b, JSON_EXTRACT(after_data, '$.quantity') AS a FROM audit_logs WHERE event_code = 'TASK.UPDATED' AND task_id = ? ORDER BY id DESC LIMIT 1", [et.id]);
+      ok('153: audit log: reason + before / after (how many 1 -> 3)', al && al.reason === 'Wrong count and name' && String(al.b) === '1' && String(al.a) === '3' && /is_internal/.test(JSON.stringify(al.changed_fields)), al);
+      const [sh] = await q("SELECT reason, actor_user_id FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'task_edited'", [et.id]);
+      ok('153: task timeline: why + each change', sh && /Wrong count and name/.test(sh.reason) && /How many: 1 → 3/.test(sh.reason) && /Difficulty: medium → high/.test(sh.reason), sh);
+      const [an] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ? AND event_code = 'TASK.UPDATED'", [PA, et.id]);
+      const [pn1] = await q('SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND task_id = ?', [U.pmt, et.id]);
+      ok('153: the artist is told, the requester gets nothing new', Number(an.n) >= 1 && Number(pn1.n) === Number(pn0.n), { an, pn0, pn1 });
+      md = await G(T.pm, `/tasks/${et.id}`);
+      ok('153: the manager sees the edit in the timeline', md.body.history.some((h1) => h1.transition_code === 'task_edited'), md.body.history.map((h1) => h1.transition_code));
+      x = await U1(T.pm, `/tasks/${et.id}/details`, { title: 'Stale', reason: 'x', rowVersion: md.body.row_version - 1 });
+      ok('153: an old page cannot overwrite (409)', x.status === 409, x.status);
+      // the work goes to the requester, who asks a change
+      let fv = (await G(T.pm, `/tasks/${et.id}`)).body.row_version;
+      const fa = async (code, b1 = {}) => { const res = await P(T.pa, `/tasks/${et.id}/transitions/${code}`, { rowVersion: fv, ...b1 }); if (res.status === 200) fv = res.body.rowVersion; return res; };
+      await fa('artist_accept', { startDate: start }); await fa('start'); await fa('submit', { link: 'https://example.com/api', comment: 'done', quantity: 3 });
+      x = await P(T.pm, `/tasks/${et.id}/transitions/manager_approve`, { rowVersion: fv }); fv = x.body.rowVersion;
+      // change: the requester asks, the manager corrects the text
+      x = await P(T.pmt, `/tasks/${et.id}/transitions/pmt_request_changes`, { rowVersion: fv, reason: 'Add the login API' }); fv = x.body.rowVersion;
+      const [cr] = await q('SELECT id, public_id, reason FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [et.id]);
+      x = await U1(T.pmt, `/changes/${cr.public_id}/details`, { changeReason: 'mine', reason: 'x' });
+      ok('153: the requester cannot use "Edit change" (403)', x.status === 403, x.status);
+      x = await U1(T.pm, `/changes/${cr.public_id}/details`, { changeReason: 'Add the login and logout API' });
+      ok('153: change edit without a reason -> 400', x.status === 400, x.status);
+      x = await U1(T.pm, `/changes/${cr.public_id}/details`, { changeReason: 'Add the login and logout API', description: 'Use JWT', reason: 'Requester said it on call' });
+      const [cr2] = await q('SELECT reason, description FROM change_requests WHERE id = ?', [cr.id]);
+      const [sh2] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'task_edited' ORDER BY id DESC LIMIT 1", [et.id]);
+      const [al2] = await q("SELECT reason FROM audit_logs WHERE event_code = 'TASK.UPDATED' AND task_id = ? AND action = 'update_change' ORDER BY id DESC LIMIT 1", [et.id]);
+      ok('153: change saved + audit (reason) + timeline line', x.status === 200 && cr2.reason === 'Add the login and logout API' && cr2.description === 'Use JWT'
+        && al2 && al2.reason === 'Requester said it on call' && sh2 && /Requester said it on call/.test(sh2.reason), { b: x.body, cr2, al2, sh2 });
+      const pt = await G(T.pmt, `/tasks/${et.id}`); const pa = await G(T.pmt, `/work-requests/${ew.id}/activity`);
+      ok('153: the requester sees no edit lines (task timeline, Updates)', pt.status === 200 && !pt.body.history.some((h1) => h1.transition_code === 'task_edited')
+        && !pa.body.items.some((i1) => i1.transition_code === 'task_edited'), pt.body.history.map((h1) => h1.transition_code));
+      const pins = await call('PUT', `/pins/tasks/${et.id}`, { token: T.pm });
+      const pl = await G(T.pm, '/pins');
+      ok('153: pinned list carries is_internal (for the tag)', [200, 201].includes(pins.status) && pl.body.tasks.some((t1) => t1.id === et.id && 'is_internal' in t1), pins.status);
+      await call('DELETE', `/pins/tasks/${et.id}`, { token: T.pm });
+    }
+
+    console.log('\n-- item 156: the internal tick in "Edit task" (mark before approval, untick after = send to the requester)');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Internal tick project' }); const iw = x.body;
+      await P(T.pm, `/work-requests/${iw.id}/transitions/accept`, { rowVersion: 1 });
+      const mk = async (title) => (await P(T.pm, `/work-requests/${iw.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
+      const work = async (id) => { let v = (await G(T.pa, `/tasks/${id}`)).body.row_version; for (const [c, b1] of [['artist_accept', { startDate: start }], ['start', {}], ['submit', { link: 'https://example.com/x', comment: 'ok', quantity: 1 }]]) { const res = await P(T.pa, `/tasks/${id}/transitions/${c}`, { rowVersion: v, ...b1 }); v = res.body.rowVersion; } return v; };
+      const a = await mk('DB schema'); const b2 = await mk('API layer');
+      let md = await G(T.pm, `/tasks/${a.id}`);
+      x = await U1(T.pm, `/tasks/${a.id}/details`, { internal: true, reason: 'Backend only', rowVersion: md.body.row_version });
+      const [ra] = await q('SELECT is_internal, status FROM tasks WHERE id = ?', [a.id]);
+      const [sa] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'task_edited' ORDER BY id DESC LIMIT 1", [a.id]);
+      ok('156: tick before approval -> marked (is_internal 1), status unchanged, timeline "Internal work: no → yes"', x.status === 200 && ra.is_internal === 1 && ra.status === md.body.status && sa && /Internal work: no → yes/.test(sa.reason), { b: x.body, ra, sa });
+      ok('156: the requester still sees the marked task', (await G(T.pmt, `/tasks/${a.id}`)).status === 200);
+      // marked, but the manager sends it to the requester after all -> normal work again
+      let v = await work(a.id);
+      x = await P(T.pm, `/tasks/${a.id}/transitions/manager_approve`, { rowVersion: v });
+      const [ra2] = await q('SELECT is_internal, status FROM tasks WHERE id = ?', [a.id]);
+      ok('156: marked task approved normally (no tick) -> requester review, mark gone', x.status === 200 && ra2.status === 'PMT_REVIEW' && ra2.is_internal === 0, ra2);
+      md = await G(T.pm, `/tasks/${a.id}`);
+      x = await U1(T.pm, `/tasks/${a.id}/details`, { internal: true, reason: 'x', rowVersion: md.body.row_version });
+      ok('156: after it went to the requester the tick is locked (switch "sent", 422 NOT_INTERNAL)', md.body.internal_switch === 'sent' && x.status === 422 && x.body.error.code === 'NOT_INTERNAL', { sw: md.body.internal_switch, s: x.status });
+      // approved internally, then unticked in Edit task -> sent to the requester
+      v = await work(b2.id);
+      x = await P(T.pm, `/tasks/${b2.id}/transitions/manager_complete`, { rowVersion: v });
+      md = await G(T.pm, `/tasks/${b2.id}`);
+      ok('156: approved internally -> switch "send"', x.status === 200 && md.body.status === 'COMPLETED' && md.body.internal_switch === 'send', md.body.internal_switch);
+      x = await U1(T.pm, `/tasks/${b2.id}/details`, { internal: false, title: 'API layer (v1)', reason: 'Requester wants to see the API docs', rowVersion: md.body.row_version });
+      const [rb] = await q('SELECT is_internal, status, title FROM tasks WHERE id = ?', [b2.id]);
+      const [st] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'send_to_requester'", [b2.id]);
+      const [ev] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.SENT_TO_REQUESTER' AND task_id = ?", [b2.id]);
+      ok('156: untick after the internal approval -> name saved + "Send to requester" step (reason, log), requester review', x.status === 200 && x.body.sentToRequester === true
+        && rb.status === 'PMT_REVIEW' && rb.is_internal === 0 && rb.title === 'API layer (v1)' && st && st.reason === 'Requester wants to see the API docs' && Number(ev.n) === 1, { b: x.body, rb, st, ev });
+      const pv = await G(T.pmt, `/tasks/${b2.id}`);
+      ok('156: the requester can now check its work', pv.status === 200 && pv.body.submissions.length >= 1 && pv.body.is_internal === false, pv.body.submissions && pv.body.submissions.length);
     }
 
     console.log('\n-- logout');

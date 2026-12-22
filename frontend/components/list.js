@@ -74,12 +74,21 @@ export const withPill = (row) => {
   return h('span.with-line', h('span.wait-pill', { title: 'Who has it now' }, `With: ${first.name}${first.role ? ` (${first.role})` : ''}`), moreWith(row));
 };
 
+// item 151 / 153 / 154: "Done internally" on every place a task or change is shown (approved by the manager as internal work:
+// done inside the creative team, the requester has nothing to check)
+// item 156: before the approval it is only a mark of the creative team ("Internal"; the requester does not see the mark)
+export const internalTag = (row) => {
+  if (!row || !row.is_internal || !Number(row.is_internal)) return null;
+  if (row.status !== 'COMPLETED') return kind() === 'pmt' ? null : h('span.mchip.c-internal', { title: 'Marked as internal work: at approval "Internal work" is ticked' }, icon('lock'), ' Internal');
+  return h('span.mchip.c-internal', { title: 'Approved by the manager as internal work. Nothing for the requester to check.' }, icon('lock'), ' Done internally');
+};
+
 export function secondPills(row, { withCol = false } = {}) {
   const out = [];
   // item 119 (A9, A10): everyone sees who has it now ("With: Ravi (Artist)"); my own turn stays "Your turn"
   // (also when I put it on hold myself: only I can start it again)
   const closed = ['completed', 'cancelled'].includes(row.phase);
-  if (row.is_internal && Number(row.is_internal)) out.push(h('span.mchip.c-internal', { title: 'Internal work: approved by the manager, the requester does not see it' }, icon('lock'), ' Internal')); // item 151
+  const tag = internalTag(row); if (tag) out.push(tag); // item 151
   if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
   else if (!closed && row.with && !withCol) out.push(withPill(row));
   else if (kind() === 'admin' && !withCol) { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }

@@ -158,7 +158,7 @@ async function member(user, memberId) {
   const mayT = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const mayW = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const [tasks, projects, w, roles] = await Promise.all([
-    select(`SELECT (${mayT.sql}) AS can_open, t.id, t.task_no, t.title, t.status, ${ROUND} AS deadline, t.current_revision_no, wr.id AS request_id, wr.title AS request_title, wr.priority
+    select(`SELECT (${mayT.sql}) AS can_open, t.id, t.task_no, t.title, t.status, ${ROUND} AS deadline, t.current_revision_no, t.is_internal, wr.id AS request_id, wr.title AS request_title, wr.priority -- item 153: is_internal
               FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}${divF('t.handling_division_id')}
              ORDER BY ${ROUND} IS NULL, ${ROUND}, t.id DESC LIMIT 100`, [...mayT.params, id, ...dp]),

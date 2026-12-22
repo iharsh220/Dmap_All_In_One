@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.108.0 (2026-12-22): Edit a task or a change; internal work at approval or in Edit task (items 153 to 156)
+No database change, no patch. Details: `docs/progress/PLAN-153-EDIT-TASK-CHANGE.md`.
+- Task page > "Edit task" for managers: internal work, name, task type, how many, difficulty, instructions. Reason required. Unticking internal on a "Done internally" task sends it to the requester.
+- Change page > "Edit change": what has to change, instructions. Reason required.
+- Logged: audit `TASK.UPDATED` (before / after, reason) + task timeline step "Details changed by the manager" (not shown to the requester). The artist gets a bell.
+- Internal work (item 154): no box on create any more. The requester sees every task. At review the manager opens "Approve & send to requester" and ticks "Internal work" in that panel when the requester need not check it; then the requester sees "Done internally" (bell, no files, nothing to check).
+- "Done internally" tag on the project page rows, lists, pins, Home, team member page, search, task and change pages.
+- API tests: 1511 passed, 0 failed. Database tests: 52 passed.
+
 ## 0.107.0 (2026-12-22): Managers correct project details, with a reason (item 152 B)
 **Run `database/patches/2026-12-22_project_details_corrected.sql` before the new version starts.** Details: `docs/progress/PLAN-152-REQUEST-FORM-TYPES.md`.
 - Project page > "Edit details" for the project's manager (Creative Head, admin, covering Creative Lead): name, description, brand, urgency, type of work / project (same vertical), go live date, where used, who for.

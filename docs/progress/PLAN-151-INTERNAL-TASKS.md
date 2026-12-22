@@ -1,5 +1,8 @@
 # Item 151: internal work (approved by the manager, not for the requester)
 
+
+> **Changed by item 154 (0.108.0, 2026-12-22):** there is no "Internal work" box on create any more, and the requester sees every task. The manager chooses at review: "Approve & send to requester" or "Approve as internal". After "Approve as internal" the requester sees the task as "Done internally" (bell, no files). See `PLAN-153-EDIT-TASK-CHANGE.md` part D. The text below is the first version.
+
 Built in 0.106.0 (2026-12-22). **Patch: `database/patches/2026-12-22_internal_tasks.sql`, after `2026-12-22_feedback_ask_manager_away.sql`, before the new version starts.**
 
 User request (2026-12-22): a project (for example "Video Framer": HTML, Node.js backend, MySQL database) has several tasks, but the requester only needs one output (the website URL). Internal work should be approved by the manager and completed without the requester; changes come on the final task. "Kardo implement jaisa thik lage."

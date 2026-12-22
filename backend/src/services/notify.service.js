@@ -14,8 +14,8 @@ async function recipients(target, { workRequest, task }, t) {
   if (!target || target === 'none') return [];
   const ids = new Set();
   const want = (k) => target === k || target === 'all_parties';
-  // item 151: internal work of the creative team: the requester (and their backup) hears nothing about it
-  if (want('pmt') && workRequest && !(task && Number(task.is_internal))) {
+  // item 154 (user 2026-12-22): the requester sees internal tasks too (no skip any more)
+  if (want('pmt') && workRequest) {
     ids.add(workRequest.requester_user_id);
     (await cover.backupsOf(workRequest.requester_user_id, t)).forEach((u) => ids.add(u)); // leave backup (D-038)
   }

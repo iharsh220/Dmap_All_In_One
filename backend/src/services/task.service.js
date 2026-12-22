@@ -387,7 +387,7 @@ async function createOne(user, wrId, b, others) {
       handling_division_id: wr.handling_division_id, request_type_id: wr.request_type_id, task_type_id: Number(b.taskTypeId) || null,
       title: String(b.title).trim().slice(0, 255), description: b.description || null, status: tr.to_state,
       current_revision_no: 1, responsible_manager_id: user.id, quantity: count || 0, complexity: b.complexity ? String(b.complexity).toLowerCase() : null, link: b.link || null,
-      notify_team: b.notifyTeam ? 1 : 0, is_internal: b.internal === true || b.internal === 'true' ? 1 : 0 /* item 151 */, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
+      notify_team: b.notifyTeam ? 1 : 0, is_internal: 0 /* item 151 + 154: internal is chosen only when the manager approves ("Approve as internal") */, deadline: b.deadline || null, start_date: b.startDate || null, end_date: b.endDate || null,
       row_version: 1, created_by: user.id, updated_by: user.id,
     };
     const id = await insert('tasks', row, t);
@@ -410,7 +410,7 @@ async function createOne(user, wrId, b, others) {
 
     await wf.record(t, { user, tr, grant, entityType: 'task', entityId: id, entityPublicId: row.public_id, entityLabel: label(task),
       from: null, version: 1, workRequest: wr, task, divisionId: wr.handling_division_id,
-      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, complexity: row.complexity, assignee_user_id: b.assigneeUserId || null, ...(row.is_internal ? { internal: true } : {}), ...when } });
+      after: { task_no: taskNo, title: row.title, task_type_id: row.task_type_id, complexity: row.complexity, assignee_user_id: b.assigneeUserId || null, ...when } });
     // item 105 (T4): the requester hears in the bell that a task was added (no names)
     await require('./notify.service').tell(t, { user, workRequest: wr, task, to: ['pmt'], eventCode: 'TASK.ADDED', version: 1, title: `New task in your project: ${label(task)}` });
     await wrs.systemSync(t, user, wr.id);
@@ -715,7 +715,8 @@ async function transition(user, id, code, body = {}) {
             title: `${user.name || 'The other manager'} approved ${task.task_no}. It is with the requester now.`, linkPath: `/tasks/${task.public_id}` });
         }
         const self = Number(sub.submitted_by) === Number(user.id); // item 105 (C15): allowed, but visible for the admin
-        return { ...(fixed.quantity !== undefined ? { patch: { quantity: fixed.quantity } } : {}),
+        // item 156: a task marked "Internal" in Edit task but sent to the requester after all is normal work again
+        return { patch: { ...(fixed.quantity !== undefined ? { quantity: fixed.quantity } : {}), ...(Number(task.is_internal) ? { is_internal: 0 } : {}) },
           result: { decisionId, shared, corrected: fixed.list, ...(raw ? { rawFile: raw.status } : {}) }, after: { shared_with_pmt: shared, ...(raw ? { raw_file: raw.status } : {}) },
           metadata: { ...(fixed.quantity !== undefined ? { quantity: fixed.quantity } : {}), ...(fixed.list.length ? { corrected: fixed.list } : {}), shared_with_pmt: shared, ...(self ? { self_approved: true } : {}), ...(raw ? { raw_file_offered: true } : {}) } };
       },
@@ -730,6 +731,9 @@ async function transition(user, id, code, body = {}) {
         await exec("UPDATE task_assignments SET status = 'COMPLETED' WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')", [task.id], t);
         syncRequest = true;
         const self = await one('SELECT submitted_by FROM submissions WHERE id = ?', [task.current_submission_id], t);
+        // item 154 (user 2026-12-22): the requester sees the task, so they are told it is done inside the team (bell, no files)
+        await require('./notify.service').tell(t, { user, workRequest: wr, task: { ...task, is_internal: 1 }, to: ['pmt'], eventCode: 'REVIEW.APPROVED_INTERNAL', version: `i${Number(task.row_version) + 1}`,
+          title: `Done internally: ${label(task)}. Nothing for you to check.`, linkPath: `/tasks/${task.public_id}` });
         return { patch: { is_internal: 1, completed_at: new Date() }, result: { decisionId, internal: true }, after: { internal: true },
           metadata: { internal: true, ...(self && Number(self.submitted_by) === Number(user.id) ? { self_approved: true } : {}) } };
       },
@@ -879,7 +883,6 @@ async function list(user, q = {}) {
   if (q.owner === 'me') { where.push('wr.requester_user_id = ?'); params.push(user.id); } // item 144: work of a requester's own projects
   if (q.turn === 'mine') { where.push(`${turn.sql} = 1`); params.push(...turn.params); }
   if (q.pinned === 'true') { where.push(pinSql); params.push(user.id); }
-  if (await rbac.hidesArtists(user)) where.push('t.is_internal = 0'); // item 151: internal work is not shown to the requester
   // item 119 (D1): tasks I put on hold myself (Home "On hold" box: find them and start them again)
   if (q.held === 'mine') {
     where.push(`t.status = 'ON_HOLD' AND (SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = 'task' AND hb.entity_id = t.id
@@ -959,7 +962,6 @@ async function get(user, id) {
   if (!task) throw E.notFound('Task');
   const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id]);
   const g = await rbac.authorize(user, 'task.view', wrs.taskScope(wr, task), { resourceType: 'task', resourceId: task.id });
-  if (Number(task.is_internal) && await rbac.hidesArtists(user)) throw E.notFound('Task'); // item 151: internal work is not shown to the requester
   if (g.role_code === 'ARTIST' && !['tenant', 'platform'].includes(g.scope_type)) {
     const mine = await one('SELECT 1 AS ok FROM task_assignments WHERE task_id = ? AND assignee_user_id = ? LIMIT 1', [task.id, user.id]);
     if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', resourceType: 'task', resourceId: task.id });
@@ -1031,7 +1033,10 @@ async function get(user, id) {
     const forwarded = new Set(decisions.filter((d) => d.stage === 'manager' && d.decision === 'approved').map((d) => Number(d.submission_id)));
     shownSubs = submissions.filter((x) => forwarded.has(Number(x.id)));
     shownDecisions = decisions.filter((d) => !(d.stage === 'manager' && d.decision === 'rejected'));
+    // item 154 (user 2026-12-22): approved as internal: the requester sees the task as "Done internally", without its work
+    if (Number(task.is_internal)) { shownSubs = []; shownDecisions = []; }
     for (const x of history) if (['manager_reject', 'change_deadline', 'change_expected_deadline', 'artist_decline', 'reassign'].includes(x.transition_code)) x.reason = null; // internal reasons (C3)
+    for (let i = history.length - 1; i >= 0; i -= 1) if (history[i].transition_code === 'task_edited') history.splice(i, 1); // item 153: task edits stay in the creative team
     const mgrs = await rbac.managersAmong([...assignments.map((x) => x.assignee_user_id), ...shownSubs.map((x) => x.submitted_by)]); // item 105 (C16)
     for (const x of shownSubs) { if (!mgrs.has(Number(x.submitted_by))) x.submitted_by_name = rbac.CREATIVE_TEAM; Object.assign(x, { submitted_by: null, metrics: [], corrections: [], quantity: null }); }
     for (const x of history) x.quantity = null;
@@ -1090,6 +1095,11 @@ async function get(user, id) {
     pinned: Boolean(pinned), view_only: viewOnly,
     is_internal: Boolean(Number(task.is_internal)), // item 151
     can_complete_internal: task.status === 'MANAGER_REVIEW' && !hideNames && !(await sentToRequester(task.id)),
+    // item 153: "Edit task" / "Edit change" (creative managers only)
+    // item 156: the internal tick in Edit task: ok = free, send = approved internally (untick sends it to the requester), sent = locked
+    internal_switch: hideNames ? null : Number(task.is_internal) ? (task.status === 'COMPLETED' ? 'send' : 'ok')
+      : (['PMT_REVIEW', 'COMPLETED'].includes(task.status) || await sentToRequester(task.id)) ? 'sent' : 'ok',
+    can_edit: !hideNames && !viewOnly && task.status !== 'CANCELLED' && await (async () => { try { await rbac.authorize(user, 'task.update', wrs.taskScope(wr, task)); return true; } catch (_) { return false; } })(),
     delegated: Number(task.handling_division_id) !== Number(wr.handling_division_id), project_division_id: wr.handling_division_id,
     can_delegate: canDelegate, can_assign: canAssign,
     // item 30: planned stays as planned; actual = system times. PMT: first delivery = first FORWARDED version (flow rule)
@@ -1223,8 +1233,12 @@ async function remove(user, id, b = {}) {
 }
 
 // B-34 (user 2026-12-17): name, instructions and difficulty of a task corrected from the Dashboard. The status never changes here.
-async function editDetails(user, id, b = {}) {
+// item 153 (user 2026-12-22): the same from the task page ("Edit task"), plus task type, how many and internal work.
+// From the app a reason is required. Every change: audit TASK.UPDATED (before / after) + one line in the task's timeline.
+const TASK_FIELD = { title: 'Name', description: 'Instructions', complexity: 'Difficulty', task_type_id: 'Task type', quantity: 'How many', is_internal: 'Internal work' };
+async function editDetails(user, id, b = {}, { needReason = false } = {}) {
   const reason = String(b.reason || '').trim().slice(0, 500) || null;
+  if (needReason && !reason) throw E.badRequest('Write why you change the task', ['reason is required']);
   return tx(async (t) => {
     const task = await lockTask(t, user, id);
     const wr = await one('SELECT * FROM work_requests WHERE id = ?', [task.work_request_id], t);
@@ -1235,22 +1249,61 @@ async function editDetails(user, id, b = {}) {
     if (b.title !== undefined) { const v = String(b.title || '').trim(); if (!v) errors.push('title is required'); else patch.title = v.slice(0, 255); }
     if (b.description !== undefined) patch.description = String(b.description || '').trim() || null;
     if (b.complexity) { const v = String(b.complexity).toLowerCase(); if (!COMPLEXITY.includes(v)) errors.push('complexity must be low, medium, high or ultra'); else patch.complexity = v; }
+    if (b.quantity !== undefined && b.quantity !== null && b.quantity !== '') { const n = countOf(b.quantity, errors); if (n) patch.quantity = n; }
+    if (b.taskTypeId !== undefined && b.taskTypeId !== null && b.taskTypeId !== '') {
+      if (!Number(b.taskTypeId)) errors.push('taskTypeId must be a number');
+      else if (Number(b.taskTypeId) !== Number(task.task_type_id)) { await checkTaskType(t, task.tenant_id, task.handling_division_id, b.taskTypeId); patch.task_type_id = Number(b.taskTypeId); }
+    }
+    // item 156 (user 2026-12-22): "manager ke edit par bhi internal nikal sakte ho ya add kar sakte ho".
+    // Before the approval: a mark (the approve panel comes with "Internal work" ticked). Approved internally ("Done internally"):
+    // unticking sends it to the requester (the "Send to requester" step, after this save). Never for work that went to the requester.
+    let sendBack = false;
+    if (b.internal !== undefined && b.internal !== null) {
+      const on = b.internal === true || b.internal === 'true' || b.internal === 1 || b.internal === '1';
+      if (on !== Boolean(Number(task.is_internal))) {
+        if (on && (['PMT_REVIEW', 'COMPLETED'].includes(task.status) || await sentToRequester(task.id, t))) {
+          throw E.unprocessable('This task already went to the requester, so it cannot become internal work now.', 'NOT_INTERNAL');
+        }
+        if (!on && task.status === 'COMPLETED') sendBack = true; else patch.is_internal = on ? 1 : 0;
+      }
+    }
     if (errors.length) throw E.badRequest('Invalid task', errors);
     const changed = Object.keys(patch).filter((k) => String(patch[k] ?? '') !== String(task[k] ?? ''));
-    if (!changed.length) return { id: task.id, changed: [], rowVersion: Number(task.row_version) };
+    if (!changed.length) return { id: task.id, changed: [], rowVersion: Number(task.row_version), sendBack };
     await exec(`UPDATE tasks SET ${changed.map((k) => `${k} = ?`).join(', ')}, row_version = row_version + 1, updated_by = ? WHERE id = ?`, [...changed.map((k) => patch[k]), user.id, task.id], t);
     const now = { ...task, ...patch };
+    const before = Object.fromEntries(changed.map((k) => [k, task[k]])); const after = Object.fromEntries(changed.map((k) => [k, patch[k]]));
     await audit.logEvent('TASK.UPDATED', { action: 'update', entityType: 'task', entityId: task.id, entityPublicId: task.public_id, entityLabel: label(now), workRequestId: wr.id, taskId: task.id,
-      divisionId: task.handling_division_id, reason, roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed,
-      before: Object.fromEntries(changed.map((k) => [k, task[k]])), after: Object.fromEntries(changed.map((k) => [k, patch[k]])) }, t);
+      divisionId: task.handling_division_id, reason, roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed, before, after }, t);
+    // item 153: the task's timeline says what changed ("Task type: Banner → Video") and why (only the creative team sees it)
+    const typeName = async (v) => (v ? ((await one('SELECT name FROM task_types WHERE id = ?', [v], t)) || {}).name || `#${v}` : 'empty');
+    const show = async (k, v) => (k === 'task_type_id' ? typeName(v) : k === 'is_internal' ? (Number(v) ? 'yes' : 'no') : k === 'description' ? 'changed'
+      : v === null || v === undefined || v === '' ? 'empty' : String(v).length > 80 ? `${String(v).slice(0, 77)}…` : String(v));
+    const lines = [];
+    for (const k of changed) lines.push(k === 'description' ? 'Instructions changed' : `${TASK_FIELD[k] || k}: ${await show(k, before[k])} → ${await show(k, after[k])}`);
+    await insert('status_history', { tenant_id: task.tenant_id, entity_type: 'task', entity_id: task.id, work_request_id: wr.id, division_id: task.handling_division_id,
+      from_status: task.status, to_status: task.status, transition_code: 'task_edited', actor_user_id: user.id, actor_type: 'user',
+      actor_role_code: g.role_code || null, actor_scope_type: g.scope_type || null, actor_scope_id: g.scope_id || null,
+      reason: `${reason ? `${reason} · ` : ''}${lines.join('; ')}`.slice(0, 2000), metadata: { task_edited: true, changed, lines },
+      correlation_id: require('../utils/context').get().correlationId || null }, t);
     await require('./notify.service').tell(t, { user, workRequest: wr, task: now, to: ['manager', 'artist'], eventCode: 'TASK.UPDATED', version: `u${Number(task.row_version) + 1}`,
-      title: `Task details changed: ${label(now)}` });
-    return { id: task.id, changed, rowVersion: Number(task.row_version) + 1 };
+      title: `Task details changed: ${label(now)}${lines.length ? ` (${lines.join('; ')})` : ''}`.slice(0, 255) });
+    return { id: task.id, changed, rowVersion: Number(task.row_version) + 1, sendBack };
   });
+}
+// item 156: "Edit task" with the internal tick and the rest; an approved internal task unticked goes to the requester
+async function editTask(user, id, b = {}) {
+  const r = await editDetails(user, id, b, { needReason: true });
+  if (!r.sendBack) return { ...r, internal: undefined };
+  const sent = await transition(user, r.id, 'send_to_requester', { rowVersion: r.rowVersion, reason: String(b.reason || '').trim().slice(0, 500) });
+  return { id: r.id, changed: [...r.changed, 'is_internal'], rowVersion: sent.rowVersion, sentToRequester: true, status: sent.to };
 }
 
 // B-34: what was asked in one change (text only; its date goes through deadline.service, its status through the steps)
-async function editChange(user, revisionId, b = {}) {
+// item 153: also from the change page ("Edit change"), reason required there; one line in the timeline too
+async function editChange(user, revisionId, b = {}, { needReason = false } = {}) {
+  const why = String(b.reason || '').trim().slice(0, 500) || null;
+  if (needReason && !why) throw E.badRequest('Write why you change it', ['reason is required']);
   return tx(async (t) => {
     const cr = await one('SELECT * FROM change_requests WHERE revision_id = ? AND tenant_id = ? AND deleted_at IS NULL FOR UPDATE', [revisionId, user.tenantId], t);
     if (!cr) throw E.notFound('Change');
@@ -1265,9 +1318,15 @@ async function editChange(user, revisionId, b = {}) {
     if (!changed.length) return { id: cr.id, changed: [] };
     await exec(`UPDATE change_requests SET ${changed.map((k) => `${k} = ?`).join(', ')}, row_version = row_version + 1 WHERE id = ?`, [...changed.map((k) => patch[k]), cr.id], t);
     await audit.logEvent('TASK.UPDATED', { action: 'update_change', entityType: 'task', entityId: task.id, entityPublicId: task.public_id, entityLabel: `${cr.change_no} ${task.title}`.slice(0, 255),
-      workRequestId: wr.id, taskId: task.id, changeRequestId: cr.id, divisionId: task.handling_division_id, reason: String(b.reason || '').trim().slice(0, 500) || null,
+      workRequestId: wr.id, taskId: task.id, changeRequestId: cr.id, divisionId: task.handling_division_id, reason: why,
       roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed.map((k) => `change_${k}`),
       before: Object.fromEntries(changed.map((k) => [k, cr[k]])), after: Object.fromEntries(changed.map((k) => [k, patch[k]])) }, t);
+    const lines = changed.map((k) => (k === 'reason' ? 'What to change: corrected' : 'Instructions changed'));
+    await insert('status_history', { tenant_id: task.tenant_id, entity_type: 'task', entity_id: task.id, work_request_id: wr.id, division_id: task.handling_division_id,
+      from_status: task.status, to_status: task.status, transition_code: 'task_edited', actor_user_id: user.id, actor_type: 'user',
+      actor_role_code: g.role_code || null, actor_scope_type: g.scope_type || null, actor_scope_id: g.scope_id || null,
+      reason: `${why ? `${why} · ` : ''}${cr.change_no}: ${lines.join('; ')}`.slice(0, 2000), metadata: { change_edited: true, change_request_id: cr.id, changed: changed.map((k) => `change_${k}`) },
+      correlation_id: require('../utils/context').get().correlationId || null }, t);
     await require('./notify.service').tell(t, { user, workRequest: wr, task, to: ['manager', 'artist'], eventCode: 'TASK.UPDATED', version: `c${cr.id}.${Number(cr.row_version) + 1}`,
       title: `The text of a change was corrected: ${label(task)}` });
     return { id: cr.id, changed };
@@ -1303,4 +1362,4 @@ async function forwardMany(user, wrId, body = {}) {
   return { workRequestId: wr.id, done, failed };
 }
 
-module.exports = { editDetails, editChange, countOf, taskTypes, divisionTaskTypes, roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, assigneeRows, taskManagers, forwardMany, submitForm };
+module.exports = { editDetails, editTask, editChange, countOf, taskTypes, divisionTaskTypes, roundStarted, COMPLEXITY, setComplexity, remove, create, transition, list, get, assignees, assigneeRows, taskManagers, forwardMany, submitForm };

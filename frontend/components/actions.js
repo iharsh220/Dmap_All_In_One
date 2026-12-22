@@ -22,8 +22,8 @@ const META = {
   task: {
     assign: ['Choose person and deadline', 'primary', 1], assign_change: ['Choose person and deadline', 'primary', 1], accept_change: ['Accept change', 'success', 1],
     artist_accept: ['Accept', 'success', 1], start: ['Start work', 'primary', 1], // item 113 (user 2026-12-17): no "Say no"; the manager reassigns or cancels
-    submit: ['Send work to the manager', 'primary', 1], manager_approve: ['Check and approve', 'success', 1], manager_reject: ['Send back to fix', 'warn', 1],
-    manager_complete: ['Approve only (internal)', 'success', 1], send_to_requester: ['Send to requester (approved internally by mistake?)', 'secondary', 0], // item 151
+    submit: ['Send work to the manager', 'primary', 1], manager_approve: ['Approve & send to requester', 'success', 1], manager_reject: ['Send back to fix', 'warn', 1],
+    manager_complete: ['Approve as internal', 'secondary', 1], send_to_requester: ['Send to requester (approved internally by mistake?)', 'secondary', 0], // item 151 / 154
     pmt_approve: ['Approve', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
     post_completion_change: ['Ask for changes', 'warn', 1], reassign: ['Give to someone else', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Start again', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
@@ -99,9 +99,7 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   const pmt = sideOf() === 'pmt';
   if (entity === 'task') { // item 105: what the server says is possible now
     list = list.filter((t) => ({ withdraw_change: () => row.can_cancel_change !== false, pmt_hold: () => pmt, pmt_resume: () => pmt && row.held_by_requester !== false,
-      resume: () => !pmt, manager_complete: () => row.can_complete_internal === true, send_to_requester: () => row.is_internal === true && !pmt }[t.transition_code] || (() => true))());
-    // item 151: internal work: "Approve only" first, sending it to the requester is the other choice
-    if (row.is_internal && list.some((t) => t.transition_code === 'manager_complete')) list.sort((a, b) => (a.transition_code === 'manager_complete' ? -1 : b.transition_code === 'manager_complete' ? 1 : 0));
+      resume: () => !pmt, manager_complete: () => false /* item 155: a tick in the approve panel, not a button */, send_to_requester: () => row.is_internal === true && !pmt }[t.transition_code] || (() => true))());
   }
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
@@ -267,14 +265,20 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     return dlg(r.el, () => (needReason(r) ? { reason: r.get() } : false));
   }
   // simple confirm for the rest (accept, start, approve…): one tap
-  if (code === 'manager_approve') return forwardDialog(row, label, send);
+  if (code === 'manager_approve') { // item 155: "Internal work" is a tick inside this panel (sends manager_complete)
+    const internal = row.can_complete_internal === true ? async () => {
+      const res = await post(`${base}/transitions/manager_complete`, { rowVersion: row.row_version });
+      toast(DONE.manager_complete); refreshSummary(); if (onDone) await onDone(res); return res;
+    } : null;
+    return forwardDialog(row, label, send, internal);
+  }
   if (code === 'manager_complete') { // item 151
-    return dlg(h('div.stack', h('p', 'The task is approved and done. It does not go to the requester: no review and no feedback.'),
-      h('p.small.muted', 'Use this for internal work, for example the backend or the database of a website. The requester gets the final work from the other task.')), () => ({}), 'Approve and finish');
+    return dlg(h('div.stack', h('p', 'The task is approved and done inside the team. The requester sees it as "Done internally": no files, no review, no feedback.'),
+      h('p.small.muted', 'Use this for work the requester does not need to check, for example the backend or the database of a website. To let the requester check it, use "Approve & send to requester".')), () => ({}), 'Approve as internal');
   }
   if (code === 'send_to_requester') { // item 151
     return dlg(h('div.stack', h('p', 'The requester gets this task to check, with every file and the link of the last version. They can approve it or ask for changes.'),
-      h('p.small.muted', 'Pressed "Approve only" by mistake? This puts it right: the task goes to the requester as a normal approval.')), () => ({}), 'Send to requester');
+      h('p.small.muted', 'Pressed "Approve as internal" by mistake? This puts it right: the task goes to the requester as a normal approval.')), () => ({}), 'Send to requester');
   }
   if (code === 'delegate') { // item 26: pick a manager of another division (task manager)
     const pk = await managerPicker(workRequestId);
@@ -405,18 +409,37 @@ export async function outputPicker(taskId, { onChange } = {}) {
   };
 }
 
-async function forwardDialog(row, label, send) {
+async function forwardDialog(row, label, send, sendInternal = null) {
   let pk;
   try { pk = await outputPicker(row.id); } catch (e) { toast(e.message, 'err'); return undefined; }
-  const body = h('div.stack', h('p.muted', pk.empty ? 'No file is attached to this version.'
-    : 'Choose what the requester gets. What you do not tick stays with the creative team.'), pk.el);
-  return modal({ title: 'Check and approve', body, wide: true,
+  const intro = h('p.muted', pk.empty ? 'No file is attached to this version.'
+    : 'Choose what the requester gets. What you do not tick stays with the creative team.');
+  // item 155 (user 2026-12-22): internal work is a tick here, only for a task that never went to the requester
+  const tick = sendInternal ? h('input', { type: 'checkbox', id: 'fw-internal', checked: Boolean(row.is_internal) }) : null; // item 156: marked in Edit task -> ticked
+  const sendPart = h('div.stack', intro, pk.el);
+  const internalNote = h('div.info-box.hidden', icon('lock'), h('div', h('b', 'Done internally'),
+    h('div.small', 'The task is approved and completed inside the team. The requester sees it as "Done internally": no files, nothing to check, no feedback.')));
+  let okBtn = null;
+  const paint = () => {
+    const on = Boolean(tick && tick.checked);
+    sendPart.classList.toggle('hidden', on); internalNote.classList.toggle('hidden', !on);
+    if (okBtn) okBtn.textContent = on ? 'Approve as internal' : 'Approve and send';
+  };
+  if (tick) tick.addEventListener('change', paint);
+  setTimeout(paint, 0);
+  const body = h('div.stack', tick ? h('label.check-line', { for: 'fw-internal' }, tick,
+    h('span', h('b', 'Internal work'), h('span.small.muted', 'Tick if the requester does not need to check this task, for example the backend of a website.'))) : null,
+  sendPart, internalNote);
+  const m = modal({ title: 'Check and approve', body, wide: true,
     actions: [{ label: 'Cancel' }, { label: 'Approve and send', kind: 'success', onClick: async () => {
+      if (tick && tick.checked) { await sendInternal(); return true; }
       if (!pk.empty && !pk.picked()) { toast('Choose at least one file or link for the requester', 'err'); return false; }
       const fix = pk.corrections(); if (fix === false) return false;
       await send({ ...fix, ...(pk.empty ? {} : { share: pk.share() }), ...(pk.raw() ? { rawAvailable: true } : {}) });
       return true;
     } }] });
+  okBtn = m && m.el ? m.el.querySelector('.modal-foot .btn-success') : null;
+  return m;
 }
 
 // item 26: managers of the other divisions (grouped by division), least busy first, leave marked

@@ -15,6 +15,7 @@ const VERB = {
   delegate: 'Sent to a sister vertical', give_back: 'Given back to the project team', edit: 'Details changed',
   admin_correct: 'Corrected by the admin', // item 123
   details_corrected: 'Project details corrected by the manager', // item 152
+  task_edited: 'Details changed by the manager', // item 153
   auto_complete: 'Completed automatically', // item 127: old D-Map steps
 };
 const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Urgency', due_date: 'Tentative date', execution_date: 'Go live date', send_on: 'Send on', remarks: 'Remarks', brief: 'Where used and who it is for',

@@ -33,7 +33,6 @@ async function readable(user) {
                                                    WHERE ta.assignee_user_id = ? AND tk.work_request_id = c.work_request_id))`);
     params.push(user.id);
   }
-  if (await rbac.hidesArtists(user)) parts.push('(t.id IS NULL OR t.is_internal = 0)'); // item 151: no comments of internal work for the requester
   return { sql: parts.join(' AND '), params, none: reqF.sql === '1 = 0' && taskF.sql === '1 = 0' };
 }
 

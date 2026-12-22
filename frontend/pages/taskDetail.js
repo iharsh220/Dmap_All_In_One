@@ -24,6 +24,7 @@ import { changeChain } from '../components/changeChain.js';
 import { compareButton } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
+import { editTaskButton } from '../components/editTask.js'; // item 153
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
@@ -61,7 +62,7 @@ export default async function taskDetail({ el, params, title }) {
         h('a.cb-status', { class: crClass(t.latest_change), href: href(changePath(t.public_id, t.latest_change)), title: 'Open the latest change' },
           `Latest change: Change ${t.latest_change.number} · ${crLabel(t.latest_change)}`),
         t.latest_change.phase === 'cancelled' && t.latest_change.cancel_reason ? h('span.small.muted', `Reason: ${t.latest_change.cancel_reason}`) : null) : null),
-    h('div.row', { style: { gap: '8px' } }, correctButton('task', t.id), pinButton('tasks', t, null))));
+    h('div.row', { style: { gap: '8px' } }, old ? null : editTaskButton(t, () => refreshPage()), correctButton('task', t.id), pinButton('tasks', t, null))));
 
   // item 96 (user 2026-12-14): the same chain as on the change pages, the task itself marked
   const changesList = changesCard(t);
@@ -86,6 +87,9 @@ export default async function taskDetail({ el, params, title }) {
     notes.push(h('div.former-box', icon('info'), h('div', h('b', t.now_with ? `Now with ${t.now_with}` : 'Given to someone else'),
       h('div.small', 'You worked on this before, so you can still see everything. Only the person who has it now can submit work.'))));
   }
+  // item 154: approved as internal work: the requester sees the task, not its work
+  if (t.is_internal && t.status === 'COMPLETED' && kind() === 'pmt') notes.push(h('div.former-box', icon('lock'), h('div', h('b', 'Done internally'),
+    h('div.small', 'The creative team finished this part inside the team. There is nothing for you to check here.'))));
   if (!out) el.append(...notes);
   if (old) { /* the buttons are on the latest version */ } else if (t.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
