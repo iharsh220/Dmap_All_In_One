@@ -28,6 +28,12 @@
         return p.indexOf('/digilabs/uat/') !== -1 ? '/digilabs/uat/dmap/' : '/digilabs/dmap/';
     })();
     const API_BASE = APP + 'api/';
+    // item 147: the same calendar as the app for every date box (assets/js/datePick.js turns each <input type="date"> into it)
+    if (!window.DMapDate && !document.getElementById('day-pick-js')) {
+        const dp = document.createElement('script');
+        dp.id = 'day-pick-js'; dp.src = APP + 'assets/js/datePick.js';
+        document.head.appendChild(dp);
+    }
     const ADMIN = API_BASE + 'datatable/admin/';   // data
     const PAGES = APP + 'admin/';                   // pages
     D.apiBase = API_BASE;

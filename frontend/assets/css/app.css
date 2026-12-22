@@ -1389,22 +1389,8 @@ a.chain-step:hover { border-color: var(--change); }
 .sec-grid > .stack, .sec-grid .stack > .card { min-width: 0; }
 .item-card .meta > * { max-width: 100%; min-width: 0; white-space: normal; }
 
-/* item 105 (U5) calendar, (U22) numbers, (U19) raw file box */
+/* item 105 (U22) numbers, (U19) raw file box. The calendar look: assets/js/datePick.js (item 147) */
 .pj-head { flex-wrap: wrap; }
-.day-pick { position: relative; }
-.day-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer; }
-.day-btn[disabled] { opacity: .6; cursor: not-allowed; }
-.day-pop { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: min(330px, 100%); padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(20, 16, 50, .18); }
-.day-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.day-rot { display: inline-flex; transform: rotate(180deg); }
-.day-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-.day-wd { font-size: 11px; font-weight: 600; text-align: center; color: var(--text-3, #77748a); padding: 4px 0; }
-.day { height: 38px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
-.day:hover, .day:focus-visible { background: var(--primary-bg-2, #ede9fe); }
-.day.on { background: var(--primary); color: #fff; font-weight: 700; }
-.day[aria-disabled=true] { color: #b3b0c0; background: #f4f3f8; cursor: not-allowed; }
-.day.hol { text-decoration: line-through; }
-.day-foot { margin-top: 8px; }
 .num-check { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: grid; gap: 8px; }
 .num-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .num-was { color: #b45309; font-weight: 600; }
@@ -1426,12 +1412,10 @@ a.chain-step:hover { border-color: var(--change); }
 .req-done { padding-top: 18px; }
 .due-warn { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: var(--review-bg); color: #8a4100; }
 .due-warn .svg-icon { width: 15px; height: 15px; vertical-align: -2px; }
-.day.soft { color: #8a4100; background: var(--review-bg); }
-.day.soft.on { color: #fff; background: var(--primary); }
 .raw-card { margin-bottom: 16px; }
 .ss-list li.req-new { border-top: 1px solid var(--border); border-radius: 0; font-weight: 600; color: var(--primary-dark); }
 .ss-list li.req-new .svg-icon { width: 15px; height: 15px; vertical-align: -2px; }
-.req-chosen .grow, .day-btn .grow { flex: 1; }
+.req-chosen .grow { flex: 1; }
 
 /* item 119 (A2, A4): versions of a task with their own status; the status line of "Where is my project" */
 .ver-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }

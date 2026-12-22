@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.104.0', date: '2026-12-22', title: 'One calendar for every date',
+    items: [
+      { for: ALL, title: 'Same calendar everywhere', text: 'Every date now opens the same easy calendar as the go live date on the request form. Pick the month and year at the top, or tap Today. Clear removes a date that is not required.' },
+    ],
+  },
+  {
     version: '0.103.0', date: '2026-12-22', title: 'Away button and feedback for old work',
     items: [
       { for: ['pmt'], title: 'Tell us why', text: 'If you give 1 or 2 stars, please add a short comment so the team can improve. From 3 stars the comment is optional.', link: '/feedback' },

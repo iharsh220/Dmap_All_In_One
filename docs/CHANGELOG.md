@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.104.0 (2026-12-22): One calendar for every date (item 147)
+No database change, no patch. Details: `docs/progress/PLAN-147-ONE-CALENDAR.md`.
+- Every date in the app and the Dashboard now opens the calendar of "When do you want to go live?" (35 date fields, also filters and windows, and every new one by itself).
+- Month and year lists, Today, and Clear for dates that are not required. Rules on which days can be chosen are unchanged.
+- Screen change only: lint is clean, the API tests were not run again (1454 passed in 0.103.0).
+
 ## 0.103.0 (2026-12-22): Comment required below 3 stars, ask old work for feedback, old step times, manager Away (item 146)
 **Run `database/patches/2026-12-22_feedback_ask_manager_away.sql` (after `2026-12-21_output_feedback.sql`) before the new version starts.** Details: `docs/progress/PLAN-146-FEEDBACK-ASK-AWAY-OLD-TIMES.md`.
 - Feedback: with 1 or 2 stars the comment is required (screen and server). From 3 stars it stays optional.
