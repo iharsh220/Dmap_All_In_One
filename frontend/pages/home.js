@@ -9,6 +9,7 @@ import { itemList, statusBadge, typeMark } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
 import { feedbackDueBox } from '../components/feedback.js';
 import { awayCard } from '../components/away.js';
+import { pinnedSection } from '../components/pinned.js';
 import { giveAgain } from '../components/actions.js';
 import { modal, toastError, ago, fmtDate, refreshPage } from '../assets/js/core/ui.js';
 // item 96: a task in a change round opens that change's own page
@@ -32,7 +33,7 @@ export default async function home({ el, title }) {
   // item 63: / 145: approved outputs and completed projects that still need my feedback
   if (s.feedbackDue) {
     const due = await get('/me/feedback-due').then((x) => x.items).catch(() => []);
-    if (due.length) el.append(feedbackDueBox(due, () => refreshPage()));
+    if (due.length) el.append(feedbackDueBox(due));
   }
 
   // item 146: managers: the Away button (the Creative Lead acts for them)
@@ -96,17 +97,8 @@ export default async function home({ el, title }) {
       h('a.btn.btn-sm.btn-secondary', { href: href(taskLink(t)) }, 'Open')))));
   }
 
-  // pins
-  const pins = await get('/pins').catch(() => ({ workRequests: [], tasks: [] }));
-  if (pins.workRequests.length || pins.tasks.length) {
-    const box = h('div.list-wrap');
-    const cards = [
-      ...pins.workRequests.map((r) => pinRow(`/work-requests/${r.public_id || r.id}`, r.title, r.request_no, 'work_request', r.status, r.phase, 'project')),
-      ...pins.tasks.map((t) => pinRow(`/tasks/${t.public_id || t.id}`, t.title, `${t.task_no} · ${t.request_no}`, 'task', t.status, t.phase, Number(t.current_revision_no) > 1 ? 'change' : 'task')),
-    ];
-    box.append(...cards);
-    el.append(h('div.section-title.pin-title', icon('pin'), h('h2', 'Pinned'), h('div.grow')), box);
-  }
+  // pins (item 149: the same box as My work and Projects)
+  el.append(pinnedSection().el);
 }
 
 // item 105 (U9): work a person said no to. Red box on My work + one window per new "no" (once per browser session).
@@ -130,9 +122,3 @@ async function declinedBox() {
     h('div.dc-list', items.map((t) => row(t))));
 }
 
-function pinRow(link, t, sub, entity, status, phaseKey, mark) {
-  return h('a.item-card.is-pinned', { href: href(link), style: { display: 'flex', gap: '10px', alignItems: 'center' } },
-    h('span.pin-mark', icon('pin')), typeMark(mark),
-    h('div', { style: { flex: '1', minWidth: '0' } }, h('div.t', t), h('div.small.light', sub)),
-    statusBadge(entity, status, null, phaseKey));
-}

@@ -139,8 +139,14 @@ export const field = (label, control, { hint, required, id } = {}) => {
   return h('div.field', h('label', { for: fid, class: required ? 'req' : '' }, label), control, hint ? h('div.hint', hint) : null);
 };
 export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-// re-render the current page (after an action changed the record)
-export const refreshPage = () => import('./router.js').then((r) => r.dispatch());
+// re-render the current page (after an action changed the record).
+// Item 148: the page stays where it was scrolled (a pin or a feedback lower down does not jump to the top).
+export const refreshPage = async () => {
+  const y = window.scrollY;
+  const r = await import('./router.js');
+  await r.dispatch();
+  if (y > 0 && !location.hash) window.scrollTo(0, Math.min(y, document.documentElement.scrollHeight - window.innerHeight));
+};
 // unread count in the browser tab: "(3) Tasks · D-Map" (kept when the page changes)
 let titleBase = 'D-Map'; let titleCount = 0;
 const paintTitle = () => { document.title = titleCount ? `(${titleCount > 99 ? '99+' : titleCount}) ${titleBase}` : titleBase; };

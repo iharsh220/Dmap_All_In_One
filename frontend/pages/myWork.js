@@ -7,6 +7,7 @@ import { debounce } from '../assets/js/core/ui.js';
 import { itemList } from '../components/list.js';
 import { h, icon } from '../assets/js/core/dom.js';
 import { taskColumns, taskCard, kindClass, typedTabs } from './tasks.js';
+import { pinnedSection } from '../components/pinned.js';
 
 const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 
@@ -34,7 +35,10 @@ export default async function myWork({ el, title }) {
     empty: () => ({ icon: state.tab === 'done' ? 'checkCircle' : 'briefcase', title: state.tab === 'done' ? 'Nothing finished here' : 'Nothing given to you right now',
       text: state.tab === 'done' ? (state.q ? 'Nothing matches this search.' : 'Work you finished in the last 90 days shows here. Search to look further back.') : 'New tasks and changes given to you show here.' }),
   });
+  // item 149: my pinned tasks / changes on top (the kind of the open tab)
+  const pins = pinnedSection({ kinds: ['task', 'change'] });
   function reload() {
+    pins.show(state.kind ? [state.kind] : ['task', 'change']);
     setQuery({ tab: state.tab, kind: state.kind, q: state.q });
     note.textContent = state.tab === 'done' ? (state.q ? 'Searching all your finished work.' : 'Finished in the last 90 days. Search to find older work.') : 'Everything given to you now: to accept, to do, to fix, on hold or waiting for review.';
     list.reload();
@@ -42,6 +46,7 @@ export default async function myWork({ el, title }) {
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', 'My work'), h('p', 'Only the tasks and changes given to you.'))),
+    pins.el,
     tabs.el,
     h('div.toolbar', h('div.type-chips', chips), h('div.input-icon.search', icon('search'), input)),
     note, list.el);

@@ -15,8 +15,15 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.105.0', date: '2026-12-22', title: 'Your pins on every list',
+    items: [
+      { for: ALL, title: 'Pinned on My work and Projects', text: 'What you pin now also shows on top of My work and Projects. On Projects you see the pinned projects, tasks or changes of the tab you are on.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.104.0', date: '2026-12-22', title: 'One calendar for every date',
     items: [
+      { for: ALL, title: 'Pages update after you act', text: 'After pin, unpin or feedback the page shows the change at once, and stays where you were.' },
       { for: ALL, title: 'Same calendar everywhere', text: 'Every date now opens the same easy calendar as the go live date on the request form. Pick the month and year at the top, or tap Today. Clear removes a date that is not required.' },
     ],
   },

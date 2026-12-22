@@ -4,7 +4,8 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
-import { toast, toastError, fmtDateTime, modal } from '../assets/js/core/ui.js';
+import { toast, toastError, fmtDateTime, modal, refreshPage } from '../assets/js/core/ui.js';
+import { refreshSummary } from '../assets/js/core/session.js';
 
 const ROLE = { cm: 'Manager', cu: 'Artist' };
 
@@ -64,7 +65,7 @@ export async function promptQc() {
     const q = qcForm(data);
     let done = false;
     const skip = async () => { if (done) return; done = true; try { await post(`/tasks/${it.task_id}/qc/later`); } catch (_) { /* asked again next time */ } };
-    modal({ title: 'A few questions about this work', wide: true, onClose: async () => { await skip(); free(); },
+    modal({ title: 'A few questions about this work', wide: true, onClose: async () => { await skip(); free(); refreshSummary(); refreshPage(); }, // item 148: after Send or Later the page behind shows it
       body: h('div.stack', it.later_count >= 3 ? h('div.warn-box', { role: 'alert' }, icon('alert'), h('div', h('b', 'You have already pushed this too far.'), ' Please take 1 minute and get this done.')) : null,
         h('p.muted', h('b', `${it.task_no} ${it.title}`), ' is approved by the requester. The requester never sees your answers.'), q.el),
       actions: [{ label: 'Later' }, { label: 'Send answers', kind: 'primary', onClick: async () => { if (!(await q.save(it.task_id))) return false; done = true; setTimeout(promptQc, 400); return true; } }] });

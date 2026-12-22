@@ -146,7 +146,7 @@ export default async function requestDetail({ el, params, title }) {
     const ask = { ...(wr.feedback_later || {}), kind: 'project', id: wr.id, request_no: wr.request_no, title: wr.title };
     el.prepend(h('div.warn-box.fb-due', { style: { marginBottom: '12px' } }, icon('alert'),
       h('div', { style: { flex: '1' } }, h('b', 'Client feedback needed.'), ' The project is complete. Please rate it.'),
-      h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => feedbackDialog(ask, reload) }, 'Give feedback')));
+      h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => feedbackDialog(ask) }, 'Give feedback')));
   }
   // item 60: files expire N days after the project ended
   const fx = wr.files_expiry;

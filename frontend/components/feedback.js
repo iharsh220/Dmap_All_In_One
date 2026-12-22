@@ -4,7 +4,7 @@
 // "Later" works 3 times per feedback (the server counts); after that the form can only be sent.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
-import { modal, toast, fmtDate, field } from '../assets/js/core/ui.js';
+import { modal, toast, fmtDate, field, refreshPage } from '../assets/js/core/ui.js';
 import { refreshSummary } from '../assets/js/core/session.js';
 import { href } from '../assets/js/core/router.js';
 
@@ -42,7 +42,8 @@ function question(label, { words = false } = {}) {
 let openNow = null; const waiting = [];
 export function feedbackDialog(item, onDone) {
   if (openNow) { if (onDone) waiting.push(onDone); return openNow; }
-  const done = async () => { openNow = null; const fns = [onDone, ...waiting.splice(0)].filter(Boolean); for (const fn of fns) await fn(); };
+  // item 148: after Send / Later the page behind is reloaded once, also when the form opened by itself
+  const done = async () => { openNow = null; const fns = [onDone, ...waiting.splice(0)].filter(Boolean); for (const fn of fns) await fn(); await refreshPage(); };
   openNow = open(item, done);
   return openNow;
 }

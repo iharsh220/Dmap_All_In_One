@@ -4,7 +4,7 @@
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { put, del } from '../assets/js/core/api.js';
 import { go, href } from '../assets/js/core/router.js';
-import { skeletonRows, empty, errorBox, toast, toastError, modal, initials, fmtDate, dueInfo } from '../assets/js/core/ui.js';
+import { skeletonRows, empty, errorBox, toast, toastError, modal, initials, fmtDate, dueInfo, refreshPage } from '../assets/js/core/ui.js';
 import { refreshSummary, stateOf, kind } from '../assets/js/core/session.js';
 import { phaseOf, phaseFromStep, waitingLabel } from '../assets/js/core/phase.js';
 
@@ -99,6 +99,7 @@ export function pinButton(type, row, onChange) {
       toast(on ? 'Pinned: it stays on top of your lists' : 'Unpinned', 'info');
       refreshSummary();
       if (onChange) onChange(on);
+      refreshPage(); // item 148: pinned rows move to the top, unpinned ones go back, Home's "Pinned" follows
     } catch (err) { b.setAttribute('aria-pressed', String(!on)); toastError(err); }
   });
   return b;

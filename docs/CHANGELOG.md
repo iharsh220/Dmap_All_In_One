@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.105.0 (2026-12-22): Pinned work on My work and Projects (item 149)
+No database change, no patch. Details: `docs/progress/PLAN-149-PINNED-EVERYWHERE.md`.
+- My work shows my pinned tasks and changes on top (by the open tab).
+- Projects shows the pinned projects, tasks or changes of the open tab on top.
+- Home keeps all pins, in the same box. A pinned change opens its own change page.
+- API tests: 1454 passed, 0 failed.
+
+## 0.104.1 (2026-12-22): The page refreshes after pin / unpin and after feedback (item 148)
+No database change, no patch. Details: `docs/progress/PLAN-148-REFRESH-AFTER-ACTION.md`.
+- Pin / Unpin: the list and Home's "Pinned" update at once.
+- Manager's QC questions window and the requester's feedback window: after Send or Later the page behind shows the new state.
+- After any action the page reloads where it was scrolled, not at the top.
+- Screen change only: lint is clean, the API tests were not run again (1454 passed in 0.103.0).
+
 ## 0.104.0 (2026-12-22): One calendar for every date (item 147)
 No database change, no patch. Details: `docs/progress/PLAN-147-ONE-CALENDAR.md`.
 - Every date in the app and the Dashboard now opens the calendar of "When do you want to go live?" (35 date fields, also filters and windows, and every new one by itself).

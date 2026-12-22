@@ -7,6 +7,7 @@ import { itemList } from '../components/list.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass, toolbar, typedTabs } from './tasks.js';
+import { pinnedSection } from '../components/pinned.js';
 
 const TABS = [
   { id: 'project', label: 'Projects', mark: 'project' },
@@ -34,7 +35,10 @@ export default async function projects({ el, title }) {
     if (state.tab === 'project') ask('/tasks', (r) => { setCount('task', r.kinds && r.kinds.task); setCount('change', r.kinds && r.kinds.change); });
     else ask('/work-requests', (r) => setCount('project', r.total));
   }
+  // item 149: my pinned projects / tasks / changes of the open tab, on top
+  const pins = pinnedSection();
   function paint() {
+    pins.show([state.tab]);
     setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner });
     const tab = TABS.find((t) => t.id === state.tab);
     hint.textContent = tab.sub || '';
@@ -55,6 +59,7 @@ export default async function projects({ el, title }) {
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', 'Projects'), h('p', 'Find any project, task or change. "With" shows who has it now.'))),
+    pins.el,
     tabs.el,
     hint, bar, box);
   paint();

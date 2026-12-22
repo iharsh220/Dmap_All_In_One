@@ -1615,3 +1615,7 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .away-when { gap: 8px; flex-wrap: wrap; }
 .away-when .select, .away-when .input { flex: 1 1 180px; min-width: 0; }
 @media (max-width: 640px) { .away-line { padding: 8px 12px; } }
+
+/* item 149: my pins on top of My work and Projects */
+.pinned-section { margin-bottom: 18px; }
+.pinned-section .section-title { margin-top: 0; }
