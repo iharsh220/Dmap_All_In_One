@@ -33,7 +33,7 @@ export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null,
 // second status: Your turn (whoever must act) or "Waiting on: ..." for the admin, and Overdue
 export const turnPill = (on) => (on && kind() !== 'admin' ? h('span.turn-pill', 'Your turn') : null);
 // item 120 (user 2026-12-17): one mark per kind of work, the same everywhere: project = folder, task = tick box, change = arrows
-const TYPE = { project: ['folder', 'Project'], work_request: ['folder', 'Project'], task: ['checkSquare', 'Task'], change: ['refresh', 'Change'] };
+const TYPE = { project: ['folder', 'Project'], work_request: ['folder', 'Project'], task: ['checkSquare', 'Task'], change: ['refresh', 'Change'], pin: ['pin', 'Pinned'] };
 export const typeMark = (kindKey, { text = false } = {}) => {
   const [ic, label] = TYPE[kindKey] || TYPE.task;
   const k = kindKey === 'work_request' ? 'project' : kindKey;

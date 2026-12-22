@@ -86,7 +86,12 @@ async function summary(user) {
       [user.tenantId, ...wf.params, ...wt.params]),
     select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE t.tenant_id = ? AND t.deleted_at IS NULL AND ${tf.sql} AND ${tt.sql} = 1`, [user.tenantId, ...tf.params, ...tt.params]),
-    select('SELECT COUNT(*) AS n FROM user_pins WHERE user_id = ?', [user.id]),
+    // item 149: the same pins as the lists and the Pinned tabs (not deleted, still visible to me); before: every pin row
+    select(`SELECT (SELECT COUNT(*) FROM user_pins up JOIN work_requests wr ON wr.id = up.entity_id
+                     WHERE up.user_id = ? AND up.entity_type = 'work_request' AND wr.deleted_at IS NULL AND ${wf.sql})
+                 + (SELECT COUNT(*) FROM user_pins up JOIN tasks t ON t.id = up.entity_id JOIN work_requests wr ON wr.id = t.work_request_id
+                     WHERE up.user_id = ? AND up.entity_type = 'task' AND t.deleted_at IS NULL AND ${tf.sql}) AS n`,
+      [user.id, ...wf.params, user.id, ...tf.params]),
     select("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL AND cleared_at IS NULL", [user.id, user.tenantId]),
   ]);
   // item 58: unread comments on my work (badge on Profile / Comments)

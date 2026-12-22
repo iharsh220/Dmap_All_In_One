@@ -17,7 +17,7 @@ module.exports = [
   {
     version: '0.105.0', date: '2026-12-22', title: 'Your pins on every list',
     items: [
-      { for: ALL, title: 'Pinned on My work and Projects', text: 'What you pin now also shows on top of My work and Projects. On Projects you see the pinned projects, tasks or changes of the tab you are on.', link: '/projects' },
+      { for: ALL, title: 'Pinned tab', text: 'My work and Projects have a Pinned tab next to the others, with the number of your pins. Tap the pin on any row to add it or take it off.', link: '/my-work?kind=pinned' },
     ],
   },
   {

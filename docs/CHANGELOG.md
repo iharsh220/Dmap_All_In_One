@@ -2,10 +2,10 @@
 
 ## 0.105.0 (2026-12-22): Pinned work on My work and Projects (item 149)
 No database change, no patch. Details: `docs/progress/PLAN-149-PINNED-EVERYWHERE.md`.
-- My work shows my pinned tasks and changes on top (by the open tab).
-- Projects shows the pinned projects, tasks or changes of the open tab on top.
-- Home keeps all pins, in the same box. A pinned change opens its own change page.
-- API tests: 1454 passed, 0 failed.
+- My work and Projects: a "Pinned" tab with its count next to the other tabs. Projects shows pinned projects, then pinned tasks and changes.
+- The pin counts are right after pin and unpin, and the same everywhere (the menu summary counted pins of deleted or hidden work).
+- Home keeps all pins in its box. A pinned change opens its own change page.
+- API tests: 1457 passed, 0 failed (3 new: pin counts match after pin / unpin).
 
 ## 0.104.1 (2026-12-22): The page refreshes after pin / unpin and after feedback (item 148)
 No database change, no patch. Details: `docs/progress/PLAN-148-REFRESH-AFTER-ACTION.md`.

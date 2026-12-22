@@ -1823,8 +1823,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('DELETE', `/pins/tasks/${pt.id}`, { token: T.pa });
     r = await call('GET', '/me/summary', { token: T.pa });
     ok('unpin -> 0 pins', r.body.pinned === 0, r.body);
+    // item 149: every pinned count is the same (menu summary, GET /pins, the Pinned tabs of My work and Projects), after pin and unpin
+    const pinCounts = async (tk) => {
+      const [s, p, pt2, pw2] = await Promise.all([call('GET', '/me/summary', { token: tk }), call('GET', '/pins', { token: tk }),
+        call('GET', '/tasks?pinned=true&limit=1', { token: tk }), call('GET', '/work-requests?pinned=true&limit=1', { token: tk })]);
+      return { summary: s.body.pinned, pins: p.body.tasks.length + p.body.workRequests.length, tab: pt2.body.total + pw2.body.total, tasks: pt2.body.total, projects: pw2.body.total };
+    };
+    await call('PUT', `/pins/tasks/${pt.id}`, { token: T.pm }); await call('PUT', `/pins/work-requests/${pw.id}`, { token: T.pm });
+    let pcs = await pinCounts(T.pm);
+    ok('149: after pin the counts match (2 = 1 project + 1 task)', pcs.summary === 2 && pcs.pins === 2 && pcs.tab === 2 && pcs.tasks === 1 && pcs.projects === 1, pcs);
+    await call('DELETE', `/pins/tasks/${pt.id}`, { token: T.pm });
+    pcs = await pinCounts(T.pm);
+    ok('149: after unpin the counts match (1)', pcs.summary === 1 && pcs.pins === 1 && pcs.tab === 1 && pcs.tasks === 0 && pcs.projects === 1, pcs);
+    await call('DELETE', `/pins/work-requests/${pw.id}`, { token: T.pm });
+    pcs = await pinCounts(T.pm);
+    ok('149: all unpinned -> 0 everywhere', pcs.summary === 0 && pcs.pins === 0 && pcs.tab === 0, pcs);
     const [pe] = await q("SELECT SUM(event_code = 'USER.PIN_ADDED') a, SUM(event_code = 'USER.PIN_REMOVED') d FROM audit_logs WHERE event_code LIKE 'USER.PIN_%'");
-    ok('USER.PIN_ADDED / USER.PIN_REMOVED logged (pin again is not logged twice)', Number(pe.a) === 2 && Number(pe.d) === 1, pe);
+    ok('USER.PIN_ADDED / USER.PIN_REMOVED logged (pin again is not logged twice)', Number(pe.a) === 4 && Number(pe.d) === 3, pe); // + item 149: 2 pins, 2 unpins
     r = await call('GET', '/tasks?sort=newest', { token: T.pm });
     ok('sort=newest = plain newest first', r.body.items.every((x, i, a) => i === 0 || a[i - 1].id > x.id), r.body.items.map((x) => x.id));
 
