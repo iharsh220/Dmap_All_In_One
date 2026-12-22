@@ -505,8 +505,7 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
   .form-grid { grid-template-columns: 1fr; }
   .toolbar .search { max-width: none; flex-basis: 100%; }
   .toolbar .select { flex: 1; min-width: 0; }
-  .auth { grid-template-columns: 1fr; }
-  .auth-art { display: none; }
+  .auth { grid-template-columns: 1fr; } /* item 150: the art panel stays on phones as a hero (theme.css) */
   .modal-backdrop { place-items: end center; padding: 0; }
   .modal { max-width: none; border-radius: 20px 20px 0 0; max-height: 92vh; animation: sheet .25s var(--ease); }
   .modal-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }

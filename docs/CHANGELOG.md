@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.105.1 (2026-12-22): Sign-in pages on phones look like the PC (item 150)
+No database change, no patch. CSS only. Details: `docs/progress/PLAN-150-LOGIN-MOBILE.md`.
+- Phones: one purple scene with moving aurora lights; the brand, headline and the 3 features on top, the form as a white card in the same scene. Nothing goes wider than the screen.
+- Same on Sign up, Forgot password, Set password and Change password. The PC layout is unchanged.
+
 ## 0.105.0 (2026-12-22): Pinned work on My work and Projects (item 149)
 No database change, no patch. Details: `docs/progress/PLAN-149-PINNED-EVERYWHERE.md`.
 - My work and Projects: a "Pinned" tab with its count next to the other tabs. Projects shows pinned projects, then pinned tasks and changes.
