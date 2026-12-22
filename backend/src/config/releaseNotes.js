@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.107.0', date: '2026-12-22', title: 'Managers correct project details',
+    items: [
+      { for: MGR, title: 'Edit details of a project', text: 'Did the requester give a wrong brand, type or date? Open the project and press "Edit details". Write why you change it: the requester gets a message with each change and your reason.', link: '/projects' },
+      { for: ['pmt'], title: 'You are told when details change', text: 'If a manager corrects the details of your request, you get a message with what changed and why. It is also in the project Updates.' },
+    ],
+  },
+  {
     version: '0.106.0', date: '2026-12-22', title: 'Internal work',
     items: [
       { for: ['pmt'], title: 'Easier type of work and project', text: 'On the request form each type now shows a short description under its name. You can also type to search. The description field tells you live how many words are still needed.', link: '/work-requests/new' },

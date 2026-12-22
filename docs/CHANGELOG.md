@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.107.0 (2026-12-22): Managers correct project details, with a reason (item 152 B)
+**Run `database/patches/2026-12-22_project_details_corrected.sql` before the new version starts.** Details: `docs/progress/PLAN-152-REQUEST-FORM-TYPES.md`.
+- Project page > "Edit details" for the project's manager (Creative Head, admin, covering Creative Lead): name, description, brand, urgency, type of work / project (same vertical), go live date, where used, who for.
+- A reason is required. The requester gets a bell + email with each change ("Brand: old → new") and the reason.
+- Logged: audit `WORK_REQUEST.DETAILS_CORRECTED` (before / after, reason, who) and a step on the project Updates.
+- Internal work (item 151): the requester's Updates no longer show steps of internal tasks; "Send to requester" says it undoes an internal approval pressed by mistake.
+- API tests: 1488 passed, 0 failed. Database tests: 52 passed.
+
 ## 0.106.1 (2026-12-22): Request form: types with what they include, live word count (item 152 A)
 No database change, no patch. Details: `docs/progress/PLAN-152-REQUEST-FORM-TYPES.md`.
 - "What type of work" and "What type of project" are lists with a search box, one below the other. Each choice shows its description from the master data as a grey line.

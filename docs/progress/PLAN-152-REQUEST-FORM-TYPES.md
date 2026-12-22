@@ -1,6 +1,6 @@
-# Item 152: request form: types with their description, live word count; manager edits project details (open)
+# Item 152: request form: types with their description, live word count; manager corrects project details
 
-Part A built in 0.106.1 (2026-12-22). No database change, no patch. Part B waits for the user's answers.
+Part A built in 0.106.1 (no patch). Part B built in 0.107.0 (2026-12-22): **patch `database/patches/2026-12-22_project_details_corrected.sql`**.
 
 User request (2026-12-22): "What type of project do you need? ke niche comma separated task list chahiye taki PMT ko samjhe", then with two screenshots: "jo dropdown hai aisa kuch chahiye, easy to understand, UI me dropdown ek ke niche ek, aur jo 10 word required hai realtime change hona chahiye kitna baki hai, kitne likhe."
 
@@ -13,15 +13,24 @@ User request (2026-12-22): "What type of project do you need? ke niche comma sep
 - The chosen type keeps its grey line under the field.
 - Description of the project: the count changes while typing: "7 more words needed" -> "Looks good · 85 words left" -> "3 words too many", with a small bar and "12 words written".
 
-## B. Open (questions sent to the user)
-Manager edits the project details when the requester entered something wrong, and the requester gets a mail "the entry was wrong, the manager updated it":
-1. Who: the project's manager, Creative Head, admin, a Creative Lead while covering?
-2. Which fields: name, brand, type of work / project, description, where used, who it is for, urgency, go live date?
-3. Reason required (goes into the mail)?
-4. Mail: each changed field "before -> now" + reason?
+## B. Built in 0.107.0: the manager corrects wrong project details
+User 2026-12-22: "manager edit karke project details change kar sakta hai, kyonki PMT wrong information de sakti hai; manager ko kyon kar raha vo likhna padega. Yaad rakhna sara logs me jayega hi."
+- Project page > **Edit details** (next to Pin). Who: everyone who may accept the project = the project's vertical's Manager, Creative Head, admin, a Creative Lead while covering (item 146). Not the requester (they keep their own "Edit" before acceptance).
+- When: any time after the request is sent, also when completed. Not for drafts, cancelled or rejected projects.
+- Fields: name, description, brand, urgency, type of work (only kinds of work this vertical does; else "Send to sister vertical"), type of project, go live date, where it is used, who it is for.
+- **Reason required** (max 500), written for the requester.
+- Tracked: audit log `WORK_REQUEST.DETAILS_CORRECTED` (before / after of every changed field, reason, who, role); project timeline step `details_corrected` ("Project details corrected by the manager": reason + "Brand: old -> new" per field), visible to the requester too.
+- The requester (and their leave backup) gets a bell + email "Project details corrected by <manager>": why + each change. In the email list of the requester (`PMT_EMAIL_EVENTS`). No email while `MAIL_DELIVERY_ENABLED=false`.
+- Only what changed is saved; an old open page cannot overwrite a newer change (409).
+- API: `PUT /work-requests/:id/details` `{ title?, description?, brand?, priority?, requestTypeId?, projectTypeId?, executionDate?, brief?, reason, rowVersion }`. Project detail: `can_manage.edit_details`.
+- Patch: `database/patches/2026-12-22_project_details_corrected.sql` (1 log event, no table change).
+
+Also in 0.107.0:
+- Item 151 follow-up: the requester's project Updates no longer list steps of internal tasks.
+- "Send to requester" says it also undoes an "Approve only (internal)" pressed by mistake.
 
 ## Files
-`frontend/components/workForm.js` (searchSelect: description line, changing list, disabled), `frontend/pages/requestNew.js`, `frontend/assets/css/app.css`. No backend change.
+`frontend/components/workForm.js` (searchSelect: description line, changing list, disabled), `frontend/pages/requestNew.js`, `frontend/assets/css/app.css`; B: `frontend/components/editDetails.js` (new), `frontend/pages/requestDetail.js`, `frontend/components/timeline.js`, `frontend/components/actions.js`, `backend/src/services/workRequest.service.js`, `backend/src/routes/workflow.routes.js`, `backend/src/worker/notifications.js`, seeder 003, patch.
 
 ## Tests
-Lint clean. Screen change only: API tests not run again (1476 passed in 0.106.0). Not opened in a browser (user tests).
+Lint clean. API tests: see `docs/CHANGELOG.md` (0.107.0). Not opened in a browser (user tests). Not opened in a browser (user tests).

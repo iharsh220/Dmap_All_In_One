@@ -493,17 +493,30 @@ async function list(user, q = {}) {
 const EDITABLE = ['DRAFT', 'REQUESTED', 'DEFERRED'];
 const mayEdit = async (user, wr) => Number(wr.requester_user_id) === Number(user.id)
   || (await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
-async function update(user, id, b = {}, { byAdmin = false } = {}) {
+// item 152 B (user 2026-12-22): the manager corrects details the requester gave wrong, with a reason. The requester gets a
+// bell + email with what changed and why; every change is in the audit log (before / after) and on the project timeline.
+const MANAGER_FIELDS = ['title', 'description', 'brand', 'requestTypeId', 'projectTypeId', 'brief', 'priority', 'executionDate'];
+const FIELD_LABEL = { title: 'Name', description: 'Description', brand: 'Brand', request_type_id: 'Type of work', project_type_id: 'Type of project',
+  brief: 'Where it is used / who it is for', priority: 'Urgency', execution_date: 'Go live date' };
+async function update(user, id, b = {}, { byAdmin = false, byManager = false } = {}) {
   return tx(async (t) => {
     const wr = await lock(t, user, id);
-    const g = await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+    const g = byManager ? await rbac.authorize(user, 'work_request.accept', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id, t })
+      : await rbac.authorize(user, 'work_request.view', scopeOf(wr), { resourceType: 'work_request', resourceId: wr.id });
+    const reasonText = byManager ? String(b.reason || '').trim() : '';
+    if (byManager) {
+      if (['DRAFT', 'CANCELLED', 'REJECTED'].includes(wr.status)) throw E.unprocessable('This project cannot be changed now (not sent yet, or closed).', 'NOT_EDITABLE');
+      if (!reasonText) throw E.badRequest('Invalid change', ['reason is required: tell the requester why the details are changed']);
+      if (reasonText.length > 500) throw E.badRequest('Invalid change', ['reason is too long (max 500)']);
+      b = Object.fromEntries(['rowVersion', ...MANAGER_FIELDS].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]));
+    }
     // B-35 (user 2026-12-17): the Super Admin corrects name, brand, time given, remarks and text from the Dashboard, also later
     const admin = byAdmin && ['TENANT_ADMIN', 'PLATFORM_ADMIN'].includes(g.role_code);
     if (admin) {
       if (['CANCELLED', 'REJECTED'].includes(wr.status)) throw E.unprocessable('This project is closed. It cannot be changed.', 'NOT_EDITABLE');
       b = { rowVersion: b.rowVersion, title: b.title, brand: b.brand, priority: b.priority, remarks: b.remarks, description: b.description };
-    } else if (!(await mayEdit(user, wr))) throw E.forbidden('Only the person who raised this request (or their leave backup) can edit it');
-    if (!admin && !EDITABLE.includes(wr.status)) throw E.unprocessable('This request can no longer be edited (a manager already accepted it)', 'NOT_EDITABLE');
+    } else if (!byManager && !(await mayEdit(user, wr))) throw E.forbidden('Only the person who raised this request (or their leave backup) can edit it');
+    if (!admin && !byManager && !EDITABLE.includes(wr.status)) throw E.unprocessable('This request can no longer be edited (a manager already accepted it)', 'NOT_EDITABLE');
     if (b.rowVersion !== undefined && Number(b.rowVersion) !== Number(wr.row_version)) {
       throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
     }
@@ -534,6 +547,7 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
         const divs = (await select('SELECT division_id FROM request_type_divisions WHERE request_type_id = ? AND tenant_id = ?', [rtId, user.tenantId], t))
           .map((r) => Number(r.division_id));
         if (!divs.length) errors.push('No creative division handles this request type');
+        else if (byManager && !divs.includes(Number(wr.handling_division_id))) errors.push('This type of work is done by another vertical. Use "Send to sister vertical" to move the project.');
         else {
           patch.request_type_id = rtId;
           if (!divs.includes(Number(wr.handling_division_id))) patch.handling_division_id = divs[0];
@@ -548,8 +562,8 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
       }
       patch.project_type_id = ptId;
     }
-    if (!admin && !errors.length && patch.due_date) patch.due_date = dueCheck(patch.priority || wr.priority, patch.due_date, errors, hol, false, sendOn || undefined);
-    else if (!admin && !errors.length && ('priority' in patch || 'due_date' in patch || 'send_on' in patch)) { // item 144: no date given = the tentative date follows the urgency
+    if (!admin && !byManager && !errors.length && patch.due_date) patch.due_date = dueCheck(patch.priority || wr.priority, patch.due_date, errors, hol, false, sendOn || undefined);
+    else if (!admin && !byManager && !errors.length && ('priority' in patch || 'due_date' in patch || 'send_on' in patch)) { // item 144: no date given = the tentative date follows the urgency
       const p = patch.priority || wr.priority; const soon = lead.earliestDue(p, sendOn || undefined, hol); const had = ymd(wr.due_date);
       patch.due_date = p !== wr.priority || 'due_date' in patch || 'send_on' in patch || !had || had < soon ? soon : had;
     }
@@ -564,9 +578,10 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
     if (res.affectedRows !== 1) throw E.conflict('This record was changed by someone else. Reload and try again.', 'STALE_VERSION');
     const before = Object.fromEntries(changed.map((k) => [k, normal(wr[k])])); // B-30: the old text too, not only its length
     const after = Object.fromEntries(changed.map((k) => [k, patch[k]]));
-    await audit.logEvent('WORK_REQUEST.UPDATED', { action: 'update', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
-      entityLabel: label({ ...wr, ...patch }), workRequestId: wr.id, divisionId: patch.handling_division_id || wr.handling_division_id,
-      roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed, before, after, metadata: { status: wr.status, ...(admin ? { by_admin: true } : {}) } }, t);
+    await audit.logEvent(byManager ? 'WORK_REQUEST.DETAILS_CORRECTED' : 'WORK_REQUEST.UPDATED', { action: byManager ? 'manager_edit' : 'update', entityType: 'work_request', entityId: wr.id, entityPublicId: wr.public_id,
+      entityLabel: label({ ...wr, ...patch }), workRequestId: wr.id, divisionId: patch.handling_division_id || wr.handling_division_id, reason: reasonText || undefined,
+      roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed, before, after, metadata: { status: wr.status, ...(admin ? { by_admin: true } : {}), ...(byManager ? { by_manager: true } : {}) } }, t);
+    if (byManager) await detailsCorrected(t, user, g, wr, patch, changed, before, reasonText);
     // item 105 (T4): a request that waits for the manager was changed (a request sent back is told by "sent again")
     if (admin) {
       await require('./notify.service').tell(t, { user, workRequest: { ...wr, ...patch }, to: ['pmt', 'manager'], eventCode: 'WORK_REQUEST.UPDATED',
@@ -577,6 +592,32 @@ async function update(user, id, b = {}, { byAdmin = false } = {}) {
     }
     return { id: wr.id, publicId: wr.public_id, status: wr.status, rowVersion: Number(wr.row_version) + 1, changed };
   });
+}
+// item 152 B: names instead of ids, a short line per changed field ("Urgency: medium -> high")
+async function detailsCorrected(t, user, g, wr, patch, changed, before, reason) {
+  const nameOf = async (table, id) => (id ? ((await one(`SELECT name FROM ${table} WHERE id = ?`, [id], t)) || {}).name || `#${id}` : 'empty');
+  const show = async (k, v) => {
+    if (k === 'request_type_id') return nameOf('request_types', v);
+    if (k === 'project_type_id') return nameOf('project_types', v);
+    if (k === 'brief') { const x = v || {}; return [...(x.output_devices || []), ...(x.target_audience || [])].join(', ') || 'empty'; }
+    if (v === null || v === undefined || v === '') return 'empty';
+    const s = String(v); return k === 'description' ? 'changed' : s.length > 80 ? `${s.slice(0, 77)}…` : s;
+  };
+  const lines = [];
+  for (const k of changed) lines.push(`${FIELD_LABEL[k] || k}: ${await show(k, before[k])} → ${await show(k, patch[k])}`);
+  const roles = await select(`SELECT r.code FROM user_role_scopes s JOIN roles r ON r.id = s.role_id WHERE s.user_id = ? AND s.revoked_at IS NULL ORDER BY r.priority LIMIT 1`, [user.id], t);
+  await insert('status_history', { tenant_id: wr.tenant_id, entity_type: 'work_request', entity_id: wr.id, work_request_id: wr.id, division_id: wr.handling_division_id,
+    from_status: wr.status, to_status: wr.status, transition_code: 'details_corrected', actor_user_id: user.id, actor_type: 'user',
+    actor_role_code: g.role_code || (roles[0] && roles[0].code) || null, actor_scope_type: g.scope_type || null, actor_scope_id: g.scope_id || null,
+    reason: `${reason} · ${lines.join('; ')}`.slice(0, 2000), metadata: { details_corrected: true, changed, lines },
+    correlation_id: require('../utils/context').get().correlationId || null }, t);
+  const notify = require('./notify.service');
+  const w = { ...wr, ...patch };
+  await notify.toUsers(t, { tenantId: wr.tenant_id, actorId: user.id, userIds: await notify.recipients('pmt', { workRequest: w }, t), eventCode: 'WORK_REQUEST.DETAILS_CORRECTED',
+    entityType: 'work_request', entityId: wr.id, version: `dc${Number(wr.row_version) + 1}`, workRequest: w,
+    title: `Project details corrected by ${user.name || 'the manager'}: ${label(w)}`.slice(0, 255),
+    body: [`Some details of your request were not right, so ${user.name || 'the manager'} updated them.`, `Why: ${reason}`, '', ...lines].join('\n'),
+    linkPath: `/work-requests/${wr.public_id}` });
 }
 // DB values -> comparable values (JSON columns may come back as text, dates as Date)
 function normal(v) {
@@ -735,6 +776,7 @@ async function get(user, id) {
   const canAddTask = await rbac.allows(user, 'task.create', scopeOf(wr));
   // B-22: hold, resume and delete only for the project's own managers (a sister vertical's manager sees the project, not these buttons)
   const canManage = { hold: await rbac.allows(user, 'work_request.accept', scopeOf(wr)), delete: await rbac.allows(user, 'work_request.delete', scopeOf(wr)) };
+  canManage.edit_details = canManage.hold && !['DRAFT', 'CANCELLED', 'REJECTED'].includes(wr.status); // item 152 B
   // user 2026-12-14: "Save as template" = only my team's tasks: the teams of this project's tasks where I may add tasks
   const templateDivisions = [];
   for (const d of [...new Set(tasks.filter((x) => x.status !== 'CANCELLED' && x.task_type_id).map((x) => Number(x.handling_division_id)))]) {
@@ -833,7 +875,7 @@ async function activity(user, id, q = {}) {
   const limit = Math.min(Number(q.limit) || 100, 300);
   const rows = await select(
     `SELECT sh.id, sh.entity_type, sh.entity_id, sh.transition_code, sh.from_status, sh.to_status, sh.actor_user_id, u.name AS actor_name,
-            sh.actor_role_code, sh.reason, sh.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no,
+            sh.actor_role_code, sh.reason, sh.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no, t.is_internal,
             JSON_EXTRACT(sh.metadata, '$.given_to') AS given_to, JSON_EXTRACT(sh.metadata, '$.delegated_to') AS delegated_to,
             JSON_EXTRACT(sh.metadata, '$.transferred_to') AS transferred_to, JSON_EXTRACT(sh.metadata, '$.from_division') AS from_division,
             JSON_UNQUOTE(COALESCE(JSON_EXTRACT(sh.metadata, '$.old_deadline'), JSON_EXTRACT(sh.metadata, '$.old_expected_deadline'))) AS old_deadline,
@@ -845,14 +887,14 @@ async function activity(user, id, q = {}) {
       ORDER BY sh.occurred_at DESC, sh.id DESC LIMIT ?`, [wr.id, wr.id, limit]);
   // B-30: edits of the details are no workflow step; they come from the log
   const edits = await select(`SELECT a.id, a.entity_type, a.entity_id, 'edit' AS transition_code, NULL AS from_status, NULL AS to_status, a.actor_user_id, a.actor_name,
-            a.actor_role_code, a.reason, a.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no, a.changed_fields
+            a.actor_role_code, a.reason, a.occurred_at, t.task_no, t.title AS task_title, t.current_revision_no, t.is_internal, a.changed_fields
        FROM audit_logs a LEFT JOIN tasks t ON a.entity_type = 'task' AND t.id = a.entity_id
       WHERE a.tenant_id = ? AND a.work_request_id = ? AND a.event_code IN ('WORK_REQUEST.UPDATED','TASK.UPDATED') AND (a.entity_type <> 'task' OR t.deleted_at IS NULL)
       ORDER BY a.id DESC LIMIT ?`, [user.tenantId, wr.id, limit]);
   const all = edits.length ? [...rows, ...edits].sort((x, y) => String(y.occurred_at).localeCompare(String(x.occurred_at))).slice(0, limit) : rows;
   let items = all;
   if (await rbac.hidesArtists(user)) {
-    items = all.filter((x) => !PMT_HIDDEN.has(x.transition_code) && !(x.transition_code === 'edit' && x.entity_type === 'task')).map((x) => ({ ...x,
+    items = all.filter((x) => !PMT_HIDDEN.has(x.transition_code) && !(x.transition_code === 'edit' && x.entity_type === 'task') && !Number(x.is_internal)).map((x) => ({ ...x, // item 151: no steps of internal work
       ...(x.actor_role_code === 'ARTIST' ? { actor_user_id: null, actor_name: rbac.CREATIVE_TEAM } : {}), given_to: null,
       ...(INTERNAL_REASON.has(x.transition_code) ? { reason: null } : {}) }));
   }

@@ -8,6 +8,7 @@ import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
+import { editDetailsButton } from '../components/editDetails.js'; // item 152 B
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
@@ -45,6 +46,7 @@ export default async function requestDetail({ el, params, title }) {
       // item 86: copy this project into a new request (same brand, type, brief)
       canStartProject() && !['DRAFT'].includes(wr.status)
         ? h('a.btn.btn-sm.btn-secondary.repeat-btn', { href: href(`/work-requests/new?repeat=${wr.public_id}`), title: 'New request with the same details' }, icon('copy'), 'Repeat') : null,
+      editDetailsButton(wr, () => refreshPage()), // item 152 B: the manager corrects wrong details (reason + the requester is told)
       correctButton('project', wr.id),
       pinButton('work-requests', wr, null))));
 

@@ -23,7 +23,7 @@ const META = {
     assign: ['Choose person and deadline', 'primary', 1], assign_change: ['Choose person and deadline', 'primary', 1], accept_change: ['Accept change', 'success', 1],
     artist_accept: ['Accept', 'success', 1], start: ['Start work', 'primary', 1], // item 113 (user 2026-12-17): no "Say no"; the manager reassigns or cancels
     submit: ['Send work to the manager', 'primary', 1], manager_approve: ['Check and approve', 'success', 1], manager_reject: ['Send back to fix', 'warn', 1],
-    manager_complete: ['Approve only (internal)', 'success', 1], send_to_requester: ['Send to requester', 'secondary', 0], // item 151
+    manager_complete: ['Approve only (internal)', 'success', 1], send_to_requester: ['Send to requester (approved internally by mistake?)', 'secondary', 0], // item 151
     pmt_approve: ['Approve', 'success', 1], pmt_request_changes: ['Ask for changes', 'warn', 1],
     post_completion_change: ['Ask for changes', 'warn', 1], reassign: ['Give to someone else', 'secondary', 0],
     hold: ['Put on hold', 'secondary', 0], resume: ['Start again', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
@@ -273,7 +273,8 @@ async function run(entity, row, t, { workRequestId, onDone }) {
       h('p.small.muted', 'Use this for internal work, for example the backend or the database of a website. The requester gets the final work from the other task.')), () => ({}), 'Approve and finish');
   }
   if (code === 'send_to_requester') { // item 151
-    return dlg(h('div.stack', h('p', 'The requester gets this task to check, with every file and the link of the last version. They can approve it or ask for changes.')), () => ({}), 'Send to requester');
+    return dlg(h('div.stack', h('p', 'The requester gets this task to check, with every file and the link of the last version. They can approve it or ask for changes.'),
+      h('p.small.muted', 'Pressed "Approve only" by mistake? This puts it right: the task goes to the requester as a normal approval.')), () => ({}), 'Send to requester');
   }
   if (code === 'delegate') { // item 26: pick a manager of another division (task manager)
     const pk = await managerPicker(workRequestId);

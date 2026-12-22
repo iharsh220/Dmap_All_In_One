@@ -124,3 +124,8 @@ AUTH (16), USER (11), ACCESS (12), ORG (8), CATALOG (7), RATE_CARD (3), PROJECT 
 | `FEEDBACK.ASKED` | admin / Creative Head / manager asks a requester for feedback by hand (old work) | project and / or revision ids, note |
 
 Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave', division_id, user_ids, name }` in `audit_logs.metadata` and `status_history.metadata`.
+
+## Item 152 event (2026-12-22)
+| Event | When | Notes |
+|---|---|---|
+| `WORK_REQUEST.DETAILS_CORRECTED` | a manager corrects project details the requester gave wrong | reason, before / after of each field; status_history `details_corrected`; the requester is told (bell + email) |

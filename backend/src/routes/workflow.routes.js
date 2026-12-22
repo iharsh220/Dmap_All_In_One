@@ -16,6 +16,7 @@ router.post('/work-requests/for-requester', h(async (req, res) => { res.status(2
 router.get('/me/requesters', h((req) => require('../services/requester.service').search(req.user, req.query)));
 router.get('/work-requests/:id', h((req) => wrs.get(req.user, req.params.id)));
 router.put('/work-requests/:id', h((req) => wrs.update(req.user, req.params.id, req.body || {})));
+router.put('/work-requests/:id/details', h((req) => wrs.update(req.user, req.params.id, req.body || {}, { byManager: true }))); // item 152 B: manager corrects details, reason required
 // soft delete only (deleted_at), reason in the body or ?reason= (user 2026-12-08)
 router.delete('/work-requests/:id', h((req) => wrs.remove(req.user, req.params.id, { reason: (req.body && req.body.reason) || req.query.reason })));
 router.post('/work-requests/:id/transitions/:code', h((req) => wrs.transition(req.user, req.params.id, req.params.code, req.body || {})));

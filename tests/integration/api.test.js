@@ -5452,6 +5452,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('151: the requester got no message at all about the internal task', Number(pn.n) === 0, pn);
       const [wst] = await q('SELECT status FROM work_requests WHERE id = ?', [iw.id]);
       ok('151: the project stays open while the final task is open', wst.status === 'IN_PROGRESS', wst);
+      const act = await G(T.pmt, `/work-requests/${iw.id}/activity`);
+      ok('151: the requester\'s Updates have no step of the internal task', act.status === 200 && !act.body.items.some((i1) => Number(i1.entity_id) === Number(ti.id) && i1.entity_type === 'task'), act.body.items && act.body.items.map((i1) => i1.task_no));
       // Dashboard: internal, the requester columns "Not needed"
       const dd = await G(T.admin, `/datatable/admin/taskdetails/data?page=1&limit=-1`);
       const drow = dd.body.data.find((r1) => r1.task_id === ti.id) || {};
@@ -5489,6 +5491,40 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('151: the requester approves it -> the project is complete again', x.status === 200 && wst3.status === 'COMPLETED', { s: x.status, wst3 });
       const [ev2] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.SENT_TO_REQUESTER' AND task_id = ?", [ti.id]);
       ok('151: REVIEW.SENT_TO_REQUESTER logged', ev2.n === 1, ev2);
+    }
+
+    console.log('\n-- item 152 B: the manager corrects wrong project details (reason, logs, the requester is told)');
+    {
+      const P = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Wrong details', brand: 'Wrng Brand' } }); const dw = x.body;
+      await call('POST', `/work-requests/${dw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      let pg = await G(T.pm, `/work-requests/${dw.id}`); const pgp = await G(T.pmt, `/work-requests/${dw.id}`);
+      ok('152: "Edit details" for the manager, not for the requester', pg.body.can_manage.edit_details === true && !(pgp.body.can_manage && pgp.body.can_manage.edit_details), { m: pg.body.can_manage, p: pgp.body.can_manage });
+      x = await P(T.pmt, `/work-requests/${dw.id}/details`, { brand: 'Right Brand', reason: 'x', rowVersion: pg.body.row_version });
+      ok('152: the requester cannot use the manager correction (403)', x.status === 403, x.status);
+      x = await P(T.pm, `/work-requests/${dw.id}/details`, { brand: 'Right Brand', rowVersion: pg.body.row_version });
+      ok('152: no reason -> 400', x.status === 400 && /reason/.test(JSON.stringify(x.body)), x.body);
+      const [other] = await q(`SELECT rt.id FROM request_types rt WHERE rt.status = 'active' AND NOT EXISTS (SELECT 1 FROM request_type_divisions d WHERE d.request_type_id = rt.id AND d.division_id = ?) LIMIT 1`, [pg.body.handling_division_id]);
+      if (other) {
+        x = await P(T.pm, `/work-requests/${dw.id}/details`, { requestTypeId: other.id, reason: 'Other work', rowVersion: pg.body.row_version });
+        ok('152: a type of work of another vertical -> 400 (use Send to sister vertical)', x.status === 400 && /sister vertical/.test(JSON.stringify(x.body)), x.body);
+      }
+      const newPrio = pg.body.priority === 'high' ? 'medium' : 'high';
+      x = await P(T.pm, `/work-requests/${dw.id}/details`, { brand: 'Right Brand', title: 'Right details', priority: newPrio, reason: 'The requester typed the brand wrong', rowVersion: pg.body.row_version });
+      const [row] = await q('SELECT brand, title, priority, row_version FROM work_requests WHERE id = ?', [dw.id]);
+      ok('152: saved: brand, name and urgency changed, row version up', x.status === 200 && row.brand === 'Right Brand' && row.title === 'Right details' && row.priority === newPrio
+        && x.body.changed.length === 3 && row.row_version === pg.body.row_version + 1, { b: x.body, row });
+      const [al] = await q("SELECT reason, actor_user_id, JSON_EXTRACT(before_data, '$.brand') AS b, JSON_EXTRACT(after_data, '$.brand') AS a FROM audit_logs WHERE event_code = 'WORK_REQUEST.DETAILS_CORRECTED' AND work_request_id = ?", [dw.id]);
+      ok('152: audit log: before / after + reason + who', al && al.reason === 'The requester typed the brand wrong' && /Wrng Brand/.test(String(al.b)) && /Right Brand/.test(String(al.a)) && Number(al.actor_user_id) === Number((await q("SELECT id FROM users WHERE email = 'pinmgr@alembic.co.in'"))[0].id), al);
+      const [sh] = await q("SELECT reason FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'details_corrected'", [dw.id]);
+      ok('152: project timeline: why + each change', sh && /typed the brand wrong/.test(sh.reason) && /Brand: Wrng Brand → Right Brand/.test(sh.reason) && /Urgency:/.test(sh.reason), sh);
+      const [nt] = await q("SELECT title, body FROM notifications WHERE recipient_user_id = ? AND work_request_id = ? AND event_code = 'WORK_REQUEST.DETAILS_CORRECTED'", [U.pmt, dw.id]);
+      ok('152: the requester is told what changed and why', nt && /corrected/.test(nt.title) && /Why: The requester typed the brand wrong/.test(nt.body) && /Brand: Wrng Brand → Right Brand/.test(nt.body), nt);
+      ok('152: this message also goes by email to the requester', require('../../backend/src/worker/notifications').PMT_EMAIL_EVENTS.includes('WORK_REQUEST.DETAILS_CORRECTED'));
+      const act = await G(T.pmt, `/work-requests/${dw.id}/activity`);
+      ok('152: the requester sees the correction in Updates', act.body.items.some((i1) => i1.transition_code === 'details_corrected'), act.body.items.map((i1) => i1.transition_code));
+      x = await P(T.pm, `/work-requests/${dw.id}/details`, { brand: 'Other', reason: 'again', rowVersion: pg.body.row_version });
+      ok('152: an old page cannot overwrite (409)', x.status === 409, x.status);
     }
 
     console.log('\n-- logout');
