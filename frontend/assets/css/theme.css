@@ -447,10 +447,6 @@ dl.kv { margin: 0; }                       /* no browser default margin above th
 .fb-stars { display: flex; gap: 6px; }
 .fb-star { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); font-size: 22px; line-height: 1; color: #cbd5e1; cursor: pointer; }
 .fb-star.on { color: #f59e0b; border-color: #fcd34d; background: #fffbeb; }
-.fb-scale { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
-.fb-n { height: 36px; border-radius: 8px; border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
-.fb-n.on { background: var(--primary, #6d28d9); border-color: var(--primary, #6d28d9); color: #fff; }
-.fb-ends { display: flex; justify-content: space-between; margin-top: 4px; }
 .fb-due { align-items: center; }
 
 /* item 60: expired files */

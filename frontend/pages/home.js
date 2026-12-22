@@ -7,6 +7,8 @@ import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass } from './tasks.js';
 import { itemList, statusBadge, typeMark } from '../components/list.js';
 import { qcPendingBox } from '../components/qc.js';
+import { feedbackDueBox } from '../components/feedback.js';
+import { awayCard } from '../components/away.js';
 import { giveAgain } from '../components/actions.js';
 import { modal, toastError, ago, fmtDate, refreshPage } from '../assets/js/core/ui.js';
 // item 96: a task in a change round opens that change's own page
@@ -27,15 +29,14 @@ export default async function home({ el, title }) {
       h('p', waiting ? `${waiting} ${waiting === 1 ? 'item is' : 'items are'} waiting for you.` : 'Nothing is waiting for you right now. 🎉')),
     canStartProject() ? h('a.btn.btn-primary.btn-lg', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null));
 
-  // item 63: completed projects that still need my client feedback (compulsory)
+  // item 63: / 145: approved outputs and completed projects that still need my feedback
   if (s.feedbackDue) {
     const due = await get('/me/feedback-due').then((x) => x.items).catch(() => []);
-    if (due.length) {
-      el.append(h('div.warn-box.fb-due', { style: { marginBottom: '16px' } }, icon('alert'),
-        h('div', { style: { flex: '1' } }, h('b', `Client feedback needed (${due.length})`), h('div.small', due.slice(0, 3).map((d) => `${d.request_no} ${d.title}`).join(' · '))),
-        h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${due[0].public_id || due[0].id}`) }, 'Give feedback')));
-    }
+    if (due.length) el.append(feedbackDueBox(due, () => refreshPage()));
   }
+
+  // item 146: managers: the Away button (the Creative Lead acts for them)
+  if (k === 'manager' || k === 'admin') { const box = await awayCard(); if (box) el.append(box); }
 
   if (k !== 'pmt' && k !== 'artist' && can('task.assign')) { const box = await declinedBox(); if (box) el.append(box); }
 

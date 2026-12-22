@@ -19,28 +19,80 @@ document.addEventListener('DOMContentLoaded', function () {
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
     const outOf5 = v => (v === null || v === undefined ? '—' : `${v} / 5`);
 
-    const body = D.shell({ page: 'feedback', title: 'Client feedback', icon: 'chat-square-heart', subtitle: 'What clients said on every completed project: ratings, comments and Net Promoter Score' });
+    const body = D.shell({ page: 'feedback', title: 'Client feedback', icon: 'chat-square-heart', subtitle: 'What clients said on every approved task or change and on every completed project' });
 
-    D.grid(body, {
-        id: 'feedback', version: 6, title: 'Client feedback', icon: 'chat-square-heart',
+    // item 146 (user 2026-12-21): admin / manager asks requesters for feedback on old D-Map projects (not the Creative Lead)
+    const role = Number(((D.user() || {}).jobRole || {}).id);
+    const gridMount = document.createElement('div');
+    if (role === 1 || role === 2) {
+        const bar = document.createElement('div');
+        bar.className = 'fb-ask-bar';
+        bar.innerHTML = '<p class="fb-ask-text">Old D-Map projects were not asked for feedback. You can ask their requesters now.</p>';
+        bar.appendChild(D.button({ label: 'Ask for feedback', icon: 'send', variant: 'primary', small: true, onClick: () => askDialog() }));
+        body.appendChild(bar);
+    }
+    body.appendChild(gridMount);
+
+    function askDialog() {
+        const box = document.createElement('div');
+        box.className = 'fb-ask';
+        box.innerHTML = `<p class="dm-card-sub" style="margin:0 0 10px">Completed old D-Map projects without feedback. The requester gets a bell message and the form opens on their next visit (they can choose "Later" 3 times). At most 50 at once.</p>
+<div class="fb-ask-tools"><input class="dm-input" type="search" data-q placeholder="Search project no., name, brand or requester" aria-label="Search projects">
+<label class="fb-ask-all"><input type="checkbox" data-all> Select all shown</label></div>
+<div class="fb-ask-list" data-list><p class="dm-card-sub">Loading…</p></div>
+<label class="dm-card-sub" for="fb-ask-note" style="display:block;margin-top:10px">Message to the requesters (optional)</label>
+<input class="dm-input" id="fb-ask-note" maxlength="255" data-note placeholder="e.g. Please rate our work on this project">
+<p class="dm-card-sub" data-count style="margin:8px 0 0">0 chosen</p>`;
+        const list = box.querySelector('[data-list]');
+        const chosen = new Set();
+        const count = () => { box.querySelector('[data-count]').textContent = `${chosen.size} chosen${chosen.size > 50 ? ' (at most 50)' : ''}`; };
+        let rows = [];
+        const paint = () => {
+            list.innerHTML = rows.length ? rows.map(r => `<label class="fb-ask-row"><input type="checkbox" value="${r.id}" ${chosen.has(r.id) ? 'checked' : ''}>
+<span><b>${D.esc(r.request_no)}</b> ${D.esc(r.title)}<small>${D.esc([r.requester, r.division, r.brand, r.completed_at ? 'completed ' + (D.fmt.date(r.completed_at) || '') : ''].filter(Boolean).join(' · '))}</small></span></label>`).join('')
+                : '<p class="dm-card-sub">No old project waits to be asked.</p>';
+        };
+        list.addEventListener('change', e => { const id = Number(e.target.value); if (!id) return; if (e.target.checked) chosen.add(id); else chosen.delete(id); count(); });
+        box.querySelector('[data-all]').addEventListener('change', e => { rows.forEach(r => (e.target.checked ? chosen.add(r.id) : chosen.delete(r.id))); paint(); count(); });
+        const load = async () => {
+            try {
+                const q = box.querySelector('[data-q]').value.trim();
+                const res = await D.api(D.apiBase + 'feedback/to-ask' + (q ? '?q=' + encodeURIComponent(q) : ''));
+                rows = (res.items || []).map(r => Object.assign(r, { id: Number(r.id) })); paint();
+            } catch (err) { list.innerHTML = `<p class="dm-card-sub">${D.esc(err.message || 'Could not load')}</p>`; }
+        };
+        box.querySelector('[data-q]').addEventListener('input', D.debounce(load, 350));
+        D.modal({ title: 'Ask for feedback', subtitle: 'Old D-Map projects', icon: 'send', body: box, actions: [{ label: 'Cancel' }, { id: 'go', label: 'Ask the requesters', icon: 'send', variant: 'primary', onClick: async (dlg, btn) => {
+            if (!chosen.size) { D.toast('Choose at least one project', 'warning'); return; }
+            if (chosen.size > 50) { D.toast('At most 50 projects at once', 'warning'); return; }
+            D.setBusy(btn, true, 'Asking…');
+            try {
+                const res = await D.api(D.apiBase + 'feedback/ask', { method: 'POST', body: { workRequestIds: [...chosen], note: box.querySelector('[data-note]').value.trim() || undefined } });
+                D.toast(`Asked ${res.asked} project${res.asked === 1 ? '' : 's'}${res.skipped && res.skipped.length ? ` · ${res.skipped.length} skipped` : ''}`);
+                dlg.close();
+            } catch (err) { D.toast(err.message || 'Could not ask', 'danger', 6000); } finally { D.setBusy(btn, false); }
+        } }] });
+        load();
+    }
+
+    D.grid(gridMount, {
+        id: 'feedback', version: 8, title: 'Client feedback', icon: 'chat-square-heart',
         endpoint: 'feedback/data', exportName: 'feedback', pinned: 2,
         defaultSort: { key: 'created_at', dir: 'desc' },
         searchPlaceholder: 'Search comments, task, client or division…',
-        quick: ['digilabs_vertical', 'brand', 'user_name', 'month', 'recommendation_score', 'created_at'],
+        quick: ['feedback_for', 'digilabs_vertical', 'brand', 'user_name', 'month', 'created_at'],
         kpis: [
             { label: 'Responses', icon: 'chat-square-text', tone: 'brand', value: s => s.total },
-            { label: 'Net Promoter Score', icon: 'speedometer2', tone: 'success', value: s => s.nps, format: v => (v > 0 ? '+' : '') + v,
-              hint: s => `${D.fmt.num(s.promoters)} promoters · ${D.fmt.num(s.detractors)} detractors` },
+            { label: 'Happy with output', icon: 'star', tone: 'accent', value: s => s.avg_output, format: outOf5, hint: () => 'Average, per approved task or change' },
             { label: 'Functionality', icon: 'gear', tone: 'info', value: s => s.avg_functionality, format: outOf5, hint: () => 'Average rating' },
             { label: 'Timeliness', icon: 'clock-history', tone: 'accent', value: s => s.avg_timeliness, format: outOf5, hint: () => 'Average rating' },
-            { label: 'Communication', icon: 'chat-dots', tone: 'warning', value: s => s.avg_communication, format: outOf5, hint: () => 'Average rating' },
-            { label: 'Detractors', icon: 'emoji-frown', tone: 'danger', value: s => s.detractors, hint: () => 'Recommendation 0–6',
-              filter: { key: 'recommendation_score', type: 'range', from: '0', to: '6' } }
+            { label: 'Communication', icon: 'chat-dots', tone: 'warning', value: s => s.avg_communication, format: outOf5, hint: () => 'Average rating' }
         ],
         rowsFrom: res => res.data || [],
         columns: [
             C('id', 'ID', 'id'),
             C('digilabs_vertical', 'Digilabs Vertical', 'text', { filter: 'select', options: 'digilabs_verticals' }), // item 142: Task Manager Vertical
+            C('feedback_for', 'Feedback For', 'text', { filter: 'select', options: ['Task', 'Change', 'Project', 'Old D-Map'] }),
             C('project_no', 'Project No.', 'text', { filter: 'text' }),
             C('project_name', 'Project', 'name'),
             C('brand', 'Brand', 'text', { filter: 'text' }),
@@ -48,16 +100,17 @@ document.addEventListener('DOMContentLoaded', function () {
             C('task_id', 'Task ID', 'id', { filter: 'text' }),
             C('task_name', 'Task Name', 'name', { get: r => r.task && r.task.task_name }),
             C('task_type', 'Task Type', 'text', { get: r => r.task && r.task.TaskType && r.task.TaskType.task_type, filter: 'select', options: 'task_types' }),
+            C('change_no', 'Change No.', 'text', { filter: 'text' }),
             C('user_name', 'Given by (PMT)', 'text', { get: r => r.user && r.user.name, filter: 'select', options: 'clients' }),
             C('user_division', 'User Division', 'text', { get: r => (r.user && r.user.Divisions || []).map(d => d.title).join(', '), filter: 'select', options: 'divisions', match: 'contains' }),
+            C('rating_output', 'Happy With Output (1-5)', 'rating'),
             C('rating_functionality', 'Functionality (1-5)', 'rating'),
             C('functionality_comment', 'Functionality Comment', 'longtext', { get: r => r.rating_functionality_comment }),
             C('rating_timeliness', 'Timeliness (1-5)', 'rating'),
             C('timeliness_comment', 'Timeliness Comment', 'longtext', { get: r => r.rating_timeliness_comment }),
             C('rating_communication', 'Communication (1-5)', 'rating'),
             C('communication_comment', 'Communication Comment', 'longtext', { get: r => r.rating_communication_comment }),
-            C('recommendation_score', 'Recommendation (0-10)', 'score'),
-            C('comments', 'Recommendation Comment', 'longtext'),
+            C('comments', 'Comment', 'longtext'),
             C('created_at', 'Submitted At', 'datetime'),
             C('month', 'Month', 'text'),
             C('question', 'Question', 'longtext')

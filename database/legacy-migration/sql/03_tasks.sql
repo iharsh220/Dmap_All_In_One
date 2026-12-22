@@ -40,7 +40,8 @@ DROP TEMPORARY TABLE IF EXISTS mig_task;
 CREATE TEMPORARY TABLE mig_task (
   task_id INT PRIMARY KEY, new_status VARCHAR(40) NOT NULL,
   creator_legacy INT NULL, accepted_at DATETIME NULL, approved_at DATETIME NULL, completed_hist DATETIME NULL,
-  cancelled_at DATETIME NULL, deleted_at DATETIME NULL, deleted_by_legacy INT NULL
+  cancelled_at DATETIME NULL, deleted_at DATETIME NULL, deleted_by_legacy INT NULL,
+  review_pm_at DATETIME NULL COMMENT 'item 146: last requester approval in task_review_history'
 );
 INSERT INTO mig_task (task_id, new_status)
 SELECT t.id,
@@ -71,6 +72,12 @@ UPDATE mig_task m
                             WHERE h.task_id = m.task_id AND h.action = 'created' ORDER BY h.id LIMIT 1),
        m.deleted_by_legacy = (SELECT h.actor_id FROM alembicdigilabs_Digi_dmap.task_history h
                                WHERE h.task_id = m.task_id AND h.action = 'deleted' ORDER BY h.id DESC LIMIT 1);
+-- item 146: the requester's last approval in the review table (older work has no history row for it).
+-- task_review_history.created_at is a TIMESTAMP (a real instant, UTC here): copied as it is, no -5:30.
+UPDATE mig_task m
+  JOIN (SELECT task_id, MAX(created_at) at FROM alembicdigilabs_Digi_dmap.task_review_history
+         WHERE reviewer_type = 'project_manager' AND action = 'approved' GROUP BY task_id) r ON r.task_id = m.task_id
+   SET m.review_pm_at = r.at;
 UPDATE mig_task
    SET accepted_at    = IF(accepted_at    < @ist_cut, accepted_at,    accepted_at    - INTERVAL 330 MINUTE),
        approved_at    = IF(approved_at    < @ist_cut, approved_at,    approved_at    - INTERVAL 330 MINUTE),
@@ -89,7 +96,7 @@ SELECT 1, UUID(), CONCAT('TSK-LEG-', t.id), nw.id, nw.handling_division_id, t.re
        COALESCE(cr.target_id, (SELECT wm.manager_user_id FROM work_request_managers wm WHERE wm.work_request_id = nw.id ORDER BY wm.id LIMIT 1)),
        GREATEST(COALESCE(t.task_count, 0), 0), NULLIF(TRIM(t.link), ''), COALESCE(t.intimate_team, 0),
        t.deadline, t.start_date, t.end_date,
-       IF(mt.new_status = 'COMPLETED', COALESCE(mt.approved_at, mt.completed_hist, t.updated_at), NULL),
+       IF(mt.new_status = 'COMPLETED', COALESCE(mt.approved_at, mt.completed_hist, mt.review_pm_at, t.updated_at), NULL),
        IF(mt.new_status = 'CANCELLED', COALESCE(mt.cancelled_at, t.updated_at), NULL),
        1,
        COALESCE(cr.target_id, (SELECT wm.manager_user_id FROM work_request_managers wm WHERE wm.work_request_id = nw.id ORDER BY wm.id LIMIT 1)),

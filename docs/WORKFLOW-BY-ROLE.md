@@ -65,7 +65,8 @@ flowchart TD
   H -->|Put on hold| J2{{"On hold (your hold)"}}
   J2 -->|Start again| H
   H --> K{{"All tasks approved: project Completed"}}
-  K --> L["Give feedback"]
+  H -.-> N["Stars for this output<br/>(Later: 3 times)"]
+  K --> L["Give project feedback<br/>(Later: 3 times)"]
   J -.-> M["Home: 'On hold by you' box lists it.<br/>Open it, press Start again"]
   J2 -.-> M
 ```

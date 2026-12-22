@@ -86,7 +86,9 @@ async function logEvent(code, d = {}, t) {
         entity_label: d.entityLabel || null, division_id: d.divisionId || null, project_id: d.projectId || null,
         work_request_id: d.workRequestId || null, task_id: d.taskId || null, reason: d.reason || null,
         changed_fields: d.changedFields || null, before_data: j(d.before), after_data: j(d.after),
-        metadata: j(d.metadata), error_code: d.errorCode || null, request_id: c.requestId || null,
+        // item 146: a Creative Lead acting for an away manager: the row says for whom
+        metadata: j(c.onBehalf && d.actorType !== 'system' && !(d.metadata && d.metadata.on_behalf_of) ? { ...(d.metadata || {}), on_behalf_of: c.onBehalf } : d.metadata),
+        error_code: d.errorCode || null, request_id: c.requestId || null,
         session_id: c.sessionId || null, ip_address: c.ip || null, user_agent: c.userAgent || null,
         http_method: c.method || null, http_route: c.route || null, source: 'app',
       }, t);

@@ -11,7 +11,7 @@
  *   task          ASSIGNED .. IN_PROGRESS, MANAGER_REWORK -> the assigned artist
  *                 UNASSIGNED / CHANGE_ACCEPTED -> task.assign
  *                 MANAGER_REVIEW      -> review.manager_decide
- *                 PMT_REVIEW          -> review.pmt_decide (requester division)
+ *                 PMT_REVIEW          -> the requester of the project (or their leave backup): colleagues cannot act on it (item 145)
  *                 CHANGES_REQUESTED   -> change_request.accept
  * Admin grants (tenant-wide "all permissions") are ignored here, otherwise
  * everything would be "my turn" for an admin.
@@ -38,21 +38,22 @@ async function workRequest(user, alias = 'wr') {
 
 // t = tasks alias, w = its work_requests alias
 async function task(user, t = 't', w = 'wr') {
-  const [assign, mgr, pmt, change] = await Promise.all([
+  const [assign, mgr, pmt, change, covered] = await Promise.all([
     // item 26: assigning / accepting changes is the task manager's turn (task division only); review is either side's
     rbac.scopeFilter(user, 'task.assign', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true }),
     rbac.scopeFilter(user, 'review.manager_decide', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t }),
     scope(user, 'review.pmt_decide', w),
-    rbac.scopeFilter(user, 'change_request.accept', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true })]);
+    rbac.scopeFilter(user, 'change_request.accept', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true }), rbac.coveredRequesters(user)]);
+  const mine = [user.id, ...covered];
   return {
     sql: `(CASE WHEN ${t}.status IN ('ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','MANAGER_REWORK')
                   THEN EXISTS (SELECT 1 FROM task_assignments mx WHERE mx.task_id = ${t}.id AND mx.assignee_user_id = ? AND mx.status IN ('PENDING','ACCEPTED'))
                 WHEN ${t}.status IN ('UNASSIGNED','CHANGE_ACCEPTED') THEN ${assign.sql}
                 WHEN ${t}.status = 'MANAGER_REVIEW' THEN ${mgr.sql}
-                WHEN ${t}.status = 'PMT_REVIEW' THEN ${pmt.sql}
+                WHEN ${t}.status = 'PMT_REVIEW' THEN (${pmt.sql} AND ${w}.requester_user_id IN (${mine.map(() => '?').join(',')}))
                 WHEN ${t}.status = 'CHANGES_REQUESTED' THEN ${change.sql}
                 ELSE 0 END)`,
-    params: [user.id, ...assign.params, ...mgr.params, ...pmt.params, ...change.params],
+    params: [user.id, ...assign.params, ...mgr.params, ...pmt.params, ...mine, ...change.params],
   };
 }
 

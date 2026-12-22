@@ -18,6 +18,24 @@ const START = ['start', 'auto_start'];
 const oldRow = (no) => /-LEG-/.test(String(no || ''));
 const avg = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const NA = (v) => (v === null || v === undefined || v === '' ? 'N/A' : v);
+// item 146 (user 2026-12-21, "jiska mila nahi woh mila nahi karke batao"): old D-Map work, a step that clearly happened but
+// no time was found for it in any old table -> "Not found" (instead of an empty cell or a made-up time)
+const NF = 'Not found';
+const STAGE = { UNASSIGNED: 0, ASSIGNED: 1, ARTIST_ACCEPTED: 2, IN_PROGRESS: 2, MANAGER_REVIEW: 3, MANAGER_REWORK: 3, PMT_REVIEW: 4, CHANGES_REQUESTED: 0, CHANGE_ACCEPTED: 0, COMPLETED: 9 };
+// how far a round went: 1 given, 2 accepted, 3 submitted, 4 shared with the client, 9 answered by the client; -1 cancelled
+function roundStage(t, r) {
+  if (!r || r.status === 'cancelled') return -1;
+  if (r.id && Number(t.current_revision_id) !== Number(r.id)) return 9; // a later round exists: this one was answered
+  if (t.status === 'CANCELLED') return -1;
+  return STAGE[t.status === 'ON_HOLD' ? t.status_before_hold : t.status] ?? 0;
+}
+const stamp = (v, missing) => (v != null ? ist(v) : missing ? NF : null);
+// the five step times of a round, with "Not found" for old work
+function stepStamps(st, old, stage) {
+  const cmResp = st.cmResp != null ? st.cmResp : old && !st.submitted ? st.shared : null; // old work without a submit row: the approval is the answer
+  return { accepted: stamp(st.accepted, old && stage >= 2), submitted: stamp(st.submitted, old && stage >= 3), cmResp: stamp(cmResp, old && stage >= 4),
+    shared: stamp(st.shared, old && stage >= 4), clientResp: stamp(st.clientResp, old && stage >= 9) };
+}
 const n2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 // item 107: the one status + "Waiting on" + "Overdue" in every grid (and so in every Excel file), in words that pivot well
 const PH = require('../../utils/phase');
@@ -120,7 +138,7 @@ function wrInfo(m, w) {
   const mgrs = m.managersOf(w.id);
   const requester = m.U.get(w.requester_user_id);
   return {
-    h, tasks, requested, accepted, completed, doneBy: done ? m.name(done.actor) : null, mgrs, requester,
+    h, tasks, requested, accepted, completed, doneAt: done ? done.t : null, doneBy: done ? m.name(done.actor) : null, mgrs, requester,
     start: firstStart ? ist(firstStart).slice(0, 10) : null, end, firstStart, lastApproval, lastShared: shares.length ? Math.max(...shares) : null,
     // item 119 (B, user 2026-12-17): month / FY = the project end date (blank end -> 00)
     fy: fyOf(end), month: monthOf(end), closedDay,
@@ -158,7 +176,7 @@ async function clients(user, q) {
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       digi_vertical_manager_name: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, description: NA(f.text),
-      project_requested_at_client: ist(f.requested), response_timestamp: ist(f.answered), request_to_response_tat: tat(hrs(f.requested, f.answered)),
+      project_requested_at_client: ist(f.requested), response_timestamp: stamp(f.answered, oldRow(w.request_no) && !['REQUESTED', 'DRAFT'].includes(w.status)), // item 146 request_to_response_tat: tat(hrs(f.requested, f.answered)),
       deferral_count: m.defBy.get(w.id) || 0, month: f.month, financial_year: f.fy, project_end_date: x.end,
       work_request_created_at: ist(Mdl.ms(w.created_at)), _resp_h: hrs(f.requested, f.answered),
       id: w.id, client_name: x.requester ? x.requester.name : null, status: w.lstatus, requested_at: ist(x.requested),
@@ -204,8 +222,10 @@ async function projects(user, q) {
       video_duration: sumM('videoSec'), task_no_of_products_shot: sumM('products'), task_no_of_words_written: sumM('words'), task_no_of_responsive_screen: sumM('responsive'),
       task_no_of_scenes: sumM('scenes'), task_no_of_voice_overs: sumM('voices'),
       task_resize_work: sumM('resize'), task_ai: sumM('ai') > 0 ? 1 : 0, task_shoot_setup: sumM('shoot'),
-      project_request_timestamp: ist(x.requested), project_acceptance_timestamp: ist(x.accepted), project_completion_timestamp: ist(x.completed),
-      project_marked_completed_timestamp: ist(w.status === 'COMPLETED' ? x.completed : null), project_marked_completed_by: w.status === 'COMPLETED' ? NA(x.doneBy) : 'N/A',
+      project_request_timestamp: ist(x.requested),
+      project_acceptance_timestamp: stamp(x.accepted, oldRow(w.request_no) && ['MANAGER_ACCEPTED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED'].includes(w.status)),
+      project_completion_timestamp: oldRow(w.request_no) && w.status === 'COMPLETED' && !x.doneAt ? NF : ist(x.completed), // item 146: old date = last edit, not shown
+      project_marked_completed_timestamp: w.status === 'COMPLETED' ? (oldRow(w.request_no) && !x.doneAt ? NF : ist(x.completed)) : null, project_marked_completed_by: w.status === 'COMPLETED' ? NA(x.doneBy) : 'N/A',
       // admin table: both TATs start when the first task was really started; internal ends when the team shared the last output,
       // the project TAT when the client approved the last task (or it was marked completed)
       internal_project_tat: tat(w.status === 'COMPLETED' ? hrs(x.firstStart, x.lastShared) : null), project_tat: tat(w.status === 'COMPLETED' ? hrs(x.firstStart, x.lastApproval || x.completed) : null),
@@ -243,6 +263,7 @@ async function tasks(user, q) {
     const w = m.W.get(t.work_request_id) || {};
     const i = taskInfo(m, t);
     const x = tats(i.st);
+    const ts = stepStamps(i.st, oldRow(t.task_no), roundStage(t, i.r1)); // item 146
     const requester = m.U.get(w.requester_user_id);
     const pms = m.managersOf(w.id);
     // 103 (user 2026-12-16 "task ka start date end date"): the task = its first version (V1). tasks.start_date / end_date follow
@@ -277,11 +298,11 @@ async function tasks(user, q) {
       task_no_of_work_pages: pages, issue_no_of_work_pages: i.changePages, task_no_of_options_provided: i.mt.options, task_concept_work: i.mt.concepts, task_no_of_concepts: i.mt.concepts,
       task_no_of_resize: i.mt.resizes, task_no_of_ai_page: i.mt.ai, video_duration: i.mt.videoSec, task_no_of_products_shot: i.mt.products,
       task_no_of_words_written: i.mt.words, task_no_of_responsive_screen: i.mt.responsive, task_no_of_scenes: i.mt.scenes, task_no_of_voice_overs: i.mt.voices, task_resize_work: i.mt.resize, task_ai: i.mt.ai > 0 ? 1 : 0, task_shoot_setup: i.mt.shoot,
-      task_request_timestamp: ist(i.st.requested), task_request_response_timestamp: ist(i.st.accepted), task_request_to_response_tat: tat(x.reqResp),
-      task_output_shared_with_cm_timestamp: ist(i.st.submitted), task_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
-      task_output_response_by_cm_timestamp: ist(i.st.cmResp), task_output_shared_to_response_by_cm_tat: tat(x.subToCm),
-      task_output_shared_with_client_timestamp: ist(i.st.shared), task_internal_tat: tat(x.internal),
-      task_output_response_by_client_timestamp: ist(i.st.clientResp), task_whole_tat: tat(x.whole),
+      task_request_timestamp: ist(i.st.requested), task_request_response_timestamp: ts.accepted, task_request_to_response_tat: tat(x.reqResp),
+      task_output_shared_with_cm_timestamp: ts.submitted, task_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
+      task_output_response_by_cm_timestamp: ts.cmResp, task_output_shared_to_response_by_cm_tat: tat(x.subToCm),
+      task_output_shared_with_client_timestamp: ts.shared, task_internal_tat: tat(x.internal),
+      task_output_response_by_client_timestamp: ts.clientResp, task_whole_tat: tat(x.whole),
       task_request_response_reminder_counter_to_cu: m.remind('TASK.ACCEPT_REMINDER', null, t.id), task_output_response_reminder_counter_to_cm: 0,
       task_output_response_reminder_counter_to_client: m.remind('PMT.REVIEW_PENDING_REMINDER', null, t.id, null),
       client_change_requested_counter: i.clientChanges, cm_change_requested_counter: i.cmChanges,
@@ -331,6 +352,7 @@ async function changes(user, q) {
     const resize = n2(mt.resizes * Number(rate.resize_page_rate || 0));
     const chPages = r.status === 'cancelled' ? 0 : m.pagesOf(t, r, revs[revs.indexOf(r) + 1]);
     const issueCost = n2(chPages * Number(rate.changes_rate || 0));
+    const cs = stepStamps(st, oldRow((m.crBy.get(r.id) || {}).change_no || t.task_no), roundStage(t, r)); // item 146
     return {
       issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, data_source: m.source((m.crBy.get(r.id) || {}).change_no || t.task_no), task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
@@ -341,11 +363,11 @@ async function changes(user, q) {
       task_no_of_work_pages: m.pagesOf(t, revs[0] || { id: null, revision_no: 1 }, revs[1]), issue_no_of_work_pages: chPages, issue_no_of_options_provided: mt.options, issue_concept_work: mt.concepts, issue_no_of_concepts: mt.concepts,
       issue_no_of_resize: mt.resizes, issue_no_of_ai_page: mt.ai, issue_video_duration: mt.videoSec, issue_no_of_products_shot: mt.products,
       issue_no_of_words_written: mt.words, issue_no_of_responsive_screen: mt.responsive, issue_no_of_scenes: mt.scenes, issue_no_of_voice_overs: mt.voices, issue_resize_work: mt.resize, issue_ai: mt.ai > 0 ? 1 : 0, issue_shoot_setup: mt.shoot,
-      issue_request_timestamp: ist(st.requested), issue_request_response_timestamp: ist(st.accepted), issue_request_to_response_tat: tat(x.reqResp),
-      issue_output_shared_with_cm_timestamp: ist(st.submitted), issue_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
-      issue_output_response_by_cm_timestamp: ist(st.cmResp), issue_output_shared_to_response_by_cm_tat: tat(x.subToCm),
-      issue_output_shared_with_client_timestamp: ist(st.shared), issue_internal_tat: tat(x.internal),
-      issue_output_response_by_client_timestamp: ist(st.clientResp), issue_whole_tat: tat(x.whole),
+      issue_request_timestamp: ist(st.requested), issue_request_response_timestamp: cs.accepted, issue_request_to_response_tat: tat(x.reqResp),
+      issue_output_shared_with_cm_timestamp: cs.submitted, issue_acceptance_to_completion_tat_by_cu: tat(x.accToSub),
+      issue_output_response_by_cm_timestamp: cs.cmResp, issue_output_shared_to_response_by_cm_tat: tat(x.subToCm),
+      issue_output_shared_with_client_timestamp: cs.shared, issue_internal_tat: tat(x.internal),
+      issue_output_response_by_client_timestamp: cs.clientResp, issue_whole_tat: tat(x.whole),
       issue_request_response_reminder_counter_to_cu: 0, issue_output_response_reminder_counter_to_cm: 0, issue_output_response_reminder_counter_to_client: m.crBy.get(r.id) ? m.remind('PMT.REVIEW_PENDING_REMINDER', null, null, m.crBy.get(r.id).id) : 0,
       client_change_requested_counter: 'N/A', cm_change_requested_counter: 'N/A', // admin table: counted on the task and project pages
       change_version: `V${r.revision_no}`, month: monthOf(end), fy: fyOf(end), // item 119 (B): by the change end date

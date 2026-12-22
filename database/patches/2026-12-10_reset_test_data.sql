@@ -48,6 +48,7 @@ TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.change_requests;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.change_request_types;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.submissions;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.submission_metrics;
+TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.submission_corrections; -- item 105 (left out before 0.103.0)
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.review_decisions;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.status_history;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.comments;
@@ -58,6 +59,8 @@ TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.attachments;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.file_annotations;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.raw_file_requests;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.task_feedback;
+TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.feedback_asks;  -- item 145 / 146
+TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.brief_receipts; -- item 144
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.qc_feedback;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.user_pins;
 TRUNCATE TABLE alembicdigilabs_Digi_dmap_revamp.access_covers;

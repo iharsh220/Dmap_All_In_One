@@ -727,6 +727,7 @@ async function transition(user, id, code, body = {}) {
         const cr = await openCR();
         if (cr) await exec("UPDATE change_requests SET status = 'RESOLVED', resolved_at = UTC_TIMESTAMP(3), row_version = row_version + 1 WHERE id = ?", [cr.id], t);
         syncRequest = true;
+        await require('./feedback.service').askOutput(t, { task, wr, changeRequestId: cr && cr.id }); // item 145: how happy with this output
         const qcAsked = await require('./qc.service').ask(t, { user, task, wr }); // item 47: QC questions to CM + CU (first approval only)
         return { patch: { completed_at: new Date() }, changeRequestId: cr && cr.id, result: { decisionId }, ...(qcAsked.length ? { metadata: { qc_asked: qcAsked.length } } : {}) };
       },
@@ -1149,7 +1150,16 @@ async function taskManagers(user, wrId) {
         AND d.department_id <=> (SELECT department_id FROM divisions WHERE id = ?)
       WHERE u.tenant_id = ? AND u.status = 'active' AND u.deleted_at IS NULL
       ORDER BY d.name, on_leave, open_tasks, u.name`, [wr.handling_division_id, wr.handling_division_id, user.tenantId]);
-  return { items: rows.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)) })) };
+  // item 146: a Creative Lead takes work only while covering an away manager of that vertical (or it has no manager)
+  const cover = require('./cover.service'); const ok = new Map();
+  const leadOk = async (x) => {
+    if (x.role_code !== 'CREATIVE_LEAD') return true;
+    if (!ok.has(x.id)) { const st = await cover.leadState(x.id); ok.set(x.id, new Set([...st.cover.map((c) => c.division_id), ...st.full])); }
+    return ok.get(x.id).has(Number(x.division_id));
+  };
+  const keep = [];
+  for (const x of rows) if (await leadOk(x)) keep.push(x);
+  return { items: keep.map((x) => ({ ...x, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)) })) };
 }
 
 // soft delete of one task (project / task manager, admin: task.delete). Reason required, logged, never a real DELETE.

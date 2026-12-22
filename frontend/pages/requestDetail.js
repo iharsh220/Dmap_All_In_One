@@ -14,7 +14,7 @@ import { actionBar, outputPicker, askChanges, managerPicker } from '../component
 import { briefBox } from '../components/brief.js'; // item 144
 import { filesPanel, fileRow, linkRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
-import { feedbackDialog, feedbackView } from '../components/feedback.js';
+import { feedbackDialog, feedbackView, askFeedbackDialog } from '../components/feedback.js';
 import { waitsForPicker } from '../components/links.js';
 import { personDeadline, searchSelect, todayIndia } from '../components/workForm.js';
 import { timeline, activityFeed, timelineTableButton } from '../components/timeline.js';
@@ -128,8 +128,11 @@ export default async function requestDetail({ el, params, title }) {
   const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined,
     onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
   // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
-  const fbCard = (wr.feedback || []).length ? section(h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback')), h('div.card-body', feedbackView(wr.feedback))),
-    { key: 'project.feedback', hint: String(wr.feedback.length) }).el : null;
+  // item 146: old D-Map project -> admin / manager "Ask for feedback"
+  const askBtn = wr.can_ask_feedback ? h('button.btn.btn-sm.btn-secondary', { type: 'button', onclick: () => askFeedbackDialog(wr, reload).catch(toastError) }, icon('star'), 'Ask for feedback') : null;
+  const fbCard = (wr.feedback || []).length || askBtn ? section(h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback'), h('div.grow'), askBtn),
+    h('div.card-body', (wr.feedback || []).length ? feedbackView(wr.feedback) : h('p.small.muted', 'No feedback yet. This project was finished in the old D-Map, so the requester was not asked by itself.'))),
+  { key: 'project.feedback', hint: String((wr.feedback || []).length) }).el : null;
   fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'project.files', open: location.hash === '#files' });
   const lastStep = (wr.history || [])[wr.history.length - 1];
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
@@ -140,10 +143,10 @@ export default async function requestDetail({ el, params, title }) {
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
   // item 63: completed + my feedback missing -> the feedback form opens and must be sent
   if (wr.feedback_needed && !wr.view_only) {
+    const ask = { ...(wr.feedback_later || {}), kind: 'project', id: wr.id, request_no: wr.request_no, title: wr.title };
     el.prepend(h('div.warn-box.fb-due', { style: { marginBottom: '12px' } }, icon('alert'),
-      h('div', { style: { flex: '1' } }, h('b', 'Client feedback needed.'), ' The project is finished. Please rate the work to close it.'),
-      h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => feedbackDialog(wr, reload) }, 'Give feedback')));
-    setTimeout(() => feedbackDialog(wr, reload), 300);
+      h('div', { style: { flex: '1' } }, h('b', 'Client feedback needed.'), ' The project is complete. Please rate it.'),
+      h('button.btn.btn-sm.btn-primary', { type: 'button', onclick: () => feedbackDialog(ask, reload) }, 'Give feedback')));
   }
   // item 60: files expire N days after the project ended
   const fx = wr.files_expiry;

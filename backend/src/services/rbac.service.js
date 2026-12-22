@@ -10,7 +10,9 @@
  *   artist + assignment      -> a task the artist is / was assigned to, in any division (item 57)
  * Leave cover (D-038) adds grants that are not in user_role_scopes:
  *   - backup of a PMT on leave: that PMT's PMT rights, only on the requests the PMT raised;
- *   - Creative Lead while every manager of their division is on leave: MANAGER rights there.
+ *   - Creative Lead covering an away manager (item 146): the LEAD_COVER part of the MANAGER rights in that vertical.
+ * Item 146 (user 2026-12-21): the Creative Lead's own role does not give the LEAD_BLOCKED rights (decisions of the manager),
+ * except in a vertical that has no active manager at all.
  * Denials throw 403 with a SECURITY.PERMISSION_DENIED / SCOPE_VIOLATION
  * event that the error handler records after rollback.
  */
@@ -33,18 +35,21 @@ async function grants(user, permissionCode, t) {
         AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
       ORDER BY r.priority, g.id`, [permissionCode, user.id, user.tenantId], t);
   const extra = await coverGrants(user, permissionCode, t);
-  user._grants[permissionCode] = rows.concat(extra);
+  const own = cover.LEAD_BLOCKED.has(permissionCode) ? rows.filter((g) => g.role_code !== 'CREATIVE_LEAD'
+    || (g.scope_type === 'division' && user._cover.full.includes(Number(g.scope_id)))) : rows;
+  user._grants[permissionCode] = own.concat(extra);
   return user._grants[permissionCode];
 }
 
 // D-038: grants coming from a leave cover (computed once per request)
 async function coverGrants(user, permissionCode, t) {
   if (!user._cover) {
-    const [absents, leadDivs] = await Promise.all([cover.absentsCoveredBy(user.id, t), cover.leadCoverDivisions(user.id, t)]);
-    user._cover = { absents, leadDivs };
+    const [absents, lead] = await Promise.all([cover.absentsCoveredBy(user.id, t), cover.leadState(user.id, t)]);
+    user._cover = { absents, leadDivs: lead.cover, full: lead.full };
   }
   const out = [];
-  const { absents, leadDivs } = user._cover;
+  const { absents } = user._cover;
+  const leadDivs = cover.LEAD_COVER.has(permissionCode) ? user._cover.leadDivs : [];
   if (absents.length) {
     const rows = await select(`SELECT DISTINCT g.user_id, r.priority FROM user_role_scopes g
          JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code = 'PMT'
@@ -56,7 +61,7 @@ async function coverGrants(user, permissionCode, t) {
   if (leadDivs.length) {
     const [m] = await select(`SELECT r.priority FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
          JOIN permissions p ON p.id = rp.permission_id AND p.code = ? WHERE r.code = 'MANAGER' AND r.status = 'active' LIMIT 1`, [permissionCode], t);
-    if (m) for (const d of leadDivs) out.push({ role_code: 'MANAGER', priority: m.priority, scope_type: 'division', scope_id: d, cover: 'manager_leave' });
+    if (m) for (const d of leadDivs) out.push({ role_code: 'MANAGER', priority: m.priority, scope_type: 'division', scope_id: d.division_id, cover: 'manager_leave', absent: d.absent });
   }
   return out;
 }
@@ -85,7 +90,25 @@ function covers(g, rec, depts) {
 // B-29: the role that allowed this request, so every log row of it can name the role
 function remember(user, g) {
   const c = require('../utils/context').get();
-  if (c.userId && Number(c.userId) === Number(user.id)) c.roleCode = g.role_code;
+  if (c.userId && Number(c.userId) === Number(user.id)) {
+    c.roleCode = g.role_code;
+    // item 146: every log row of this request says "for <away manager>"
+    if (g.cover === 'manager_leave') c.onBehalf = onBehalfOf(g);
+  }
+}
+const onBehalfOf = (g) => ({ type: 'manager_leave', division_id: Number(g.scope_id) || null, user_ids: (g.absent || []).map((a) => a.id),
+  name: (g.absent || []).map((a) => a.name).join(', ') || null, label: 'the manager (away)' });
+
+// item 146: the rights the app shows buttons for (/auth/me). Same as the checks: a Creative Lead loses the
+// manager decisions unless covering (or the vertical has no manager)
+async function effectivePermissions(user, codes) {
+  const out = [];
+  for (const code of new Set(codes)) {
+    if (!cover.LEAD_BLOCKED.has(code)) { out.push(code); continue; }
+    if ((await grants(user, code)).length) out.push(code);
+  }
+  for (const code of cover.LEAD_COVER) if (!out.includes(code) && (await grants(user, code)).length) out.push(code);
+  return out;
 }
 
 async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {
@@ -144,9 +167,10 @@ async function coveredRequesters(user) {
 // taskAlias (item 26): tasks alias; a delegated task counts for its own division (tasks.handling_division_id)
 //   and, unless taskOnly, also for the project's division. wrDelegated: work_requests alias; a project also
 //   counts for a division that handles one of its tasks (the task manager sees the project).
-async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles, taskAlias, taskOnly = false, wrDelegated } = {}) {
+async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles, taskAlias, taskOnly = false, wrDelegated, noCover = false } = {}) {
   let list = await grants(user, permissionCode);
   if (ignoreRoles) list = list.filter((g) => !ignoreRoles.includes(g.role_code));
+  if (noCover) list = list.filter((g) => !g.cover); // item 146: only the person's own roles
   if (!list.length) return { sql: '1 = 0', params: [] };
   const parts = []; const params = [];
   for (const g of list) {
@@ -228,4 +252,4 @@ async function managersAmong(ids, t) {
   return new Set(rows.map((r) => Number(r.user_id)));
 }
 
-module.exports = { managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+module.exports = { effectivePermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

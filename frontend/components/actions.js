@@ -57,7 +57,7 @@ export async function askChanges({ tasks, dueDate, onDone }) {
   return modal({ title: 'Ask for changes', wide: true,
     body: h('div.stack', pickBox, field('What should change?', r, { required: true }),
       types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null,
-      h('div.info-box', icon('calendar'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
+      h('div.warn-box', { role: 'note' }, icon('alert'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
       h('div.field', h('span.label', 'Reference files (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
     actions: [{ label: 'Cancel' }, { label: 'Send changes', kind: 'warn', onClick: async () => {
       const chosen = picks.length ? picks.filter((p) => p.cb.checked).map((p) => p.t) : tasks;

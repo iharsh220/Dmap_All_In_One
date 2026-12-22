@@ -90,8 +90,10 @@ async function summary(user) {
   ]);
   // item 58: unread comments on my work (badge on Profile / Comments)
   const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
-  const feedbackDue = (await require('./feedback.service').dueFor(user).catch(() => [])).length; // item 63
-  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue,
+  const fbItems = (await require('./feedback.service').due(user).catch(() => ({ items: [] }))).items; // item 63 / 145
+  const feedbackDue = fbItems.length; const feedbackPrompt = fbItems.filter((x) => x.prompt).length;
+  const away = await require('./cover.service').awaySummary(user).catch(() => ({ away: null, covering: [], coverKey: '' })); // item 146
+  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue, feedbackPrompt, away: away.away, covering: away.covering, coverKey: away.coverKey,
     qcDue: await require('./qc.service').popupCount(user).catch(() => 0), rawFiles: (await require('./rawFile.service').waiting(user).catch(() => ({ total: 0 }))).total }; // item 105
 }
 

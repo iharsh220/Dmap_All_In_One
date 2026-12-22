@@ -40,6 +40,11 @@ async function resolve(t, { user, system = false, entityType, entityId, code, fr
     }
   } else if (!system) {
     grant = await rbac.authorize(user, tr.permission_code, scopeRecord, { resourceType: entityType, resourceId: entityId, t });
+    // item 146: a Creative Lead covering an away manager never rejects or cancels
+    if (grant.cover === 'manager_leave' && ['reject', 'cancel'].includes(tr.transition_code)) {
+      throw E.forbidden('A Creative Lead covering for the manager cannot reject or cancel', { code: 'SECURITY.PERMISSION_DENIED', permissionCode: tr.permission_code,
+        resourceType: entityType, resourceId: entityId, details: { transition: code, cover: 'manager_leave' } });
+    }
   }
   if (tr.requires_reason && !String(reason || '').trim()) throw E.badRequest(`A reason is required for "${code}"`);
   return { tr, grant };
@@ -91,9 +96,7 @@ async function onBehalf(t, user, grant, wr, divisionId) {
   if (!user || !grant) return null;
   const cover = require('./cover.service');
   const name = async (id) => ((await one('SELECT name FROM users WHERE id = ?', [id], t)) || {}).name || null;
-  if (grant.cover === 'manager_leave') {
-    return { type: 'manager_leave', division_id: grant.scope_id || divisionId || null, label: 'the managers on leave' };
-  }
+  if (grant.cover === 'manager_leave') return rbac.onBehalfOf(grant); // item 146: names the away manager(s)
   const requester = wr && wr.requester_user_id ? Number(wr.requester_user_id) : null;
   let absent = grant.cover === 'pmt_backup' ? Number(grant.scope_id) : null;
   if (!absent && requester && requester !== Number(user.id) && grant.role_code === 'PMT'

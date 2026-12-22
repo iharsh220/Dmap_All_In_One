@@ -32,5 +32,9 @@ router.get('/me/covers', h((req) => covers.mine(req.user)));
 router.get('/me/cover-candidates', h((req) => covers.candidates(req.user)));
 router.post('/me/covers', h(async (req, res) => { res.status(201); return covers.create(req.user, req.body || {}); }));
 router.delete('/me/covers/:id', h((req) => covers.revoke(req.user, Number(req.params.id))));
+// item 146: manager "Away": the chosen Creative Lead(s) act for them until the end (max 7 days); "I am back" ends it
+router.get('/me/away', h((req) => covers.away(req.user)));
+router.post('/me/away', h((req) => covers.setAway(req.user, req.body || {})));
+router.post('/me/away/end', h((req) => covers.endAway(req.user)));
 
 module.exports = router;

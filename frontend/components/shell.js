@@ -8,6 +8,7 @@ import { go, href } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
 import { globalSearch } from './search.js';
+import { awayBar } from './away.js'; // item 146
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 // item 120 (user 2026-12-17): Home = what needs my attention; My work = what is given to me; Requests = what comes in;
@@ -123,7 +124,8 @@ export function shell() {
   }));
   const fab = canStartProject() ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': newLabel() }, icon('plus')) : null;
 
-  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, content), bottom, fab);
+  const away = awayBar(); // item 146: "You are away" / "You act for …"
+  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, away.el, content), bottom, fab);
 
   const setActive = (path) => {
     for (const { a, it } of [...navLinks, ...bottomLinks]) {
@@ -144,7 +146,7 @@ export function shell() {
     setTitleCount(s.unreadNotifications);
   };
   // listeners live as long as this frame: removed again in resetShell()
-  const onSummary = (e) => { if (frame && frame.root === root) setBadges(e.detail); };
+  const onSummary = (e) => { if (frame && frame.root === root) { setBadges(e.detail); away.paint(e.detail); } };
   const onBell = () => { if (frame && frame.root === root && !bellWrap.querySelector('.menu')) openNotifications(bellWrap); };
   document.addEventListener('dmap:summary', onSummary);
   document.addEventListener('dmap:open-bell', onBell);

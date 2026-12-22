@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.103.0 (2026-12-22): Comment required below 3 stars, ask old work for feedback, old step times, manager Away (item 146)
+**Run `database/patches/2026-12-22_feedback_ask_manager_away.sql` (after `2026-12-21_output_feedback.sql`) before the new version starts.** Details: `docs/progress/PLAN-146-FEEDBACK-ASK-AWAY-OLD-TIMES.md`.
+- Feedback: with 1 or 2 stars the comment is required (screen and server). From 3 stars it stays optional.
+- The 0 to 10 answer and the NPS are hidden everywhere. Old answers stay in the database.
+- Admin, Creative Head and managers can ask the requester for feedback on old D-Map work: on the project page (project and approved tasks / changes) or on Dashboard > Client feedback (up to 50 projects at once). Logged as FEEDBACK.ASKED.
+- Migration: old work before July 2026 gets step times from other old columns (first task = accepted, first file = submitted, review table = approvals, change user row = given, change file = submitted). 4,093 steps on the 2 Dec dump. Steps without any old time show "Not found" in the Dashboard tables and Excel.
+- Manager "Away" on Home: choose Creative Lead(s) and until when (at most 7 days). A manager on leave in D-Map turns cover on by itself. While covering the Creative Lead can accept, send to another vertical, make / assign tasks, approve and accept changes, but never delete, cancel or reject. Banners for both, "by X for Y (away)" on every step, "Done for you" list, "I am back".
+- A Creative Lead no longer has manager decisions while the manager is there (verticals without a manager: as before).
+- API tests: 1454 passed, 0 failed. Database tests: 52 passed. The old data migrates without errors; admin tables and Excel still match cell by cell.
+
+## 0.102.0 (2026-12-21): Feedback on every approved output, own items on Home (item 145)
+**Run `database/patches/2026-12-21_output_feedback.sql` before the new version starts.** Details: `docs/progress/PLAN-145-FEEDBACK-AND-OLD-DATES.md`.
+- After approving a task or change the requester gives 1 to 5 stars ("How happy are you with the output?") and a comment. The completed project asks quality, on time and communication. The 0 to 10 question is gone.
+- Below 3 stars the comment box of that question opens by itself.
+- "Later" works 3 times per feedback and comes back the next day. After that the feedback must be given. The form and the message say how many are left.
+- Requester's Home: only tasks and changes of their own projects (and of a colleague they cover). Before, it had those of the whole division.
+- Request form: the tentative date below the urgency cards is gone.
+- Dashboard > Client feedback has the feedback of tasks and changes too.
+- API tests: 1420 passed, 0 failed. Database tests: 52 passed. The old data migrates without errors on the new database.
+
+## 0.101.1 (2026-12-21): Orange delivery date notice, cleaner urgency cards (item 145)
+No database change, no patch. Details: `docs/progress/PLAN-145-FEEDBACK-AND-OLD-DATES.md`.
+- "Ask for changes": the notice that the delivery date will move is orange.
+- Request form: the urgency cards no longer show working days or a date.
+- Screen changes only: lint is clean, the API tests were not run again (1399 passed in 0.101.0).
+
 ## 0.101.0 (2026-12-21): Clear dates, scheduled requests, brief received (item 144)
 **Run `database/patches/2026-12-21_execution_schedule_brief.sql` before the new version starts.** Details: `docs/progress/PLAN-144-SCHEDULE-BRIEF-EXECUTION.md`.
 - Projects page: requesters can choose "Only my projects" for projects, tasks and changes.

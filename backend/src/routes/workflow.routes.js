@@ -25,6 +25,14 @@ router.get('/work-requests/:id/task-types', h((req) => tasks.taskTypes(req.user,
 router.get('/work-requests/:id/activity', h((req) => wrs.activity(req.user, req.params.id, req.query)));
 router.get('/work-requests/:id/task-managers', h((req) => tasks.taskManagers(req.user, req.params.id)));
 router.post('/work-requests/:id/feedback', h((req) => require('../services/feedback.service').give(req.user, req.params.id, req.body || {}))); // item 63
+router.post('/work-requests/:id/feedback/later', h((req) => require('../services/feedback.service').laterProject(req.user, req.params.id))); // item 145
+router.post('/feedback-asks/:id', h((req) => require('../services/feedback.service').giveOutput(req.user, req.params.id, req.body || {})));
+router.post('/feedback-asks/:id/later', h((req) => require('../services/feedback.service').laterOutput(req.user, req.params.id)));
+// item 146: an admin / manager asks the requester by hand (old work)
+router.get('/work-requests/:id/feedback/ask', h((req) => require('../services/feedback.service').askOptions(req.user, req.params.id)));
+router.post('/work-requests/:id/feedback/ask', h((req) => require('../services/feedback.service').askByHand(req.user, req.params.id, req.body || {})));
+router.get('/feedback/to-ask', h((req) => require('../services/feedback.service').askList(req.user, req.query)));
+router.post('/feedback/ask', h((req) => require('../services/feedback.service').askMany(req.user, req.body || {})));
 router.get('/me/feedback-due', h((req) => require('../services/feedback.service').due(req.user)));
 router.get('/me/feedback', h((req) => require('../services/feedback.service').mine(req.user))); // item 90
 // item 88: company holidays (everyone may read; the Super Admin adds / removes)

@@ -140,7 +140,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   /*
    * Item 144 (user 2026-12-21): two questions instead of "how much time" + "needed by":
-   *   1. How urgent is your request? -> only a tentative date (7 / 5 / 3 / 2 working days); the manager decides the final deadline
+   *   1. How urgent is your request? -> only a tentative timeline (7 / 5 / 3 / 2 working days, no date shown: item 145); the manager decides the final deadline
    *   2. When do you want to go live? -> the requester's own day (required, any day from the day the request is sent)
    * and the request can be sent on a later working day: the tentative date is then counted from that day.
    */
@@ -161,14 +161,11 @@ export default async function requestNew({ el, params = {}, title }) {
   const sendDay = () => (later ? sendPick.value : '');
 
   let prioValue = wr ? wr.priority : '';
-  const prioDays = {};
   const prioBox = h('div.prio-cards', { role: 'radiogroup', 'aria-label': 'How urgent is your request?' },
     PRIORITY.map((p) => {
       const r = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, onchange: () => { prioValue = p.value; paintDates(); check(); } });
-      prioDays[p.value] = h('span');
       return h('label.prio-card', { class: `tone-${p.tone}` }, r,
         h('span.pc-dot'), h('span.pc-body', h('b', p.label), h('span.small.muted', p.text),
-          lead[p.value] ? h('span.pc-days', icon('calendar'), prioDays[p.value]) : null,
           p.tag ? h('span.pc-tag', p.tag) : null));
     }));
   const tentative = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
@@ -185,14 +182,12 @@ export default async function requestNew({ el, params = {}, title }) {
   const useTooEarly = () => Boolean(use.value) && use.value < (sendDay() || today) && !(use.value === oldUse && !later);
   function paintDates() {
     const from = sendDay() || today;
-    for (const p of PRIORITY) if (lead[p.value]) prioDays[p.value].textContent = ` About ${lead[p.value].days} working days · around ${fmtDate(addWork(from, lead[p.value].days))}`;
     const t = tentativeDay();
-    tentative.replaceChildren(h('span.due-note.later-note', icon('info'), h('span', t ? h('b', `Tentative date: around ${fmtDate(t)}. `) : null,
-      'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
+    tentative.replaceChildren(h('span.due-note.later-note', icon('info'), h('span', 'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
     use.min = from;
     useHint.replaceChildren(h('span', 'The day the work goes to the field or your digital activity starts.'),
       useTooEarly() ? h('div.due-warn', icon('alert'), ' The go live date is before the day the request is sent. Please choose a later day.')
-        : use.value && t && use.value < t ? h('div.due-warn', icon('alert'), ` Your go live date is before the tentative date (${fmtDate(t)}). The work may not be ready by then. You can still send it, and the creative manager sees both dates.`) : '');
+        : use.value && t && use.value < t ? h('div.due-warn', icon('alert'), ' Your go live date is very close for this urgency. The work may not be ready by then. You can still send it, and the creative manager will confirm the deadline.') : '');
   }
   const sendRadio = (v, text) => h('label', h('input', { type: 'radio', name: 'sendwhen', value: v, checked: (v === 'later') === later,
     onchange: () => { later = v === 'later'; schedBox.classList.toggle('hidden', !later); paintDates(); paintButtons(); check(); } }), h('span', text));

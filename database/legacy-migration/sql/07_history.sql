@@ -178,6 +178,111 @@ SELECT 1, IF(h.code IS NOT NULL AND h.entity_type = 'change_request', 'task', h.
  WHERE (h.code IS NOT NULL OR (h.to_status IS NOT NULL AND NOT (h.from_status <=> h.to_status)))
    AND NOT EXISTS (SELECT 1 FROM status_history s WHERE s.correlation_id = h.corr AND s.source = 'migration');
 
+-- item 146 (user 2026-12-21, "jiska mila nahi woh mila nahi karke batao"): old work from before the history tables
+-- (July 2026) has no step rows. Where another old column holds the time of that step, it becomes the step
+-- (only when the step has no row yet; measured on newer work that has both):
+--   project accepted        = first task created on it                (1,125 of 1,180 within 5 minutes)
+--   task submitted          = first file uploaded on the task          (1,303 of 1,337)
+--   change submitted        = first file the creative user uploaded    (1,072 of 1,092)
+--   change given to a user  = issue_user_assignments.created_at        (1,145 of 1,190)
+--   task approved by manager (round 1) = first task_review_history manager / approved
+--   task approved by requester (last)  = last task_review_history project_manager / approved, completed tasks only
+-- All these old columns are TIMESTAMP (real instants, UTC here): copied as they are, no -5:30.
+-- metadata.stand_in = true and legacy_field name the column. Steps with no such column stay without a time:
+-- the Dashboard shows "Not found" for them (creative user's accept before July 2026, most older requester answers).
+DROP TEMPORARY TABLE IF EXISTS mig_si;
+CREATE TEMPORARY TABLE mig_si (
+  kind VARCHAR(20) NOT NULL, lt VARCHAR(40) NOT NULL, lid INT NOT NULL, entity_type VARCHAR(20) NOT NULL, entity_id INT UNSIGNED NOT NULL,
+  work_request_id INT UNSIGNED NULL, task_id INT UNSIGNED NULL, division_id INT UNSIGNED NULL, cr_id INT UNSIGNED NULL,
+  code VARCHAR(50) NOT NULL, to_status VARCHAR(40) NOT NULL, field VARCHAR(80) NOT NULL, at DATETIME(3) NOT NULL,
+  win_from DATETIME(3) NOT NULL, win_to DATETIME(3) NOT NULL, PRIMARY KEY (kind, lid)
+);
+-- project accepted = its first task
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, division_id, code, to_status, field, at, win_from, win_to)
+SELECT 'accept', 'work_requests', mw.legacy_id, 'work_request', nw.id, nw.id, nw.handling_division_id, 'accept', 'MANAGER_ACCEPTED', 'tasks.created_at (first task)',
+       MIN(lt.created_at), '1000-01-01', '9999-12-31'
+  FROM alembicdigilabs_Digi_dmap.tasks lt
+  JOIN legacy_id_mappings mw ON mw.tenant_id = 1 AND mw.legacy_table = 'work_requests' AND mw.legacy_id = lt.work_request_id AND mw.target_table = 'work_requests'
+  JOIN work_requests nw ON nw.id = mw.target_id
+ WHERE lt.created_at IS NOT NULL AND nw.status IN ('MANAGER_ACCEPTED','IN_PROGRESS','ON_HOLD','COMPLETED')
+ GROUP BY mw.legacy_id, nw.id, nw.handling_division_id
+HAVING MIN(lt.created_at) >= MIN(nw.requested_at);
+-- task submitted (round 1) = first file of the task
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, task_id, division_id, code, to_status, field, at, win_from, win_to)
+SELECT 'task_submit', 'tasks', f.task_id, 'task', n.id, n.work_request_id, n.id, n.handling_division_id, 'submit', 'MANAGER_REVIEW', 'task_documents.uploaded_at (first file)',
+       f.at, '1000-01-01', COALESCE(r2.opened_at, '9999-12-31')
+  FROM (SELECT a.task_id, MIN(d.uploaded_at) at FROM alembicdigilabs_Digi_dmap.task_documents d
+          JOIN alembicdigilabs_Digi_dmap.task_assignments a ON a.id = d.task_assignment_id WHERE d.uploaded_at IS NOT NULL GROUP BY a.task_id) f
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.legacy_id = f.task_id AND mt.target_table = 'tasks'
+  JOIN tasks n ON n.id = mt.target_id
+  LEFT JOIN task_revisions r2 ON r2.task_id = n.id AND r2.revision_no = 2;
+-- task approved by the manager (round 1) = first manager review
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, task_id, division_id, code, to_status, field, at, win_from, win_to)
+SELECT 'task_mgr_ok', 'tasks', f.task_id, 'task', n.id, n.work_request_id, n.id, n.handling_division_id, 'manager_approve', 'PMT_REVIEW', 'task_review_history (manager, approved)',
+       f.at, '1000-01-01', COALESCE(r2.opened_at, '9999-12-31')
+  FROM (SELECT task_id, MIN(created_at) at FROM alembicdigilabs_Digi_dmap.task_review_history
+         WHERE reviewer_type = 'manager' AND action = 'approved' AND created_at IS NOT NULL GROUP BY task_id) f
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.legacy_id = f.task_id AND mt.target_table = 'tasks'
+  JOIN tasks n ON n.id = mt.target_id
+  LEFT JOIN task_revisions r2 ON r2.task_id = n.id AND r2.revision_no = 2;
+-- task approved by the requester (its last round) = last requester review, completed tasks only
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, task_id, division_id, code, to_status, field, at, win_from, win_to)
+SELECT 'task_pm_ok', 'tasks', f.task_id, 'task', n.id, n.work_request_id, n.id, n.handling_division_id, 'pmt_approve', 'COMPLETED', 'task_review_history (project_manager, approved)',
+       f.at, IF(rl.revision_no = 1, '1000-01-01', rl.opened_at), '9999-12-31'
+  FROM (SELECT task_id, MAX(created_at) at FROM alembicdigilabs_Digi_dmap.task_review_history
+         WHERE reviewer_type = 'project_manager' AND action = 'approved' AND created_at IS NOT NULL GROUP BY task_id) f
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.legacy_id = f.task_id AND mt.target_table = 'tasks'
+  JOIN tasks n ON n.id = mt.target_id AND n.status = 'COMPLETED'
+  JOIN task_revisions rl ON rl.id = n.current_revision_id;
+-- change given to a creative user = the first user row (not the requester's own row)
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, task_id, division_id, cr_id, code, to_status, field, at, win_from, win_to)
+SELECT 'change_assign', 'issue_assignments', f.i, 'task', c.task_id, c.work_request_id, c.task_id, n.handling_division_id, c.id, 'assign_change', 'ASSIGNED',
+       'issue_user_assignments.created_at', f.at, r.opened_at, COALESCE(rn.opened_at, '9999-12-31')
+  FROM (SELECT u.issue_assignment_id i, MIN(u.created_at) at FROM alembicdigilabs_Digi_dmap.issue_user_assignments u
+          JOIN alembicdigilabs_Digi_dmap.issue_assignments ia ON ia.id = u.issue_assignment_id
+         WHERE u.created_at IS NOT NULL AND u.user_id <> ia.requested_by_user_id GROUP BY u.issue_assignment_id) f
+  JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.legacy_id = f.i AND mc.target_table = 'change_requests'
+  JOIN change_requests c ON c.id = mc.target_id
+  JOIN task_revisions r ON r.id = c.revision_id
+  JOIN tasks n ON n.id = c.task_id
+  LEFT JOIN task_revisions rn ON rn.task_id = r.task_id AND rn.revision_no = r.revision_no + 1;
+-- change submitted = first file the creative user uploaded
+INSERT INTO mig_si (kind, lt, lid, entity_type, entity_id, work_request_id, task_id, division_id, cr_id, code, to_status, field, at, win_from, win_to)
+SELECT 'change_submit', 'issue_assignments', f.i, 'task', c.task_id, c.work_request_id, c.task_id, n.handling_division_id, c.id, 'submit', 'MANAGER_REVIEW',
+       'issue_documents.uploaded_at (first file of the creative user)', f.at, r.opened_at, COALESCE(rn.opened_at, '9999-12-31')
+  FROM (SELECT u.issue_assignment_id i, MIN(d.uploaded_at) at FROM alembicdigilabs_Digi_dmap.issue_documents d
+          JOIN alembicdigilabs_Digi_dmap.issue_user_assignments u ON u.id = d.issue_user_assignment_id
+         WHERE d.uploaded_by = 'user' AND d.uploaded_at IS NOT NULL GROUP BY u.issue_assignment_id) f
+  JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.legacy_id = f.i AND mc.target_table = 'change_requests'
+  JOIN change_requests c ON c.id = mc.target_id
+  JOIN task_revisions r ON r.id = c.revision_id
+  JOIN tasks n ON n.id = c.task_id
+  LEFT JOIN task_revisions rn ON rn.task_id = r.task_id AND rn.revision_no = r.revision_no + 1;
+
+INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, division_id, from_status, to_status, transition_code,
+                            actor_user_id, actor_type, actor_role_code, reason, metadata, correlation_id, source, occurred_at)
+SELECT 1, x.entity_type, x.entity_id, x.work_request_id, x.task_id, x.division_id, NULL, x.to_status, x.code, NULL, 'migration', 'LEGACY',
+       CONCAT('Time from the old D-Map: ', x.field),
+       JSON_OBJECT('legacy_table', x.lt, 'legacy_id', x.lid, 'legacy_field', x.field, 'stand_in', TRUE, 'change_request_id', x.cr_id),
+       LOWER(CONCAT_WS('-', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 1, 8), SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 9, 4),
+                       CONCAT('4', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 14, 3)), CONCAT('8', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 18, 3)),
+                       SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 21, 12))),
+       'migration', x.at
+  FROM mig_si x
+ WHERE x.at >= x.win_from AND x.at < x.win_to
+   -- the step has no row yet in that round
+   AND NOT EXISTS (SELECT 1 FROM status_history s WHERE s.entity_type = x.entity_type AND s.entity_id = x.entity_id AND s.transition_code = x.code
+                      AND s.occurred_at >= x.win_from AND s.occurred_at < x.win_to)
+   -- a submit file after the manager already decided is a later upload, not the submit
+   AND NOT (x.code = 'submit' AND EXISTS (SELECT 1 FROM status_history s WHERE s.entity_type = 'task' AND s.entity_id = x.entity_id
+                      AND s.transition_code IN ('manager_approve','manager_reject') AND s.occurred_at >= x.win_from AND s.occurred_at < x.at))
+   AND NOT EXISTS (SELECT 1 FROM status_history s WHERE s.correlation_id = LOWER(CONCAT_WS('-', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 1, 8),
+                       SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 9, 4), CONCAT('4', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 14, 3)),
+                       CONCAT('8', SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 18, 3)), SUBSTRING(MD5(CONCAT(@salt, '|standin|', x.kind, '|', x.lid)), 21, 12))));
+-- the project's accepted date where the history had none
+UPDATE work_requests w JOIN mig_si x ON x.kind = 'accept' AND x.entity_id = w.id SET w.accepted_at = x.at WHERE w.accepted_at IS NULL;
+DROP TEMPORARY TABLE IF EXISTS mig_si;
+
 -- item 127: tasks (round 1) and changes with no "approved" step: the legacy "shared with client" date is that step
 -- (the old admin panel showed this date too). Fixed correlation ids: a second run skips them.
 INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, division_id, from_status, to_status, transition_code,
@@ -244,6 +349,7 @@ UPDATE migration_runs
          'legacy_events',   (SELECT COUNT(*) FROM audit_logs WHERE event_code = 'MIGRATION.LEGACY_EVENT'),
          'status_history',  (SELECT COUNT(*) FROM status_history WHERE source = 'migration'),
          'work_steps',      (SELECT COUNT(*) FROM status_history WHERE source = 'migration' AND transition_code NOT LIKE 'legacy\_%'),
+         'stand_in_steps',  (SELECT COUNT(*) FROM status_history WHERE source = 'migration' AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.stand_in')) = 'true'),
          'issues_this_run', (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))
  WHERE id = @run;
 

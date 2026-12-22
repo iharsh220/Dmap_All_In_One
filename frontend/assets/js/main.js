@@ -11,9 +11,19 @@ import { promptFeedbackDue } from '../../components/feedback.js';
 import { promptQc } from '../../components/qc.js';
 import { promptWhatsNew } from '../../components/whatsNew.js';
 
-// item 63 + user 2026-12-14: a completed project without client feedback opens the (locked) form on any page,
-// right after the approval that completed it (every action refreshes the summary)
-document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.feedbackDue) > 0) promptFeedbackDue(); });
+// item 63 / 145: an approved output or a completed project without feedback opens the form on any page,
+// right after the approval (every action refreshes the summary); feedbackPrompt = without those put on "Later" today
+document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.feedbackPrompt) > 0) promptFeedbackDue(); });
+// item 146: the Creative Lead's rights change when a manager goes away or comes back: load the rights again and redraw
+let coverKey = null;
+document.addEventListener('dmap:summary', async (e) => {
+  const k = e.detail && typeof e.detail.coverKey === 'string' ? e.detail.coverKey : null;
+  if (k === null) return;
+  const changed = coverKey !== null && k !== coverKey;
+  coverKey = k;
+  if (!changed || !session.me) return;
+  try { session.me = null; await loadSession(); resetShell(); (await import('./core/ui.js')).refreshPage(); } catch (_) { /* next refresh tries again */ }
+});
 // item 105 (U18): QC questions open by themselves for the manager (after the page had a moment to settle)
 document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.qcDue) > 0) setTimeout(promptQc, 1500); });
 

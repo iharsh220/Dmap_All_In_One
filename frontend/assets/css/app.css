@@ -837,8 +837,6 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 @media (max-width: 768px) { .pj-body .wl-act .btn { flex: 1; justify-content: center; min-height: 44px; } }
 
 /* request form: needed-by date from "how planned" (user 2026-12-08) */
-.prio-card .pc-days { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--primary-dark); margin-top: 4px; }
-.prio-card .pc-days .icon { width: 13px; height: 13px; }
 .due-field .input { max-width: 260px; }
 .due-hint { margin-top: 6px; line-height: 1.5; }
 .due-note { display: inline-flex; align-items: center; gap: 4px; color: #b34d00; }
@@ -1586,3 +1584,50 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
   .brief-tick { min-height: 44px; }
   .due-field .input, .sched-pick .input { max-width: none; }
 }
+
+/* item 145: feedback form (stars, a comment box that opens below 3 stars) and the list of feedback still to give */
+.fb-form { gap: 14px; }
+.fb-about { margin: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.fb-q { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.fb-q-label { font-weight: 600; }
+.fb-req { color: #dc2626; }
+.fb-q .fb-stars { align-items: center; flex-wrap: wrap; }
+.fb-word { margin-left: 6px; }
+.fb-add { justify-self: start; padding-left: 0; }
+.fb-more { display: grid; gap: 6px; }
+.fb-wait { border: 1px solid var(--border); border-left: 4px solid #f59e0b; border-radius: var(--radius); background: var(--surface); padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 8px; }
+.fb-wait > .row { gap: 8px; }
+@media (max-width: 560px) {
+  .fb-q .fb-star { width: 44px; height: 44px; }
+  .fb-word { margin-left: 0; flex-basis: 100%; }
+  .fb-wait .dc-row .btn { width: 100%; }
+}
+
+/* item 146: comment required below 3 stars; ask for feedback (old D-Map projects) */
+.fb-must { color: #b45309; font-weight: 600; }
+.fb-err { color: #dc2626; }
+.fb-more textarea[aria-invalid="true"] { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, .15); }
+.fa-form { gap: 10px; }
+.fa-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.fa-row input { margin-top: 3px; flex: none; }
+.fa-row .grow { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.fa-row.is-off { opacity: .65; cursor: default; }
+.fa-row .badge { flex: none; white-space: nowrap; }
+.fa-list { display: grid; gap: 6px; max-height: 42vh; overflow: auto; }
+@media (max-width: 560px) { .fa-row { flex-wrap: wrap; } .fa-row .badge { margin-left: 26px; } }
+
+/* item 146: manager "Away" (banner on every page + card on Home) */
+.away-bar { display: grid; gap: 1px; border-bottom: 1px solid var(--border); }
+.away-line { display: flex; gap: 10px; align-items: center; padding: 8px 20px; font-size: 13px; line-height: 1.4; flex-wrap: wrap; }
+.away-line .grow { flex: 1 1 260px; min-width: 0; }
+.away-line.is-me { background: #fff7ed; color: #8a4100; }
+.away-line.is-lead { background: var(--primary-bg); color: var(--primary-dark); }
+[data-theme="dark"] .away-line.is-me { background: rgba(245, 158, 11, .14); color: #fcd34d; }
+.away-card { border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: var(--radius); background: var(--surface); padding: 12px 16px; margin-bottom: 16px; display: grid; gap: 8px; }
+.away-card > .row { gap: 10px; align-items: center; flex-wrap: wrap; }
+.away-card .grow { flex: 1 1 220px; min-width: 0; }
+.away-done summary { cursor: pointer; font-size: 13px; color: var(--muted, #64748b); }
+.away-done .dc-list { margin-top: 8px; }
+.away-when { gap: 8px; flex-wrap: wrap; }
+.away-when .select, .away-when .input { flex: 1 1 180px; min-width: 0; }
+@media (max-width: 640px) { .away-line { padding: 8px 12px; } }

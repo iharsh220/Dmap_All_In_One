@@ -34,6 +34,8 @@ Tenants can add custom roles (`roles.tenant_id` set) and give them any permissio
 
 **2026-12-14 (D-041): `CREATIVE_LEAD` has every permission of `MANAGER`.** Where the table below shows a gap in the CREATIVE_LEAD column next to a ✓ for MANAGER, the lead now has it too.
 
+**2026-12-22 (item 146, replaces part of D-041): a `CREATIVE_LEAD` has no manager decisions while a manager of the vertical is there.** Blocked for the lead: accept / defer / reject / cancel / delete requests, assign managers, create / update / assign / reassign / hold / cancel / delete tasks, manager review, accept / cancel changes, share or delete files. The lead gets the covering set back (accept, defer, task create / update / assign / reassign / hold, manager review, accept changes, share files; never delete, cancel or reject) while it covers: a manager tapped "Away" and chose this lead (`access_covers` `manager_away`), or a manager of the vertical is on leave today. A vertical without an active manager: its lead keeps every right of the role. Code: `cover.service.js` `LEAD_COVER` / `LEAD_BLOCKED`, `rbac.grants`. Covered actions carry `on_behalf_of` in `audit_logs` and `status_history`. Feedback by hand (`feedback.ask`): Super Admin, Creative Head, Manager only.
+
 **2026-12-16 (D-042): `CREATIVE_HEAD` has every permission of `MANAGER`, in all verticals** (give the role with the scope "whole company"). It cannot change users, rights or holidays. When a Creative Head adds a task to a project that has a manager, that manager stays the project manager.
 
 ✓ = granted. `TENANT_ADMIN` has every permission except `tenant.manage`; `PLATFORM_ADMIN` has all.

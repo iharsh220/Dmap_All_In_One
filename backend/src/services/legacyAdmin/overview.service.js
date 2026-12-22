@@ -227,7 +227,7 @@ async function data(user, q) {
     pageTotals(user, sc, from, to),
     select(`SELECT COUNT(DISTINCT wr.requester_user_id) AS clients, COUNT(DISTINCT wr.request_type_id) AS verticals FROM ${W} wr WHERE 1 = 1${range('wr.created_at')}${and('wr')}`),
     select(`SELECT COUNT(*) AS total, AVG(f.rating_functionality) AS functionality, AVG(f.rating_timeliness) AS timeliness, AVG(f.rating_communication) AS communication,
-        SUM(f.recommendation_score >= 9) AS promoters, SUM(f.recommendation_score <= 6) AS detractors, COUNT(f.recommendation_score) AS scored
+        (SELECT COUNT(*) FROM feedback_asks f WHERE f.tenant_id = ${tn} AND f.kind = 'output' AND f.status = 'GIVEN'${range('f.answered_at')}${and('feedback')}) AS outputs
       FROM task_feedback f WHERE f.tenant_id = ${tn} AND f.deleted_at IS NULL${range('f.created_at')}${and('feedback')}`),
     select(`SELECT m.month,
         (SELECT COUNT(*) FROM ${W} wr WHERE DATE_FORMAT(DATE_ADD(wr.created_at, INTERVAL 330 MINUTE), '%Y-%m') = m.month${and('wr')}) AS requests,
@@ -311,8 +311,7 @@ async function data(user, q) {
       changes: { total: num(chRow[0].total), status_counts: countsFrom(chRow[0], ISSUE_STATUSES), tasks_with_changes: num(chRow[0].tasks_with_changes), change_pages: pg.changePages, completed_change_pages: pg.changePages },
       clients: { total: num(clientRow[0].clients), verticals: num(clientRow[0].verticals) },
       feedback: {
-        total: num(fb.total), functionality: round1(fb.functionality), timeliness: round1(fb.timeliness), communication: round1(fb.communication),
-        nps: num(fb.scored) ? Math.round(((num(fb.promoters) - num(fb.detractors)) / num(fb.scored)) * 100) : null,
+        total: num(fb.total) + num(fb.outputs), functionality: round1(fb.functionality), timeliness: round1(fb.timeliness), communication: round1(fb.communication),
       },
       monthly: monthly.map((r) => ({ month: r.month, requests: num(r.requests), tasks_created: num(r.tasks_created), tasks_completed: num(r.tasks_completed), changes: num(r.changes) })),
       by_vertical: byVertical.map((r) => ({ name: r.name, requests: num(r.requests), completed: num(r.completed), active: num(r.active), pending: num(r.pending) })),

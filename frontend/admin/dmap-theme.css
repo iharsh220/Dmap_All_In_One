@@ -895,3 +895,19 @@ body.dm-collapsed .dm-ns-text { display: none; }
     .dm-bd-table td[colspan].dm-bd-none { text-align: left; }
 }
 @media print { .dm-bd-wrap { max-height: none; overflow: visible; } .dm-bd-filters { display: none; } }
+
+/* item 146: ask requesters for feedback on old D-Map projects (Client feedback page) */
+.fb-ask-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; padding: 12px 16px; margin-bottom: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--brand); border-radius: var(--radius-lg); }
+.fb-ask-text { margin: 0; font-size: 13px; color: var(--text-2); flex: 1 1 240px; }
+.fb-ask-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.fb-ask-tools .dm-input { flex: 1 1 220px; min-width: 0; }
+.fb-ask-all { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.fb-ask-list { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.fb-ask-list > p { padding: 12px; margin: 0; }
+.fb-ask-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.fb-ask-row:last-child { border-bottom: 0; }
+.fb-ask-row:hover { background: var(--surface-2); }
+.fb-ask-row input { margin-top: 3px; flex: none; }
+.fb-ask-row span { min-width: 0; overflow-wrap: anywhere; }
+.fb-ask-row small { display: block; color: var(--text-3); margin-top: 2px; }

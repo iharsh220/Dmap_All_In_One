@@ -18,8 +18,11 @@ async function sideOf(user, wr, t) {
   const onIt = await one(`SELECT 1 AS ok FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id AND tk.deleted_at IS NULL
      WHERE tk.work_request_id = ? AND ta.assignee_user_id = ? AND ta.assignment_role = 'artist' AND ta.status IN ('PENDING','ACCEPTED','COMPLETED') LIMIT 1`, [wr.id, user.id], t);
   let g = null;
-  try { g = await rbac.authorize(user, 'work_request.accept', await require('./workRequest.service').viewScope(wr, t), { t }); } catch (_) { /* not a manager here */ }
-  if (g && g.role_code === 'CREATIVE_LEAD') return 'lead';
+  const scope = await require('./workRequest.service').viewScope(wr, t);
+  try { g = await rbac.authorize(user, 'work_request.accept', scope, { t }); } catch (_) { /* not a manager here */ }
+  if (g && (g.role_code === 'CREATIVE_LEAD' || g.cover)) return 'lead';
+  // item 146: a Creative Lead who does not cover a manager still answers for the brief (lead side)
+  if (!g) { try { const v = await rbac.authorize(user, 'work_request.view', scope, { t }); if (v.role_code === 'CREATIVE_LEAD') return 'lead'; } catch (_) { /* no */ } }
   if (g && !['TENANT_ADMIN', 'PLATFORM_ADMIN'].includes(g.role_code)) return 'manager';
   return onIt ? 'artist' : null;
 }

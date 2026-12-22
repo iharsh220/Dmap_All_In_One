@@ -14,7 +14,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NUM = /^-?\d+(\.\d+)?$/;
 
 const json = (v) => { if (!v) return {}; try { const o = typeof v === 'string' ? JSON.parse(v) : v; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (_) { return {}; } };
-const empty = (v) => v === null || v === undefined || v === '' || v === 'N/A';
+const empty = (v) => v === null || v === undefined || v === '' || v === 'N/A' || v === 'Not found'; // item 146: "Not found" = no time
 const text = (v) => (v === null || v === undefined ? '' : String(v)).toLowerCase();
 
 // "42h 54m" -> 42.9 hours; null when not a TAT text

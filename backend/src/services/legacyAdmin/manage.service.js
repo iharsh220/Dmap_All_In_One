@@ -50,28 +50,42 @@ async function feedback(user, q) {
     FROM task_feedback f JOIN tasks t ON t.id = f.task_id LEFT JOIN task_types tt ON tt.id = t.task_type_id JOIN users u ON u.id = f.user_id
     LEFT JOIN work_requests w ON w.id = f.work_request_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
     WHERE f.tenant_id = ? AND f.deleted_at IS NULL${scope}`, [user.tenantId]);
+  // item 145: the stars given on one approved task or change, in the same list
+  const outputs = await select(`SELECT f.*, f.answered_at AS created_at, t.title AS task_name, tt.name AS task_type, u.name AS user_name, c.change_no,
+      w.request_no AS project_no, w.title AS project_name, w.brand, hd.name AS division,
+      (SELECT GROUP_CONCAT(d.name ORDER BY d.name SEPARATOR ', ') FROM division_members dm JOIN divisions d ON d.id = dm.division_id
+        WHERE dm.user_id = f.user_id AND dm.valid_to IS NULL) AS user_division
+    FROM feedback_asks f JOIN tasks t ON t.id = f.task_id AND t.deleted_at IS NULL LEFT JOIN task_types tt ON tt.id = t.task_type_id JOIN users u ON u.id = f.user_id
+    LEFT JOIN change_requests c ON c.id = f.change_request_id
+    JOIN work_requests w ON w.id = f.work_request_id AND w.deleted_at IS NULL LEFT JOIN divisions hd ON hd.id = w.handling_division_id
+    WHERE f.tenant_id = ? AND f.kind = 'output' AND f.status = 'GIVEN'${scope}`, [user.tenantId]);
+  const about = (f) => (f.kind === 'output' ? (f.change_no ? 'Change' : 'Task') : f.question && f.question.startsWith('project_completed') ? 'Project' : 'Old D-Map');
   const vertical = await taskVerticals(user); // item 142
-  const data = rows.map((f) => ({
-    digilabs_vertical: vertical(f.task_id), id: f.id, question: f.question, task_id: f.task_id, work_request_id: f.work_request_id, user_id: f.user_id,
+  const NOT_ASKED = { rating_functionality: null, rating_functionality_comment: null, rating_timeliness: null, rating_timeliness_comment: null,
+    rating_communication: null, rating_communication_comment: null };
+  const data = [...rows, ...outputs.map((f) => ({ ...NOT_ASKED, ...f }))].map((f) => ({
+    digilabs_vertical: vertical(f.task_id), id: f.kind === 'output' ? `O-${f.id}` : f.id, feedback_for: about(f), change_no: f.change_no || null,
+    rating_output: f.kind === 'output' ? f.rating : null, question: f.kind === 'output' ? 'How happy are you with the output?' : f.question, task_id: f.task_id, work_request_id: f.work_request_id, user_id: f.user_id,
     task: { id: f.task_id, task_name: f.task_name, TaskType: { task_type: f.task_type } },
     user: { id: f.user_id, name: f.user_name, Divisions: (f.user_division ? f.user_division.split(', ') : []).map((title) => ({ title })) },
     task_name: f.task_name, task_type: f.task_type, user_name: f.user_name, user_division: f.user_division,
     rating_functionality: f.rating_functionality, rating_functionality_comment: f.rating_functionality_comment, functionality_comment: f.rating_functionality_comment,
     rating_timeliness: f.rating_timeliness, rating_timeliness_comment: f.rating_timeliness_comment, timeliness_comment: f.rating_timeliness_comment,
     rating_communication: f.rating_communication, rating_communication_comment: f.rating_communication_comment, communication_comment: f.rating_communication_comment,
-    recommendation_score: f.recommendation_score, comments: f.comments, created_at: Mdl.ist(Mdl.ms(f.created_at)),
+    comments: f.comments, created_at: Mdl.ist(Mdl.ms(f.created_at)),
     project_no: f.project_no || null, project_name: f.project_name || null, brand: f.brand || null, division: f.division || null,
     month: (() => { const d = Mdl.ist(Mdl.ms(f.created_at)); return d ? `${Mdl.monthOf(d.slice(0, 10))} ${d.slice(0, 4)}` : null; })(),
   }));
-  const avg = (r, k) => (r.length ? Math.round((G.sum(r, (x) => x[k]) / r.length) * 10) / 10 : null);
+  const avg = (all, k) => { const r = all.filter((x) => x[k] != null); return r.length ? Math.round((G.sum(r, (x) => x[k]) / r.length) * 10) / 10 : null; };
   const out = G.run(data, q, {
-    keys: ['id', 'question', 'task_id', 'task_name', 'task_type', 'user_name', 'user_division', 'rating_functionality', 'functionality_comment',
-      'rating_timeliness', 'timeliness_comment', 'rating_communication', 'communication_comment', 'recommendation_score', 'comments', 'created_at',
+    keys: ['id', 'feedback_for', 'change_no', 'rating_output', 'question', 'task_id', 'task_name', 'task_type', 'user_name', 'user_division', 'rating_functionality', 'functionality_comment',
+      'rating_timeliness', 'timeliness_comment', 'rating_communication', 'communication_comment', 'comments', 'created_at',
       'project_no', 'project_name', 'brand', 'division', 'month', 'digilabs_vertical'],
     defaultSort: ['created_at', 'DESC'], searchKeys: ['digilabs_vertical', 'question', 'task_name', 'user_name', 'user_division', 'comments', 'functionality_comment', 'timeliness_comment', 'communication_comment', 'project_no', 'project_name', 'brand', 'division'],
     summary: (r) => {
-      const promoters = r.filter((x) => x.recommendation_score >= 9).length; const detractors = r.filter((x) => x.recommendation_score <= 6).length;
-      return { total: r.length, promoters, detractors, passives: r.length - promoters - detractors, nps: r.length ? Math.round(((promoters - detractors) / r.length) * 100) : 0,
+      // item 146 (user 2026-12-21): "NPS abhi kidhar dikhana nahi hai": the 0-10 answers stay in the database, but no score / column is sent
+      return { total: r.length,
+        avg_output: avg(r, 'rating_output'),
         avg_functionality: avg(r, 'rating_functionality'), avg_timeliness: avg(r, 'rating_timeliness'), avg_communication: avg(r, 'rating_communication') };
     },
   });

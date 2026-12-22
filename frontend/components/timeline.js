@@ -52,7 +52,7 @@ function forWhom(v) {
   if (typeof o === 'string') { try { o = JSON.parse(o); } catch (_) { o = null; } }
   if (!o) return '';
   if (o.type === 'pmt_backup') return ` for ${o.name || 'a colleague'} (on leave)`;
-  if (o.type === 'manager_leave') return ' for the manager (on leave)';
+  if (o.type === 'manager_leave') return o.name ? ` for ${o.name} (away)` : ' for the manager (on leave)'; // item 146: names the away manager
   return '';
 }
 

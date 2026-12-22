@@ -109,7 +109,7 @@
         const d = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
         return isNaN(d.getTime()) ? null : d;
     }
-    const isEmpty = v => v === null || v === undefined || v === '' || v === 'N/A' || v === '00' || v === '-';
+    const isEmpty = v => v === null || v === undefined || v === '' || v === 'N/A' || v === '00' || v === '-' || v === 'Not found'; // item 146
     const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
     const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     D.isoDay = isoDay;

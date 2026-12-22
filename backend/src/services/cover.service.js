@@ -5,9 +5,13 @@
  *    ends_on (IST dates) the backup sees and acts on the work requests that PMT raised,
  *    with that PMT's rights (rbac adds a "requester" scoped grant). Notifications for the
  *    PMT also go to the backup.
- * 2. Manager on leave: when every MANAGER of a division is on leave today (leaves table,
- *    Full day / Half day), the division's CREATIVE_LEAD gets the manager rights for that
- *    division and the manager notifications.
+ * 2. Manager away (item 146, user 2026-12-21, replaces "every manager on leave"):
+ *    A Creative Lead has NO decision rights of the manager by default (sees everything, comments, does own tasks).
+ *    The lead covers a vertical (LEAD_COVER rights + the manager notifications) when
+ *      a. a manager of that vertical tapped "Away" and chose this lead (access_covers 'manager_away', until ends_at, max 7 days), or
+ *      b. a manager of that vertical is on leave today in D-Map (leaves, Full day / Half day): switched on by itself.
+ *    Covering never allows delete, cancel or reject (not in LEAD_COVER).
+ *    A vertical without any active manager keeps the old rule: its lead has every right of its role (nobody else could act).
  * The query helpers below take only db access so rbac / notify can use them without loops.
  */
 const { one, select, exec, insert, tx } = require('../utils/db');
@@ -22,37 +26,74 @@ const ACTIVE_GRANT = `g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) 
 // people whose PMT backup I am today
 async function absentsCoveredBy(userId, t) {
   const rows = await select(`SELECT DISTINCT absent_user_id FROM access_covers
-                              WHERE cover_user_id = ? AND revoked_at IS NULL AND ${TODAY} BETWEEN starts_on AND ends_on`, [userId], t);
+                              WHERE cover_user_id = ? AND cover_type = 'pmt_backup' AND revoked_at IS NULL AND ${TODAY} BETWEEN starts_on AND ends_on`, [userId], t);
   return rows.map((r) => Number(r.absent_user_id));
 }
 // today's backups of a PMT
 async function backupsOf(userId, t) {
   const rows = await select(`SELECT DISTINCT cover_user_id FROM access_covers
-                              WHERE absent_user_id = ? AND revoked_at IS NULL AND ${TODAY} BETWEEN starts_on AND ends_on`, [userId], t);
+                              WHERE absent_user_id = ? AND cover_type = 'pmt_backup' AND revoked_at IS NULL AND ${TODAY} BETWEEN starts_on AND ends_on`, [userId], t);
   return rows.map((r) => Number(r.cover_user_id));
 }
-// divisions where every manager is on leave today
-const MG_ACTIVE = `mg.revoked_at IS NULL AND mg.valid_from <= UTC_TIMESTAMP(3) AND (mg.valid_to IS NULL OR mg.valid_to > UTC_TIMESTAMP(3))`;
-// own alias (mg / mr / mu): the caller's query already uses g
-const ALL_MANAGERS_AWAY = (divCol) => `(EXISTS (SELECT 1 FROM user_role_scopes mg JOIN roles mr ON mr.id = mg.role_id AND mr.code = 'MANAGER'
-      WHERE mg.scope_type = 'division' AND mg.scope_id = ${divCol} AND ${MG_ACTIVE})
-  AND NOT EXISTS (SELECT 1 FROM user_role_scopes mg JOIN roles mr ON mr.id = mg.role_id AND mr.code = 'MANAGER'
-      JOIN users mu ON mu.id = mg.user_id AND mu.status = 'active' AND mu.deleted_at IS NULL
-      WHERE mg.scope_type = 'division' AND mg.scope_id = ${divCol} AND ${MG_ACTIVE} AND NOT ${ON_LEAVE('mg.user_id')}))`;
-// divisions where I am Creative Lead and I cover the absent manager(s) today
-async function leadCoverDivisions(userId, t) {
+// ---- item 146: Creative Lead covering an away manager --------------------------------------
+// rights a covering lead gets (manager rights of that vertical, nothing more): accept / send back requests, send work to
+// another vertical (task.assign / work_request.accept), make + assign tasks, deadlines, hold, approve / send back outputs, accept changes
+const LEAD_COVER = new Set(['work_request.accept', 'work_request.defer', 'task.create', 'task.update', 'task.assign', 'task.reassign', 'task.hold',
+  'review.manager_decide', 'change_request.accept', 'attachment.share_with_pmt']);
+// rights of the lead role that need a covered (or manager-less) vertical; delete / cancel / reject are never part of covering
+const LEAD_BLOCKED = new Set([...LEAD_COVER, 'work_request.reject', 'work_request.cancel', 'work_request.delete', 'work_request.assign_manager',
+  'task.cancel', 'task.delete', 'change_request.cancel', 'attachment.delete']);
+const AWAY_NOW = "c.cover_type = 'manager_away' AND c.revoked_at IS NULL AND c.starts_at <= UTC_TIMESTAMP(3) AND c.ends_at > UTC_TIMESTAMP(3)";
+const marks = (a) => a.map(() => '?').join(',');
+
+// active managers of these verticals, with "on leave today"
+async function managersOf(divIds, t) {
+  if (!divIds.length) return [];
+  return select(`SELECT DISTINCT mg.scope_id AS division_id, mg.user_id, mu.name, ${ON_LEAVE('mg.user_id')} AS on_leave
+                   FROM user_role_scopes mg JOIN roles mr ON mr.id = mg.role_id AND mr.code = 'MANAGER'
+                   JOIN users mu ON mu.id = mg.user_id AND mu.status = 'active' AND mu.deleted_at IS NULL
+                  WHERE mg.scope_type = 'division' AND mg.scope_id IN (${marks(divIds)})
+                    AND mg.revoked_at IS NULL AND mg.valid_from <= UTC_TIMESTAMP(3) AND (mg.valid_to IS NULL OR mg.valid_to > UTC_TIMESTAMP(3))`, divIds, t);
+}
+// verticals where I am Creative Lead
+async function leadDivisions(userId, t) {
   const rows = await select(`SELECT DISTINCT g.scope_id AS division_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_LEAD'
-                              WHERE g.user_id = ? AND g.scope_type = 'division' AND ${ACTIVE_GRANT} AND ${ALL_MANAGERS_AWAY('g.scope_id')}`, [userId], t);
+                              WHERE g.user_id = ? AND g.scope_type = 'division' AND ${ACTIVE_GRANT}`, [userId], t);
   return rows.map((r) => Number(r.division_id));
 }
-// the Creative Leads covering a division today (empty when a manager is in)
+
+// what a lead covers now: cover = [{ division_id, absent: [{ id, name, until, why }] }], full = verticals without any manager
+async function leadState(userId, t) {
+  const divs = await leadDivisions(userId, t);
+  if (!divs.length) return { cover: [], full: [] };
+  const [mgrs, aways] = await Promise.all([managersOf(divs, t),
+    select(`SELECT c.absent_user_id, c.ends_at FROM access_covers c WHERE c.cover_user_id = ? AND ${AWAY_NOW}`, [userId], t)]);
+  const awayUntil = new Map(aways.map((a) => [Number(a.absent_user_id), a.ends_at]));
+  const cover = []; const full = [];
+  for (const d of divs) {
+    const m = mgrs.filter((x) => Number(x.division_id) === d);
+    if (!m.length) { full.push(d); continue; }
+    const absent = m.filter((x) => awayUntil.has(Number(x.user_id)) || Number(x.on_leave))
+      .map((x) => ({ id: Number(x.user_id), name: x.name, until: awayUntil.get(Number(x.user_id)) || null, why: awayUntil.has(Number(x.user_id)) ? 'away' : 'leave' }));
+    if (absent.length) cover.push({ division_id: d, absent });
+  }
+  return { cover, full };
+}
+// old name, used by rbac: the verticals I cover now
+async function leadCoverDivisions(userId, t) { return (await leadState(userId, t)).cover.map((c) => c.division_id); }
+
+// the Creative Leads who get the manager notifications of a vertical now (covering, or no manager at all)
 async function leadsCovering(tenantId, divisionId, t) {
   if (!divisionId) return [];
-  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_LEAD'
+  const leads = (await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_LEAD'
                               JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
-                              WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE_GRANT}
-                                AND ${ALL_MANAGERS_AWAY('?')}`, [tenantId, divisionId, divisionId, divisionId], t);
-  return rows.map((r) => Number(r.user_id));
+                              WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE_GRANT}`, [tenantId, divisionId], t)).map((r) => Number(r.user_id));
+  if (!leads.length) return [];
+  const mgrs = await managersOf([Number(divisionId)], t);
+  if (!mgrs.length || mgrs.some((m) => Number(m.on_leave))) return leads;
+  const aways = await select(`SELECT DISTINCT c.cover_user_id FROM access_covers c WHERE ${AWAY_NOW} AND c.absent_user_id IN (${marks(mgrs)}) AND c.cover_user_id IN (${marks(leads)})`,
+    [...mgrs.map((m) => m.user_id), ...leads], t);
+  return aways.map((r) => Number(r.cover_user_id));
 }
 const isOnLeaveToday = async (userId, t) => Boolean(await one(`SELECT 1 AS x FROM dual WHERE ${ON_LEAVE('?')}`, [userId], t));
 
@@ -71,8 +112,8 @@ async function isPmt(user, t) {
 // covers I set (as the absent PMT) and covers where I am the backup; past ones are left out
 async function mine(user) {
   const [set, forMe] = await Promise.all([
-    select(`${VIEW} WHERE c.absent_user_id = ? AND c.revoked_at IS NULL AND c.ends_on >= ${TODAY} ORDER BY c.starts_on`, [user.id]),
-    select(`${VIEW} WHERE c.cover_user_id = ? AND c.revoked_at IS NULL AND c.ends_on >= ${TODAY} ORDER BY c.starts_on`, [user.id]),
+    select(`${VIEW} WHERE c.absent_user_id = ? AND c.cover_type = 'pmt_backup' AND c.revoked_at IS NULL AND c.ends_on >= ${TODAY} ORDER BY c.starts_on`, [user.id]),
+    select(`${VIEW} WHERE c.cover_user_id = ? AND c.cover_type = 'pmt_backup' AND c.revoked_at IS NULL AND c.ends_on >= ${TODAY} ORDER BY c.starts_on`, [user.id]),
   ]);
   return { canSet: await isPmt(user), mine: set.map(shape), forMe: forMe.map(shape) };
 }
@@ -115,7 +156,7 @@ async function create(user, b = {}) {
     const who = (await candidates(user)).items.find((x) => Number(x.id) === coverId);
     if (!who) throw E.badRequest('Invalid backup', ['Choose an active PMT colleague of your own division as backup']);
     // user 2026-12-08: hand over to up to 2 colleagues at the same time (MAX_COVERS); the same colleague twice = overlap
-    const overlap = 'absent_user_id = ? AND revoked_at IS NULL AND starts_on <= ? AND ends_on >= ?';
+    const overlap = "absent_user_id = ? AND cover_type = 'pmt_backup' AND revoked_at IS NULL AND starts_on <= ? AND ends_on >= ?";
     const same = await one(`SELECT id FROM access_covers WHERE ${overlap} AND cover_user_id = ? FOR UPDATE`, [user.id, b.endsOn, b.startsOn, coverId], t);
     if (same) throw E.conflict(`${who.name} is already your backup on some of these days.`, 'COVER_OVERLAP');
     const [{ n }] = await select(`SELECT COUNT(DISTINCT cover_user_id) AS n FROM access_covers WHERE ${overlap} FOR UPDATE`, [user.id, b.endsOn, b.startsOn], t);
@@ -139,7 +180,7 @@ async function create(user, b = {}) {
 async function revoke(user, id) {
   return tx(async (t) => {
     const c = await one('SELECT * FROM access_covers WHERE id = ? AND tenant_id = ? FOR UPDATE', [id, user.tenantId], t);
-    if (!c || c.revoked_at) throw E.notFound('Backup');
+    if (!c || c.revoked_at || c.cover_type !== 'pmt_backup') throw E.notFound('Backup'); // item 146: "Away" rows end with "I am back"
     if (Number(c.absent_user_id) !== Number(user.id)) {
       await require('./rbac.service').requireTenantScope(user, 'user.manage', { resourceType: 'access_cover', resourceId: c.id, t });
     }
@@ -153,4 +194,128 @@ async function revoke(user, id) {
   });
 }
 
-module.exports = { absentsCoveredBy, backupsOf, leadCoverDivisions, leadsCovering, isOnLeaveToday, ON_LEAVE, TODAY, mine, candidates, create, revoke };
+// ---- item 146: API for the manager's "Away" button ------------------------------------------
+const MAX_AWAY_HOURS = 7 * 24;
+// verticals where I am a manager
+async function managerDivisions(userId, t) {
+  const rows = await select(`SELECT DISTINCT g.scope_id AS division_id, d.name FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+                              JOIN divisions d ON d.id = g.scope_id WHERE g.user_id = ? AND g.scope_type = 'division' AND ${ACTIVE_GRANT} ORDER BY d.name`, [userId], t);
+  return rows.map((r) => ({ id: Number(r.division_id), name: r.name }));
+}
+// Creative Leads of my verticals (who can act for me)
+async function awayLeads(user, divs, t) {
+  if (!divs.length) return [];
+  const rows = await select(`SELECT u.id, u.name, ${ON_LEAVE('u.id')} AS on_leave, GROUP_CONCAT(DISTINCT d.name ORDER BY d.name SEPARATOR ', ') AS divisions,
+                                    GROUP_CONCAT(DISTINCT d.id) AS division_ids
+                               FROM users u JOIN user_role_scopes g ON g.user_id = u.id JOIN roles r ON r.id = g.role_id AND r.code = 'CREATIVE_LEAD'
+                               JOIN divisions d ON d.id = g.scope_id
+                              WHERE u.tenant_id = ? AND u.id <> ? AND u.status = 'active' AND u.deleted_at IS NULL AND g.scope_type = 'division' AND ${ACTIVE_GRANT}
+                                AND g.scope_id IN (${marks(divs)})
+                              GROUP BY u.id, u.name ORDER BY on_leave, u.name`, [user.tenantId, user.id, ...divs.map((d) => d.id)], t);
+  return rows.map((x) => ({ id: Number(x.id), name: x.name, divisions: x.divisions, division_ids: String(x.division_ids).split(',').map(Number), on_leave: Boolean(Number(x.on_leave)) }));
+}
+const AWAY_VIEW = `SELECT c.id, c.cover_user_id, b.name AS cover_name, c.starts_at, c.ends_at, c.note FROM access_covers c JOIN users b ON b.id = c.cover_user_id`;
+async function myAway(userId, t) {
+  return select(`${AWAY_VIEW} WHERE c.absent_user_id = ? AND ${AWAY_NOW} ORDER BY b.name`, [userId], t);
+}
+// what I did for an away manager, or what was done for me (status_history on_behalf_of, last 7 days)
+async function doneFor(userId) {
+  return select(`SELECT sh.id, sh.occurred_at, sh.transition_code, sh.entity_type, sh.to_status, au.name AS actor_name,
+                        w.public_id AS wr_public_id, w.request_no, w.title AS wr_title, tk.public_id AS task_public_id, tk.task_no, tk.title AS task_title
+                   FROM status_history sh JOIN users au ON au.id = sh.actor_user_id
+                   LEFT JOIN work_requests w ON w.id = sh.work_request_id LEFT JOIN tasks tk ON tk.id = sh.task_id
+                  WHERE sh.occurred_at > UTC_TIMESTAMP(3) - INTERVAL 7 DAY
+                    AND JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.on_behalf_of.type')) = 'manager_leave'
+                    AND JSON_CONTAINS(JSON_EXTRACT(sh.metadata, '$.on_behalf_of.user_ids'), ?)
+                  ORDER BY sh.occurred_at DESC, sh.id DESC LIMIT 100`, [String(Number(userId))]);
+}
+
+// GET /me/away: my away state (manager), the leads I can choose, what was done for me; for a lead: whom I cover now
+async function away(user) {
+  const divs = await managerDivisions(user.id);
+  const [leads, current, state, done] = await Promise.all([awayLeads(user, divs), myAway(user.id), leadState(user.id), divs.length ? doneFor(user.id) : []]);
+  const names = await divisionNames(state.cover.map((c) => c.division_id));
+  return { canSet: divs.length > 0, divisions: divs, leads, current, maxHours: MAX_AWAY_HOURS,
+    covering: state.cover.map((c) => ({ division_id: c.division_id, division: names[c.division_id] || null, absent: c.absent })), done };
+}
+async function divisionNames(ids) {
+  if (!ids.length) return {};
+  const rows = await select(`SELECT id, name FROM divisions WHERE id IN (${marks(ids)})`, ids);
+  return Object.fromEntries(rows.map((r) => [Number(r.id), r.name]));
+}
+
+// small part of /me/summary: banners on every page (and the app reloads its rights when "covering" changes)
+async function awaySummary(user) {
+  const [mine, state] = await Promise.all([myAway(user.id), leadState(user.id)]);
+  const names = await divisionNames(state.cover.map((c) => c.division_id));
+  const covering = state.cover.map((c) => ({ division: names[c.division_id] || null, absent: c.absent.map((a) => ({ name: a.name, until: a.until, why: a.why })) }));
+  return { away: mine.length ? { until: mine[0].ends_at, leads: mine.map((m) => m.cover_name) } : null, covering,
+    coverKey: state.cover.map((c) => c.division_id).sort().join(',') };
+}
+
+const DAY_RX = /^\d{4}-\d{2}-\d{2}$/;
+const istDate = (d) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+const sqlTime = (d) => d.toISOString().replace('T', ' ').replace('Z', ''); // UTC, like every DATETIME here
+// POST /me/away { leadUserIds: [..], hours?: n, untilDate?: 'YYYY-MM-DD', note? }: away from now until then (max 7 days)
+async function setAway(user, b = {}) {
+  const ids = [...new Set([].concat(b.leadUserIds || []).map(Number).filter(Boolean))];
+  const errors = [];
+  if (!ids.length) errors.push('Choose at least one Creative Lead');
+  const now = new Date();
+  let end = null;
+  if (b.untilDate !== undefined && b.untilDate !== null && b.untilDate !== '') {
+    if (!DAY_RX.test(String(b.untilDate))) errors.push('untilDate must be YYYY-MM-DD');
+    else end = new Date(Date.parse(`${b.untilDate}T00:00:00+05:30`) + 86400000); // end of that India day
+  } else if (b.hours !== undefined) {
+    const hrs = Number(b.hours);
+    if (!(hrs > 0)) errors.push('hours must be more than 0'); else end = new Date(now.getTime() + hrs * 3600000);
+  } else errors.push('Choose until when you are away');
+  if (end && end <= now) errors.push('The end is in the past');
+  if (end && end.getTime() - now.getTime() > MAX_AWAY_HOURS * 3600000 + 86400000) errors.push('At most 7 days');
+  if (b.note && String(b.note).length > 255) errors.push('note is too long (max 255)');
+  if (errors.length) throw E.badRequest('Invalid away', errors);
+  if (end.getTime() - now.getTime() > MAX_AWAY_HOURS * 3600000) end = new Date(now.getTime() + MAX_AWAY_HOURS * 3600000);
+  const res = await tx(async (t) => {
+    const divs = await managerDivisions(user.id, t);
+    if (!divs.length) throw E.forbidden('Only a manager of a vertical can set "Away"', { code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'access.away' });
+    const leads = await awayLeads(user, divs, t);
+    const chosen = ids.map((id) => leads.find((l) => l.id === id));
+    if (chosen.some((x) => !x)) throw E.badRequest('Invalid away', ['Choose a Creative Lead of your own vertical']);
+    // a new "Away" replaces the running one
+    const old = await select(`SELECT c.* FROM access_covers c WHERE c.absent_user_id = ? AND ${AWAY_NOW} FOR UPDATE`, [user.id], t);
+    if (old.length) await exec(`UPDATE access_covers SET revoked_at = UTC_TIMESTAMP(3), revoked_by = ? WHERE id IN (${marks(old)})`, [user.id, ...old.map((o) => o.id)], t);
+    const rows = [];
+    for (const l of chosen) {
+      rows.push(await insert('access_covers', { tenant_id: user.tenantId, cover_type: 'manager_away', absent_user_id: user.id, cover_user_id: l.id,
+        starts_on: istDate(now), ends_on: istDate(new Date(end.getTime() - 1)), starts_at: sqlTime(now), ends_at: sqlTime(end),
+        note: b.note ? String(b.note).trim() : null, created_by: user.id }, t));
+    }
+    const uncovered = divs.filter((d) => !chosen.some((l) => l.division_ids.includes(d.id))).map((d) => d.name);
+    const audit = require('./audit.service');
+    await audit.logEvent('ACCESS.AWAY_SET', { action: 'away_set', entityType: 'user', entityId: user.id, entityLabel: user.name,
+      before: old.length ? { cover_ids: old.map((o) => o.id) } : null,
+      after: { lead_user_ids: ids, until: end.toISOString(), uncovered_divisions: uncovered }, metadata: { cover_ids: rows } }, t);
+    const when = end.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    await require('./notify.service').toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: ids, eventCode: 'ACCESS.AWAY_SET', entityType: 'user', entityId: user.id,
+      version: `away${rows[0]}`, title: `${user.name} is away until ${when}. You act for them: accept requests, make and assign tasks, review work.`, linkPath: '/' });
+    return { uncovered };
+  });
+  return { ...(await away(user)), ...res }; // read after the commit
+}
+
+// POST /me/away/end: "I am back"
+async function endAway(user) {
+  await tx(async (t) => {
+    const rows = await select(`SELECT c.* FROM access_covers c WHERE c.absent_user_id = ? AND ${AWAY_NOW} FOR UPDATE`, [user.id], t);
+    if (!rows.length) throw E.conflict('You are not away', 'NOT_AWAY');
+    await exec(`UPDATE access_covers SET revoked_at = UTC_TIMESTAMP(3), revoked_by = ? WHERE id IN (${marks(rows)})`, [user.id, ...rows.map((r) => r.id)], t);
+    const audit = require('./audit.service');
+    await audit.logEvent('ACCESS.AWAY_ENDED', { action: 'away_ended', entityType: 'user', entityId: user.id, entityLabel: user.name,
+      before: { lead_user_ids: rows.map((r) => Number(r.cover_user_id)), until: rows[0].ends_at }, metadata: { cover_ids: rows.map((r) => r.id) } }, t);
+    await require('./notify.service').toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: rows.map((r) => Number(r.cover_user_id)), eventCode: 'ACCESS.AWAY_ENDED',
+      entityType: 'user', entityId: user.id, version: `back${rows[0].id}`, title: `${user.name} is back. Thank you for covering.`, linkPath: '/' });
+  });
+  return away(user); // read after the commit
+}
+
+module.exports = { LEAD_COVER, LEAD_BLOCKED, leadState, away, awaySummary, setAway, endAway, absentsCoveredBy, backupsOf, leadCoverDivisions, leadsCovering, isOnLeaveToday, ON_LEAVE, TODAY, mine, candidates, create, revoke };

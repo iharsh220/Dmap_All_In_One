@@ -114,4 +114,13 @@ SELECT n.id, n.event_code, n.recipient_user_id, d.attempt_no, d.smtp_code, d.err
 
 ## 7. Event categories in the catalog
 
-AUTH (16), USER (11), ACCESS (12), ORG (8), CATALOG (7), RATE_CARD (3), PROJECT (3), WORK_REQUEST (15), TASK (14), REVIEW (6), CHANGE_REQUEST (6), COMMENT (3), ATTACHMENT (6), FEEDBACK (2), DATA (11), SECURITY (10), NOTIFICATION (7), JOB (3), SCHEDULER (3), LEAVE (4), WORK_REPORT (3), WEEKLY_REPORT (1), FIELD (5), MASTER_DATA (2), IMPORT (3), CONFIG (2), AUDIT (3), TENANT (3), SYSTEM (5), MIGRATION (6). The full list with descriptions is in `database/seeders/003_audit_event_catalog.sql`.
+AUTH (16), USER (11), ACCESS (12), ORG (8), CATALOG (7), RATE_CARD (3), PROJECT (3), WORK_REQUEST (15), TASK (14), REVIEW (6), CHANGE_REQUEST (6), COMMENT (3), ATTACHMENT (6), FEEDBACK (3), DATA (11), SECURITY (10), NOTIFICATION (7), JOB (3), SCHEDULER (3), LEAVE (4), WORK_REPORT (3), WEEKLY_REPORT (1), FIELD (5), MASTER_DATA (2), IMPORT (3), CONFIG (2), AUDIT (3), TENANT (3), SYSTEM (5), MIGRATION (6). The full list with descriptions is in `database/seeders/003_audit_event_catalog.sql`.
+
+## Item 146 events (2026-12-22)
+| Event | When | Notes |
+|---|---|---|
+| `ACCESS.AWAY_SET` | a manager sets or changes "Away" | leads, until, note; the leads get a bell message |
+| `ACCESS.AWAY_ENDED` | "I am back" before the end time | |
+| `FEEDBACK.ASKED` | admin / Creative Head / manager asks a requester for feedback by hand (old work) | project and / or revision ids, note |
+
+Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave', division_id, user_ids, name }` in `audit_logs.metadata` and `status_history.metadata`.

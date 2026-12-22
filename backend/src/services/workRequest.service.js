@@ -721,6 +721,9 @@ async function get(user, id) {
   const feedbackNeeded = wr.status === 'COMPLETED' ? await require('./feedback.service').needed(user, wr) : false;
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
   const feedback = await require('./feedback.service').forProject(wr, g.role_code); // item 90: read-only, not for artists
+  // item 146: old D-Map project -> an admin / manager may ask the requester for feedback by hand
+  const oldDmap = (await select("SELECT 1 AS x FROM legacy_id_mappings WHERE target_table = 'work_requests' AND target_id = ? LIMIT 1", [wr.id])).length > 0;
+  const canAskFeedback = oldDmap && !hideNames && Boolean(await require('./feedback.service').mayAsk(user, wr));
   const tracker = await trackerOf(wr, tasks, history); // item 85
   const briefReceipts = await require('./brief.service').forProject(user, wr, { hideNames }); // item 144
   const finalDate = phase.wrDeadline(wr, tasks);
@@ -733,7 +736,7 @@ async function get(user, id) {
   for (const d of [...new Set(tasks.filter((x) => x.status !== 'CANCELLED' && x.task_type_id).map((x) => Number(x.handling_division_id)))]) {
     if (await rbac.allows(user, 'task.create', { ...scopeOf(wr), handling_division_id: d })) templateDivisions.push(d);
   }
-  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: feedbackNeeded, files_expiry: filesExpiry, feedback,
+  return { ...wr, brief: normal(wr.brief), ...names, pinned: Boolean(pinned), deferral, feedback_needed: Boolean(feedbackNeeded), feedback_later: feedbackNeeded || null, files_expiry: filesExpiry, feedback, can_ask_feedback: canAskFeedback,
     // item 107: the one status + the second status
     phase: phase.wrPhase(wr, tasks), phase_label: phase.LABEL[phase.wrPhase(wr, tasks)], overdue: phase.wrOverdue(wr, tasks), days_overdue: phase.wrOverdue(wr, tasks) ? phase.daysOver(finalDate.date) : 0,
     final_deadline: finalDate.final, brief_receipts: briefReceipts, // item 144

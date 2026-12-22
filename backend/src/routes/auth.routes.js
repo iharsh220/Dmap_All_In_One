@@ -47,7 +47,10 @@ router.get('/auth/me', authenticate, h(async (req) => {
   const perms = await select('SELECT DISTINCT permission_code FROM v_effective_permissions WHERE user_id = ?', [req.user.id]);
   const dept = await select('SELECT dp.name FROM users u JOIN departments dp ON dp.id = u.department_id WHERE u.id = ?', [req.user.id]);
   const { id, publicId, name, email, tenantId, mustChangePassword } = req.user;
-  return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions: perms.map((p) => p.permission_code) };
+  let permissions = perms.map((p) => p.permission_code);
+  // item 146: a Creative Lead has the manager decisions only while covering an away manager (same rule as the checks)
+  if (roles.some((r) => r.role === 'CREATIVE_LEAD')) permissions = await require('../services/rbac.service').effectivePermissions(req.user, permissions);
+  return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions };
 }));
 
 router.post('/auth/change-password', authenticate, h(async (req) => {

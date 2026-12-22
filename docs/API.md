@@ -140,6 +140,15 @@ Default order: **my pins → waiting for me → open → latest activity** (`upd
 | Method | Path | |
 |---|---|---|
 | GET | /me/summary | menu badges `{ myTurn: { workRequests, tasks }, pinned, unreadNotifications }` |
+| GET | /me/feedback-due | item 145: `{ items: [{ kind: output / project, ask_id, id, request_no, title, task_no, task_title, change_no, later_left, prompt }] }`; `id` = project, `prompt: true` = the form opens by itself now. `/me/summary` has `feedbackDue` (all) and `feedbackPrompt` |
+| GET | /me/feedback | what I gave (outputs + projects), averages, what is still due |
+| POST | /feedback-asks/:ask_id | feedback on one approved task or change `{ rating: 1-5, comments? }`. Requester or leave backup only. 409 `ALREADY_GIVEN` |
+| POST | /work-requests/:id/feedback | project feedback `{ ratingQuality, ratingTimeliness, ratingCommunication: 1-5, qualityComment?, timelinessComment?, communicationComment?, comments? }`. 409 `ALREADY_GIVEN`, 422 `NOT_COMPLETED` |
+| POST | /feedback-asks/:ask_id/later, /work-requests/:id/feedback/later | "Later": `{ later_left }`, comes back the next day (India). After 3 times 422 `NO_LATER_LEFT`. Logs `FEEDBACK.POSTPONED` |
+| GET | /work-requests/:id/feedback/ask | item 146: what can be asked by hand on an old D-Map project: `{ requester: { name, active }, project: { state }, outputs: [{ revision_id, task_no, task_title, change_no, ..., state }] }`, state = given / asked / not_completed / can. Admin, Creative Head, manager of the vertical (not a Creative Lead) |
+| POST | /work-requests/:id/feedback/ask | `{ project?: true, revisionIds?: [], note? }` asks the requester by hand. 403 `feedback.ask`, 409 `NOT_ASKABLE`, 422 `REQUESTER_INACTIVE`. Logs `FEEDBACK.ASKED`, bell to the requester |
+| GET | /feedback/to-ask?q= | old D-Map completed projects without feedback or ask, in my scope (max 200) |
+| POST | /feedback/ask | `{ workRequestIds: [] (max 50), note? }` asks project feedback for many; returns `{ asked, skipped }` |
 | GET | /me/updates?afterId= | live check every 30 s (D-035): `{ summary, latestId, items }`. `items` = my in-app notifications with id > afterId (max 10, newest first); no afterId = `items: []`. Not logged when OK, does not refresh the idle timer |
 | GET | /work-requests, /tasks: `phase=<key>[,<key>]` `overdue=true` `waiting=pmt\|manager\|artist\|none` | item 107: filter by the one status and the second status. Rows (and the project / task page) have `phase`, `phase_label`, `overdue`, `days_overdue` |
 | GET | /me/updates?watch=<project id> | adds `watch: { id, step }`; `step` is the number of the last step of the project. Another number = something changed. Missing when the person may not see the project |
@@ -159,6 +168,9 @@ Events: `USER.PIN_ADDED`, `USER.PIN_REMOVED` (audit_logs); `AUTH.SESSION_LIMIT_R
 | GET | /me/covers | `{ canSet, mine, forMe }`: backups I set (as the absent PMT) and covers where I am the backup; ended ones left out |
 | GET | /me/cover-candidates | PMT colleagues who can be my backup (`same_division`, `on_leave`) |
 | POST | /me/covers | `{ coverUserId, startsOn, endsOn, note? }` (YYYY-MM-DD, India dates, max 90 days, not in the past). Up to 2 backups at the same time. 400 invalid, 403 not a PMT, 409 `COVER_OVERLAP` (same person again) / `COVER_LIMIT` (3rd backup). Logs `ACCESS.COVER_SET`, tells the backup |
+| GET | /me/away | item 146: `{ canSet, divisions, leads, current, maxHours, covering, done }` (manager: own Away + leads to choose; lead: what they cover; done = what leads did for me, last 7 days) |
+| POST | /me/away | manager: `{ leadUserIds: [], hours? (1-168) or untilDate? (YYYY-MM-DD, max 7 days), note? }`. Replaces a running Away. 400 invalid, 403 not a manager. Logs `ACCESS.AWAY_SET`, tells the leads |
+| POST | /me/away/end | "I am back". 409 `NOT_AWAY`. Logs `ACCESS.AWAY_ENDED` |
 | DELETE | /me/covers/:id | the absent PMT (or `user.manage`) removes a backup. Logs `ACCESS.COVER_REMOVED`, tells the backup |
 
 While a cover runs, the backup's grants include `{ role_code: 'PMT', scope_type: 'requester', scope_id: <absent id>, cover: 'pmt_backup' }`. A Creative Lead covering a division where all managers are on leave gets `{ role_code: 'MANAGER', scope_type: 'division', cover: 'manager_leave' }`.

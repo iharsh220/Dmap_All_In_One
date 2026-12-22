@@ -1944,17 +1944,22 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const fo = await flag(T.other);
       ok('item 78: can_add_task on the project page: its team manager yes, the PMT no, another team\'s manager no (or no access)',
         (await flag(T.pm)) === true && (await flag(T.pmt)) === false && fo !== true, { pm: await flag(T.pm), pmt: await flag(T.pmt), other: fo });
-      // user 2026-12-14: the Creative Lead has the same rights as the manager (also templates)
+      // item 146 (user 2026-12-21): the Creative Lead adds tasks / templates only while acting for an away manager
       {
         const LDT = await mk('tpllead', 'CREATIVE_LEAD', 'division', handling);
         const lt = (await login('tpllead')).body.token;
-        const lp = (await call('GET', `/work-requests/${pa.id}`, { token: lt })).body;
+        let lp = (await call('GET', `/work-requests/${pa.id}`, { token: lt })).body;
         x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: lt, body: { name: 'Lead kit', items: [items[0]] } });
-        ok('item 78: the Creative Lead may add tasks here and saves a template', lp.can_add_task === true && x.status === 201, { c: lp.can_add_task, s: x.status, b: x.body });
+        ok('item 146: manager at work: the Creative Lead may not add tasks or save a template', lp.can_add_task === false && x.status === 403, { c: lp.can_add_task, s: x.status });
+        const aw = await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [LDT], hours: 1 } });
+        lp = (await call('GET', `/work-requests/${pa.id}`, { token: lt })).body;
+        x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: lt, body: { name: 'Lead kit', items: [items[0]] } });
+        ok('item 146: manager away (chose this lead): the lead adds tasks and saves a template', aw.status === 200 && lp.can_add_task === true && x.status === 201, { a: aw.body, c: lp.can_add_task, s: x.status, b: x.body });
+        await call('POST', '/me/away/end', { token: T.pm });
         if (x.body.publicId) await root.query('UPDATE task_templates SET deleted_at = UTC_TIMESTAMP(3) WHERE public_id = ?', [x.body.publicId]);
         const [miss] = await q(`SELECT COUNT(*) AS n FROM role_permissions rp JOIN roles m ON m.id = rp.role_id AND m.tenant_id IS NULL AND m.code = 'MANAGER'
           WHERE NOT EXISTS (SELECT 1 FROM role_permissions x JOIN roles l ON l.id = x.role_id AND l.tenant_id IS NULL AND l.code = 'CREATIVE_LEAD' WHERE x.permission_id = rp.permission_id)`);
-        ok('roles: the Creative Lead has every right of the manager', miss.n === 0 && LDT > 0, miss);
+        ok('roles: the Creative Lead role still lists every manager right (used in a vertical without a manager)', miss.n === 0 && LDT > 0, miss);
       }
       x = await call('POST', `/work-requests/${pa.id}/task-templates`, { token: T.pm, body: { name: 'Launch kit', items } });
       ok('item 78: same name twice for a team -> 409', x.status === 409, x.body);
@@ -2160,12 +2165,31 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         y = await call('POST', `/work-requests/${tw.id}/feedback`, { token: T.pm, body: { ratingQuality: 5, ratingTimeliness: 5, ratingCommunication: 5, recommendation: 10 } });
         ok('item 63: the manager cannot give the client feedback (403)', y.status === 403, y.status);
         y = await call('POST', `/work-requests/${tw.id}/feedback`, { token: T.pmt, body: { ratingQuality: 6, ratingTimeliness: 5, ratingCommunication: 5 } });
-        ok('item 63: ratings out of range / missing -> 400', y.status === 400 && y.body.error.details.length === 2, y.body);
-        y = await call('POST', `/work-requests/${tw.id}/feedback`, { token: T.pmt, body: { ratingQuality: 4, ratingTimeliness: 5, ratingCommunication: 3, recommendation: 9, comments: 'Good work' } });
+        ok('item 63: ratings out of range / missing -> 400', y.status === 400 && y.body.error.details.length === 1, y.body);
+        // item 145: "Later" on the project form: 3 times, then the feedback must be given
+        {
+          const lt = async (tok = T.pmt) => call('POST', `/work-requests/${tw.id}/feedback/later`, { token: tok });
+          const mineOf = async () => (await call('GET', '/me/feedback-due', { token: T.pmt })).body.items.find((i) => i.kind === 'project' && i.id === tw.id);
+          const d0 = await mineOf();
+          ok('item 145: project feedback opens by itself, 3 x Later left', d0 && d0.prompt === true && d0.later_left === 3, d0);
+          const pf0 = (await call('GET', '/me/summary', { token: T.pmt })).body;
+          const l1 = await lt(); const d1 = await mineOf(); const pf1 = (await call('GET', '/me/summary', { token: T.pmt })).body;
+          ok('item 145: Later -> 2 left, still due, does not open by itself today', l1.status === 200 && l1.body.later_left === 2 && d1 && d1.prompt === false && d1.later_left === 2
+            && pf1.feedbackDue === pf0.feedbackDue && pf1.feedbackPrompt === pf0.feedbackPrompt - 1, { l1: l1.body, d1, pf0, pf1 });
+          const [nx] = await q("SELECT later_until > UTC_TIMESTAMP() AS future, TIME(later_until) AS t, TIMESTAMPDIFF(HOUR, UTC_TIMESTAMP(), later_until) AS h FROM feedback_asks WHERE ask_key = ?", [`project:${tw.id}`]);
+          ok('item 145: it comes back at the start of the next day in India', nx.future === 1 && String(nx.t).startsWith('18:30:00') && nx.h < 24, nx);
+          await q('UPDATE feedback_asks SET later_until = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE WHERE ask_key = ?', [`project:${tw.id}`]);
+          ok('item 145: the next day it opens again', (await mineOf()).prompt === true);
+          await lt(); const l3 = await lt(); const l4 = await lt();
+          ok('item 145: 3rd Later -> 0 left, a 4th one is refused (422)', l3.body.later_left === 0 && l4.status === 422 && l4.body.error.code === 'NO_LATER_LEFT', { l3: l3.body, l4: l4.body });
+          const [pl] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'FEEDBACK.POSTPONED' AND work_request_id = ?", [tw.id]);
+          ok('item 145: every Later is logged; the manager cannot press it (403)', pl.n === 3 && (await lt(T.pm)).status === 403, pl);
+        }
+        y = await call('POST', `/work-requests/${tw.id}/feedback`, { token: T.pmt, body: { ratingQuality: 4, ratingTimeliness: 5, ratingCommunication: 2, communicationComment: 'Slow replies', comments: 'Good work' } });
         const [fb] = await q('SELECT task_id, rating_functionality, recommendation_score, comments FROM task_feedback WHERE work_request_id = ?', [tw.id]);
         const [fl] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'FEEDBACK.SUBMITTED' AND work_request_id = ?", [tw.id]);
         ok('item 63: PMT gives feedback -> saved on the approved task, logged', y.status === 200 && fb && fb.task_id === tk.id && fb.rating_functionality === 4
-          && fb.recommendation_score === 9 && fb.comments === 'Good work' && fl.n === 1, { b: y.body, fb, fl });
+          && fb.recommendation_score === null && fb.comments === 'Good work' && fl.n === 1, { b: y.body, fb, fl });
         y = await call('GET', `/work-requests/${tw.id}`, { token: T.pmt });
         const again = await call('POST', `/work-requests/${tw.id}/feedback`, { token: T.pmt, body: { ratingQuality: 4, ratingTimeliness: 5, ratingCommunication: 3, recommendation: 9 } });
         ok('item 63: after it is given the project no longer asks; a second one -> 409', y.body.feedback_needed === false && again.status === 409, { f: y.body.feedback_needed, s: again.status });
@@ -2176,7 +2200,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const pm = await call('GET', `/work-requests/${tw.id}`, { token: T.pm });
         const pa = await call('GET', `/work-requests/${tw.id}`, { token: T.art });
         ok('item 90: project page shows the feedback to the PMT and the manager, not to the artist',
-          (pp.body.feedback || []).some((f) => f.comments === 'Good work' && f.quality === 4 && f.recommendation === 9 && f.given_by)
+          (pp.body.feedback || []).some((f) => f.comments === 'Good work' && f.quality === 4 && !('recommendation' in f) && f.communication_comment === 'Slow replies' && f.given_by)
           && (pm.body.feedback || []).length === 1 && (pa.status !== 200 || (pa.body.feedback || []).length === 0),
           { pmt: (pp.body.feedback || []).length, mgr: (pm.body.feedback || []).length, art: pa.status === 200 ? (pa.body.feedback || []).length : pa.status });
         const mf = await call('GET', '/me/feedback', { token: T.pmt });
@@ -2185,6 +2209,87 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && mf.body.summary.quality >= 1 && Array.isArray(mf.body.due), mf.body && mf.body.summary);
         const dproj = (dash.body.data || []).find((r) => r.comments === 'Good work');
         ok('item 90: Dashboard feedback rows carry the project no., project, division and month', dproj && dproj.project_no && dproj.project_name && dproj.division && dproj.month, dproj);
+        // item 145: one question per approved task / change
+        {
+          const dueOut = async (tok) => (await call('GET', '/me/feedback-due', { token: tok })).body.items.find((i) => i.kind === 'output' && i.id === tw.id);
+          const o = await dueOut(T.pmt);
+          ok('item 145: the approved task asks "how happy are you with the output"', o && o.task_title === 'Poster' && /^TK-/.test(o.task_no) && o.change_no === null && o.later_left === 3 && o.prompt === true, o);
+          ok('item 145: the manager and the artist are not asked', !(await dueOut(T.pm)) && !(await dueOut(T.pa)));
+          let z = await call('POST', `/feedback-asks/${o.ask_id}`, { token: T.pm, body: { rating: 5 } });
+          ok('item 145: the manager cannot answer it (403)', z.status === 403, z.status);
+          z = await call('POST', `/feedback-asks/${o.ask_id}`, { token: T.pmt, body: { rating: 0 } });
+          ok('item 145: stars must be 1 to 5 (400)', z.status === 400, z.status);
+          z = await call('POST', `/feedback-asks/${o.ask_id}/later`, { token: T.pmt });
+          ok('item 145: Later works for an output too', z.status === 200 && z.body.later_left === 2, z.body);
+          z = await call('POST', `/feedback-asks/${o.ask_id}`, { token: T.pmt, body: { rating: 2, comments: '   ' } });
+          ok('item 146: below 3 stars the comment is required (400)', z.status === 400 && /comments is required/.test(JSON.stringify(z.body)), z.body);
+          z = await call('POST', `/feedback-asks/${o.ask_id}`, { token: T.pmt, body: { rating: 2, comments: 'Colours are off' } });
+          const z2 = await call('POST', `/feedback-asks/${o.ask_id}`, { token: T.pmt, body: { rating: 5 } });
+          ok('item 145: given once; a second one -> 409; a Later after it -> 409', z.status === 200 && z2.status === 409 && (await call('POST', `/feedback-asks/${o.ask_id}/later`, { token: T.pmt })).status === 409, { z: z.body, z2: z2.body });
+          ok('item 145: it no longer waits', !(await dueOut(T.pmt)));
+          const seen = async (tok) => { const g = await call('GET', `/work-requests/${tw.id}`, { token: tok }); return ((g.body && g.body.feedback) || []).filter((f) => f.kind === 'output'); };
+          const [s1, s2, s3] = [await seen(T.pmt), await seen(T.pm), await seen(T.pa)];
+          ok('item 145: the project page shows it to the requester and the manager, not to the artist', s1.length === 1 && s1[0].output === 2 && s1[0].comments === 'Colours are off' && s2.length === 1 && s3.length === 0, { s1, s2, s3 });
+          const mg = (await call('GET', '/me/feedback', { token: T.pmt })).body;
+          ok('item 145: My feedback has the output and its average', mg.given.some((f) => f.kind === 'output' && f.output === 2) && mg.summary.output >= 1, mg.summary);
+          const ad = (await call('GET', '/datatable/admin/feedback/data?page=1&limit=-1', { token: T.admin })).body;
+          const row = ad.data.find((f) => f.comments === 'Colours are off'); const prow = ad.data.find((f) => f.comments === 'Good work');
+          ok('item 145: Dashboard feedback list has the task feedback and says what each row is for', row && row.feedback_for === 'Task' && row.rating_output === 2 && row.rating_functionality === null
+            && prow.feedback_for === 'Project' && prow.rating_output === null && ad.summary.avg_output >= 1, { row, s: ad.summary });
+          ok('item 146: NPS hidden: no score, no 0-10 column in the Dashboard list', !('nps' in ad.summary) && !('detractors' in ad.summary) && ad.data.every((f) => !('recommendation_score' in f)), ad.summary);
+          const ov = await call('GET', '/datatable/admin/overview/data', { token: T.admin });
+          ok('item 146: NPS hidden on the overview too', ov.status === 200 && ov.body.data && ov.body.data.feedback && !('nps' in ov.body.data.feedback), ov.status);
+          const [gn] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'FEEDBACK.SUBMITTED' AND work_request_id = ?", [tw.id]);
+          ok('item 145: the manager is told (project + output)', gn.n >= 2, gn);
+        }
+        // item 146: old D-Map project (finished before the new app, never asked): admin / manager asks the requester by hand
+        {
+          let y = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Old D-Map ask' } });
+          const ow = y.body;
+          await call('POST', `/work-requests/${ow.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+          y = await call('POST', `/work-requests/${ow.id}/tasks`, { token: T.pm, body: { title: 'Old leaflet', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } });
+          const otk = y.body;
+          // finished the way the migration writes it: no app step, a legacy mapping
+          await root.query("UPDATE tasks SET status = 'COMPLETED', completed_at = UTC_TIMESTAMP(3) WHERE id = ?", [otk.id]);
+          await root.query("UPDATE task_revisions SET status = 'completed', closed_at = UTC_TIMESTAMP(3) WHERE task_id = ?", [otk.id]);
+          await root.query("UPDATE work_requests SET status = 'COMPLETED', completed_at = UTC_TIMESTAMP(3) WHERE id = ?", [ow.id]);
+          await root.query(`INSERT INTO migration_runs (tenant_id, run_uuid, mode, source_label, tool_version, status, operator, started_at)
+                            VALUES (1, UUID(), 'apply', 'test 146', 'test', 'SUCCEEDED', 'test', UTC_TIMESTAMP(3))`).catch(() => null);
+          const [[run]] = await root.query('SELECT id FROM migration_runs ORDER BY id DESC LIMIT 1');
+          await root.query("INSERT INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id) VALUES (1, 'work_requests', 990146, 'work_requests', ?, ?)", [ow.id, run.id]);
+          const dueP = async () => (await call('GET', '/me/feedback-due', { token: T.pmt })).body.items.filter((i) => i.id === ow.id);
+          ok('item 146: an old D-Map project is not asked by itself', (await dueP()).length === 0);
+          const pg = async (tok) => (await call('GET', `/work-requests/${ow.id}`, { token: tok })).body.can_ask_feedback;
+          ok('item 146: "Ask for feedback" for the manager and the admin, not for the requester or the artist', (await pg(T.pm)) === true && (await pg(T.admin)) === true
+            && (await pg(T.pmt)) === false && (await pg(T.pa)) !== true, { pm: await pg(T.pm), pmt: await pg(T.pmt) });
+          y = await call('GET', `/work-requests/${ow.id}/feedback/ask`, { token: T.pm });
+          const orev = y.body.outputs && y.body.outputs[0];
+          ok('item 146: ask options: the project and its approved task can be asked', y.status === 200 && y.body.project.state === 'can' && y.body.outputs.length === 1 && orev.state === 'can' && y.body.requester.active === true, y.body);
+          ok('item 146: the artist and the requester may not ask (403)', (await call('GET', `/work-requests/${ow.id}/feedback/ask`, { token: T.pa })).status === 403
+            && (await call('POST', `/work-requests/${ow.id}/feedback/ask`, { token: T.pmt, body: { project: true } })).status === 403);
+          const lst = await call('GET', '/feedback/to-ask', { token: T.admin });
+          ok('item 146: Dashboard list of old projects to ask has it', lst.status === 200 && lst.body.items.some((i) => i.id === ow.id && i.old_dmap === true), lst.status);
+          y = await call('POST', `/work-requests/${ow.id}/feedback/ask`, { token: T.pm, body: {} });
+          ok('item 146: nothing chosen -> 400', y.status === 400, y.body);
+          y = await call('POST', `/work-requests/${ow.id}/feedback/ask`, { token: T.pm, body: { project: true, revisionIds: [orev.revision_id], note: 'Please rate the old work' } });
+          const [ak] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'FEEDBACK.ASKED' AND work_request_id = ?", [ow.id]);
+          const [an] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'FEEDBACK.ASKED' AND work_request_id = ? AND recipient_user_id = ?", [ow.id, U.pmt]);
+          ok('item 146: manager asks the project + the task: logged, the requester is told', y.status === 200 && y.body.project === true && y.body.outputs === 1 && ak.n === 1 && an.n === 1, { b: y.body, ak, an });
+          const due = await dueP();
+          ok('item 146: now it waits for the requester (project + output) and opens by itself', due.length === 2 && due.every((d) => d.prompt === true) && due.some((d) => d.kind === 'project') && due.some((d) => d.kind === 'output'), due);
+          y = await call('POST', `/work-requests/${ow.id}/feedback/ask`, { token: T.admin, body: { project: true } });
+          ok('item 146: asked twice -> 409', y.status === 409, y.body);
+          ok('item 146: no longer in the list of old projects to ask', !(await call('GET', '/feedback/to-ask', { token: T.admin })).body.items.some((i) => i.id === ow.id));
+          const oo = due.find((d) => d.kind === 'output');
+          y = await call('POST', `/feedback-asks/${oo.ask_id}`, { token: T.pmt, body: { rating: 1 } });
+          ok('item 146: 1 star without a comment -> 400', y.status === 400, y.body);
+          y = await call('POST', `/feedback-asks/${oo.ask_id}`, { token: T.pmt, body: { rating: 1, comments: 'Text was wrong' } });
+          ok('item 146: 1 star with a comment -> saved', y.status === 200, y.body);
+          y = await call('POST', `/work-requests/${ow.id}/feedback`, { token: T.pmt, body: { ratingQuality: 2, ratingTimeliness: 3, ratingCommunication: 4 } });
+          ok('item 146: project: 2 stars on quality without its comment -> 400 (3 and 4 need none)', y.status === 400 && y.body.error.details.length === 1 && /qualityComment/.test(y.body.error.details[0]), y.body);
+          y = await call('POST', `/work-requests/${ow.id}/feedback`, { token: T.pmt, body: { ratingQuality: 2, qualityComment: 'Some errors', ratingTimeliness: 3, ratingCommunication: 4 } });
+          ok('item 146: with the comment -> saved; nothing waits any more', y.status === 200 && (await dueP()).length === 0, y.body);
+        }
       }
       // item 60: files expire N (60) days after the project ended; warning 7 days before; "Request file" asks the manager
       {
@@ -3760,6 +3865,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
     ok('before the cover: the colleague sees it (same division) but may not edit it', r.status === 200 && r.body.can_edit === false, r.body.can_edit);
     ok('...and the page says view only', r.body.view_only === true, r.body.view_only);
+    // item 145: a task that waits for a colleague's approval is not "waiting for me"
+    const wap = (await call('POST', '/work-requests', { token: T.pa2, body: { ...wrBody, title: 'Away PMT approval' } })).body;
+    await call('POST', `/work-requests/${wap.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+    const tap = (await call('POST', `/work-requests/${wap.id}/tasks`, { token: T.pm, body: { title: 'Colleague poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
+    { let v = 1; for (const [tok, code, b] of [[T.pa, 'artist_accept'], [T.pa, 'start'], [T.pa, 'submit', { link: 'https://example.com/a', comment: 'done' }], [T.pm, 'manager_approve']]) { const s = await call('POST', `/tasks/${tap.id}/transitions/${code}`, { token: tok, body: { rowVersion: v, ...(b || {}) } }); if (s.status === 200) v = s.body.rowVersion; } }
+    const turnOf = async (tok) => { const l = await call('GET', '/tasks?turn=mine&limit=100', { token: tok }); const s = await call('GET', '/me/summary', { token: tok }); return { has: l.body.items.some((i) => i.id === tap.id), total: l.body.total, badge: s.body.myTurn.tasks }; };
+    const [turnOwn, turnCol] = [await turnOf(T.pa2), await turnOf(T.pc)];
+    ok('item 145: the requester has the task to approve on Home', turnOwn.has && turnOwn.total === turnOwn.badge, turnOwn);
+    ok('item 145: a colleague of the same division does not have it (list and count)', !turnCol.has && turnCol.total === 0 && turnCol.badge === 0, turnCol);
     r = await call('GET', `/work-requests/${wav.id}`, { token: (await login('pmtfar')).body.token });
     ok('a PMT of another division cannot open it (403)', r.status === 403, r.body);
     // user 2026-12-08: a teammate's project is view only until it is handed over
@@ -3809,6 +3923,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
     ok('during the cover the backup opens the absent PMT\'s request and may edit it', r.status === 200 && r.body.can_edit === true, r.body.can_edit);
     ok('...and it is not view only for the backup', r.body.view_only === false, r.body.view_only);
+    ok('item 145: during the cover the backup has the approval on Home', (await turnOf(T.pc)).has);
     r = await call('GET', '/work-requests?limit=100', { token: T.pc });
     ok('...and it is in the backup\'s list', r.status === 200 && r.body.items.some((x) => x.id === wav.id), r.body.total);
     const [[rva]] = await root.query('SELECT row_version FROM work_requests WHERE id = ?', [wav.id]);
@@ -3835,35 +3950,83 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await call('GET', `/work-requests/${wav.id}`, { token: T.pc });
     ok('after removal the backup rights are gone at once (no edit)', r.status === 200 && r.body.can_edit === false, r.body.can_edit);
 
-    console.log('\n-- leave cover: Creative Lead while the managers are on leave (D-038)');
+    console.log('\n-- item 146: Creative Lead acts only for an away manager (Away button / leave in D-Map)');
     const LD = await mk('leadcover', 'CREATIVE_LEAD', 'division', handling);
     T.ld = (await login('leadcover')).body.token;
+    const [[PMU]] = await root.query("SELECT id FROM users WHERE email = 'pinmgr@alembic.co.in'");
+    const meLd = async () => (await call('GET', '/auth/me', { token: T.ld })).body.permissions;
     r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'While managers are away' } });
     const wlv = r.body;
-    // user 2026-12-14: the Creative Lead has the same rights as the manager (before: reject only while all managers were on leave)
     r = await call('POST', `/work-requests/${wlv.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    const [ld0] = await q("SELECT actor_role_code FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'reject'", [wlv.id]);
-    ok('managers at work: the lead rejects a request with the own rights (logged as CREATIVE_LEAD)', r.status === 200 && ld0 && ld0.actor_role_code === 'CREATIVE_LEAD', { b: r.body, ld0 });
+    const r2 = await call('POST', `/work-requests/${wlv.id}/transitions/accept`, { token: T.ld, body: { rowVersion: 1 } });
+    let pl = await meLd();
+    ok('item 146: managers at work: the lead may not reject or accept (403), the app shows no such button', r.status === 403 && r2.status === 403
+      && !pl.includes('work_request.accept') && !pl.includes('task.create') && pl.includes('work_request.view') && pl.includes('comment.create'), { r: r.status, r2: r2.status });
+    r = await call('GET', '/work-requests?turn=mine', { token: T.ld });
+    ok('item 146: ...and nothing waits for the lead', r.status === 200 && !r.body.items.some((x) => x.id === wlv.id), r.body.total);
+    r = await call('GET', `/work-requests/${wlv.id}`, { token: T.ld });
+    ok('item 146: ...but the lead still sees the project', r.status === 200, r.status);
+    // a manager on leave today (D-Map leave): switched on by itself
     const mgrsAway = await q(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles ro ON ro.id = g.role_id AND ro.code = 'MANAGER'
                            WHERE g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL`, [handling]);
-    for (const m of mgrsAway.slice(1)) {
-      await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [m.user_id]);
-    }
-    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'WFH')`, [mgrsAway[0].user_id]);
-    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [mgrsAway[0].user_id]);
-    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Arrives while all managers are away' } });
+    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'WFH')`, [PMU.id]);
+    await root.query(`INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type) VALUES (1, ?, DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE), 'Full day')`, [PMU.id]);
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Arrives while a manager is on leave' } });
     const wlv2 = r.body;
     const [ldn] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'WORK_REQUEST.CREATED' AND work_request_id = ?", [LD, wlv2.id]);
-    ok('all managers on leave: the lead gets the "new request" notification', ldn.n === 1, ldn);
+    ok('item 146: a manager on leave today: the lead gets the "new request" notification', ldn.n === 1, ldn);
     r = await call('GET', '/work-requests?turn=mine', { token: T.ld });
     ok('...and the waiting requests are "waiting for me" for the lead', r.status === 200 && r.body.items.some((x) => x.id === wlv2.id && x.my_turn), r.body.total);
+    let sm = (await call('GET', '/me/summary', { token: T.ld })).body;
+    ok('item 146: the lead\'s banner says for whom (on leave)', sm.covering.length === 1 && sm.covering[0].absent.some((a) => a.name === 'pinmgr' && a.why === 'leave') && sm.coverKey === String(handling), sm.covering);
+    pl = await meLd();
+    ok('item 146: covering: the app shows accept / tasks / review, still no reject / cancel / delete', pl.includes('work_request.accept') && pl.includes('task.create') && pl.includes('review.manager_decide')
+      && pl.includes('task.assign') && !pl.includes('work_request.reject') && !pl.includes('work_request.delete') && !pl.includes('task.cancel'), pl.filter((x) => /work_request|task\./.test(x)));
+    r = await call('POST', `/work-requests/${wlv2.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
+    ok('item 146: covering: reject is still refused (403)', r.status === 403, r.body);
+    r = await call('POST', `/work-requests/${wlv2.id}/transitions/accept`, { token: T.ld, body: { rowVersion: 1 } });
+    const [ob] = await q("SELECT actor_role_code, JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.on_behalf_of.name')) AS n, JSON_EXTRACT(metadata, '$.on_behalf_of.user_ids') AS ids FROM status_history WHERE entity_type = 'work_request' AND entity_id = ? AND transition_code = 'accept'", [wlv2.id]);
+    const [oba] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.on_behalf_of.type')) AS t FROM audit_logs WHERE event_code = 'WORK_REQUEST.ACCEPTED' AND entity_id = ? ORDER BY id DESC LIMIT 1", [wlv2.id]);
+    ok('item 146: covering: the lead accepts; history + log say "for pinmgr"', r.status === 200 && ob && ob.n === 'pinmgr' && String(ob.ids).includes(String(PMU.id)) && oba && oba.t === 'manager_leave', { s: r.status, ob, oba });
     r = await call('GET', '/team', { token: T.ld });
     const ldg = r.body.groups && r.body.groups.find((g) => g.division.id === handling);
-    ok('team view of the lead marks the managers on leave', r.status === 200 && ldg && ldg.totals.onLeave >= mgrsAway.length
-      && ldg.members.filter((m) => m.roles.includes('MANAGER')).every((m) => m.on_leave), ldg && ldg.totals);
+    ok('team view of the lead marks the manager on leave', r.status === 200 && ldg && ldg.members.some((m) => m.id === PMU.id && m.on_leave), ldg && ldg.totals);
     await root.query('UPDATE leaves SET deleted_at = UTC_TIMESTAMP(3) WHERE user_id IN (?) AND deleted_at IS NULL', [mgrsAway.map((m) => m.user_id)]);
-    r = await call('POST', `/work-requests/${wlv2.id}/transitions/reject`, { token: T.ld, body: { rowVersion: 1, reason: 'Not for us' } });
-    ok('managers back: the lead still rejects (same rights as the manager)', r.status === 200, r.body);
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'After the leave' } });
+    const wlv3 = r.body;
+    r = await call('POST', `/work-requests/${wlv3.id}/transitions/accept`, { token: T.ld, body: { rowVersion: 1 } });
+    ok('item 146: manager back from leave: the lead may not accept any more (403)', r.status === 403, r.status);
+    // the Away button
+    r = await call('POST', '/me/away', { token: T.pmt, body: { leadUserIds: [LD], hours: 2 } });
+    ok('item 146: only a manager can set Away (requester 403)', r.status === 403, r.status);
+    r = await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [U.art], hours: 2 } });
+    const rx = await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [LD], untilDate: '2099-01-01' } });
+    const ry = await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [LD] } });
+    ok('item 146: Away: not a Creative Lead / more than 7 days / no end -> 400', r.status === 400 && rx.status === 400 && ry.status === 400, { r: r.body, rx: rx.body, ry: ry.body });
+    r = await call('GET', '/me/away', { token: T.pm });
+    ok('item 146: the manager sees the leads of the vertical to choose from', r.status === 200 && r.body.canSet === true && r.body.leads.some((l) => l.id === LD) && r.body.current.length === 0, r.body);
+    r = await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [LD], hours: 3, note: 'Client meeting' } });
+    const [as] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'ACCESS.AWAY_SET' AND actor_user_id = ?", [PMU.id]);
+    const [asn] = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'ACCESS.AWAY_SET' AND recipient_user_id = ?", [LD]);
+    const [cv] = await q("SELECT cover_type, TIMESTAMPDIFF(MINUTE, starts_at, ends_at) AS m FROM access_covers WHERE absent_user_id = ? AND revoked_at IS NULL ORDER BY id DESC LIMIT 1", [PMU.id]);
+    ok('item 146: manager sets Away for 3 hours: saved, logged, the lead is told', r.status === 200 && r.body.current.length === 1 && as.n >= 1 && asn.n >= 1 && cv.cover_type === 'manager_away' && cv.m === 180, { b: r.body.current, as, asn, cv });
+    sm = (await call('GET', '/me/summary', { token: T.pm })).body;
+    const sl = (await call('GET', '/me/summary', { token: T.ld })).body;
+    ok('item 146: banners: the manager "away until", the lead "you act for pinmgr"', sm.away && sm.away.leads.includes('leadcover') && sl.covering.some((c) => c.absent.some((a) => a.why === 'away' && a.until)), { m: sm.away, l: sl.covering });
+    r = await call('POST', `/work-requests/${wlv3.id}/transitions/accept`, { token: T.ld, body: { rowVersion: 1 } });
+    ok('item 146: away: the lead accepts the request', r.status === 200, r.body);
+    r = await call('GET', '/me/away', { token: T.pm });
+    ok('item 146: the manager sees what was done for them', r.body.done.some((d) => d.transition_code === 'accept' && d.wr_title === 'After the leave' && d.actor_name === 'leadcover'), r.body.done.slice(0, 3));
+    r = await call('GET', `/work-requests/${wlv3.id}/feedback/ask`, { token: T.ld });
+    ok('item 146: covering does not give the lead "Ask for feedback" (403)', r.status === 403, r.status);
+    r = await call('POST', '/me/away/end', { token: T.pm });
+    const [ae] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'ACCESS.AWAY_ENDED' AND actor_user_id = ?", [PMU.id]);
+    ok('item 146: "I am back": ended and logged; a second time -> 409', r.status === 200 && r.body.current.length === 0 && ae.n >= 1 && (await call('POST', '/me/away/end', { token: T.pm })).status === 409, { b: r.body.current, ae });
+    r = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'After Away' } });
+    r = await call('POST', `/work-requests/${r.body.id}/transitions/accept`, { token: T.ld, body: { rowVersion: 1 } });
+    ok('item 146: after "I am back" the lead may not accept (403)', r.status === 403, r.status);
+    r = await call('GET', '/me/covers', { token: T.pm });
+    ok('item 146: Away rows are not shown as requester leave backups', r.status === 200 && r.body.mine.length === 0, r.body);
 
     console.log('\n-- profile + my team (D-039)');
     r = await call('GET', '/team', { token: T.pm });
@@ -4355,7 +4518,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       d = await call('GET', D + 'feedback/data', { token: T.art });
       ok('item 90: feedback list: artist 403', d.status === 403, d.status);
       d = await call('GET', D + 'feedback/data', { token: T.admin });
-      ok('feedback: admin grid + NPS summary', d.status === 200 && 'nps' in d.body.summary, d.body && d.body.error);
+      ok('feedback: admin grid + summary without NPS (item 146)', d.status === 200 && !('nps' in d.body.summary) && 'avg_output' in d.body.summary, d.body && d.body.error);
       const [[div1]] = await root.query('SELECT id, name FROM divisions ORDER BY id LIMIT 1');
       const [[tt3]] = await root.query('SELECT name FROM task_types WHERE id = ?', [tt2.id]);
       const csv = `Vertical,Task Type,Unit Basis,New Work Rate,Changes Work Rate,Financial Year\n"${div1.name}","${tt3.name}",Per page,500,50,FY 27-28\nNo Such Division,X,y,1,1,FY 27-28\n`;
@@ -4486,9 +4649,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const ot = (await login('holead')).body.token;
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Handover screen test' } });
       const hw = x.body;
+      await call('POST', '/me/away', { token: T.pm, body: { leadUserIds: [OLD], hours: 1 } }); // item 146: the lead acts while the manager is away
       await call('POST', `/work-requests/${hw.id}/transitions/accept`, { token: ot, body: { rowVersion: 1 } });
       x = await call('POST', `/work-requests/${hw.id}/tasks`, { token: ot, body: { title: 'Handover screen task', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: U.art, deadline: FAR } });
       const ht = x.body;
+      await call('POST', '/me/away/end', { token: T.pm });
       await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [OLD]); // the lead left
       x = await call('GET', '/admin/handovers/overview', { token: T.admin });
       const row = (x.body.items || []).find((i) => i.user_id === OLD && i.division_id === handling) || {};

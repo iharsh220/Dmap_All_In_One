@@ -15,6 +15,25 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.103.0', date: '2026-12-22', title: 'Away button and feedback for old work',
+    items: [
+      { for: ['pmt'], title: 'Tell us why', text: 'If you give 1 or 2 stars, please add a short comment so the team can improve. From 3 stars the comment is optional.', link: '/feedback' },
+      { for: ['manager'], title: 'Away for a few hours?', text: 'Tap Away on Home, choose your Creative Lead(s) and until when. They can accept, assign and approve for you, and send work to another vertical. Tap I am back when you return. When you are on leave in D-Map, your Creative Leads cover by themselves.', link: '/' },
+      { for: ['manager'], title: 'See what was done for you', text: 'Home shows what your Creative Lead did for you in the last 7 days. Every step says who did it and for whom.', link: '/' },
+      { for: MGR, title: 'Ask feedback for old work', text: 'Projects from the old D-Map were never asked for feedback. Open the project and tap Ask for feedback, or ask many at once on the Dashboard > Client feedback.', link: '/admin/feedback' },
+      { for: MGR, title: 'More step times for old work', text: 'Old projects now show more step times taken from the old D-Map. Where no time exists, the tables say Not found.', link: '/admin/projectsdetails' },
+    ],
+  },
+  {
+    version: '0.102.0', date: '2026-12-21', title: 'Quick feedback on every output',
+    items: [
+      { for: ['pmt'], title: 'How happy are you with the output?', text: 'After you approve a task or change, give 1 to 5 stars and a comment if you like. When the whole project is complete, D-Map asks about quality, timeline and communication.', link: '/feedback' },
+      { for: ['pmt'], title: 'Busy? Choose Later', text: 'You can choose Later 3 times for each feedback, and it comes back the next day. After that you must give the feedback.' },
+      { for: ['pmt'], title: 'Home shows only your work', text: 'Tasks and changes to approve on Home are now only from your own projects, and from colleagues you cover.', link: '/' },
+      { for: MGR, title: 'Feedback per task and change', text: 'The Client feedback list on the Dashboard now also has the stars for each approved task or change.', link: '/admin/feedback' },
+    ],
+  },
+  {
     version: '0.101.0', date: '2026-12-21', title: 'Clear dates, scheduled requests, brief received',
     items: [
       { for: ['pmt'], title: 'Two simple date questions', text: 'The request form now asks how urgent your request is and when you want to go live. The timeline you see there is tentative. The creative manager decides the final deadline, and you see it on the project page.', link: '/work-requests/new' },
