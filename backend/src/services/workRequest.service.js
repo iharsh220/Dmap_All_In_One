@@ -670,7 +670,7 @@ async function get(user, id) {
                    IF(t.current_revision_no > 1, (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id),
                       COALESCE(DATE_FORMAT(t.start_date, '%Y-%m-%d'), (SELECT DATE_FORMAT(rs.start_date, '%Y-%m-%d') FROM task_revisions rs WHERE rs.id = t.current_revision_id))) AS round_start, -- item 119 (A3)
                    ${require('./deadline.service').LAST_SQL('t')} AS last_deadline, -- item 119 (C) -- item 78: "Save as template"; item 107: start date for "Upcoming"
-                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at, t.is_internal, -- item 151
+                   IF(t.current_revision_no > 1, 'change', 'task') AS kind, t.completed_at, t.is_internal, t.legacy_closed, -- item 151 / 164
                    t.handling_division_id, td.name AS handling_division, t.responsible_manager_id, tm.name AS task_manager_name,
                    (t.handling_division_id <> ?) AS delegated,
                    (SELECT COUNT(*) FROM task_dependencies dd WHERE dd.task_id = t.id) AS links_total, -- item 73: linked work

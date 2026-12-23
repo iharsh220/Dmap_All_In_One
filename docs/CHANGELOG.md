@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.115.0 (2026-12-23): Old D-Map work never shared with the requester (item 164)
+**Run `database/patches/2026-12-23_legacy_closed.sql` (after the 0.114.0 patch) before the new version starts.** Details: `docs/progress/PLAN-164-LEGACY-NOT-SHARED.md`.
+- Legacy migration part 09, new block P07: approved by the manager but never shared (old `intimate_client = 0`, no date) = Completed + internal (P07a); last change not shared = change closed (P07b); completed and never shared = "Closed in old D-Map" (P07c). Each fix in migration_issues + the timeline.
+- Projects whose work is all done (internal too) become Completed (P02). Open / in progress / shared and waiting / change work keep their status.
+- New column `tasks.legacy_closed` (migration 036). Tag, task page, search and Dashboard work sheet show "Closed in old D-Map".
+- A migrated manager approval no longer locks the internal tick; only an old share does. Send to requester clears the mark (logged `was_closed_in_old_dmap`).
+- Migrated manager approval text now says "never shared with the requester" when nothing was shared.
+- Local test on the 2 Dec dump: P07a 84, P07b 5, P07c 115, P02 8; 0 never-shared tasks left in requester review.
+- API tests: 1605 passed, 0 failed. DB tests: 52 passed.
+
 ## 0.114.3 (2026-12-23): Bell and alerts in the same layout
 No database change, no patch. Email unchanged.
 - Bell and phone / computer alert now look the same: **task name** / project name - task ID (· Change N) · project ID / what happened / Due · priority · by who / extra text.

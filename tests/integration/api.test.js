@@ -5961,6 +5961,50 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('162: "Show all tips again" clears the list (logged)', x.status === 200 && (await G(T.pmt, '/me/help')).body.seen.length === 0 && Number(ar.n) === 1, ar);
     }
 
+    console.log('\n-- item 164: old D-Map work never shared with the requester ("Closed in old D-Map")');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Old D-Map closed project' }); const ow = x.body;
+      await P(T.pm, `/work-requests/${ow.id}/transitions/accept`, { rowVersion: 1 });
+      const mk = async (title) => (await P(T.pm, `/work-requests/${ow.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
+      const work = async (id) => { let v = (await G(T.pa, `/tasks/${id}`)).body.row_version; for (const [c, b1] of [['artist_accept', { startDate: start }], ['start', {}], ['submit', { link: 'https://example.com/x', comment: 'ok', quantity: 1 }]]) { const res = await P(T.pa, `/tasks/${id}/transitions/${c}`, { rowVersion: v, ...b1 }); v = res.body.rowVersion; } return v; };
+      // like the migration: old manager approval (source migration) + P07c "Closed in old D-Map"
+      const fakeOld = async (id, legacyField) => {
+        await root.query(`INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, from_status, to_status, transition_code, actor_type, reason, metadata, source, occurred_at)
+                          VALUES (1, 'task', ?, ?, ?, 'MANAGER_REVIEW', 'PMT_REVIEW', 'manager_approve', 'migration', 'Migrated', ?, 'migration', UTC_TIMESTAMP(3))`,
+        [id, ow.id, id, JSON.stringify(legacyField ? { legacy_field: legacyField } : { legacy_table: 'tasks' })]);
+      };
+      const a = await mk('Old closed banner'); const b2 = await mk('Old shared banner');
+      let v = await work(a.id);
+      await P(T.pm, `/tasks/${a.id}/transitions/manager_complete`, { rowVersion: v });
+      await fakeOld(a.id, null);
+      await root.query('UPDATE tasks SET legacy_closed = 1 WHERE id = ?', [a.id]);
+      let md = await G(T.pm, `/tasks/${a.id}`);
+      ok('164: a migrated manager approval that was never shared does not count as "sent" (switch "send", not locked)', md.body.internal_switch === 'send' && Number(md.body.legacy_closed) === 1, { sw: md.body.internal_switch, lc: md.body.legacy_closed });
+      const pl = await G(T.pm, `/work-requests/${ow.id}`);
+      const rows = pl.body.tasks || [];
+      ok('164: project task list carries legacy_closed (for the "Closed in old D-Map" tag)', Array.isArray(rows) && rows.some((r) => Number(r.id) === Number(a.id) && Number(r.legacy_closed) === 1), pl.status);
+      const se = await G(T.pm, `/search?q=${encodeURIComponent('Old closed banner')}`);
+      ok('164: search result carries legacy_closed', se.status === 200 && JSON.stringify(se.body).includes('"legacy_closed":1'), se.status);
+      x = await U1(T.pm, `/tasks/${a.id}/details`, { internal: false, reason: 'Requester asked for it after all', rowVersion: md.body.row_version });
+      const [ra] = await q('SELECT is_internal, legacy_closed, status FROM tasks WHERE id = ?', [a.id]);
+      const [sh] = await q("SELECT metadata FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'send_to_requester' ORDER BY id DESC LIMIT 1", [a.id]);
+      const meta = sh ? (typeof sh.metadata === 'string' ? JSON.parse(sh.metadata) : sh.metadata) : {};
+      ok('164: send to requester clears "Closed in old D-Map" and logs was_closed_in_old_dmap', x.status === 200 && ra.status === 'PMT_REVIEW' && ra.is_internal === 0 && ra.legacy_closed === 0 && meta.was_closed_in_old_dmap === true, { s: x.status, ra, meta });
+      // the migrated share row (old shared_with_client_at) still counts as sent
+      v = await work(b2.id);
+      await P(T.pm, `/tasks/${b2.id}/transitions/manager_complete`, { rowVersion: v });
+      await root.query('UPDATE tasks SET is_internal = 0 WHERE id = ?', [b2.id]);
+      await fakeOld(b2.id, 'shared_with_client_at');
+      md = await G(T.pm, `/tasks/${b2.id}`);
+      x = await U1(T.pm, `/tasks/${b2.id}/details`, { internal: true, reason: 'x', rowVersion: md.body.row_version });
+      ok('164: a task shared in the old D-Map stays "sent" (tick locked, 422 NOT_INTERNAL)', md.body.internal_switch === 'sent' && x.status === 422 && x.body.error.code === 'NOT_INTERNAL', { sw: md.body.internal_switch, s: x.status });
+    }
+
     console.log('\n-- item 163: app (PWA) + push alerts on phone / computer');
     {
       const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });

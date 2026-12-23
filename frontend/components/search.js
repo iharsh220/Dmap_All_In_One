@@ -65,7 +65,7 @@ export function globalSearch() {
       path = `/tasks/${r.public_id || r.id}`;
       main = h('span', h('b.gs-no', mark(r.task_no, term)), ' ', mark(r.title, term));
       sub = `${r.request_no} · ${r.request_title}${r.current_revision_no > 1 ? ` · round ${r.current_revision_no}` : ''}`;
-      side = h('span.row', { style: { gap: '6px' } }, Number(r.is_internal) && r.status === 'COMPLETED' ? h('span.mchip.c-internal', icon('lock'), ' Done internally') : null, h('span.badge.plain.gs-status', r.status_label || r.status)); // item 153
+      side = h('span.row', { style: { gap: '6px' } }, Number(r.is_internal) && r.status === 'COMPLETED' ? h('span.mchip.c-internal', icon('lock'), Number(r.legacy_closed) ? ' Closed in old D-Map' : ' Done internally') : null, h('span.badge.plain.gs-status', r.status_label || r.status)); // item 153
       return row();
     }
     if (kind === 'files') {

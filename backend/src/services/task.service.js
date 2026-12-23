@@ -766,7 +766,7 @@ async function transition(user, id, code, body = {}, opts = {}) {
         await exec("UPDATE task_revisions SET status = 'open', closed_at = NULL WHERE id = ?", [task.current_revision_id], t);
         task.is_internal = 0; // the step's message goes to the requester now
         syncRequest = true;
-        return { patch: { is_internal: 0, completed_at: null }, after: { internal: false }, metadata: { internal: false } };
+        return { patch: { is_internal: 0, legacy_closed: 0, completed_at: null }, after: { internal: false }, metadata: { internal: false, ...(Number(task.legacy_closed) ? { was_closed_in_old_dmap: true } : {}) } };
       },
       pmt_approve: async () => {
         const decisionId = await decide('pmt', 'approved');
@@ -991,7 +991,10 @@ async function list(user, q = {}) {
 
 // item 151: the task went to the requester before (a manager approval to them, a requester decision or a change they asked)
 async function sentToRequester(taskId, t) {
-  const r = await one(`SELECT (EXISTS (SELECT 1 FROM status_history h WHERE h.entity_type = 'task' AND h.entity_id = ? AND h.transition_code IN ('manager_approve','send_to_requester'))
+  // item 164 (user 2026-12-23): in old D-Map data a manager approval did not mean "shared"; only the migrated share row
+  // (old intimate_client / shared_with_client_at) counts there
+  const r = await one(`SELECT (EXISTS (SELECT 1 FROM status_history h WHERE h.entity_type = 'task' AND h.entity_id = ? AND h.transition_code IN ('manager_approve','send_to_requester')
+                                  AND (h.source = 'app' OR JSON_UNQUOTE(JSON_EXTRACT(h.metadata, '$.legacy_field')) = 'shared_with_client_at'))
             OR EXISTS (SELECT 1 FROM review_decisions d WHERE d.task_id = ? AND d.stage = 'pmt')
             OR EXISTS (SELECT 1 FROM change_requests c WHERE c.task_id = ? AND c.deleted_at IS NULL)) AS sent`, [taskId, taskId, taskId], t);
   return Boolean(r && Number(r.sent));

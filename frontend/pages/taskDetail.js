@@ -89,7 +89,9 @@ export default async function taskDetail({ el, params, title }) {
       h('div.small', 'You worked on this before, so you can still see everything. Only the person who has it now can submit work.'))));
   }
   // item 154: approved as internal work: the requester sees the task, not its work
-  if (t.is_internal && t.status === 'COMPLETED' && kind() === 'pmt') notes.push(h('div.former-box', icon('lock'), h('div', h('b', 'Done internally'),
+  if (t.is_internal && t.status === 'COMPLETED' && Number(t.legacy_closed)) notes.push(h('div.former-box', icon('lock'), h('div', h('b', 'Closed in old D-Map'), // item 164
+    h('div.small', 'This was closed in the old D-Map without being shared with the requester.'))));
+  else if (t.is_internal && t.status === 'COMPLETED' && kind() === 'pmt') notes.push(h('div.former-box', icon('lock'), h('div', h('b', 'Done internally'),
     h('div.small', 'The creative team finished this part inside the team. There is nothing for you to check here.'))));
   if (!out) el.append(...notes);
   const rwBox = old ? null : reviewWaitBox(t, () => refreshPage()); // item 161

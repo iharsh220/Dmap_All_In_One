@@ -80,6 +80,8 @@ export const withPill = (row) => {
 export const internalTag = (row) => {
   if (!row || !row.is_internal || !Number(row.is_internal)) return null;
   if (row.status !== 'COMPLETED') return kind() === 'pmt' ? null : h('span.mchip.c-internal', { title: 'Marked as internal work: at approval "Internal work" is ticked' }, icon('lock'), ' Internal');
+  // item 164: old D-Map work closed without the requester
+  if (Number(row.legacy_closed)) return h('span.mchip.c-internal', { title: 'Closed in the old D-Map without sharing it with the requester.' }, icon('lock'), ' Closed in old D-Map');
   return h('span.mchip.c-internal', { title: 'Approved by the manager as internal work. Nothing for the requester to check.' }, icon('lock'), ' Done internally');
 };
 

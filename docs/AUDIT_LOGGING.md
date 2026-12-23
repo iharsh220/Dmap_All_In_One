@@ -133,7 +133,7 @@ Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave
 ## Item 153 (2026-12-22): task / change edits
 | Event | When | Notes |
 |---|---|---|
-| `TASK.UPDATED` | a manager edits a task ("Edit task": name, type, how many, difficulty, instructions, internal) or a change ("Edit change", action `update_change`) | reason required from the app; before / after + changed fields; status_history `task_edited` with one line per field (not shown to the requester); bell to artist + managers |
+| `TASK.UPDATED` | a manager edits a task ("Edit task": name, type, how many, difficulty, instructions, internal) or a change ("Edit change", action `update_change`) | reason required from the app; before / after + changed fields; status_history `task_edited` with one line per field (not shown to the requester); bell to artist + managers. Item 164: unticking internal on a "Closed in old D-Map" task sends it to the requester with metadata `was_closed_in_old_dmap: true` |
 
 ## Item 158 (2026-12-23): email log
 | Event | When | Notes |

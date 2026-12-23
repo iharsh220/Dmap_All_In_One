@@ -68,7 +68,7 @@ async function list(user) {
              ORDER BY up.id DESC`, [user.id, ...wf.params]),
     select(`SELECT t.id, t.public_id, t.task_no, t.title, t.status, ${require('./deadline.service').ROUND_SQL('t')} AS deadline, wr.request_no, up.created_at AS pinned_at,
                    t.current_revision_no, (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id,
-                   t.is_internal -- item 153: the "Internal" tag
+                   t.is_internal, t.legacy_closed -- item 153 / 164: the "Internal" tag
               FROM user_pins up JOIN tasks t ON t.id = up.entity_id JOIN work_requests wr ON wr.id = t.work_request_id
              WHERE up.user_id = ? AND up.entity_type = 'task' AND t.deleted_at IS NULL AND ${tf.sql}
              ORDER BY up.id DESC`, [user.id, ...tf.params]),

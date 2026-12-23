@@ -289,7 +289,7 @@ async function tasks(user, q) {
     return {
       task_status: t.lstatus, ...v1Now(t), work_request_id: t.work_request_id, task_id: t.id, data_source: m.source(t.task_no),
       change_id: i.changes.length ? i.changes.map((r) => r.id).join(', ') : 'N/A', task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
-      task_internal: internal ? 'Yes' : 'No', // item 151
+      task_internal: Number(t.legacy_closed) ? 'Closed in old D-Map' : internal ? 'Yes' : 'No', // item 151; item 164
       task_requester_name: requester ? requester.name : null, client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       // admin table (user 2026-12-17): the project's manager + their vertical; the task's manager + the task's vertical;
       // the person who has / did V1 + their vertical

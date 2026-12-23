@@ -48,7 +48,7 @@ async function tasks(user, term, limit) {
   const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   if (f.sql === '1 = 0') return [];
   const cols = ['t.task_no', 't.title', 'wr.request_no', 'wr.title'];
-  return select(`SELECT t.id, t.task_no, t.title, t.status, ws.label AS status_label, t.current_revision_no, t.is_internal, ${require('./deadline.service').ROUND_SQL('t')} AS deadline,
+  return select(`SELECT t.id, t.task_no, t.title, t.status, ws.label AS status_label, t.current_revision_no, t.is_internal, t.legacy_closed, ${require('./deadline.service').ROUND_SQL('t')} AS deadline,
                         wr.id AS request_id, wr.request_no, wr.title AS request_title
                    FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id AND wr.deleted_at IS NULL
                    LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status

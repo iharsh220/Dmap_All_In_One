@@ -220,7 +220,16 @@ SELECT @run, 'tasks', mt.legacy_id, 'info', 'info', 'manager_approval', CAST(n.c
    AND NOT EXISTS (SELECT 1 FROM migration_issues x WHERE x.legacy_table = 'tasks' AND x.legacy_id = mt.legacy_id AND x.field_name = 'manager_approval');
 INSERT INTO review_decisions (tenant_id, task_id, revision_id, submission_id, work_request_id, stage, decision, reason,
                               reviewer_user_id, reviewer_role_code, decided_at)
-SELECT 1, n.id, s.revision_id, s.id, n.work_request_id, 'manager', 'approved', 'Migrated: legacy shared this delivery with the PMT without a review row',
+SELECT 1, n.id, s.revision_id, s.id, n.work_request_id, 'manager', 'approved',
+       -- item 164 (user 2026-12-23): only say "shared" when the old D-Map really shared it (intimate_client <> 0 / a share date)
+       IF(EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.tasks lt WHERE lt.id = mt.legacy_id AND n.current_revision_no = 1
+                     AND (COALESCE(lt.intimate_client, 0) <> 0 OR lt.shared_with_client_at IS NOT NULL))
+          OR EXISTS (SELECT 1 FROM change_requests c
+                       JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.target_table = 'change_requests' AND mc.target_id = c.id
+                       JOIN alembicdigilabs_Digi_dmap.issue_assignments li ON li.id = mc.legacy_id
+                      WHERE c.revision_id = n.current_revision_id AND (COALESCE(li.intimate_client, 0) <> 0 OR li.shared_with_client_at IS NOT NULL)),
+          'Migrated: legacy shared this delivery with the PMT without a review row',
+          'Migrated: approved by the manager in the old D-Map (never shared with the requester)'),
        COALESCE(n.responsible_manager_id, n.created_by, s.submitted_by), 'MIGRATION', s.submitted_at
   FROM tasks n JOIN submissions s ON s.id = n.current_submission_id
   JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id

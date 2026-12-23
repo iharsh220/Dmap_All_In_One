@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.115.0', date: '2026-12-23', title: 'Old D-Map work shown correctly',
+    items: [
+      { for: ALL, title: '"Closed in old D-Map"', text: 'Work that was finished in the old D-Map without being sent to the requester now shows "Closed in old D-Map". It no longer waits for the requester.' },
+      { for: MGR, title: 'Send old work to the requester when needed', text: 'Old work approved but never shared is now done internally. If the requester needs it after all, untick "Internal work" in Edit task to send it.' },
+    ],
+  },
+  {
     version: '0.114.3', date: '2026-12-23', title: 'Clearer bell',
     items: [
       { for: ALL, title: 'See the work at a glance in the bell', text: 'Each bell item shows the task name first, then the project with the IDs, what happened, the due date, the priority and who did it. Phone and computer alerts look the same.' },
