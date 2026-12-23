@@ -5813,6 +5813,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('160: "Cancel the change" after the start -> stopped, task completed again (V1), nobody holds it, logged (stop + decision)',
         x.status === 200 && x.body.cancelled === true && crB.status === 'CANCELLED' && crB.dispute_decision === 'cancel' && tb2.status === 'COMPLETED'
         && Number(tb2.current_revision_no) === 1 && Number(ss.n) === 2 && ab && ab.d === 'cancel' && ab.reason === 'Agreed with the requester' && Number(asg.n) === 0, { b: x.body, crB, tb2, ss, ab, asg });
+      { // the manager's screen after the cancel: everything the "Raise a change" button needs
+        const tp = await G(T.pm, `/tasks/${B.id}`); const wfc = await G(T.pm, '/workflow'); const me = await G(T.pm, '/auth/me');
+        const row = wfc.body.transitions.find((w1) => w1.transition_code === 'manager_raise_change' && w1.from_state === tp.body.status);
+        ok('160: after the cancel the manager can raise again (task current, can_edit, step + permission there)', tp.body.status === 'COMPLETED' && tp.body.can_edit === true
+          && !(tp.body.changes || []).some((c) => c.current) && row && me.body.permissions.includes(row.permission_code), { st: tp.body.status, ce: tp.body.can_edit, row, perms: me.body.permissions && me.body.permissions.length });
+        const again = await P(T.pm, `/tasks/${B.id}/transitions/manager_raise_change`, { rowVersion: tp.body.row_version, reason: 'Second try' });
+        const [rb] = await q('SELECT r.revision_no FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id WHERE c.task_id = ? ORDER BY c.id DESC LIMIT 1', [B.id]);
+        ok('160: raised again after a cancelled V2 -> V3', again.status === 200 && Number(rb.revision_no) === 3, { s: again.status, rb });
+        await P(T.pm, `/tasks/${B.id}/transitions/withdraw_change`, { rowVersion: again.body.rowVersion, reason: 'test cleanup' });
+      }
       x = await P(T.pm, `/changes/${crB.public_id}/dispute-decision`, { decision: 'continue', reason: 'again' });
       ok('160: deciding twice -> 409', x.status === 409, x.status);
 

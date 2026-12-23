@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.112.1 (2026-12-23): Clear warning on "Cancel task"
+No database change, no patch.
+- The "Cancel task" window now says in a red box that the whole task is cancelled, including its open change (named, e.g. "Change 1 (V2)"), that the people are told and that it cannot be undone. If a change is open it points to "Cancel this change" to drop only the change. Buttons: "Keep the task" / "Yes, cancel the whole task"; reason required as before.
+- Lint clean (frontend only).
+
 ## 0.112.0 (2026-12-23): Answer shared work within 7 working days (item 161)
 **Run `database/patches/2026-12-23_review_waits.sql` (after the 0.111.0 patch) before the new version starts.** Details: `docs/progress/PLAN-161-ANSWER-IN-7-DAYS.md`.
 - Work shared with the requester must be approved, sent back for changes or put on hold within 7 working days (Mon-Fri, holidays skipped).

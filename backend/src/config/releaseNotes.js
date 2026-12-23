@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.112.1', date: '2026-12-23', title: 'Clearer "Cancel task"',
+    items: [
+      { for: MGR, title: 'Know what "Cancel task" does', text: 'The Cancel task window now shows clearly that the whole task and its open change are cancelled. To drop only a change, use "Cancel this change".' },
+    ],
+  },
+  {
     version: '0.112.0', date: '2026-12-23', title: 'Answer shared work in 7 working days',
     items: [
       { for: ['pmt'], title: 'Please answer within 7 working days', text: 'Work shared with you shows how many working days are left to approve it, ask for changes or put it on hold. After 7 working days D-Map is paused for you until you answer.' },

@@ -272,6 +272,20 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     // items 66 + 71: one dialog for "ask changes" (files + deadline filled with the project's deadline)
     return askChanges({ tasks: [row], dueDate: row.request_execution_date || row.request_due_date, onDone });
   }
+  // user 2026-12-23: cancelling a task stops the task AND every open change of it: say so clearly before the click
+  if (entity === 'task' && code === 'cancel') {
+    const r = reasonBox('For example: the requester no longer needs this work');
+    const open = (row.changes || []).find((c) => c.current && ['OPEN', 'ACCEPTED', 'IN_PROGRESS'].includes(c.status));
+    const what = open ? `the task and its open Change ${Number(open.revision_no) - 1} (V${open.revision_no})` : 'the task, including any change that is open on it';
+    return modal({ title: 'Cancel this task?', body: h('div.stack',
+      h('div.danger-box', { role: 'alert' }, icon('alert'), h('div',
+        h('b', 'This cancels the whole task, not only one version'),
+        h('ul.small', h('li', `It stops ${what}.`), h('li', 'The person working on it is told to stop, and the requester is informed.'),
+          h('li', 'Work already delivered stays visible, but nothing more can be done on this task. This cannot be undone.')),
+        open ? h('div.small', h('b', 'Only want to drop the change?'), ' Close this window and use "Cancel this change" (possible until the artist starts) so the task stays as it was.') : null)),
+      r.el),
+    actions: [{ label: 'Keep the task' }, { label: 'Yes, cancel the whole task', kind: 'danger', onClick: async () => { if (!needReason(r)) return false; await send({ reason: r.get() }); return true; } }] });
+  }
   if (t.requires_reason) {
     const r = reasonBox('Write the reason…');
     return dlg(r.el, () => (needReason(r) ? { reason: r.get() } : false));
