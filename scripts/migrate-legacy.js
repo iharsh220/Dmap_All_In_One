@@ -13,6 +13,8 @@
  *                                                  4. runs 99_validate and writes a report
  *   options:  --files <folder>   the OLD API's "uploads" folder (or LEGACY_UPLOAD_DIR). Copied, never moved, to <UPLOAD_DIR>/legacy/
  *             --yes              do not ask "type YES" (for a scheduled / scripted run)
+ *             --from YYYY-MM-DD  item 165: start of the financial year to migrate (default 1 Apr of the current one);
+ *                                last year's closed projects are left out (see part 02)
  *   npm run migrate:legacy -- --free-lock        closes a STALE connection of this DB user that still holds the run lock
  *                                                (left by a run that died on a network drop). Changes no data.
  *
@@ -43,6 +45,9 @@ const YES = args.includes('--yes');
 const FREE_LOCK = args.includes('--free-lock');
 const GAPS = args.includes('--gaps');
 const FILES = opt('--files') || env.legacy.uploadDir || '';
+// item 165: only this financial year's work (part 02 works out the default 1 Apr when this is empty)
+const FY_FROM = opt('--from') || '';
+if (FY_FROM && !/^\d{4}-\d{2}-\d{2}$/.test(FY_FROM)) { console.error('--from must be a date like 2026-04-01'); process.exit(1); }
 const NEW_DB = env.db.name;
 const OLD_DB = env.legacy.dbName;
 
@@ -340,7 +345,9 @@ async function main() {
     log(`[reset] done in ${secs(Date.now() - s)}`);
     await audit('MIGRATION.RUN_STARTED', { entityLabel: `migrate:legacy ${runId}`, metadata: { run: runId, legacy_db: OLD_DB, files: Boolean(FILES), legacy_rows: report.preflight.legacy_rows } });
 
-    // 1-8. the parts
+    // 1-8. the parts (item 165: the financial year start is a session variable for part 02 and 99)
+    await conn.query('SET @fy_start = ?', [FY_FROM || null]);
+    log(`[scope] financial year from ${FY_FROM || '1 Apr of the current year (default)'}: last year's closed projects are not migrated`);
     for (const part of PARTS) {
       s = Date.now();
       log(`[${part}] running ...`);

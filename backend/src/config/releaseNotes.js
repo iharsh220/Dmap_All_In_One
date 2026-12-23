@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.116.0', date: '2026-12-23', title: 'Old D-Map data from this financial year',
+    items: [
+      { for: ['admin'], title: 'Only this year\'s old projects come over', text: 'The move from the old D-Map brings projects with work in this financial year (from 1 April) or still open. Last year\'s closed projects and old requests without tasks stay out.' },
+    ],
+  },
+  {
     version: '0.115.0', date: '2026-12-23', title: 'Old D-Map work shown correctly',
     items: [
       { for: ALL, title: '"Closed in old D-Map"', text: 'Projects, tasks and changes that were finished in the old D-Map without being sent to the requester now show "Closed in old D-Map". They no longer wait for the requester.' },

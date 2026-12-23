@@ -131,7 +131,8 @@ SELECT @run, 'tasks', t.id, IF(mt.new_status = 'UNASSIGNED', 'unmappable', 'info
           'Completed without a review stage in legacy: migrated as COMPLETED'), 'defaulted'
   FROM alembicdigilabs_Digi_dmap.tasks t JOIN mig_task mt ON mt.task_id = t.id
  WHERE (mt.new_status = 'UNASSIGNED' OR (t.status = 'completed' AND COALESCE(t.review_stage, 'not_started') = 'not_started'))
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'tasks' AND mi.legacy_id = t.id AND mi.field_name = 'status');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'tasks' AND mi.legacy_id = t.id AND mi.field_name = 'status')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = t.id AND sk.target_table = 'skipped_last_fy');
 
 -- ---------------------------------------------------------------- revision R1 (the original work)
 INSERT INTO task_revisions (tenant_id, task_id, revision_no, origin, status, deadline, start_date, end_date, opened_by, opened_at, closed_at)
@@ -180,7 +181,8 @@ SELECT @run, 'task_assignments', a.id, 'orphan', 'warning', 'user_id', CAST(a.us
        'Assignment not migrated: task or user not found (or a duplicate row)', 'skipped'
   FROM alembicdigilabs_Digi_dmap.task_assignments a
  WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings x WHERE x.tenant_id = 1 AND x.legacy_table = 'task_assignments' AND x.legacy_id = a.id)
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'task_assignments' AND mi.legacy_id = a.id);
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'task_assignments' AND mi.legacy_id = a.id)
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = a.task_id AND sk.target_table = 'skipped_last_fy');
 
 -- open work without an artist: the new app expects UNASSIGNED there
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
@@ -211,7 +213,7 @@ DROP TEMPORARY TABLE IF EXISTS mig_task;
 UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
        summary = JSON_OBJECT(
-         'tasks',            (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'tasks'),
+         'tasks',            (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'tasks' AND target_table = 'tasks'),
          'task_assignments', (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'task_assignments'),
          'issues_this_run',  (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))
  WHERE id = @run;

@@ -222,6 +222,7 @@ INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, sever
 SELECT @run, x.t, x.id, 'orphan', 'warning', x.f, NULL, x.msg, 'skipped'
   FROM (SELECT 'feedbacks' t, f.id, 'task_id' f, 'Feedback not migrated: task or user not found' msg FROM alembicdigilabs_Digi_dmap.feedbacks f
          WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'feedbacks' AND m.legacy_id = f.id)
+           AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = f.task_id AND sk.target_table = 'skipped_last_fy')
         UNION ALL
         SELECT 'leaves', lv.id, 'user_id', 'Leave not migrated: user not found' FROM alembicdigilabs_Digi_dmap.leaves lv
          WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = 'leaves' AND m.legacy_id = lv.id)

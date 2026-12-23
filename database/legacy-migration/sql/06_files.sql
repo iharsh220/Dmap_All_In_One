@@ -124,9 +124,11 @@ SELECT @run, d.legacy_table, d.legacy_id, 'invalid_value', 'warning', 'document_
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, x.t, x.id, 'orphan', 'warning', 'parent', NULL, 'File record not migrated: its request / task / change was not migrated', 'skipped'
-  FROM (SELECT 'work_request_documents' t, id FROM alembicdigilabs_Digi_dmap.work_request_documents
-        UNION ALL SELECT 'task_documents', id FROM alembicdigilabs_Digi_dmap.task_documents
-        UNION ALL SELECT 'issue_documents', id FROM alembicdigilabs_Digi_dmap.issue_documents) x
+  FROM (SELECT 'work_request_documents' t, d.id FROM alembicdigilabs_Digi_dmap.work_request_documents d WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = d.work_request_id AND sk.target_table = 'skipped_last_fy')
+        UNION ALL SELECT 'task_documents', d.id FROM alembicdigilabs_Digi_dmap.task_documents d
+          LEFT JOIN alembicdigilabs_Digi_dmap.task_assignments ta ON ta.id = d.task_assignment_id WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = ta.task_id AND sk.target_table = 'skipped_last_fy')
+        UNION ALL SELECT 'issue_documents', d.id FROM alembicdigilabs_Digi_dmap.issue_documents d
+          LEFT JOIN alembicdigilabs_Digi_dmap.issue_user_assignments u ON u.id = d.issue_user_assignment_id WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = u.issue_assignment_id AND sk.target_table = 'skipped_last_fy')) x
  WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings m WHERE m.tenant_id = 1 AND m.legacy_table = x.t AND m.legacy_id = x.id)
    AND NOT EXISTS (SELECT 1 FROM migration_issues i WHERE i.legacy_table = x.t AND i.legacy_id = x.id);
 

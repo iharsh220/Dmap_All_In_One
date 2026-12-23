@@ -258,14 +258,16 @@ SELECT @run, 'issue_assignments', i.id, IF(mt.target_id IS NULL, 'orphan', 'inva
   FROM alembicdigilabs_Digi_dmap.issue_assignments i
   LEFT JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.legacy_id = i.task_id AND mt.target_table = 'tasks'
  WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings x WHERE x.tenant_id = 1 AND x.legacy_table = 'issue_assignments' AND x.legacy_id = i.id AND x.target_table = 'change_requests')
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'issue_assignments' AND mi.legacy_id = i.id AND mi.severity = 'error');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'issue_assignments' AND mi.legacy_id = i.id AND mi.severity = 'error')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = i.id AND sk.target_table = 'skipped_last_fy');
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'issue_assignments', i.id, 'duplicate', 'info', 'version', i.version,
        CONCAT('Task ', i.task_id, ' has two changes labelled ', i.version, ': numbered by time (R', mi.rev_no, ')'), 'defaulted'
   FROM alembicdigilabs_Digi_dmap.issue_assignments i JOIN mig_issue mi ON mi.issue_id = i.id
  WHERE EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments j WHERE j.task_id = i.task_id AND j.version = i.version AND j.id <> i.id)
-   AND NOT EXISTS (SELECT 1 FROM migration_issues x WHERE x.legacy_table = 'issue_assignments' AND x.legacy_id = i.id AND x.field_name = 'version');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues x WHERE x.legacy_table = 'issue_assignments' AND x.legacy_id = i.id AND x.field_name = 'version')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = i.id AND sk.target_table = 'skipped_last_fy');
 
 -- ---------------------------------------------------------------- finish
 DROP TEMPORARY TABLE IF EXISTS mig_issue;

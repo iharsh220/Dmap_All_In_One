@@ -10,37 +10,40 @@ USE alembicdigilabs_Digi_dmap_revamp;
 
 -- 1. counts ------------------------------------------------------------
 SELECT x.legacy_table, x.legacy_rows, x.migrated, x.legacy_rows - x.migrated AS difference,
-       (SELECT COUNT(*) FROM migration_issues i WHERE i.legacy_table = x.legacy_table AND i.resolution = 'skipped') AS skipped_reported
+       (SELECT COUNT(*) FROM migration_issues i WHERE i.legacy_table = x.legacy_table AND i.resolution = 'skipped' AND COALESCE(i.field_name, '') <> 'financial_year') AS skipped_reported
   FROM (
     SELECT 'users' legacy_table, (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.users) legacy_rows,
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'users') migrated
     UNION ALL SELECT 'sales (field users)', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.sales),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'sales' AND target_table = 'users')
-    UNION ALL SELECT 'work_requests', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_requests),
-           (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'work_requests')
-    UNION ALL SELECT 'work_request_managers', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_managers),
+    -- item 165: legacy rows = only the ones in this financial year's scope (last year's closed projects are not migrated on purpose)
+    UNION ALL SELECT 'work_requests', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_requests w WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy')),
+           (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'work_requests' AND target_table = 'work_requests')
+    UNION ALL SELECT 'work_request_managers', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_managers m WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = m.work_request_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'work_request_managers')
-    UNION ALL SELECT 'work_request_deferrals', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_deferrals),
+    UNION ALL SELECT 'work_request_deferrals', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_deferrals d WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = d.work_request_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'work_request_deferrals')
-    UNION ALL SELECT 'tasks', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.tasks),
-           (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'tasks')
-    UNION ALL SELECT 'task_assignments', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_assignments),
+    UNION ALL SELECT 'tasks', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.tasks t WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = t.id AND sk.target_table = 'skipped_last_fy')),
+           (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'tasks' AND target_table = 'tasks')
+    UNION ALL SELECT 'task_assignments', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_assignments a WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = a.task_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'task_assignments')
-    UNION ALL SELECT 'issue_assignments (changes)', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_assignments),
+    UNION ALL SELECT 'issue_assignments (changes)', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = i.id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'issue_assignments' AND target_table = 'change_requests')
     UNION ALL SELECT 'issue_user_assignments (artists only)',
            (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_user_assignments u JOIN alembicdigilabs_Digi_dmap.issue_assignments i ON i.id = u.issue_assignment_id
-             WHERE u.user_id <> i.requested_by_user_id),
+             WHERE u.user_id <> i.requested_by_user_id AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = i.id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'issue_user_assignments')
     UNION ALL SELECT 'files (all *_documents)',
-           (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_documents) + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_documents)
-             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_documents),
+           (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_documents d WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = d.work_request_id AND sk.target_table = 'skipped_last_fy'))
+             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_documents d LEFT JOIN alembicdigilabs_Digi_dmap.task_assignments ta ON ta.id = d.task_assignment_id WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = ta.task_id AND sk.target_table = 'skipped_last_fy'))
+             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_documents d LEFT JOIN alembicdigilabs_Digi_dmap.issue_user_assignments u ON u.id = d.issue_user_assignment_id WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = u.issue_assignment_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE target_table = 'attachments')
     UNION ALL SELECT 'history (all *_history)',
-           (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_history) + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_history)
-             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_history),
+           (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.work_request_history h WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = h.work_request_id AND sk.target_table = 'skipped_last_fy'))
+             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.task_history h WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = h.task_id AND sk.target_table = 'skipped_last_fy'))
+             + (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.issue_history h WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = h.issue_assignment_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM audit_logs WHERE event_code = 'MIGRATION.LEGACY_EVENT')
-    UNION ALL SELECT 'feedbacks', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.feedbacks),
+    UNION ALL SELECT 'feedbacks', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.feedbacks f WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = f.task_id AND sk.target_table = 'skipped_last_fy')),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'feedbacks')
     UNION ALL SELECT 'leaves', (SELECT COUNT(*) FROM alembicdigilabs_Digi_dmap.leaves),
            (SELECT COUNT(*) FROM legacy_id_mappings WHERE legacy_table = 'leaves')

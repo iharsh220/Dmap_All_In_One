@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.116.0 (2026-12-23): Migrate only this financial year's work (item 165)
+No database change, no patch. Details: `docs/progress/PLAN-165-MIGRATE-THIS-FY.md`.
+- Legacy migration (part 02): a project comes over only when one of its tasks / changes ended on or after the year start (1 Apr), has no end date but had activity after it, or is still open. Then the whole project comes, with all its tasks and changes.
+- A project without any task comes over only when it was requested on or after 1 Apr.
+- Left-out projects are listed once in the issues ("financial_year"); their tasks, changes, files and history are not reported as orphans.
+- `npm run migrate:legacy -- --apply --from YYYY-MM-DD` sets another year start. Part 02 summary shows the skipped counts; 99 validate counts only the in-scope rows.
+- Test on the 2 Dec dump: 34 projects left out (33 without a task), all differences 0, all checks OK.
+
 ## 0.115.0 (2026-12-23): Old D-Map work never shared with the requester (item 164)
 **Run `database/patches/2026-12-23_legacy_closed.sql` (after the 0.114.0 patch) before the new version starts.** Details: `docs/progress/PLAN-164-LEGACY-NOT-SHARED.md`.
 - Legacy migration part 09, new block P07: approved by the manager but never shared (old `intimate_client = 0`, no date) = Completed + internal (P07a); last change not shared = change closed (P07b); completed and never shared = "Closed in old D-Map" (P07c). Each fix in migration_issues + the timeline.

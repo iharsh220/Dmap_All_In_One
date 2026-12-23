@@ -77,6 +77,58 @@ SELECT w.id,
                    WHERE m.work_request_id = w.id ORDER BY m.id, ud.id LIMIT 1) END
   FROM alembicdigilabs_Digi_dmap.work_requests w;
 
+-- ---------------------------------------------------------------- item 165: only this financial year's work (user 2026-12-23)
+-- A project comes over when ANY of its tasks / changes is of this financial year (then with ALL its tasks and changes):
+--   - still open (not completed / cancelled / rejected, or waiting for a manager / requester review / change), or
+--   - its end date is on / after the year start, or
+--   - no end date and it was created / started / had a history step on / after the year start.
+-- A project without any task comes over when it was requested on / after the year start.
+-- Everything else (last year's closed work) is NOT migrated: marked in legacy_id_mappings as target 'skipped_last_fy'
+-- (cleared by the reset of every run) and listed once per project in the issues ("financial_year").
+-- Year start: 1 Apr of the current financial year; npm run migrate:legacy -- --from YYYY-MM-DD sets another one.
+SET @fy_start = COALESCE(NULLIF(@fy_start, ''), IF(MONTH(CURRENT_DATE()) >= 4, MAKEDATE(YEAR(CURRENT_DATE()), 1) + INTERVAL 3 MONTH,
+                                                    MAKEDATE(YEAR(CURRENT_DATE()) - 1, 1) + INTERVAL 3 MONTH));
+DROP TEMPORARY TABLE IF EXISTS mig_fy_task;
+CREATE TEMPORARY TABLE mig_fy_task (task_id INT PRIMARY KEY, wr_id INT NOT NULL, keep_it TINYINT NOT NULL DEFAULT 0, KEY (wr_id));
+INSERT INTO mig_fy_task (task_id, wr_id, keep_it)
+SELECT t.id, t.work_request_id,
+       IF(COALESCE(t.status, '') NOT IN ('completed','cancelled','rejected') OR COALESCE(t.review_stage, '') IN ('manager_review','pm_review','change_requested') OR t.end_date >= @fy_start
+          OR (t.end_date IS NULL AND (t.created_at >= @fy_start OR t.start_date >= @fy_start
+              OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.task_history h WHERE h.task_id = t.id AND h.created_at >= @fy_start))), 1, 0)
+  FROM alembicdigilabs_Digi_dmap.tasks t
+ WHERE COALESCE(t.is_deleted, 0) = 0;
+UPDATE mig_fy_task f SET f.keep_it = 1
+ WHERE f.keep_it = 0
+   AND EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_assignments i WHERE i.task_id = f.task_id AND COALESCE(i.is_deleted, 0) = 0
+                 AND (COALESCE(i.status, '') NOT IN ('completed','cancelled','rejected') OR COALESCE(i.review_stage, '') IN ('manager_review','pm_review','change_requested') OR i.end_date >= @fy_start
+                      OR (i.end_date IS NULL AND (i.created_at >= @fy_start OR i.start_date >= @fy_start
+                          OR EXISTS (SELECT 1 FROM alembicdigilabs_Digi_dmap.issue_history h WHERE h.issue_assignment_id = i.id AND h.created_at >= @fy_start)))));
+DROP TEMPORARY TABLE IF EXISTS mig_fy_wr;
+CREATE TEMPORARY TABLE mig_fy_wr (wr_id INT PRIMARY KEY, tasks INT NOT NULL, kept INT NOT NULL);
+INSERT INTO mig_fy_wr (wr_id, tasks, kept) SELECT wr_id, COUNT(*), SUM(keep_it) FROM mig_fy_task GROUP BY wr_id;
+
+INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
+SELECT 1, 'work_requests', w.id, 'skipped_last_fy', 0, @run
+  FROM alembicdigilabs_Digi_dmap.work_requests w
+  LEFT JOIN mig_fy_wr x ON x.wr_id = w.id
+ WHERE ((x.wr_id IS NULL AND COALESCE(w.requested_at, w.created_at) < @fy_start) OR (x.wr_id IS NOT NULL AND x.kept = 0))
+   AND NOT EXISTS (SELECT 1 FROM work_requests n WHERE n.tenant_id = 1 AND n.request_no = CONCAT('WR-LEG-', w.id));
+INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
+SELECT 1, 'tasks', t.id, 'skipped_last_fy', 0, @run
+  FROM alembicdigilabs_Digi_dmap.tasks t
+  JOIN legacy_id_mappings s ON s.tenant_id = 1 AND s.legacy_table = 'work_requests' AND s.legacy_id = t.work_request_id AND s.target_table = 'skipped_last_fy';
+INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
+SELECT 1, 'issue_assignments', i.id, 'skipped_last_fy', 0, @run
+  FROM alembicdigilabs_Digi_dmap.issue_assignments i
+  JOIN legacy_id_mappings s ON s.tenant_id = 1 AND s.legacy_table = 'tasks' AND s.legacy_id = i.task_id AND s.target_table = 'skipped_last_fy';
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'work_requests', s.legacy_id, 'info', 'info', 'financial_year', DATE_FORMAT(@fy_start, '%Y-%m-%d'),
+       CONCAT('Not migrated: last financial year (every task / change ended before ', DATE_FORMAT(@fy_start, '%d %b %Y'),
+              ', or no task and requested before it)'), 'skipped'
+  FROM legacy_id_mappings s
+ WHERE s.tenant_id = 1 AND s.legacy_table = 'work_requests' AND s.target_table = 'skipped_last_fy'
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = s.legacy_id AND mi.field_name = 'financial_year');
+
 -- ---------------------------------------------------------------- work requests
 INSERT INTO work_requests (tenant_id, public_id, request_no, requester_user_id, requester_division_id, handling_division_id, project_id,
                            request_type_id, project_type_id, title, brand, description, brief, priority, status,
@@ -103,7 +155,8 @@ SELECT 1, UUID(), CONCAT('WR-LEG-', w.id), mu.target_id, dv.req_div, dv.hand_div
   JOIN request_types rt ON rt.id = w.request_type_id
   JOIN mig_wr_div dv ON dv.wr_id = w.id
   LEFT JOIN mig_wr_hist hs ON hs.wr_id = w.id
- WHERE NOT EXISTS (SELECT 1 FROM work_requests n WHERE n.tenant_id = 1 AND n.request_no = CONCAT('WR-LEG-', w.id));
+ WHERE NOT EXISTS (SELECT 1 FROM work_requests n WHERE n.tenant_id = 1 AND n.request_no = CONCAT('WR-LEG-', w.id))
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy');
 
 INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, target_table, target_id, run_id)
 SELECT 1, 'work_requests', w.id, 'work_requests', n.id, @run
@@ -124,28 +177,32 @@ SELECT @run, 'work_requests', w.id, 'info', 'info', 'requester_division_id', CAS
        CONCAT('Requester is in ', dv.req_div_count, ' legacy divisions: the first one was used as requester division'), 'defaulted'
   FROM alembicdigilabs_Digi_dmap.work_requests w JOIN mig_wr_div dv ON dv.wr_id = w.id
  WHERE dv.req_div_count > 1
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'requester_division_id');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'requester_division_id')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy');
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'work_requests', w.id, 'unmappable', 'warning', 'handling_division_id', CAST(w.request_type_id AS CHAR),
        'Handling division could not be worked out (request type in several divisions, no matching manager): set it in the request', 'pending'
   FROM alembicdigilabs_Digi_dmap.work_requests w JOIN mig_wr_div dv ON dv.wr_id = w.id
  WHERE dv.hand_div IS NULL
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'handling_division_id');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'handling_division_id')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy');
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'work_requests', w.id, 'invalid_value', 'warning', 'about_project', LEFT(w.about_project, 500),
        'about_project is not valid JSON: brief left empty', 'defaulted'
   FROM alembicdigilabs_Digi_dmap.work_requests w
  WHERE w.about_project IS NOT NULL AND JSON_VALID(w.about_project) = 0
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'about_project');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'about_project')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy');
 
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'work_requests', w.id, 'orphan', 'warning', 'project_id', CAST(w.project_id AS CHAR),
        'Project type not found: left empty', 'defaulted'
   FROM alembicdigilabs_Digi_dmap.work_requests w
  WHERE w.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM project_types pt WHERE pt.id = w.project_id)
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'project_id');
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_requests' AND mi.legacy_id = w.id AND mi.field_name = 'project_id')
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = w.id AND sk.target_table = 'skipped_last_fy');
 
 -- ---------------------------------------------------------------- managers (legacy has no end dates: all active)
 -- division = the request's handling division when the manager is a member there, else the manager's first division
@@ -176,7 +233,8 @@ SELECT @run, 'work_request_managers', m.id, 'orphan', 'warning', 'manager_id', C
        'Manager row not migrated: request or manager not found (or a duplicate row)', 'skipped'
   FROM alembicdigilabs_Digi_dmap.work_request_managers m
  WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings x WHERE x.tenant_id = 1 AND x.legacy_table = 'work_request_managers' AND x.legacy_id = m.id)
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_request_managers' AND mi.legacy_id = m.id);
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_request_managers' AND mi.legacy_id = m.id)
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = m.work_request_id AND sk.target_table = 'skipped_last_fy');
 
 -- ---------------------------------------------------------------- deferrals
 INSERT INTO work_request_deferrals (tenant_id, work_request_id, deferred_by, reason, message, old_request_type_id, new_request_type_id,
@@ -208,15 +266,22 @@ SELECT @run, 'work_request_deferrals', d.id, 'orphan', 'warning', 'work_request_
        'Deferral not migrated: request or manager not found', 'skipped'
   FROM alembicdigilabs_Digi_dmap.work_request_deferrals d
  WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings x WHERE x.tenant_id = 1 AND x.legacy_table = 'work_request_deferrals' AND x.legacy_id = d.id)
-   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_request_deferrals' AND mi.legacy_id = d.id);
+   AND NOT EXISTS (SELECT 1 FROM migration_issues mi WHERE mi.legacy_table = 'work_request_deferrals' AND mi.legacy_id = d.id)
+   AND NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = d.work_request_id AND sk.target_table = 'skipped_last_fy');
 
 -- ---------------------------------------------------------------- finish
 DROP TEMPORARY TABLE IF EXISTS mig_wr_hist;
 DROP TEMPORARY TABLE IF EXISTS mig_wr_div;
+DROP TEMPORARY TABLE IF EXISTS mig_fy_task;
+DROP TEMPORARY TABLE IF EXISTS mig_fy_wr;
 UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
        summary = JSON_OBJECT(
-         'work_requests',          (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'work_requests'),
+         'work_requests',          (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'work_requests' AND target_table = 'work_requests'),
+         'financial_year_from',    DATE_FORMAT(@fy_start, '%Y-%m-%d'), -- item 165
+         'skipped_last_fy_projects', (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'work_requests' AND target_table = 'skipped_last_fy'),
+         'skipped_last_fy_tasks',  (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'tasks' AND target_table = 'skipped_last_fy'),
+         'skipped_last_fy_changes', (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'issue_assignments' AND target_table = 'skipped_last_fy'),
          'work_request_managers',  (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'work_request_managers'),
          'work_request_deferrals', (SELECT COUNT(*) FROM legacy_id_mappings WHERE tenant_id = 1 AND legacy_table = 'work_request_deferrals'),
          'issues_this_run',        (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))

@@ -3,6 +3,12 @@
 > Final, 2026-12-07. Saari files local copy par test ho chuki hai (2 Dec ka dump).
 > Technical details: `docs/MIGRATION.md` aur `docs/progress/MIGRATION-PROGRESS.md`.
 
+## Item 165 (0.116.0): sirf is financial year ka data
+- Project tabhi aayega jab uska koi task / change 1 Apr ke baad khatam hua ho (end date), end date na ho to 1 Apr ke baad koi activity hui ho, ya abhi bhi open ho. Aisa project poora aata hai (saare task + changes).
+- Bina task wala project sirf tab aayega jab 1 Apr ke baad request hua ho.
+- Last FY ka band kaam nahi aata; report me "financial_year" issue (har project ek line) aur `[02_work_requests]` me `skipped_last_fy_*` counts.
+- Dusra start chahiye: `npm run migrate:legacy -- --apply --from 2026-04-01`.
+
 ## Final run 2026-12-18 (v0.85.0, item 122): aaj raat ka checklist
 Naya kya hai (part 09 apne aap karta hai, details `docs/progress/PLAN-122-MIGRATION-FINAL.md`):
 - **Completed project** → uske saare task, change, round, assignment completed. Khaali start / end / deadline paas wali date se bhar jati hai (P06).

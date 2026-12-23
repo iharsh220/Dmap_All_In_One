@@ -332,13 +332,13 @@ INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, sever
 SELECT @run, x.t, x.id, 'info', 'warning', 'secret_in_text', NULL,
        'A password-like value was typed into this text in legacy: hidden in the logs; check the task / change text and change that password', 'pending'
   FROM (SELECT 'tasks' t, id FROM alembicdigilabs_Digi_dmap.tasks
-         WHERE CONCAT_WS(' ', description, comments) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]'
+         WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'tasks' AND sk.legacy_id = id AND sk.target_table = 'skipped_last_fy') AND CONCAT_WS(' ', description, comments) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]'
         UNION ALL
         SELECT 'issue_assignments', id FROM alembicdigilabs_Digi_dmap.issue_assignments
-         WHERE CONCAT_WS(' ', description, comments) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]'
+         WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'issue_assignments' AND sk.legacy_id = id AND sk.target_table = 'skipped_last_fy') AND CONCAT_WS(' ', description, comments) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]'
         UNION ALL
         SELECT 'work_requests', id FROM alembicdigilabs_Digi_dmap.work_requests
-         WHERE CONCAT_WS(' ', description, remarks) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]') x
+         WHERE NOT EXISTS (SELECT 1 FROM legacy_id_mappings sk WHERE sk.tenant_id = 1 AND sk.legacy_table = 'work_requests' AND sk.legacy_id = id AND sk.target_table = 'skipped_last_fy') AND CONCAT_WS(' ', description, remarks) REGEXP '(?i)(password|passwd|pwd)[[:space:]]*[:=-]') x
  WHERE NOT EXISTS (SELECT 1 FROM migration_issues i WHERE i.legacy_table = x.t AND i.legacy_id = x.id AND i.field_name = 'secret_in_text');
 
 -- ---------------------------------------------------------------- finish
