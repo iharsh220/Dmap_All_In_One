@@ -1684,3 +1684,20 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .notif .nc-meta { font-size: 12px; color: var(--primary-dark); margin-top: 2px; }
 .notif .nc-extra { font-size: 12px; color: var(--text-gray, #7c8396); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 [data-theme="dark"] .notif .nc-what { color: var(--text-strong); }
+
+/* item 166: "Help required" popup */
+.hc { display: grid; gap: 14px; }
+.hc-msg { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: var(--primary-bg); color: var(--primary-dark); font-weight: 500; line-height: 1.45; }
+.hc-msg .svg-icon { flex: none; margin-top: 2px; }
+.hc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.hc-card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 10px; background: var(--surface); }
+.hc-top { display: flex; gap: 10px; align-items: center; }
+.hc-avatar { width: 40px; height: 40px; font-size: 15px; flex: none; }
+.hc-lines { display: grid; gap: 6px; }
+.hc-line { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); text-decoration: none; padding: 6px 8px; border-radius: 8px; word-break: break-all; }
+.hc-line:hover { background: var(--primary-bg); color: var(--primary-dark); }
+.hc-line .svg-icon { flex: none; width: 16px; height: 16px; }
+.hc-edit { display: grid; gap: 8px; }
+.hc-edit-list { display: grid; gap: 8px; }
+.hc-edit-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; }
+@media (max-width: 768px) { .hc-edit-row { grid-template-columns: 1fr 1fr; } .hc-grid { grid-template-columns: 1fr; } }

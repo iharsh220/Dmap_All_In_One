@@ -5961,6 +5961,31 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('162: "Show all tips again" clears the list (logged)', x.status === 200 && (await G(T.pmt, '/me/help')).body.seen.length === 0 && Number(ar.n) === 1, ar);
     }
 
+    console.log('\n-- item 166: "Help required" popup (everyone reads, admin edits, logged)');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 });
+      let x = await G(T.pmt, '/help/contacts');
+      ok('166: everyone sees the help message + the 3 people (Kiran, Gautam, Harsh); a requester cannot edit', x.status === 200 && x.body.message.length > 10
+        && x.body.contacts.map((c) => c.name).join() === 'Kiran,Gautam,Harsh' && x.body.canEdit === false, x.body);
+      const a1 = await G(T.artist || T.pa, '/help/contacts');
+      ok('166: the creative team sees it too', a1.status === 200 && a1.body.contacts.length === 3, a1.status);
+      x = await U1(T.pmt, '/help/contacts', { message: 'x', contacts: [{ name: 'Hacker' }] });
+      ok('166: a requester cannot change the contacts (403)', x.status === 403, x.status);
+      x = await U1(T.admin, '/help/contacts', { message: 'Need help?', contacts: [{ name: 'Kiran', email: 'not-an-email' }, { name: '' }] });
+      ok('166: wrong email / empty name refused with the reasons (400)', x.status === 400 && JSON.stringify(x.body).includes('email is not valid') && JSON.stringify(x.body).includes('name is required'), x.body);
+      const before = (await G(T.admin, '/help/contacts')).body;
+      ok('166: the admin may edit', before.canEdit === true, before.canEdit);
+      x = await U1(T.admin, '/help/contacts', { message: 'D-Map issue? Contact us.', contacts: [
+        { name: 'Kiran', role: 'Manager', email: 'kiran@example.com', phone: '+91 98765 43210', whatsapp: '9876543210' },
+        { name: 'Gautam', role: 'Support', email: 'gautam@example.com' }, { name: 'Harsh', role: 'D-Map admin', phone: '9123456780' }] });
+      const [ev] = await q("SELECT before_data, after_data FROM audit_logs WHERE event_code = 'CONFIG.SETTING_CHANGED' AND action = 'help_contacts' ORDER BY id DESC LIMIT 1");
+      const now = (await G(T.pmt, '/help/contacts')).body;
+      ok('166: saved by the admin, logged with before / after, everyone sees the new details', x.status === 200 && x.body.changed === true && ev
+        && now.contacts[0].email === 'kiran@example.com' && now.contacts[0].whatsapp === '9876543210' && now.message === 'D-Map issue? Contact us.', { s: x.status, ev: Boolean(ev), now });
+      x = await U1(T.admin, '/help/contacts', { message: now.message, contacts: now.contacts });
+      ok('166: saving the same again changes nothing (no extra log)', x.status === 200 && x.body.changed === false, x.body.changed);
+    }
+
     console.log('\n-- item 164: old D-Map work never shared with the requester ("Closed in old D-Map")');
     {
       const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });

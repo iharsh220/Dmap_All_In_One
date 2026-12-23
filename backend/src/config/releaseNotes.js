@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.117.0', date: '2026-12-23', title: 'Help is one click away',
+    items: [
+      { for: ALL, title: 'Help required', text: 'Stuck with something in D-Map? Open Help required in the side menu (on the phone: your account menu) to see who to contact, with email, phone and WhatsApp.' },
+      { for: ['admin'], title: 'Keep the help contacts up to date', text: 'In Help required, use Edit contacts to change the message and the people. Everyone sees the change at once.' },
+    ],
+  },
+  {
     version: '0.116.0', date: '2026-12-23', title: 'Old D-Map data from this financial year',
     items: [
       { for: ['admin'], title: 'Only this year\'s old projects come over', text: 'The move from the old D-Map brings projects with work in this financial year (from 1 April) or still open. Last year\'s closed projects and old requests without tasks stay out.' },
