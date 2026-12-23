@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.112.0 (2026-12-23): Answer shared work within 7 working days (item 161)
+**Run `database/patches/2026-12-23_review_waits.sql` (after the 0.111.0 patch) before the new version starts.** Details: `docs/progress/PLAN-161-ANSWER-IN-7-DAYS.md`.
+- Work shared with the requester must be approved, sent back for changes or put on hold within 7 working days (Mon-Fri, holidays skipped).
+- The requester reminder (09:00 + 17:00) shows "working day X of 7" and the warning that D-Map is paused after that.
+- After the 7th working day a window blocks every page for the requester until they answer (not on the page of that work).
+- Only work shared after the patch ran counts; old and migrated work is never blocked suddenly.
+- Manager / Creative Head / admin: "Give extra days" (1-30, reason). Logged: `REVIEW.EXTRA_DAYS_GIVEN`, `REVIEW.ACCESS_PAUSED` (once per share) + timeline.
+- API tests: 1568 passed, 0 failed. Database tests: 52 passed. Patch tested twice on the old build = new build.
+
+## 0.111.0 (2026-12-23): Manager raises a change; the requester confirms it (item 160)
+**Run `database/patches/2026-12-23_change_requester_check.sql` (after the 0.110.0 patch) before the new version starts.** Details: `docs/progress/PLAN-160-MANAGER-CHANGE-CONFIRM.md`.
+- Task / change page > "Raise a change" for the manager on work that went to the requester (in review or completed): same form as the requester, a new version opens, the team can start at once.
+- The requester gets a window on every page until they answer "Yes, it is needed" or "No, not needed" (reason).
+- No + not started: the change is cancelled at once. No + started: the manager chooses "Continue" or "Cancel the change" (also after the start), with a reason.
+- Logged: `CHANGE_REQUEST.RAISED_BY_MANAGER`, `REQUESTER_CONFIRMED`, `REQUESTER_DISPUTED`, `DISPUTE_DECIDED` + timeline steps.
+- API tests: 1555 passed, 0 failed. Database tests: 52 passed. Patch tested twice on the old build = new build.
+
+## 0.110.0 (2026-12-23): Difficulty required for tasks and every change (item 159)
+**Run `database/patches/2026-12-23_change_complexity.sql` before the new version starts.** Details: `docs/progress/PLAN-159-COMPLEXITY-REQUIRED.md`.
+- Each change (V2, V3 ...) has its own difficulty (low / medium / high / ultra), required on Accept change and Assign change; on reassign only when the change has none yet.
+- A task without a difficulty cannot be assigned until the manager picks one. Old (migrated) work too.
+- "Edit change" can change the difficulty (reason, timeline line). Change page + project page show it.
+- Logged: audit `after.change_complexity` and step metadata `change_complexity {from, to}`.
+- API tests: 1533 passed, 0 failed. Database tests: 52 passed. Patch tested twice on the old build = new build.
+
+## 0.109.0 (2026-12-23): Email log for the admin (item 158)
+No database change, no patch. Details: `docs/progress/PLAN-158-EMAIL-LOG.md`.
+- Dashboard > Manage > Emails: every email with the person (name + full email), project, task / change, requester and status (sent, failed, waiting, or why it was not sent).
+- Filters, sort by column, Excel download, open an email to see its content and tries, "Send again" for a failed one (reason, logged).
+- The old Emails tab of Logs is replaced by this page.
+- API tests: 1526 passed, 0 failed.
+
+## 0.108.1 (2026-12-23): Sections open by default (item 157)
+No database change, no patch. Details: `docs/progress/PLAN-157-SECTIONS-OPEN.md`.
+- Project, task and change pages open with every section expanded; each can be closed with its arrow (not remembered).
+- Lint clean (frontend only).
+
 ## 0.108.0 (2026-12-22): Edit a task or a change; internal work at approval or in Edit task (items 153 to 156)
 No database change, no patch. Details: `docs/progress/PLAN-153-EDIT-TASK-CHANGE.md`.
 - Task page > "Edit task" for managers: internal work, name, task type, how many, difficulty, instructions. Reason required. Unticking internal on a "Done internally" task sends it to the requester.

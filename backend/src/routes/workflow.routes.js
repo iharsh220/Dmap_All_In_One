@@ -71,6 +71,11 @@ router.get('/qc/pending', h((req) => qc.pending(req.user)));
 router.get('/tasks/:id/qc', h((req) => qc.forTask(req.user, req.params.id)));
 router.post('/tasks/:id/qc', h((req) => qc.answer(req.user, req.params.id, req.body || {})));
 router.put('/tasks/:id/details', h((req) => tasks.editTask(req.user, req.params.id, req.body || {}))); // item 153 / 156: "Edit task"
+router.get('/me/review-block', h((req) => require('../services/reviewWait.service').blocked(req.user))); // item 161
+router.post('/tasks/:id/review-extra-days', h((req) => require('../services/reviewWait.service').extend(req.user, req.params.id, req.body || {}))); // item 161
+router.get('/me/change-checks', h((req) => require('../services/changeCheck.service').pending(req.user))); // item 160
+router.post('/changes/:changeId/requester-check', h((req) => require('../services/changeCheck.service').answer(req.user, req.params.changeId, req.body || {}))); // item 160
+router.post('/changes/:changeId/dispute-decision', h((req) => require('../services/changeCheck.service').decide(req.user, req.params.changeId, req.body || {}))); // item 160
 router.put('/changes/:changeId/details', h(async (req) => { // item 153: "Edit change"
   const cr = await require('../services/change.service').find(req.user, req.params.changeId);
   return tasks.editChange(req.user, cr.revision_id, req.body || {}, { needReason: true });

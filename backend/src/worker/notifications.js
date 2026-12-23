@@ -30,12 +30,13 @@ const PMT_EMAIL_EVENTS = [
   'WORK_REQUEST.REOPENED', // a manager added work to a finished project: the window says that the requester gets an email
   'WORK_REQUEST.MANAGER_CHANGED', // item 99: the admin handed the project to a new manager
   'TASK.DEADLINE_CHANGED', 'RAW_FILE.SHARED', // item 105 (C9): a new delivery date, the raw file they asked for
-  'WORK_REQUEST.DETAILS_CORRECTED']; // item 152: the manager corrected the details of their request (what changed + why)
+  'WORK_REQUEST.DETAILS_CORRECTED', // item 152: the manager corrected the details of their request (what changed + why)
+  'CHANGE_REQUEST.RAISED_BY_MANAGER', 'CHANGE_REQUEST.DISPUTE_DECIDED', 'REVIEW.EXTRA_DAYS_GIVEN']; // item 160: confirm a change the manager raised; the manager's decision after "not genuine"
 // artist accepted the task: the manager sees it in the bell, no email (item 94); a pin on an image: bell only (item 84)
 // item 105 (C9, user 2026-12-16): the bell for every action, an email only when someone has to act or a plan changes
 const BELL_ONLY_EVENTS = ['TASK.ACCEPTED', 'ANNOTATION.CREATED', 'TASK.STARTED', 'TASK.ADDED', 'TASK.COMPLEXITY_CHANGED', 'TASK.UPDATED', 'TASK.DELETED', 'TASK.RESUMED', 'TASK.HOLD_EXTENDED',
   'WORK_REQUEST.UPDATED', 'WORK_REQUEST.RESUMED', 'WORK_REQUEST.HOLD_EXTENDED', 'CHANGE_REQUEST.ACCEPTED', 'ATTACHMENT.UPLOADED', 'SUBMISSION.CORRECTED', 'FEEDBACK.SUBMITTED',
-  'RAW_FILE.OFFERED', 'RAW_FILE.OPENED', 'QC.ASKED'];
+  'RAW_FILE.OFFERED', 'RAW_FILE.OPENED', 'QC.ASKED', 'CHANGE_REQUEST.REQUESTER_CONFIRMED'];
 const settings = require('../services/settings.service');
 const listSetting = async (tenantId, key, fallback) => {
   const v = await settings.get(tenantId, key, null);

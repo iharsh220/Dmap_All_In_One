@@ -80,15 +80,37 @@ async function pmtReviewReminder({ job, now }) {
                                 ORDER BY wr.requester_user_id, wr.id, tk.id`, [tn.id]);
     const by = new Map();
     rows.forEach((r) => { if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push(r); });
+    // item 161: work shared after the 7-day rule started: "day N of 7" + the warning; past the last day: access paused
+    const rw = require('../../services/reviewWait.service');
+    const waitList = await rw.waits(tn.id);
+    const waitOf = new Map(waitList.map((w) => [Number(w.id), w]));
+    for (const w of waitList.filter((x) => x.blocked)) { // logged once per share, the managers told once
+      try {
+        await tx(async (t) => {
+          if (!(await rw.markPaused(t, w))) return;
+          await notify.toUsers(t, { tenantId: tn.id, actorId: null, userIds: await notify.recipients('manager', { workRequest: wrOf(w), task: taskOf(w) }, t),
+            eventCode: 'REVIEW.ACCESS_PAUSED', entityType: 'task', entityId: w.id, version: `p${w.id}.${w.since}`, workRequest: wrOf(w), task: taskOf(w),
+            linkPath: `/tasks/${w.public_id}`, title: `The requester did not answer ${w.task_no} ${w.title} in ${plural(w.allowed, 'working day')}. D-Map is paused for them until they answer.`.slice(0, 255) });
+          st.counts.paused = (st.counts.paused || 0) + 1;
+        });
+      } catch (e) { st.failed++; st.errors.push({ kind: 'paused', id: w.id, error: e.message.slice(0, 200) }); await audit.logError(e, { level: 'warn', source: 'scheduler' }); }
+    }
     for (const [uid, items] of by) {
       const name = (i) => `${i.task_no} ${i.title}${i.rev > 1 ? ` (R${i.rev})` : ''}`;
       const names = items.slice(0, 3).map(name).join(', ') + (items.length > 3 ? ` +${items.length - 3} more` : '');
-      const body = [...items.slice(0, 30).map((i) => `${name(i)} · ${i.request_no} ${i.project}`),
-        ...(items.length > 30 ? [`... and ${items.length - 30} more`] : []), 'Approve them or ask for changes.'].join('\n');
+      const dayText = (w) => (w.blocked ? 'NOT ANSWERED IN TIME: D-Map is paused for you until you answer'
+        : `working day ${Math.min(w.passed, w.allowed)} of ${w.allowed}, ${plural(w.left, 'working day')} left`);
+      const counted = items.map((i) => waitOf.get(Number(i.id))).filter(Boolean);
+      const paused = counted.filter((w) => w.blocked);
+      const body = [...items.slice(0, 30).map((i) => { const w = waitOf.get(Number(i.id)); return `${name(i)} · ${i.request_no} ${i.project}${w ? ` · ${dayText(w)}` : ''}`; }),
+        ...(items.length > 30 ? [`... and ${items.length - 30} more`] : []), 'Approve them or ask for changes.',
+        ...(counted.length ? [`Please note: shared work must be answered (approve, ask for changes or hold) within ${plural(counted[0].days, 'working day')}. If not, you lose access to D-Map: a window blocks every page until you answer.`] : [])].join('\n');
       await st.send('pmt_reminders', { tenantId: tn.id, userIds: [uid, ...(await cover.backupsOf(uid))], eventCode: 'PMT.REVIEW_PENDING_REMINDER',
         entityType: 'reminder', entityId: uid, version: `${day}-${slot}`, linkPath: '/tasks?status=PMT_REVIEW', body,
-        title: `You have not approved ${plural(items.length, 'item')}: ${names}. Approve or ask for changes`,
-        payload: { task_ids: items.map((i) => i.id), slot } });
+        title: paused.length ? `D-Map is paused for you: answer ${plural(paused.length, 'shared item')} (${paused.slice(0, 2).map((w) => w.task_no).join(', ')}). ${plural(items.length, 'item')} wait for you`.slice(0, 255)
+          : counted.length ? `You have not approved ${plural(items.length, 'item')}: ${names}. Answer within ${plural(Math.min(...counted.map((w) => w.left)), 'working day')} or D-Map pauses your access`.slice(0, 255)
+            : `You have not approved ${plural(items.length, 'item')}: ${names}. Approve or ask for changes`,
+        payload: { task_ids: items.map((i) => i.id), slot, ...(counted.length ? { review_waits: counted.map((w) => ({ task_id: w.id, passed: w.passed, allowed: w.allowed, blocked: w.blocked })) } : {}) } });
     }
   }
   return st.result({ day, slot });

@@ -78,6 +78,12 @@ router.get('/admin/jobs/deliveries', h((req) => jobs.listDeliveries(req.user, re
 
 // ---------------------------------------------------------------- log viewer (docs/LOG_VIEWER.md)
 // fixed paths first, then /admin/logs/:kind (audit, auth, security, api, errors, data-access, client)
+// item 158: email log for the admin (every mail, its status, content, Excel, send a failed one again)
+const emailLog = require('../services/admin/emailLog.service');
+router.get('/admin/email-log', h((req) => emailLog.list(req.user, req.query)));
+router.get('/admin/email-log/export', h((req, res) => emailLog.exportXlsx(req.user, req.query, res)));
+router.get('/admin/email-log/:id', h((req) => emailLog.get(req.user, req.params.id)));
+router.post('/admin/email-log/:id/resend', h((req) => emailLog.resend(req.user, req.params.id, req.body || {})));
 router.get('/admin/logs/summary', h((req) => logs.summary(req.user, req.query)));
 router.get('/admin/logs/event-types', h((req) => logs.eventTypes(req.user)));
 router.get('/admin/logs/retention', h((req) => logs.retention(req.user)));

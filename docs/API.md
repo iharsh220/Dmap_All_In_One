@@ -50,8 +50,17 @@ While `mustChangePassword` is true, only `me`, `change-password` and `logout` wo
 | GET | /me/requesters?q= | item 105: active requesters by name or e-mail (2 letters or more, 10 at most) `{ items: [{ id, name, email, divisions }], teams }`. Needs work_request.accept |
 | GET | /work-requests/:id | id or public UUID; includes tasks, managers, history, `brief`, `deferral` (open one: reason, message, deferred_by_name), `can_edit` (logged as `DATA.WORK_REQUEST_VIEWED`) |
 | PUT | /work-requests/:id | edit before a manager accepts (D-037): requester only, status DRAFT / REQUESTED / DEFERRED. Any of `{ title, description, brand, requestTypeId, projectTypeId, brief, priority, dueDate, executionDate, sendOn, remarks, rowVersion }` → `{ id, rowVersion, changed }`. `sendOn` only in DRAFT; `null` removes the day. 422 NOT_EDITABLE after accept. `WORK_REQUEST.UPDATED` |
+| GET | /admin/email-log | item 158: every email (one row per person per step): `from, to, status (sent, failed, waiting, mail_off, bell_only, in_cc, not_sent), person, requester, project, task, change, event, sort (when, to, project, task, change, requester, status, event), dir, limit, offset`. `job.view`. Logged `DATA.REPORT_VIEWED` |
+| GET | /admin/email-log/export | item 158: the same filters as .xlsx (max 20 000 rows). Logged `DATA.LIST_EXPORTED` |
+| GET | /admin/email-log/:id | item 158: one email + `cc`, `attempts`, `content { subject, html, text }` |
+| POST | /admin/email-log/:id/resend | item 158: `{ reason }`, failed emails only (422 `NOT_FAILED`, 422 `MAIL_OFF`, 409 `STILL_TRYING`), `job.retry`, logged `JOB.RETRIED_MANUALLY` |
 | PUT | /tasks/:id/details | item 153: "Edit task" (task.update on the task: CM, Creative Head, admin, CL in scope) `{ title?, taskTypeId? (team's types), quantity?, complexity?, description?, internal?, reason (required, max 500), rowVersion }`. Item 156: `internal` before approval = mark (approve panel comes ticked); false on a task approved internally = runs `send_to_requester` (response `sentToRequester: true`); true on work that went to the requester = 422 `NOT_INTERNAL`. Logs `TASK.UPDATED` (before / after), timeline `task_edited` (hidden from the requester), bell to artist + managers |
-| PUT | /changes/:changeId/details | item 153: "Edit change" `{ changeReason?, description?, reason (required) }`. Logs `TASK.UPDATED` action `update_change`, timeline `task_edited` |
+| GET | /me/review-block | item 161: shared work I did not answer in time (I am the requester): `{ items: [{ task_id, task_public_id, task_no, title, version, request_no, project, since, passed, allowed, path }] }`. `/me/summary` has `reviewBlocked`; `GET /tasks/:id` has `review_wait` |
+| POST | /tasks/:id/review-extra-days | item 161: `{ days (1-30), reason }`, manager of the task or admin (not the requester): extra working days to answer. 422 `NOT_COUNTING` |
+| GET | /me/change-checks | item 160: changes the manager raised that wait for my answer (I am the requester): `{ items: [{ id, change_no, reason, description, types, raised_by_name, raised_at, task_no, task_title, request_no, request_title, path }] }`. `/me/summary` has `changeChecks` |
+| POST | /changes/:changeId/requester-check | item 160: `{ answer: genuine \| not_genuine, reason (required for not_genuine) }`, only the requester of the project (403 else, 409 ALREADY_ANSWERED). Not started + not_genuine = cancelled at once (`cancelled: true`) |
+| POST | /changes/:changeId/dispute-decision | item 160: `{ decision: continue \| cancel, reason }`, creative manager of the task, only after not_genuine (422 NOT_DISPUTED, 409 ALREADY_DECIDED). cancel = withdraw_change or stop_change |
+| PUT | /changes/:changeId/details | item 153: "Edit change" `{ changeReason?, description?, complexity? (item 159), reason (required) }`. Logs `TASK.UPDATED` action `update_change`, timeline `task_edited` |
 | PUT | /work-requests/:id/details | item 152: the manager (accept right on the project: CM, Creative Head, admin, covering CL) corrects `{ title?, description?, brand?, priority?, requestTypeId? (same vertical), projectTypeId?, executionDate?, brief?, reason (required, max 500), rowVersion }`. Not for DRAFT / CANCELLED / REJECTED (422). Logs `WORK_REQUEST.DETAILS_CORRECTED` (before / after), timeline step `details_corrected`, bell + email to the requester |
 | PUT | /work-requests/:id/brief-received | item 144: `{ received: true \| false }`: my own answer to "Did you receive the brief?" (manager, lead, creative user of the project; while it is open). Also optional as `briefReceived` in the steps `accept` and `artist_accept`. `WORK_REQUEST.BRIEF_ANSWERED` |
 | GET | /reference/lead-times | "how planned" earliest needed-by dates (user 2026-12-08): `{ today, workingDays: 'Monday-Friday', note, items: [{ priority, label, days, earliest }] }`; low 7, medium 5, high 3, critical 2 working days. `dueDate` on create / edit must be on or after `earliest` (400 otherwise); missing = earliest |
@@ -88,13 +97,15 @@ Work request codes: `submit_draft`, `accept`, `defer` (reason; `deferReason` = i
 
 | code | who | extra body |
 |---|---|---|
-| assign, reassign (reason), assign_change | manager | `assigneeUserId` |
+| assign, reassign (reason), assign_change | manager | `assigneeUserId`, `complexity` (item 159: required for a task without one in round 1, always on assign_change, on reassign in a change round when the change has none; saved on the change) |
 | artist_accept, artist_decline (reason), start | assigned artist | |
 | submit | assigned artist | `comment?`, `link?` → `versionLabel` R{rev}.S{n} |
 | manager_approve, manager_reject (reason) | manager | |
 | pmt_approve | PMT | |
 | pmt_request_changes (reason), post_completion_change (reason) | PMT | `deadline?`, `description?`, `link?`, `quantity?`, `changeTypeIds?` → new revision + CR number |
-| accept_change | manager | |
+| accept_change | manager | `complexity` required (item 159, the change's own difficulty) |
+| manager_raise_change (reason) | manager | item 160: from PMT_REVIEW / COMPLETED, same body as pmt_request_changes; opens the next version, `requesterCheck: 'waiting'` |
+| stop_change (reason) | manager | item 160: only through `/changes/:id/dispute-decision` (a change the requester said is not genuine, also after the start) |
 | hold (reason), resume, cancel (reason) | manager | |
 
 The answer to every transition is `{ from, to, transition, rowVersion, ... }`. Send the new `rowVersion` with the next action.

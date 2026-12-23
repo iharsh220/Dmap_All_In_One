@@ -10,10 +10,18 @@ import { shell, resetShell, goLive } from '../../components/shell.js';
 import { promptFeedbackDue } from '../../components/feedback.js';
 import { promptQc } from '../../components/qc.js';
 import { promptWhatsNew } from '../../components/whatsNew.js';
+import { promptChangeChecks } from '../../components/changeCheck.js'; // item 160
+import { promptReviewBlock } from '../../components/reviewWait.js'; // item 161
 
 // item 63 / 145: an approved output or a completed project without feedback opens the form on any page,
 // right after the approval (every action refreshes the summary); feedbackPrompt = without those put on "Later" today
 document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.feedbackPrompt) > 0) promptFeedbackDue(); });
+// item 160: a change the manager raised waits for my answer: a window on every page (not on the page of that change)
+let checksWaiting = 0;
+document.addEventListener('dmap:summary', (e) => { checksWaiting = Number(e.detail && e.detail.changeChecks) || 0; if (checksWaiting > 0) promptChangeChecks(); });
+// item 161: shared work not answered in time: D-Map is paused (window on every page except the page of that work)
+let reviewBlocked = 0;
+document.addEventListener('dmap:summary', (e) => { reviewBlocked = Number(e.detail && e.detail.reviewBlocked) || 0; if (reviewBlocked > 0) promptReviewBlock(); });
 // item 146: the Creative Lead's rights change when a manager goes away or comes back: load the rights again and redraw
 let coverKey = null;
 document.addEventListener('dmap:summary', async (e) => {
@@ -99,6 +107,8 @@ onRender(async (cur) => {
   const el = h('div.page-enter');
   f.content.append(el);
   if (!r) { notFound(el, f); return undefined; }
+  if (checksWaiting > 0) setTimeout(promptChangeChecks, 300); // item 160: again on every page until answered
+  if (reviewBlocked > 0) setTimeout(promptReviewBlock, 400); // item 161
   return runPage(r, cur.params, el, my, f);
 });
 

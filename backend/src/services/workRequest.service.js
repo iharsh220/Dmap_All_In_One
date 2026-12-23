@@ -714,7 +714,7 @@ async function get(user, id) {
   }
   // project page (user 2026-12-08): every change round of every task, apart from the tasks themselves
   const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.task_id, t.public_id AS task_public_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
-          c.status AS change_status, c.reason, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
+          c.status AS change_status, c.reason, c.complexity, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
           c.created_at AS requested_at, c.resolved_at, (r.revision_no = t.current_revision_no) AS current,
           c.accepted_at, ua.name AS accepted_by_name, -- item 72: the manager took the change on
           (SELECT MAX(d.decided_at) FROM review_decisions d WHERE d.revision_id = c.revision_id AND d.stage = 'manager' AND d.decision = 'approved') AS manager_approved_at,

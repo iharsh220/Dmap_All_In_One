@@ -68,14 +68,13 @@ document.addEventListener('DOMContentLoaded', function () {
         outbox: { label: 'Waiting work', icon: 'hourglass-split', path: 'admin/jobs/outbox', noDates: true, status: ['PENDING', 'PROCESSING', 'DONE', 'FAILED', 'DEAD'],
             head: ['Made', 'Kind', 'Status', 'Tries', 'Last error'],
             row: r => [when(r.createdAt), two(words(r.jobType), r.aggregateType ? `${words(r.aggregateType)} ${r.aggregateId || ''}` : ''), pill(r.status), esc(`${r.attempts} of ${r.maxAttempts}`), esc(r.lastError || '—')] },
-        mail: { label: 'Emails', icon: 'envelope', path: 'admin/jobs/deliveries', noDates: true, status: ['SENT', 'FAILED'],
-            head: ['When', 'To', 'About', 'Result', 'Error'],
-            row: r => [when(r.attempted_at), esc(r.recipient_masked || '—'), two(r.title, words(r.event_code)), pill(r.status), esc(r.error_message || '—')] }
+        // item 158: the emails have their own page (Manage > Emails): every mail, filters, content, Excel, send again
     };
     let kind = KINDS[location.hash.slice(1)] ? location.hash.slice(1) : 'audit'; let offset = 0; let turn = 0;
     const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return D.isoDay(d); };
     const st = { person: '', project: '', q: '', status: '', from: ago(6), to: ago(0) };
 
+    if (location.hash === '#mail') { window.location.replace('emails'); return; } // item 158: old link to the Emails tab
     const tabs = document.createElement('div'); tabs.className = 'dm-x-tabs';
     const seg = document.createElement('div'); seg.className = 'dm-seg'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Kind of log'); tabs.append(seg);
     Object.entries(KINDS).forEach(([k, d]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.k = k; b.innerHTML = `<i class="bi bi-${d.icon}"></i> ${esc(d.label)}`;

@@ -86,6 +86,7 @@ const SAYS = {
   manager_reject: 'Please fix this work', pmt_approve: 'Approved (final)', pmt_request_changes: 'Changes asked',
   post_completion_change: 'Change requested', accept_change: 'Change accepted', assign_change: 'Change assigned to you',
   hold: 'Put on hold', resume: 'Started again', pmt_hold: 'The requester put it on hold', pmt_resume: 'The requester wants to go on', withdraw_change: 'The change is cancelled',
+  manager_raise_change: 'The manager asked for a change. Please confirm it is needed', stop_change: 'The change is stopped', // item 160
 };
 function notifyTitle(tr, entityLabel) {
   const say = SAYS[tr.transition_code] || tr.description || tr.transition_code.replace(/_/g, ' ');

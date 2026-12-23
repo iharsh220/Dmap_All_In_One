@@ -134,3 +134,27 @@ Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave
 | Event | When | Notes |
 |---|---|---|
 | `TASK.UPDATED` | a manager edits a task ("Edit task": name, type, how many, difficulty, instructions, internal) or a change ("Edit change", action `update_change`) | reason required from the app; before / after + changed fields; status_history `task_edited` with one line per field (not shown to the requester); bell to artist + managers |
+
+## Item 158 (2026-12-23): email log
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | admin searches (access `search`) or opens one email (access `view`) on Manage > Emails | resource `email_log`, filters |
+| `DATA.LIST_EXPORTED` | Excel of the email log | format xlsx, filters, rows |
+| `JOB.RETRIED_MANUALLY` | "Send again" on a failed email | reason "Email <id> sent again: ..." |
+
+## Item 159 (2026-12-23): difficulty of each change
+No new event. `TASK.ASSIGNED` / reassign / `assign_change` / `accept_change` carry the change's difficulty in `after.change_complexity`; the status_history row has `metadata.change_complexity { from, to }`. "Edit change" logs `TASK.UPDATED` (action `update_change`) with before / after `complexity` and a timeline line "Difficulty: x → y".
+
+## Item 160 (2026-12-23): changes raised by the manager
+| Event | When | Notes |
+|---|---|---|
+| `CHANGE_REQUEST.RAISED_BY_MANAGER` | step `manager_raise_change` | requester gets bell + email; metadata `raised_from`, `requester_check` |
+| `CHANGE_REQUEST.REQUESTER_CONFIRMED` | requester: "Yes, it is needed" | timeline `requester_confirmed`; managers get a bell |
+| `CHANGE_REQUEST.REQUESTER_DISPUTED` | requester: "No, not needed" (reason) | timeline `requester_disputed`; `auto_cancelled` true = cancelled at once (+ `CHANGE_REQUEST.CANCELLED`), false = managers + Creative Heads told to decide |
+| `CHANGE_REQUEST.DISPUTE_DECIDED` | manager: Continue / Cancel (reason) | timeline `dispute_decided`; cancel also writes `CHANGE_REQUEST.CANCELLED` (`withdraw_change` or `stop_change`); continue tells the requester |
+
+## Item 161 (2026-12-23): answer shared work within 7 working days
+| Event | When | Notes |
+|---|---|---|
+| `REVIEW.EXTRA_DAYS_GIVEN` | manager / admin "Give extra days" (reason) | before / after extra days + allowed; timeline `review_extra_days`; requester bell + email |
+| `REVIEW.ACCESS_PAUSED` | reminder job, the first time a share is past its working days | system, once per share (`review_waits.paused_at`); managers bell + email |

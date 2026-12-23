@@ -23,7 +23,7 @@ const env = require('../config/env');
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
 ['overview', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'feedback-manager', 'feedback-creative', 'master-card', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
+  'reports', 'master-data', 'feedback', 'feedback-manager', 'feedback-creative', 'master-card', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs', 'emails', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
 // item 142: pages taken out (user 2026-12-21); an old bookmark opens the overview
 const REMOVED = ['powerbi', 'main-report'];
 

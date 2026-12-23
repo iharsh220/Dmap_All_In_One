@@ -75,17 +75,19 @@ export function editChangeButton(c, t, onDone) {
 function editChange(c, onDone) {
   const ask = h('textarea.textarea', { rows: '3' }); ask.value = c.reason || '';
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'More details (optional)' }); desc.value = c.description || '';
+  const cx = complexityPicker({ value: c.complexity || '' }); // item 159: the change's own difficulty
   const reason = reasonBox();
   modal({ title: `Edit change · ${c.change_no || ''}`, wide: true,
     body: h('div.stack',
       h('div.info-box', icon('info'), h('div', 'Correct what this change asks. The artist gets a message. To change the person or the deadline, use their own buttons.')),
-      field('What has to change?', ask, { required: true }), field('Instructions', desc), field('Why do you change it?', reason, { required: true })),
+      field('What has to change?', ask, { required: true }), field('How difficult is this change?', cx.el), field('Instructions', desc), field('Why do you change it?', reason, { required: true })),
     actions: [{ label: 'Close' }, { label: 'Save changes', kind: 'primary', onClick: async () => {
       if (!ask.value.trim()) { toast('Write what has to change', 'err'); ask.focus(); return false; }
       if (!reason.value.trim()) { toast('Write why you change it', 'err'); reason.focus(); return false; }
       const body = { reason: reason.value.trim() };
       if (ask.value.trim() !== (c.reason || '').trim()) body.changeReason = ask.value.trim();
       if (desc.value.trim() !== (c.description || '').trim()) body.description = desc.value.trim();
+      if (cx.value() && cx.value() !== (c.complexity || '')) body.complexity = cx.value();
       if (Object.keys(body).length === 1) { toast('Nothing was changed', 'info'); return false; }
       try { await put(`/changes/${c.public_id || c.id}/details`, body); toast('Change saved'); } catch (e) { toastError(e); return false; }
       if (onDone) await onDone();

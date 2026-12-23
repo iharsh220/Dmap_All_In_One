@@ -63,7 +63,7 @@ function stepsOf(h, wrCreated, wrAccepted) {
     manager_review_avg_h: avg(mgr), manager_reviews: mgr.length,
     pmt_review_avg_h: avg(pmt), pmt_reviews: pmt.length,
     rework_rounds: h.filter((r) => r.transition_code === 'manager_reject').length,
-    changes: h.filter((r) => ['pmt_request_changes', 'post_completion_change'].includes(r.transition_code)).length,
+    changes: h.filter((r) => ['pmt_request_changes', 'post_completion_change', 'manager_raise_change'].includes(r.transition_code)).length,
     total_h: net(created, completedAt),
     held_h: Math.round((holds.reduce((s, [a, b]) => s + (b - a), 0) / 36e5) * 10) / 10,
   };

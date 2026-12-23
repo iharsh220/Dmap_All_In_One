@@ -101,6 +101,8 @@ async function summary(user) {
   const feedbackDue = fbItems.length; const feedbackPrompt = fbItems.filter((x) => x.prompt).length;
   const away = await require('./cover.service').awaySummary(user).catch(() => ({ away: null, covering: [], coverKey: '' })); // item 146
   return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue, feedbackPrompt, away: away.away, covering: away.covering, coverKey: away.coverKey,
+    reviewBlocked: (await require('./reviewWait.service').blocked(user).catch(() => ({ items: [] }))).items.length, // item 161
+    changeChecks: (await require('./changeCheck.service').pending(user).catch(() => ({ items: [] }))).items.length, // item 160
     qcDue: await require('./qc.service').popupCount(user).catch(() => 0), rawFiles: (await require('./rawFile.service').waiting(user).catch(() => ({ total: 0 }))).total }; // item 105
 }
 

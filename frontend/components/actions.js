@@ -10,6 +10,7 @@ import { fileDrop, uploadFiles } from './files.js';
 import { canPreview, openPreview } from './preview.js';
 import { briefQuestion } from './brief.js'; // item 144
 import { personDeadline, searchSelect, todayIndia } from './workForm.js';
+import { complexityPicker } from './complexity.js'; // item 159
 
 // label, style, main = "this is real work for me" (hold / cancel / reassign are side actions)
 const META = {
@@ -29,6 +30,7 @@ const META = {
     hold: ['Put on hold', 'secondary', 0], resume: ['Start again', 'primary', 1], keep_hold: ['Keep on hold', 'secondary', 0], cancel: ['Cancel task', 'danger', 0],
     withdraw_change: ['Cancel this change', 'secondary', 0], pmt_hold: ['Put on hold', 'secondary', 0], pmt_resume: ['Start again', 'primary', 1], // item 105
     delegate: ['Send to sister vertical', 'secondary', 0], give_back: ['Give back to project team', 'secondary', 0],
+    manager_raise_change: ['Raise a change', 'warn', 0], // item 160: the requester confirms it
   },
 };
 const ARTIST_ONLY = ['artist_accept', 'artist_decline', 'start', 'submit'];
@@ -43,7 +45,8 @@ const WAITING = { pmt: 'the requester', manager: 'the manager', artist: 'the art
 // - item 105 (U13): the PMT gives no deadline; the window says that the delivery date will move
 // - reference files go with the change (purpose change_reference, linked to the change request)
 // - several tasks (project page): the PMT ticks which ones need changes
-export async function askChanges({ tasks, dueDate, onDone }) {
+// item 160: byManager = the manager raises the change (same form); the requester is asked to confirm it
+export async function askChanges({ tasks, dueDate, onDone, byManager = false }) {
   const due = dueDate ? String(dueDate).slice(0, 10) : '';
   const r = h('textarea.textarea', { rows: '3', placeholder: 'What should change? Please say it clearly: text, colours, sizes…' });
   let types = [];
@@ -55,19 +58,20 @@ export async function askChanges({ tasks, dueDate, onDone }) {
   const files = []; const fl = h('div.files');
   const paint = () => fl.replaceChildren(...files.map((f, i) => h('div.file', h('div.ico', icon('file')), h('div.nm', f.name),
     h('button.icon-btn', { type: 'button', 'aria-label': 'Remove', onclick: () => { files.splice(i, 1); paint(); } }, icon('x')))));
-  return modal({ title: 'Ask for changes', wide: true,
-    body: h('div.stack', pickBox, field('What should change?', r, { required: true }),
+  return modal({ title: byManager ? 'Raise a change' : 'Ask for changes', wide: true,
+    body: h('div.stack', pickBox, field(byManager ? 'What should change and why? (the requester reads this)' : 'What should change?', r, { required: true }),
       types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null,
-      h('div.warn-box', { role: 'note' }, icon('alert'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
+      byManager ? h('div.info-box', { role: 'note' }, icon('info'), h('div', h('b', 'The requester has to confirm this change'), h('div.small', 'A new version opens and your team can start now. The requester is asked on every page whether the change is really needed. If they say No and nobody started it yet, the change is cancelled; otherwise you decide.')))
+        : h('div.warn-box', { role: 'note' }, icon('alert'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
       h('div.field', h('span.label', 'Reference files (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
-    actions: [{ label: 'Cancel' }, { label: 'Send changes', kind: 'warn', onClick: async () => {
+    actions: [{ label: 'Cancel' }, { label: byManager ? 'Raise change' : 'Send changes', kind: 'warn', onClick: async () => {
       const chosen = picks.length ? picks.filter((p) => p.cb.checked).map((p) => p.t) : tasks;
       if (!chosen.length) { toast('Tick the work that needs changes', 'err'); return false; }
       if (!r.value.trim()) { r.setAttribute('aria-invalid', 'true'); r.focus(); return false; }
       const ids = [...chips.querySelectorAll('input:checked')].map((i) => Number(i.value));
       let ok = 0;
       for (const t of chosen) {
-        const code = t.status === 'COMPLETED' ? 'post_completion_change' : 'pmt_request_changes';
+        const code = byManager ? 'manager_raise_change' : t.status === 'COMPLETED' ? 'post_completion_change' : 'pmt_request_changes';
         try {
           const res = await post(`/tasks/${t.id}/transitions/${code}`, { rowVersion: t.row_version, reason: r.value.trim(),
             changeTypeIds: ids.length ? ids : undefined });
@@ -78,7 +82,7 @@ export async function askChanges({ tasks, dueDate, onDone }) {
         } catch (e) { toast(`${t.title}: ${e.message}`, 'err'); }
       }
       if (!ok) return false;
-      toast(ok > 1 ? `Changes sent for ${ok} tasks` : 'Changes sent');
+      toast(byManager ? 'Change raised. The requester is asked to confirm it.' : ok > 1 ? `Changes sent for ${ok} tasks` : 'Changes sent');
       refreshSummary();
       if (onDone) await onDone();
       return true;
@@ -99,7 +103,8 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   const pmt = sideOf() === 'pmt';
   if (entity === 'task') { // item 105: what the server says is possible now
     list = list.filter((t) => ({ withdraw_change: () => row.can_cancel_change !== false, pmt_hold: () => pmt, pmt_resume: () => pmt && row.held_by_requester !== false,
-      resume: () => !pmt, manager_complete: () => false /* item 155: a tick in the approve panel, not a button */, send_to_requester: () => row.is_internal === true && !pmt }[t.transition_code] || (() => true))());
+      resume: () => !pmt, manager_complete: () => false /* item 155: a tick in the approve panel, not a button */, send_to_requester: () => row.is_internal === true && !pmt,
+      manager_raise_change: () => !pmt && row.can_edit === true /* item 160 */ }[t.transition_code] || (() => true))());
   }
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
@@ -167,23 +172,29 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const p = (row.dates && row.dates.planned) || {};
     const pd = personDeadline({ workRequestId, taskId: row.id, code, deadline: row.deadline, expected: row.delegated ? p.expected_deadline : null, tatDays: row.waiting ? p.tat_days : null, canWait: () => Boolean(row.waiting) });
     const r = code === 'reassign' ? reasonBox('Why do you give it to someone else?') : null;
-    // item 61: a task of another team without a type: the manager picks it here (and the complexity if missing)
-    let typeSel = null; let cxSel = null;
+    // item 61: a task of another team without a type: the manager picks it here
+    let typeSel = null;
     if (!row.task_type_id) {
       let types = [];
       try { types = (await get(`/work-requests/${workRequestId}/task-types`, { taskId: row.id })).items; } catch (_) { /* shown empty */ }
       typeSel = searchSelect(types.map((x) => ({ value: x.id, label: x.name })), { placeholder: 'Search a task type…', label: 'Task type' });
-      if (!row.complexity) cxSel = h('select.select', h('option', { value: '' }, 'Choose…'), ['low', 'medium', 'high', 'ultra'].map((x) => h('option', { value: x }, x[0].toUpperCase() + x.slice(1))));
     }
+    // item 159 (user 2026-12-23): the difficulty is always chosen by the manager: the task's when it has none yet;
+    // a change: its own (the last one, else the task's, comes pre-filled)
+    const curChange = (row.changes || []).find((c) => c.current) || null;
+    const isChange = ['assign_change', 'accept_change'].includes(code) || (code === 'reassign' && Number(row.current_revision_no) > 1);
+    const needCx = isChange ? (code !== 'reassign' || !(curChange && curChange.complexity)) : !row.complexity;
+    const cxSel = needCx ? complexityPicker({ value: (isChange && curChange && curChange.complexity) || row.complexity || '' }) : null;
     return modal({ title: { assign: 'Who does this task, and by when?', reassign: 'Give this task to someone else', assign_change: 'Who does this change, and by when?', accept_change: 'Accept this change' }[code], wide: true,
       body: h('div.stack', code === 'accept_change' ? h('p.muted', 'Choose who does the change and the deadline. The requester then sees the new delivery date.') : null,
         typeSel ? h('div.field', h('span.label.req', 'Task type'), typeSel.el, h('div.hint', 'This task came from a sister vertical. Please choose its type.')) : null,
-        cxSel ? field('How difficult is it?', cxSel) : null, pd.el, r ? r.el : null),
+        cxSel ? field(isChange ? 'How difficult is this change?' : 'How difficult is it?', cxSel.el, { required: true }) : null, pd.el, r ? r.el : null),
       actions: [{ label: 'Close' }, { label: { assign: 'Give this task', reassign: 'Give this task', assign_change: 'Give this change', accept_change: 'Accept and give' }[code], kind: 'primary', onClick: async () => {
         if (typeSel && !typeSel.value()) { toast('Choose the task type', 'err'); typeSel.input.focus(); return false; }
+        if (cxSel && !cxSel.value()) { toast('Choose how difficult it is: Low, Medium, High or Ultra', 'err'); return false; }
         const who = pd.read(); if (who === false) return false;
         if (r && !needReason(r)) return false;
-        await send({ ...who, reason: r ? r.get() : undefined, taskTypeId: typeSel ? Number(typeSel.value()) : undefined, complexity: cxSel && cxSel.value ? cxSel.value : undefined });
+        await send({ ...who, reason: r ? r.get() : undefined, taskTypeId: typeSel ? Number(typeSel.value()) : undefined, complexity: cxSel ? cxSel.value() : undefined });
         return true;
       } }] });
   }
@@ -256,6 +267,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     return modal({ title: 'Send back for details', body: h('div.stack', h('p.muted', 'The requester gets the request back and can send it again.'), field('Why?', why), r.el),
       actions: [{ label: 'Close' }, { label: 'Send back', kind: 'warn', onClick: async () => { if (!needReason(r)) return false; await send({ deferReason: why.value, reason: r.get() }); return true; } }] });
   }
+  if (code === 'manager_raise_change') return askChanges({ tasks: [row], byManager: true, onDone }); // item 160
   if (code === 'pmt_request_changes' || code === 'post_completion_change') {
     // items 66 + 71: one dialog for "ask changes" (files + deadline filled with the project's deadline)
     return askChanges({ tasks: [row], dueDate: row.request_execution_date || row.request_due_date, onDone });

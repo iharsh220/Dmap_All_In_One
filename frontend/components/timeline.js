@@ -16,6 +16,9 @@ const VERB = {
   admin_correct: 'Corrected by the admin', // item 123
   details_corrected: 'Project details corrected by the manager', // item 152
   task_edited: 'Details changed by the manager', // item 153
+  review_extra_days: 'Extra days given to answer', // item 161
+  manager_raise_change: 'Change asked by the manager', stop_change: 'Change stopped', // item 160
+  requester_confirmed: 'Requester confirmed the change', requester_disputed: 'Requester says the change is not genuine', dispute_decided: 'Manager decided on the change', // item 160
   auto_complete: 'Completed automatically', // item 127: old D-Map steps
 };
 const FIELD = { title: 'Name', description: 'Description', brand: 'Brand', priority: 'Urgency', due_date: 'Tentative date', execution_date: 'Go live date', send_on: 'Send on', remarks: 'Remarks', brief: 'Where used and who it is for',

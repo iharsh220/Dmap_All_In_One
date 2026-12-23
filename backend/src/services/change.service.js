@@ -56,6 +56,9 @@ async function get(user, id) {
     artist: active ? active.assignee_name : doneBy ? doneBy.assignee_name : stoppedBy ? stoppedBy.assignee_name : null, artist_done: Boolean(doneBy), artist_stopped: Boolean(stoppedBy),
     // actions only while this change is the task's current round; older changes are read-only
     is_current: Boolean(c.current),
+    // item 160: the requester answers a change the manager raised; the creative manager decides after a "not genuine"
+    can_answer_check: c.requester_check === 'waiting' && Boolean(await one('SELECT 1 AS x FROM work_requests WHERE id = ? AND requester_user_id = ?', [cr.work_request_id, user.id])),
+    can_decide_dispute: c.requester_check === 'not_genuine' && !c.dispute_decision && Boolean(c.current) && t.can_edit === true,
     task: t,
   };
 }

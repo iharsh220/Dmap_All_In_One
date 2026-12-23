@@ -341,7 +341,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 92: the artist of the last round is marked is_last (the change picker selects them), only one',
         first.is_last === true && pk.body.items.filter((x) => x.is_last).length === 1, pk.body.items.map((x) => [x.name, x.is_last]));
     }
-    r = await act('mgr', 'accept_change', { assigneeUserId: U.art2, deadline: FAR }); ok('accept + person + deadline in one step -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
+    r = await act('mgr', 'accept_change', { assigneeUserId: U.art2, deadline: FAR, complexity: 'medium' }); ok('accept + person + deadline in one step -> ASSIGNED', r.body.to === 'ASSIGNED', r.body);
     {
       const [row] = await q("SELECT c.status, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS cd, DATE_FORMAT(r.deadline, '%Y-%m-%d') AS rd, c.accepted_at FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id WHERE c.task_id = ? ORDER BY c.id DESC LIMIT 1", [task.id]);
       const codes = (await q("SELECT transition_code AS c FROM status_history WHERE entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 2", [task.id])).map((x) => x.c).join();
@@ -878,6 +878,51 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('non-numeric id -> 404', r.status === 404, r.body);
     r = await call('GET', '/admin/jobs/deliveries?status=FAILED', { token: T.admin });
     ok('deliveries list: FAILED attempts, masked', r.status === 200 && r.body.items.length >= 3 && r.body.items.every((d) => d.recipient_masked.includes('***')), r.body && r.body.total);
+
+    console.log('\n-- item 158: email log for the admin');
+    {
+      const G = (p, tok = T.admin) => call('GET', p, { token: tok });
+      r = await G('/admin/email-log?limit=200');
+      ok('158: admin lists every email with name + full address (not masked) and a status label', r.status === 200 && r.body.items.length > 5
+        && r.body.items.every((i) => i.to_email && !i.to_email.includes('***') && i.status_label) && r.body.total >= r.body.items.length, r.body && r.body.total);
+      ok('158: not-sent ones are listed too (mail off, bell only ...)', r.body.items.some((i) => i.status === 'SKIPPED' && /^Not sent|^Bell only|^In CC/.test(i.status_label)), r.body.items.map((i) => i.status_label).slice(0, 10));
+      r = await G('/admin/email-log', T.pmt2); const r2 = await G('/admin/email-log', T.mgr2 || T.other);
+      ok('158: requester and manager cannot open it (403)', r.status === 403 && r2.status === 403, { a: r.status, b: r2.status });
+      r = await G('/admin/email-log?status=bogus');
+      ok('158: bad status filter -> 400', r.status === 400, r.status);
+      const [pn] = await q("SELECT wr.request_no FROM notifications n JOIN work_requests wr ON wr.id = n.work_request_id ORDER BY n.id LIMIT 1");
+      r = await G(`/admin/email-log?project=${encodeURIComponent(pn.request_no)}&limit=200`);
+      ok('158: filter by project', r.status === 200 && r.body.items.length >= 1 && r.body.items.every((i) => i.request_no === pn.request_no), r.body.items && r.body.items.length);
+      r = await G('/admin/email-log?person=pmt2&status=sent&limit=200');
+      ok('158: filter by person + status sent', r.status === 200 && r.body.items.length >= 1 && r.body.items.every((i) => i.status === 'SENT' && /pmt2/.test(i.to_email)), r.body.items && r.body.items.length);
+      r = await G('/admin/email-log?sort=to&dir=asc&limit=200');
+      const names = r.body.items.map((i) => String(i.to_name || '').toLowerCase());
+      ok('158: sort by "To" A-Z', r.status === 200 && names.every((nm, i) => i === 0 || names[i - 1] <= nm), names.slice(0, 5));
+      // a failed email: still retried by D-Map -> "Send again" waits; after the last try -> sent again (logged)
+      const fx = await notifyOne(U.pmt2, 'COMMENT.CREATED', 'Email log failure'); failNext = 1; await drainAll();
+      r = await G(`/admin/email-log/${fx.n.id}`);
+      ok('158: one email: status Failed, its tries, content (subject + html), can send again', r.status === 200 && r.body.status === 'FAILED' && r.body.attempts.length === 1
+        && r.body.attempts[0].smtp_code === '421' && r.body.content && r.body.content.subject && /<html|<table/i.test(r.body.content.html) && r.body.can_resend === true, r.body && { s: r.body.status, a: r.body.attempts });
+      r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.admin, body: {} });
+      ok('158: send again without a reason -> 400', r.status === 400, r.status);
+      r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.pmt2, body: { reason: 'x' } });
+      ok('158: a requester cannot send again (403)', r.status === 403, r.status);
+      await root.query("UPDATE outbox_jobs SET status = 'PROCESSING' WHERE id = ?", [fx.o.id]);
+      r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.admin, body: { reason: 'SMTP is back' } });
+      ok('158: while the worker is on it -> 409 STILL_TRYING', r.status === 409 && r.body.error.code === 'STILL_TRYING', r.body);
+      await root.query("UPDATE outbox_jobs SET status = 'DEAD' WHERE id = ?", [fx.o.id]);
+      r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.admin, body: { reason: 'SMTP is back' } });
+      const [rl] = await q("SELECT reason FROM audit_logs WHERE event_code = 'JOB.RETRIED_MANUALLY' AND entity_id = ? ORDER BY id DESC LIMIT 1", [fx.o.id]);
+      await drainAll();
+      ok('158: send again -> queued, logged with the reason, delivered', r.status === 200 && rl && /SMTP is back/.test(rl.reason) && (await notif(fx.n.id)).status === 'SENT', { b: r.body, rl });
+      r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.admin, body: { reason: 'again' } });
+      ok('158: a sent email cannot be sent again (422 NOT_FAILED)', r.status === 422 && r.body.error.code === 'NOT_FAILED', r.status);
+      const xr = await fetch(`${base}/admin/email-log/export?status=sent`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const xb = Buffer.from(await xr.arrayBuffer());
+      ok('158: Excel download (xlsx file)', xr.status === 200 && /spreadsheetml/.test(xr.headers.get('content-type')) && xb.slice(0, 2).toString() === 'PK' && Number(xr.headers.get('x-export-rows')) >= 1, xr.status);
+      const [lg] = await q("SELECT SUM(access_type = 'search') s, SUM(access_type = 'view') v, SUM(access_type = 'export') e FROM data_access_logs WHERE resource_type = 'email_log'");
+      ok('158: searching, opening and exporting the email log are logged', Number(lg.s) >= 4 && Number(lg.v) >= 1 && Number(lg.e) === 1, lg);
+    }
 
     const mj = await q("INSERT INTO outbox_jobs (tenant_id, job_type, payload, dedupe_key) VALUES (1, 'mystery.job', JSON_OBJECT(), 'test:mystery')");
     await drainAll();
@@ -2634,7 +2679,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('setup: PMT asks changes', x.status === 200, x.body);
         let cr = await dts("SELECT start_date AS s, end_date AS e FROM task_revisions WHERE task_id = ? AND revision_no = 2");
         ok('item 68: a new change has no dates yet', cr.s === null && cr.e === null, cr);
-        await go(T.pm, 'accept_change', { assigneeUserId: PA, deadline: FAR });
+        await go(T.pm, 'accept_change', { assigneeUserId: PA, deadline: FAR, complexity: 'medium' });
         await go(T.pa, 'artist_accept', { startDate: sd });
         let tk = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s, DATE_FORMAT(end_date, '%Y-%m-%d') AS e FROM tasks WHERE id = ?");
         cr = await dts("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM task_revisions WHERE task_id = ? AND revision_no = 2");
@@ -3013,7 +3058,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('U14: change from the review cancelled -> back in the review with the same work', x.status === 200 && s.status === 'PMT_REVIEW' && s.rev === 1 && s.sub === sub1, { b: x.body, s });
       x = await go(a.id, T.pmt, 'pmt_request_changes', { reason: 'Bigger logo after all' });
       ok('U14: the PMT can ask again on the same work', x.status === 200 && x.body.revisionNo === 3, x.body);
-      x = await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      x = await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30), complexity: 'medium' });
       ok('U1: change accepted + given in one step', x.body.to === 'ASSIGNED', x.body);
       // item 112: the task on hold -> its change shows "On hold" (task page + change page); back after resume
       x = await go(a.id, T.pm, 'hold', { reason: 'Waiting for the brand team' });
@@ -3058,7 +3103,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // --- U14: change after completion
       const doneAt = (await st(a.id)).completed_at;
       await go(a.id, T.pmt, 'post_completion_change', { reason: 'New date on it' });
-      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30), complexity: 'medium' });
       x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'No need' });
       s = await st(a.id);
       ok('U14: cancelled after the manager gave it out -> completed again with the real completion time', x.status === 200 && s.status === 'COMPLETED' && Math.abs(new Date(s.completed_at) - new Date(doneAt)) < 2000, { s, doneAt });
@@ -3067,7 +3112,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await go(a.id, T.pm, 'resume');
       ok('C6: a finished task on hold opens the project again; the manager may resume it too', p1 === 'IN_PROGRESS' && x.status === 200 && x.body.to === 'COMPLETED', { p1, b: x.body });
       await go(a.id, T.pmt, 'post_completion_change', { reason: 'Final text' });
-      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30) });
+      await go(a.id, T.pm, 'accept_change', { assigneeUserId: PA, deadline: plus(30), complexity: 'medium' });
       await go(a.id, T.pa, 'artist_accept'); await go(a.id, T.pa, 'start');
       x = await go(a.id, T.pmt, 'withdraw_change', { reason: 'Too late?' });
       ok('C5: once the artist started, it cannot be cancelled -> 422 WORK_STARTED, button off', x.status === 422 && x.body.error.code === 'WORK_STARTED' && (await call('GET', `/tasks/${a.id}`, { token: T.pmt })).body.can_cancel_change === false, x.body);
@@ -5468,7 +5513,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await P(T.pm, `/tasks/${tf.id}/transitions/manager_approve`, { rowVersion: fv }); fv = x.body.rowVersion;
       x = await P(T.pmt, `/tasks/${tf.id}/transitions/pmt_request_changes`, { rowVersion: fv, reason: 'Make the logo bigger' }); fv = x.body.rowVersion;
       ok('151: the requester asks a change on the final task (V2)', x.status === 200, x.body);
-      x = await P(T.pm, `/tasks/${tf.id}/transitions/accept_change`, { rowVersion: fv, assigneeUserId: PA, deadline: far }); fv = x.body.rowVersion;
+      x = await P(T.pm, `/tasks/${tf.id}/transitions/accept_change`, { rowVersion: fv, assigneeUserId: PA, deadline: far, complexity: 'medium' }); fv = x.body.rowVersion;
       await fa('artist_accept', { startDate: start }); await fa('start'); await fa('submit', { link: 'https://example.com/site2', comment: 'v2', quantity: 1 });
       md = await G(T.pm, `/tasks/${tf.id}`);
       x = await P(T.pm, `/tasks/${tf.id}/transitions/manager_complete`, { rowVersion: fv });
@@ -5637,6 +5682,256 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && rb.status === 'PMT_REVIEW' && rb.is_internal === 0 && rb.title === 'API layer (v1)' && st && st.reason === 'Requester wants to see the API docs' && Number(ev.n) === 1, { b: x.body, rb, st, ev });
       const pv = await G(T.pmt, `/tasks/${b2.id}`);
       ok('156: the requester can now check its work', pv.status === 200 && pv.body.submissions.length >= 1 && pv.body.is_internal === false, pv.body.submissions && pv.body.submissions.length);
+    }
+
+    console.log('\n-- item 159: difficulty always set by the manager (task without one, every change)');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Complexity project' }); const cw = x.body;
+      await P(T.pm, `/work-requests/${cw.id}/transitions/accept`, { rowVersion: 1 });
+      const tk = (await P(T.pm, `/work-requests/${cw.id}/tasks`, { title: 'Old style task', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
+      await root.query('UPDATE tasks SET complexity = NULL WHERE id = ?', [tk.id]); // like an old task without a difficulty
+      const [{ id: PB }] = await q("SELECT id FROM users WHERE email = 'art@alembic.co.in'").catch(() => [{ id: null }]);
+      let md = await G(T.pm, `/tasks/${tk.id}`);
+      const other = (await G(T.pm, `/work-requests/${cw.id}/assignees?taskId=${tk.id}`)).body.items.find((p1) => Number(p1.id) !== Number(PA)) || { id: PB };
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/reassign`, { rowVersion: md.body.row_version, assigneeUserId: other.id, deadline: far, reason: 'Load' });
+      ok('159: giving a task without a difficulty needs one (400)', x.status === 400 && /complexity/.test(JSON.stringify(x.body)), x.body);
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/reassign`, { rowVersion: md.body.row_version, assigneeUserId: other.id, deadline: far, reason: 'Load', complexity: 'high' });
+      const [t1] = await q('SELECT complexity FROM tasks WHERE id = ?', [tk.id]);
+      ok('159: with it -> saved on the task', x.status === 200 && t1.complexity === 'high', { s: x.status, t1 });
+      // back to the first artist, work, approve, the requester asks a change
+      md = await G(T.pm, `/tasks/${tk.id}`);
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/reassign`, { rowVersion: md.body.row_version, assigneeUserId: PA, deadline: far, reason: 'Back' });
+      let v = x.body.rowVersion;
+      for (const [c, b1] of [['artist_accept', { startDate: start }], ['start', {}], ['submit', { link: 'https://example.com/c', comment: 'ok', quantity: 1 }]]) { const res = await P(T.pa, `/tasks/${tk.id}/transitions/${c}`, { rowVersion: v, ...b1 }); v = res.body.rowVersion; }
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/manager_approve`, { rowVersion: v }); v = x.body.rowVersion;
+      x = await P(T.pmt, `/tasks/${tk.id}/transitions/pmt_request_changes`, { rowVersion: v, reason: 'Bigger logo' }); v = x.body.rowVersion;
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/accept_change`, { rowVersion: v, assigneeUserId: PA, deadline: far });
+      const [cr0] = await q('SELECT status, complexity FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [tk.id]);
+      ok('159: accepting a change without its difficulty -> 400, nothing saved', x.status === 400 && /complexity/.test(JSON.stringify(x.body)) && cr0.status === 'OPEN' && cr0.complexity === null, { s: x.status, cr0 });
+      x = await P(T.pm, `/tasks/${tk.id}/transitions/accept_change`, { rowVersion: v, assigneeUserId: PA, deadline: far, complexity: 'medium' });
+      const [cr1] = await q('SELECT id, public_id, status, complexity FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [tk.id]);
+      const [t2] = await q('SELECT complexity FROM tasks WHERE id = ?', [tk.id]);
+      const [hs] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.change_complexity.to')) AS cx FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'assign_change' ORDER BY id DESC LIMIT 1", [tk.id]);
+      ok('159: change accepted with its own difficulty (task keeps its own), logged in the step', x.status === 200 && cr1.complexity === 'medium' && t2.complexity === 'high' && hs && hs.cx === 'medium', { cr1, t2, hs });
+      md = await G(T.pm, `/tasks/${tk.id}`);
+      ok('159: the task page lists the change with its difficulty', (md.body.changes || []).some((c) => c.id === cr1.id && c.complexity === 'medium'));
+      x = await call('PUT', `/changes/${cr1.public_id}/details`, { token: T.pm, body: { complexity: 'ultra', reason: 'Much more work than it looked' } });
+      const [cr2] = await q('SELECT complexity FROM change_requests WHERE id = ?', [cr1.id]);
+      const [sl] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'task_edited' ORDER BY id DESC LIMIT 1", [tk.id]);
+      ok('159: "Edit change" corrects its difficulty (logged: "Difficulty: medium → ultra")', x.status === 200 && cr2.complexity === 'ultra' && sl && /Difficulty: medium → ultra/.test(sl.reason), { s: x.status, cr2, sl });
+      x = await call('PUT', `/changes/${cr1.public_id}/details`, { token: T.pm, body: { complexity: 'huge', reason: 'x' } });
+      ok('159: unknown difficulty -> 400', x.status === 400, x.status);
+    }
+
+    console.log('\n-- item 160: the manager raises a change on work sent to the requester; the requester confirms it');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Manager change project' }); const mw = x.body;
+      await P(T.pm, `/work-requests/${mw.id}/transitions/accept`, { rowVersion: 1 });
+      const rv = async (id) => (await G(T.pm, `/tasks/${id}`)).body.row_version;
+      const artist = async (id, steps) => { let v = await rv(id); for (const [c, b1] of steps) { const res = await P(T.pa, `/tasks/${id}/transitions/${c}`, { rowVersion: v, ...b1 }); v = res.body.rowVersion; } return v; };
+      const toReview = async (title) => {
+        const t0 = (await P(T.pm, `/work-requests/${mw.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
+        const v = await artist(t0.id, [['artist_accept', { startDate: start }], ['start', {}], ['submit', { link: 'https://example.com/m', comment: 'ok', quantity: 1 }]]);
+        await P(T.pm, `/tasks/${t0.id}/transitions/manager_approve`, { rowVersion: v });
+        return t0;
+      };
+      const lastCr = async (id) => (await q('SELECT * FROM change_requests WHERE task_id = ? ORDER BY id DESC LIMIT 1', [id]))[0];
+      const A = await toReview('Banner A'); const B = await toReview('Banner B'); const C = await toReview('Banner C');
+
+      x = await P(T.pmt, `/tasks/${A.id}/transitions/manager_raise_change`, { rowVersion: await rv(A.id), reason: 'x' });
+      ok('160: the requester cannot use "Raise a change" (403)', x.status === 403, x.status);
+      x = await P(T.pm, `/tasks/${A.id}/transitions/manager_raise_change`, { rowVersion: await rv(A.id) });
+      ok('160: raising a change needs a reason (400)', x.status === 400, x.status);
+      const [pn0] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.RAISED_BY_MANAGER'", [U.pmt]);
+      x = await P(T.pm, `/tasks/${A.id}/transitions/manager_raise_change`, { rowVersion: await rv(A.id), reason: 'Logo is blurry on mobile' });
+      let cr = await lastCr(A.id);
+      const [ta] = await q('SELECT status, current_revision_no FROM tasks WHERE id = ?', [A.id]);
+      const [al] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'CHANGE_REQUEST.RAISED_BY_MANAGER' AND task_id = ?", [A.id]);
+      const [pn1] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.RAISED_BY_MANAGER'", [U.pmt]);
+      ok('160: raised from the requester review: V2 opens (like today), origin manager, waiting for the requester, logged, requester told',
+        x.status === 200 && x.body.requesterCheck === 'waiting' && cr.origin === 'manager_initiated' && cr.requester_check === 'waiting' && ta.status === 'CHANGES_REQUESTED'
+        && Number(ta.current_revision_no) === 2 && Number(al.n) === 1 && Number(pn1.n) === Number(pn0.n) + 1, { b: x.body, cr, ta, al, pn0, pn1 });
+      let pend = await G(T.pmt, '/me/change-checks');
+      const sum = await G(T.pmt, '/me/summary');
+      ok('160: the requester has it in /me/change-checks (+ summary count); the manager has none', pend.body.items.some((i1) => i1.id === cr.id && i1.reason === 'Logo is blurry on mobile' && i1.path)
+        && sum.body.changeChecks >= 1 && (await G(T.pm, '/me/change-checks')).body.items.length === 0, { items: pend.body.items, s: sum.body.changeChecks });
+      let pg = await G(T.pmt, `/changes/${cr.public_id}`);
+      ok('160: the change page asks the requester (can_answer_check)', pg.status === 200 && pg.body.can_answer_check === true && pg.body.change.requester_check === 'waiting', pg.body.can_answer_check);
+      x = await P(T.pm, `/changes/${cr.public_id}/requester-check`, { answer: 'genuine' });
+      ok('160: only the requester of the project can answer (403)', x.status === 403, x.status);
+      x = await P(T.pmt, `/changes/${cr.public_id}/requester-check`, { answer: 'not_genuine' });
+      ok('160: "not genuine" needs a reason (400)', x.status === 400, x.status);
+      // A: not started yet -> "not genuine" cancels it at once, back to the requester review of V1
+      x = await P(T.pmt, `/changes/${cr.public_id}/requester-check`, { answer: 'not_genuine', reason: 'The logo is fine' });
+      cr = await lastCr(A.id);
+      const [ta2] = await q('SELECT status, current_revision_no FROM tasks WHERE id = ?', [A.id]);
+      const [sd] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'requester_disputed'", [A.id]);
+      const [ad] = await q("SELECT reason FROM audit_logs WHERE event_code = 'CHANGE_REQUEST.REQUESTER_DISPUTED' AND task_id = ?", [A.id]);
+      ok('160: not started + "not genuine" -> change cancelled, task back to the requester review (V1), answer logged (audit + timeline)',
+        x.status === 200 && x.body.cancelled === true && cr.status === 'CANCELLED' && cr.requester_check === 'not_genuine' && cr.requester_check_note === 'The logo is fine'
+        && ta2.status === 'PMT_REVIEW' && Number(ta2.current_revision_no) === 1 && sd && /The logo is fine/.test(sd.reason) && ad && ad.reason === 'The logo is fine', { b: x.body, cr, ta2, sd, ad });
+      x = await P(T.pmt, `/changes/${cr.public_id}/requester-check`, { answer: 'genuine' });
+      ok('160: answering twice -> 409', x.status === 409, x.status);
+
+      // B: completed, the manager raises a change, the work starts, the requester says "not genuine", the manager stops it
+      x = await P(T.pmt, `/tasks/${B.id}/transitions/pmt_approve`, { rowVersion: await rv(B.id) });
+      x = await P(T.pm, `/tasks/${B.id}/transitions/manager_raise_change`, { rowVersion: await rv(B.id), reason: 'Wrong colour code used' });
+      let crB = await lastCr(B.id);
+      ok('160: raised on completed work -> waiting for the requester', x.status === 200 && crB.requester_check === 'waiting', crB);
+      x = await P(T.pm, `/tasks/${B.id}/transitions/accept_change`, { rowVersion: await rv(B.id), assigneeUserId: PA, deadline: far, complexity: 'low' });
+      ok('160: the team can start before the answer (accept + assign)', x.status === 200, x.body);
+      await artist(B.id, [['artist_accept', { startDate: start }], ['start', {}]]);
+      const [hn0] = await q("SELECT COUNT(*) AS n FROM notifications WHERE task_id = ? AND event_code = 'CHANGE_REQUEST.REQUESTER_DISPUTED'", [B.id]);
+      x = await P(T.pmt, `/changes/${crB.public_id}/requester-check`, { answer: 'not_genuine', reason: 'We never asked for it' });
+      crB = await lastCr(B.id);
+      const [hn1] = await q("SELECT COUNT(*) AS n FROM notifications WHERE task_id = ? AND event_code = 'CHANGE_REQUEST.REQUESTER_DISPUTED'", [B.id]);
+      const [tb] = await q('SELECT status FROM tasks WHERE id = ?', [B.id]);
+      ok('160: started + "not genuine" -> not cancelled, managers told to decide', x.status === 200 && x.body.cancelled === false && crB.status !== 'CANCELLED'
+        && crB.requester_check === 'not_genuine' && tb.status === 'IN_PROGRESS' && Number(hn1.n) > Number(hn0.n), { b: x.body, crB, tb, hn0, hn1 });
+      pg = await G(T.pm, `/changes/${crB.public_id}`);
+      ok('160: the manager sees the decision buttons (can_decide_dispute)', pg.body.can_decide_dispute === true, pg.body.can_decide_dispute);
+      x = await P(T.pmt, `/changes/${crB.public_id}/dispute-decision`, { decision: 'cancel', reason: 'x' });
+      ok('160: the requester cannot decide (403)', x.status === 403, x.status);
+      x = await P(T.pm, `/changes/${crB.public_id}/dispute-decision`, { decision: 'cancel' });
+      ok('160: a decision needs a reason (400)', x.status === 400, x.status);
+      x = await P(T.pm, `/changes/${crB.public_id}/dispute-decision`, { decision: 'cancel', reason: 'Agreed with the requester' });
+      crB = await lastCr(B.id);
+      const [tb2] = await q('SELECT status, current_revision_no FROM tasks WHERE id = ?', [B.id]);
+      const [ss] = await q("SELECT COUNT(*) AS n FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code IN ('stop_change','dispute_decided')", [B.id]);
+      const [ab] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.dispute_decision')) AS d, reason FROM audit_logs WHERE event_code = 'CHANGE_REQUEST.DISPUTE_DECIDED' AND task_id = ?", [B.id]);
+      const [asg] = await q("SELECT COUNT(*) AS n FROM task_assignments WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')", [B.id]);
+      ok('160: "Cancel the change" after the start -> stopped, task completed again (V1), nobody holds it, logged (stop + decision)',
+        x.status === 200 && x.body.cancelled === true && crB.status === 'CANCELLED' && crB.dispute_decision === 'cancel' && tb2.status === 'COMPLETED'
+        && Number(tb2.current_revision_no) === 1 && Number(ss.n) === 2 && ab && ab.d === 'cancel' && ab.reason === 'Agreed with the requester' && Number(asg.n) === 0, { b: x.body, crB, tb2, ss, ab, asg });
+      x = await P(T.pm, `/changes/${crB.public_id}/dispute-decision`, { decision: 'continue', reason: 'again' });
+      ok('160: deciding twice -> 409', x.status === 409, x.status);
+
+      // C: the requester confirms
+      x = await P(T.pm, `/tasks/${C.id}/transitions/manager_raise_change`, { rowVersion: await rv(C.id), reason: 'Missing disclaimer' });
+      let crC = await lastCr(C.id);
+      x = await P(T.pmt, `/changes/${crC.public_id}/requester-check`, { answer: 'genuine' });
+      crC = await lastCr(C.id);
+      const [ac] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'CHANGE_REQUEST.REQUESTER_CONFIRMED' AND task_id = ?", [C.id]);
+      const [mc] = await q("SELECT COUNT(*) AS n FROM notifications WHERE task_id = ? AND event_code = 'CHANGE_REQUEST.REQUESTER_CONFIRMED'", [C.id]);
+      pend = await G(T.pmt, '/me/change-checks');
+      ok('160: "Yes, it is needed" -> genuine, logged, manager told, no longer asked', x.status === 200 && crC.requester_check === 'genuine' && crC.status === 'OPEN'
+        && Number(ac.n) === 1 && Number(mc.n) >= 1 && !pend.body.items.some((i1) => i1.id === crC.id), { crC, ac, mc });
+      x = await P(T.pm, `/changes/${crC.public_id}/dispute-decision`, { decision: 'continue', reason: 'x' });
+      ok('160: no decision on a confirmed change (422 NOT_DISPUTED)', x.status === 422 && x.body.error.code === 'NOT_DISPUTED', x.body);
+      x = await P(T.pm, `/tasks/${C.id}/transitions/stop_change`, { rowVersion: await rv(C.id), reason: 'x' });
+      ok('160: "stop change" only for a disputed change (422)', x.status === 422, x.status);
+
+      // A again: raised, started, "not genuine", the manager continues
+      x = await P(T.pm, `/tasks/${A.id}/transitions/manager_raise_change`, { rowVersion: await rv(A.id), reason: 'Logo really is blurry' });
+      let crA = await lastCr(A.id);
+      await P(T.pm, `/tasks/${A.id}/transitions/accept_change`, { rowVersion: await rv(A.id), assigneeUserId: PA, deadline: far, complexity: 'medium' });
+      await artist(A.id, [['artist_accept', { startDate: start }], ['start', {}]]);
+      await P(T.pmt, `/changes/${crA.public_id}/requester-check`, { answer: 'not_genuine', reason: 'Looks fine to me' });
+      const [pc0] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.DISPUTE_DECIDED'", [U.pmt]);
+      x = await P(T.pm, `/changes/${crA.public_id}/dispute-decision`, { decision: 'continue', reason: 'It is blurry on phones, screenshot in comments' });
+      crA = await lastCr(A.id);
+      const [ta3] = await q('SELECT status FROM tasks WHERE id = ?', [A.id]);
+      const [pc1] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND event_code = 'CHANGE_REQUEST.DISPUTE_DECIDED'", [U.pmt]);
+      ok('160: "Continue the change" -> work goes on, decision saved + requester told', x.status === 200 && crA.dispute_decision === 'continue' && crA.status !== 'CANCELLED'
+        && ta3.status === 'IN_PROGRESS' && Number(pc1.n) === Number(pc0.n) + 1, { b: x.body, crA, ta3, pc0, pc1 });
+      const ph = await G(T.pmt, `/tasks/${A.id}`);
+      ok('160: the requester sees the steps in the task timeline', ['requester_disputed', 'dispute_decided'].every((c) => ph.body.history.some((h1) => h1.transition_code === c)), ph.body.history.map((h1) => h1.transition_code));
+    }
+
+    console.log('\n-- item 161: shared work must be answered within 7 working days, else D-Map is paused for the requester');
+    {
+      const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });
+      const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
+      const rwS = require('../../backend/src/services/reviewWait.service');
+      ok('161: working days: Fri -> Mon = 1; Monday a holiday = 0; same day = 0', rwS.workingDaysAfter('2026-12-18', '2026-12-21', new Set()) === 1
+        && rwS.workingDaysAfter('2026-12-18', '2026-12-21', new Set(['2026-12-21'])) === 0 && rwS.workingDaysAfter('2026-12-21', '2026-12-21', new Set()) === 0);
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
+      let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
+      const far = lt.addDays(start, 30);
+      let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Answer window project' }); const rwp = x.body;
+      await P(T.pm, `/work-requests/${rwp.id}/transitions/accept`, { rowVersion: 1 });
+      const rv = async (id) => (await G(T.pm, `/tasks/${id}`)).body.row_version;
+      const toReview = async (title) => {
+        const t0 = (await P(T.pm, `/work-requests/${rwp.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
+        let v = await rv(t0.id);
+        for (const [c, b1] of [['artist_accept', { startDate: start }], ['start', {}], ['submit', { link: 'https://example.com/w', comment: 'ok', quantity: 1 }]]) { const res = await P(T.pa, `/tasks/${t0.id}/transitions/${c}`, { rowVersion: v, ...b1 }); v = res.body.rowVersion; }
+        await P(T.pm, `/tasks/${t0.id}/transitions/manager_approve`, { rowVersion: v });
+        return t0;
+      };
+      // status_history cannot be changed (DB trigger): the clock of the answer window moves 20 days ahead instead
+      const realToday = lt.todayIndia; const ahead = () => { lt.todayIndia = () => lt.addDays(realToday(), 20); }; const nowAgain = () => { lt.todayIndia = realToday; };
+      const W1 = await toReview('Poster 1'); const W2 = await toReview('Poster 2'); const W3 = await toReview('Poster 3');
+      let pv = await G(T.pmt, `/tasks/${W1.id}`);
+      ok('161: shared today -> the requester has 7 working days, not blocked', pv.body.review_wait && pv.body.review_wait.allowed === 7 && pv.body.review_wait.passed === 0
+        && pv.body.review_wait.left === 7 && pv.body.review_wait.blocked === false, pv.body.review_wait);
+      // the shares were made before the rule started (start time = now + 1 minute) -> they do not count
+      await root.query("UPDATE tenant_settings SET setting_value = JSON_QUOTE(DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 1 MINUTE, '%Y-%m-%d %H:%i:%s')) WHERE tenant_id = 1 AND setting_key = 'review.response_start_at'");
+      require('../../backend/src/services/settings.service').clear();
+      ok('161: work shared before the rule started does not count (no window)', (await G(T.pmt, `/tasks/${W1.id}`)).body.review_wait === null);
+      await root.query("UPDATE tenant_settings SET setting_value = JSON_QUOTE('2020-01-01 00:00:00') WHERE tenant_id = 1 AND setting_key = 'review.response_start_at'");
+      require('../../backend/src/services/settings.service').clear();
+      // W3 like old D-Map work: its last share row came from the migration
+      await root.query(`INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, from_status, to_status, transition_code, actor_type, source, occurred_at)
+                        VALUES (1, 'task', ?, ?, 'MANAGER_REVIEW', 'PMT_REVIEW', 'manager_approve', 'system', 'migration', UTC_TIMESTAMP(3) + INTERVAL 1 SECOND)`, [W3.id, rwp.id]);
+      ahead(); // 20 days later -> past 7 working days
+      let blk = await G(T.pmt, '/me/review-block');
+      const sm = await G(T.pmt, '/me/summary');
+      ok('161: after 7 working days -> blocked (W1, W2); migrated share W3 never blocks; summary count', blk.status === 200 && blk.body.items.some((i1) => i1.task_id === W1.id && i1.passed > 7)
+        && blk.body.items.some((i1) => i1.task_id === W2.id) && !blk.body.items.some((i1) => i1.task_id === W3.id) && sm.body.reviewBlocked >= 2, { items: blk.body.items, s: sm.body.reviewBlocked });
+      ok('161: the manager is never blocked', (await G(T.pm, '/me/review-block')).body.items.length === 0);
+      pv = await G(T.pm, `/tasks/${W1.id}`);
+      ok('161: the task page shows it blocked (for the manager too)', pv.body.review_wait && pv.body.review_wait.blocked === true, pv.body.review_wait);
+      // the reminder job: day count + warning, the block logged once, the managers told
+      const jobs = require('../../backend/src/worker/jobs'); const job = { tenant_id: 1, timezone: 'Asia/Kolkata' };
+      const now = new Date(`${lt.todayIndia()}T09:00:00+05:30`);
+      if (!(await require('../../backend/src/services/holiday.service').isHoliday(1, lt.todayIndia()))) {
+        await jobs.pmt_review_reminder({ job, now }); await jobs.pmt_review_reminder({ job, now: new Date(now.getTime() + 60000) });
+        const [pa] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.ACCESS_PAUSED' AND task_id = ?", [W1.id]);
+        const [pw] = await q('SELECT paused_at FROM review_waits WHERE task_id = ?', [W1.id]);
+        const [mn] = await q("SELECT COUNT(*) AS n FROM notifications WHERE task_id = ? AND event_code = 'REVIEW.ACCESS_PAUSED'", [W1.id]);
+        const [rm] = await q("SELECT title, body FROM notifications WHERE event_code = 'PMT.REVIEW_PENDING_REMINDER' AND recipient_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
+        ok('161: reminder job -> block logged once (audit + review_waits), managers told once, reminder says "paused" + the warning',
+          Number(pa.n) === 1 && pw && pw.paused_at && Number(mn.n) >= 1 && rm && /paused/.test(rm.title) && /lose access to D-Map/.test(rm.body) && /NOT ANSWERED IN TIME/.test(rm.body), { pa, pw, mn, rm });
+      } else ok('161: (today is a holiday: reminder job skipped)', true);
+      // extra days
+      x = await P(T.pmt, `/tasks/${W1.id}/review-extra-days`, { days: 3, reason: 'x' });
+      ok('161: the requester cannot give themselves extra days (403)', x.status === 403, x.status);
+      x = await P(T.pm, `/tasks/${W1.id}/review-extra-days`, { days: 3 });
+      const x0 = await P(T.pm, `/tasks/${W1.id}/review-extra-days`, { days: 0, reason: 'x' });
+      ok('161: extra days need a reason and 1 to 30 days (400)', x.status === 400 && x0.status === 400, [x.status, x0.status]);
+      x = await P(T.pm, `/tasks/${W1.id}/review-extra-days`, { days: 30, reason: 'Requester was on leave' });
+      const [ex] = await q('SELECT extra_days FROM review_waits WHERE task_id = ?', [W1.id]);
+      const [ea] = await q("SELECT reason FROM audit_logs WHERE event_code = 'REVIEW.EXTRA_DAYS_GIVEN' AND task_id = ?", [W1.id]);
+      const [eh] = await q("SELECT reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'review_extra_days'", [W1.id]);
+      const [en] = await q("SELECT COUNT(*) AS n FROM notifications WHERE task_id = ? AND event_code = 'REVIEW.EXTRA_DAYS_GIVEN' AND recipient_user_id = ?", [W1.id, U.pmt]);
+      blk = await G(T.pmt, '/me/review-block');
+      ok('161: manager gives 30 extra days -> not blocked by W1 any more; saved, logged (audit + timeline), requester told',
+        x.status === 200 && x.body.blocked === false && Number(ex.extra_days) === 30 && ea && ea.reason === 'Requester was on leave' && eh && /30 more working days/.test(eh.reason)
+        && Number(en.n) === 1 && !blk.body.items.some((i1) => i1.task_id === W1.id), { b: x.body, ex, ea, eh, en });
+      pv = await G(T.pmt, `/tasks/${W1.id}`);
+      ok('161: the share keeps its date: the timeline line does not restart the count', pv.body.review_wait && pv.body.review_wait.extra_days === 30 && pv.body.review_wait.passed > 7, pv.body.review_wait);
+      // the requester answers W2 -> free
+      nowAgain();
+      x = await P(T.pmt, `/tasks/${W2.id}/transitions/pmt_approve`, { rowVersion: await rv(W2.id) });
+      ahead();
+      blk = await G(T.pmt, '/me/review-block');
+      ok('161: answering (approve) frees the requester', x.status === 200 && !blk.body.items.some((i1) => i1.task_id === W2.id), blk.body.items);
+      x = await P(T.pm, `/tasks/${W2.id}/review-extra-days`, { days: 2, reason: 'x' });
+      ok('161: no extra days for work that is not waiting (422)', x.status === 422 && x.body.error.code === 'NOT_COUNTING', x.body);
+      nowAgain();
+      // back to "only new shares" for the rest of the tests
+      await root.query("UPDATE tenant_settings SET setting_value = JSON_QUOTE(DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s')) WHERE tenant_id = 1 AND setting_key = 'review.response_start_at'");
+      require('../../backend/src/services/settings.service').clear();
     }
 
     console.log('\n-- logout');

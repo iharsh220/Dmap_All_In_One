@@ -15,6 +15,39 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.112.0', date: '2026-12-23', title: 'Answer shared work in 7 working days',
+    items: [
+      { for: ['pmt'], title: 'Please answer within 7 working days', text: 'Work shared with you shows how many working days are left to approve it, ask for changes or put it on hold. After 7 working days D-Map is paused for you until you answer.' },
+      { for: MGR, title: 'See and extend the requester\'s time', text: 'On a task waiting for the requester you see how many working days they have left. Use "Give extra days" (with a reason) when they need more time, for example during leave.' },
+    ],
+  },
+  {
+    version: '0.111.0', date: '2026-12-23', title: 'Changes raised by the manager',
+    items: [
+      { for: MGR, title: 'Raise a change yourself', text: 'On work that went to the requester, use "Raise a change". A new version opens and your team can start. The requester is asked to confirm it; if they say it is not needed after the work started, you decide to continue or cancel.' },
+      { for: ['pmt'], title: 'Confirm changes the manager asks', text: 'When the creative manager asks for a change on your work, D-Map asks you whether it is really needed. Answer Yes or No (with a reason).' },
+    ],
+  },
+  {
+    version: '0.110.0', date: '2026-12-23', title: 'Difficulty for every change',
+    items: [
+      { for: MGR, title: 'Pick a difficulty when you assign', text: 'A task needs a difficulty before it can be given to someone. Each change now has its own difficulty too: pick it when you accept or assign the change. You can change it later with Edit change.' },
+      { for: ['artist'], title: 'Difficulty of each change', text: 'The change page shows how difficult that change is.' },
+    ],
+  },
+  {
+    version: '0.109.0', date: '2026-12-23', title: 'Email log',
+    items: [
+      { for: ['admin'], title: 'See every email', text: 'Dashboard > Manage > Emails shows each email: to whom, about which project, task or change, and whether it went out. Filter, sort, download to Excel, open one to read it, or send a failed one again.' },
+    ],
+  },
+  {
+    version: '0.108.1', date: '2026-12-23', title: 'Everything open on the page',
+    items: [
+      { for: ALL, title: 'Sections open', text: 'Project, task and change pages now show every section open: details, files, comments, timeline. Close one with its arrow if you need more room.' },
+    ],
+  },
+  {
     version: '0.108.0', date: '2026-12-22', title: 'Edit a task, internal work at approval',
     items: [
       { for: MGR, title: 'Edit task', text: 'Gave a wrong name, type or count, or is it internal work? Open the task and press "Edit task". Write why you change it. The artist gets a message. Unticking "Internal work" on a task done internally sends it to the requester.', link: '/my-work' },

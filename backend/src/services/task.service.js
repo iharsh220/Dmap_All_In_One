@@ -419,7 +419,8 @@ async function createOne(user, wrId, b, others) {
   });
 }
 
-async function transition(user, id, code, body = {}) {
+// item 160: opts.inside(t, { task, wr, result }) runs in the same transaction (server code only, never from a request)
+async function transition(user, id, code, body = {}, opts = {}) {
   return tx(async (t) => {
     const task = await lockTask(t, user, id);
     const wr = await one('SELECT * FROM work_requests WHERE id = ? FOR UPDATE', [task.work_request_id], t);
@@ -488,6 +489,14 @@ async function transition(user, id, code, body = {}) {
     const startedInRound = async () => Boolean(await one(`SELECT 1 AS x FROM status_history h JOIN task_revisions r ON r.id = ?
         WHERE h.entity_type = 'task' AND h.entity_id = ? AND h.transition_code IN ('start','auto_start') AND h.occurred_at >= r.opened_at LIMIT 1`, [task.current_revision_id, task.id], t));
 
+    // item 160: was the work completed when this change was asked? (a manager's change: the status it was raised from)
+    const changeFromCompleted = async (cr) => {
+      if (cr.origin === 'post_completion') return true;
+      if (cr.origin !== 'manager_initiated') return false;
+      const h = await one(`SELECT from_status FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'manager_raise_change'
+                            ORDER BY id DESC LIMIT 1`, [task.id], t);
+      return Boolean(h && h.from_status === 'COMPLETED');
+    };
     const openCR = () => one("SELECT * FROM change_requests WHERE task_id = ? AND revision_id = ? AND status IN ('OPEN','ACCEPTED','IN_PROGRESS') FOR UPDATE",
       [task.id, task.current_revision_id], t);
 
@@ -507,9 +516,19 @@ async function transition(user, id, code, body = {}) {
         await checkTaskType(t, task.tenant_id, task.handling_division_id, body.taskTypeId);
         typePatch.task_type_id = Number(body.taskTypeId);
       }
-      if (!task.complexity && body.complexity) {
-        if (!COMPLEXITY.includes(String(body.complexity).toLowerCase())) throw E.badRequest('complexity must be low, medium, high or ultra');
-        typePatch.complexity = String(body.complexity).toLowerCase();
+      // item 159 (user 2026-12-23): the difficulty is always set by the manager. Round 1: the task's (a task from a sister
+      // vertical or an old task without one: chosen now). A change round: its own difficulty, chosen when it is given.
+      const cx = String(body.complexity || '').toLowerCase();
+      if (body.complexity && !COMPLEXITY.includes(cx)) throw E.badRequest('Please check the form', ['complexity must be low, medium, high or ultra']);
+      const changeRound = Number(task.current_revision_no) > 1;
+      let crCx = null;
+      if (!changeRound) {
+        if (!task.complexity && !cx) throw E.badRequest('Choose how difficult it is', ['complexity is required: low, medium, high or ultra']);
+        if (!task.complexity) typePatch.complexity = cx;
+      } else {
+        const cr = await openCR();
+        if (cr && (code === 'assign_change' || !cr.complexity) && !cx) throw E.badRequest('Choose how difficult this change is', ['complexity is required: low, medium, high or ultra']);
+        if (cr && cx && cx !== cr.complexity) { await exec('UPDATE change_requests SET complexity = ? WHERE id = ?', [cx, cr.id], t); crCx = { from: cr.complexity || null, to: cx }; }
       }
       const to = await checkAssignee(t, task.tenant_id, Number(body.assigneeUserId), wr, task);
       const when = await dl.require(t, task, body); // item 105 (C1)
@@ -536,8 +555,8 @@ async function transition(user, id, code, body = {}) {
           title: `${code === 'assign_change' ? 'Changes' : 'Task'} ${task.task_no} given to ${to.name}.${reason ? ` Reason: ${String(reason).slice(0, 150)}.` : ''} You can still see everything.`,
           linkPath: `/tasks/${task.public_id}` });
       }
-      return { patch: typePatch, after: { assignee_user_id: Number(body.assigneeUserId), ...typePatch, ...when }, result: { deadline: when.deadline || null, warnings: warn },
-        metadata: { ...(when.previous_deadline ? { old_deadline: when.previous_deadline, new_deadline: when.deadline } : {}), given_to: { id: to.id, name: to.name }, ...(moved ? { taken_from: { id: Number(prev.id), name: prev.name } } : {}),
+      return { patch: typePatch, after: { assignee_user_id: Number(body.assigneeUserId), ...typePatch, ...(crCx ? { change_complexity: crCx.to } : {}), ...when }, result: { deadline: when.deadline || null, warnings: warn },
+        metadata: { ...(crCx ? { change_complexity: crCx } : {}), ...(when.previous_deadline ? { old_deadline: when.previous_deadline, new_deadline: when.deadline } : {}), given_to: { id: to.id, name: to.name }, ...(moved ? { taken_from: { id: Number(prev.id), name: prev.name } } : {}),
           ...(first ? { first_by: { id: Number(first.id), name: first.name } } : {}) } };
     };
 
@@ -798,38 +817,56 @@ async function transition(user, id, code, body = {}) {
       },
       // item 105 (C5): the requester (or manager) cancels a change until the artist starts it. The task goes back to where
       // it was: completed (change asked after completion) or the requester's review (change asked in the review).
-      withdraw_change: async () => {
-        const cr = await openCR();
-        if (!cr) throw E.unprocessable('There is no open change to cancel', 'NOT_WITHDRAWABLE');
-        if (await startedInRound()) throw E.unprocessable(WORK_STARTED, 'WORK_STARTED');
-        const back = cr.origin !== 'post_completion'; // true = back to the review
-        const prev = await one(`SELECT id, revision_no, closed_at FROM task_revisions WHERE task_id = ? AND revision_no < ? AND status = 'completed'
-                                 ORDER BY revision_no DESC LIMIT 1`, [task.id, task.current_revision_no], t);
-        const sub = prev ? await one('SELECT id FROM submissions WHERE revision_id = ? ORDER BY submission_no DESC LIMIT 1', [prev.id], t) : null;
-        if (back && !sub) throw E.unprocessable('The work before this change is not in D-Map. Ask the manager to cancel the task instead.', 'NOT_WITHDRAWABLE');
-        const notify = require('./notify.service');
-        const told = { tenantId: task.tenant_id, actorId: user.id, eventCode: 'CHANGE_REQUEST.CANCELLED', entityType: 'task', entityId: task.id,
-          version: Number(task.row_version) + 1, workRequest: wr, task, linkPath: `/tasks/${task.public_id}`, title: `Change ${cr.change_no} is cancelled. Please stop: ${label(task)}`.slice(0, 255) };
-        await notify.toUsers(t, { ...told, userIds: await notify.recipients('artist', { workRequest: wr, task }, t) });
-        await notify.toUsers(t, { ...told, title: `Change ${cr.change_no} is cancelled: ${label(task)}`.slice(0, 255), userIds: await notify.recipients('pmt', { workRequest: wr, task }, t) });
-        await releaseActive(t, task.id, user.id, `change cancelled: ${reason}`);
-        await exec("UPDATE change_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = ?, row_version = row_version + 1 WHERE id = ?", [reason, cr.id], t);
-        await exec("UPDATE task_revisions SET status = 'cancelled', closed_at = UTC_TIMESTAMP(3) WHERE id = ?", [task.current_revision_id], t);
-        let completed = null;
-        if (back) {
-          await exec("UPDATE task_revisions SET status = 'open', closed_at = NULL WHERE id = ?", [prev.id], t);
-          await exec("UPDATE task_assignments SET status = 'ACCEPTED' WHERE revision_id = ? AND status = 'COMPLETED' ORDER BY id DESC LIMIT 1", [prev.id], t);
-        } else { // the real completion day stays (not today)
-          const ok = prev ? await one("SELECT MAX(decided_at) AS at FROM review_decisions WHERE revision_id = ? AND stage = 'pmt' AND decision = 'approved'", [prev.id], t) : null;
-          completed = (ok && ok.at) || (prev && prev.closed_at) || null;
-          if (ok && ok.at) await exec('UPDATE task_revisions SET closed_at = ? WHERE id = ?', [ok.at, prev.id], t);
-        }
-        syncRequest = true;
-        return { patch: { completed_at: back ? null : completed || new Date(), current_submission_id: sub ? sub.id : null,
-          ...(prev ? { current_revision_no: prev.revision_no, current_revision_id: prev.id } : {}) },
-        changeRequestId: cr.id, after: { change_no: cr.change_no, withdrawn: true }, result: { changeNo: cr.change_no } };
+      withdraw_change: async () => undoChange(false),
+      // item 160: the requester said a change raised by the manager is not genuine and the manager stops it, also after the start
+      stop_change: async () => undoChange(true),
+      // item 160 (user 2026-12-23): the manager raises a change on work that went to the requester (waiting for their check or
+      // completed). The version they saw closes like today and the next version opens. Work may start at once; the requester
+      // confirms that the change is genuine (window on every page). Internal work that never went to them needs no check.
+      manager_raise_change: async () => {
+        if (await rbac.hidesArtists(user)) throw E.forbidden('Only the creative manager can raise this change');
+        const askRequester = task.status === 'PMT_REVIEW' || await sentToRequester(task.id, t);
+        if (task.status === 'COMPLETED') syncRequest = true;
+        const r = await openChange('manager_initiated', false);
+        if (askRequester) await exec("UPDATE change_requests SET requester_check = 'waiting' WHERE id = ?", [r.changeRequestId], t);
+        return { ...r, after: { ...r.after, requester_check: askRequester ? 'waiting' : null },
+          metadata: { change_request_id: r.changeRequestId, raised_from: task.status, requester_check: askRequester ? 'waiting' : null },
+          result: { ...r.result, requesterCheck: askRequester ? 'waiting' : null } };
       },
     };
+    // item 105 (C5) + item 160: undo the open change; the task goes back to how it was before it
+    async function undoChange(stop) {
+      const cr = await openCR();
+      if (!cr) throw E.unprocessable('There is no open change to cancel', 'NOT_WITHDRAWABLE');
+      if (stop && cr.requester_check !== 'not_genuine') throw E.unprocessable('Only a change the requester said is not genuine can be stopped after the work started', 'NOT_DISPUTED');
+      if (!stop && await startedInRound()) throw E.unprocessable(WORK_STARTED, 'WORK_STARTED');
+      const back = !(await changeFromCompleted(cr)); // true = back to the review
+      const prev = await one(`SELECT id, revision_no, closed_at FROM task_revisions WHERE task_id = ? AND revision_no < ? AND status = 'completed'
+                               ORDER BY revision_no DESC LIMIT 1`, [task.id, task.current_revision_no], t);
+      const sub = prev ? await one('SELECT id FROM submissions WHERE revision_id = ? ORDER BY submission_no DESC LIMIT 1', [prev.id], t) : null;
+      if (back && !sub) throw E.unprocessable('The work before this change is not in D-Map. Ask the manager to cancel the task instead.', 'NOT_WITHDRAWABLE');
+      const notify = require('./notify.service');
+      const told = { tenantId: task.tenant_id, actorId: user.id, eventCode: 'CHANGE_REQUEST.CANCELLED', entityType: 'task', entityId: task.id,
+        version: Number(task.row_version) + 1, workRequest: wr, task, linkPath: `/tasks/${task.public_id}`, title: `Change ${cr.change_no} is cancelled. Please stop: ${label(task)}`.slice(0, 255) };
+      await notify.toUsers(t, { ...told, userIds: await notify.recipients('artist', { workRequest: wr, task }, t) });
+      await notify.toUsers(t, { ...told, title: `Change ${cr.change_no} is cancelled: ${label(task)}`.slice(0, 255), userIds: await notify.recipients('pmt', { workRequest: wr, task }, t) });
+      await releaseActive(t, task.id, user.id, `change cancelled: ${reason}`);
+      await exec("UPDATE change_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = ?, row_version = row_version + 1 WHERE id = ?", [reason, cr.id], t);
+      await exec("UPDATE task_revisions SET status = 'cancelled', closed_at = UTC_TIMESTAMP(3) WHERE id = ?", [task.current_revision_id], t);
+      let completed = null;
+      if (back) {
+        await exec("UPDATE task_revisions SET status = 'open', closed_at = NULL WHERE id = ?", [prev.id], t);
+        await exec("UPDATE task_assignments SET status = 'ACCEPTED' WHERE revision_id = ? AND status = 'COMPLETED' ORDER BY id DESC LIMIT 1", [prev.id], t);
+      } else { // the real completion day stays (not today)
+        const ok = prev ? await one("SELECT MAX(decided_at) AS at FROM review_decisions WHERE revision_id = ? AND stage = 'pmt' AND decision = 'approved'", [prev.id], t) : null;
+        completed = (ok && ok.at) || (prev && prev.closed_at) || null;
+        if (ok && ok.at) await exec('UPDATE task_revisions SET closed_at = ? WHERE id = ?', [ok.at, prev.id], t);
+      }
+      syncRequest = true;
+      return { patch: { completed_at: back ? null : completed || new Date(), current_submission_id: sub ? sub.id : null,
+        ...(prev ? { current_revision_no: prev.revision_no, current_revision_id: prev.id } : {}) },
+      changeRequestId: cr.id, after: { change_no: cr.change_no, withdrawn: true, ...(stop ? { stopped_after_start: true } : {}) }, result: { changeNo: cr.change_no } };
+    }
     if (!handlers[code]) throw E.unprocessable(`Unknown action "${code}"`, 'INVALID_TRANSITION');
 
     // item 73: was this task already "done" for the tasks that wait for it? (approval / cancel may free them)
@@ -838,9 +875,11 @@ async function transition(user, id, code, body = {}) {
     let backTo = null;
     if (code === 'withdraw_change') {
       if (['IN_PROGRESS', 'MANAGER_REVIEW', 'MANAGER_REWORK'].includes(task.status) && Number(task.current_revision_no) > 1) throw E.unprocessable(WORK_STARTED, 'WORK_STARTED');
-      const cr = await openCR(); backTo = cr && cr.origin !== 'post_completion' ? 'PMT_REVIEW' : 'COMPLETED';
+      const cr = await openCR(); backTo = cr && !(await changeFromCompleted(cr)) ? 'PMT_REVIEW' : 'COMPLETED';
     }
+    if (code === 'stop_change') { const cr = await openCR(); backTo = cr && !(await changeFromCompleted(cr)) ? 'PMT_REVIEW' : 'COMPLETED'; }
     if (code === 'accept_change' && !Number(body.assigneeUserId)) throw E.badRequest('Choose who does the change and the deadline', ['assigneeUserId is required', 'deadline is required']);
+    if (code === 'accept_change' && !COMPLEXITY.includes(String(body.complexity || '').toLowerCase())) throw E.badRequest('Choose how difficult this change is', ['complexity is required: low, medium, high or ultra']); // item 159
     const step = (c, rowVersion) => wf.apply(t, { user, entityType: 'task', row: task, code: c, rowVersion, reason,
       to: ['resume', 'pmt_resume'].includes(c) ? (row) => row.status_before_hold : backTo || undefined,
       scopeRecord: c === 'delegate' ? wrs.scopeOf(wr) : wrs.taskScope(wr, task, !TASK_SIDE_ONLY.has(c)),
@@ -853,6 +892,7 @@ async function transition(user, id, code, body = {}) {
       result = { ...given, from: result.from, transition: code };
     }
     if (syncRequest) await wrs.systemSync(t, user, wr.id);
+    if (opts.inside) await opts.inside(t, { task, wr, result });
     if (freesOthers && await links.isDone(task.id, t)) {
       const freed = await links.afterDone(t, { user, task });
       if (freed.length && result && typeof result === 'object') result.unblocked = freed;
@@ -993,9 +1033,10 @@ async function get(user, id) {
   const may = async (rec) => { try { await rbac.authorize(user, 'task.assign', rec); return true; } catch (_) { return false; } };
   const [canDelegate, canAssign] = await Promise.all([may(wrs.scopeOf(wr)), may(wrs.taskScope(wr, task, false))]);
   // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
-  const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity,
+  const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity, c.complexity, /* item 159 */
           DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
           c.accepted_at, c.resolved_at, c.cancelled_at, c.cancel_reason,
+          c.requester_check, c.requester_check_at, c.requester_check_note, c.dispute_decision, c.dispute_decided_at, c.dispute_note, /* item 160 */
           (SELECT GROUP_CONCAT(ct.name ORDER BY ct.name SEPARATOR '||') FROM change_request_types x JOIN change_types ct ON ct.id = x.change_type_id
             WHERE x.change_request_id = c.id) AS types
      FROM change_requests c JOIN task_revisions r ON r.id = c.revision_id LEFT JOIN users u ON u.id = c.requested_by
@@ -1094,6 +1135,7 @@ async function get(user, id) {
     brief_receipts: await require('./brief.service').forProject(user, wr, { hideNames }), // item 144
     pinned: Boolean(pinned), view_only: viewOnly,
     is_internal: Boolean(Number(task.is_internal)), // item 151
+    review_wait: await require('./reviewWait.service').forTask(task), // item 161: days the requester has to answer
     can_complete_internal: task.status === 'MANAGER_REVIEW' && !hideNames && !(await sentToRequester(task.id)),
     // item 153: "Edit task" / "Edit change" (creative managers only)
     // item 156: the internal tick in Edit task: ok = free, send = approved internally (untick sends it to the requester), sent = locked
@@ -1314,6 +1356,7 @@ async function editChange(user, revisionId, b = {}, { needReason = false } = {})
     const patch = {};
     if (b.changeReason !== undefined) { const v = String(b.changeReason || '').trim(); if (!v) throw E.badRequest('Write what has to change', ['changeReason is required']); patch.reason = v; }
     if (b.description !== undefined) patch.description = String(b.description || '').trim() || null;
+    if (b.complexity) { const v = String(b.complexity).toLowerCase(); if (!COMPLEXITY.includes(v)) throw E.badRequest('Please check the form', ['complexity must be low, medium, high or ultra']); patch.complexity = v; } // item 159
     const changed = Object.keys(patch).filter((k) => String(patch[k] ?? '') !== String(cr[k] ?? ''));
     if (!changed.length) return { id: cr.id, changed: [] };
     await exec(`UPDATE change_requests SET ${changed.map((k) => `${k} = ?`).join(', ')}, row_version = row_version + 1 WHERE id = ?`, [...changed.map((k) => patch[k]), cr.id], t);
@@ -1321,7 +1364,7 @@ async function editChange(user, revisionId, b = {}, { needReason = false } = {})
       workRequestId: wr.id, taskId: task.id, changeRequestId: cr.id, divisionId: task.handling_division_id, reason: why,
       roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id, changedFields: changed.map((k) => `change_${k}`),
       before: Object.fromEntries(changed.map((k) => [k, cr[k]])), after: Object.fromEntries(changed.map((k) => [k, patch[k]])) }, t);
-    const lines = changed.map((k) => (k === 'reason' ? 'What to change: corrected' : 'Instructions changed'));
+    const lines = changed.map((k) => (k === 'reason' ? 'What to change: corrected' : k === 'complexity' ? `Difficulty: ${cr.complexity || 'empty'} → ${patch.complexity}` : 'Instructions changed'));
     await insert('status_history', { tenant_id: task.tenant_id, entity_type: 'task', entity_id: task.id, work_request_id: wr.id, division_id: task.handling_division_id,
       from_status: task.status, to_status: task.status, transition_code: 'task_edited', actor_user_id: user.id, actor_type: 'user',
       actor_role_code: g.role_code || null, actor_scope_type: g.scope_type || null, actor_scope_id: g.scope_id || null,

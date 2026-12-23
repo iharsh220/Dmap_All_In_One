@@ -15,13 +15,15 @@ import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
 import { timeline } from '../components/timeline.js';
 import { briefBox } from '../components/brief.js'; // item 144
-import { complexityText } from '../components/complexity.js';
+import { complexityText, complexityBadge } from '../components/complexity.js';
 import { changeBox, deliveriesCard, datesCard, latestBox, extraCards, kv } from './taskDetail.js';
 import { changeChain } from '../components/changeChain.js';
 import { openCompare } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editChangeButton } from '../components/editTask.js'; // item 153
+import { checkBox } from '../components/changeCheck.js'; // item 160
+import { reviewWaitBox } from '../components/reviewWait.js'; // item 161
 
 
 export default async function changeDetail({ el, params, title }) {
@@ -45,10 +47,12 @@ export default async function changeDetail({ el, params, title }) {
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
         // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)
         statusBadge('change_request', c.status, null, c.phase), ...(d.is_current ? secondPills({ ...t, my_turn: false }) : [internalTag(t)]),
-        oldTag(c.change_no), h('span.small.muted', c.change_no))),
+        oldTag(c.change_no), complexityBadge(c.complexity, { withLabel: true }), h('span.small.muted', c.change_no))), // item 159
     h('div.row', { style: { gap: '8px' } }, d.is_current ? editChangeButton(c, t, () => refreshPage()) : null, correctButton('change', c.id))));
 
   el.append(changeChain(d.chain, { listPath: `/tasks/${t.public_id}#changes` })); // "…" -> the task's full list
+  const check = checkBox(c, d, () => refreshPage()); // item 160
+  if (check) el.append(check);
 
   if (!d.is_current) { // item 105 (U15): data only + the way to the latest version
     const cur = (t.changes || []).find((x) => x.current);
@@ -69,6 +73,8 @@ export default async function changeDetail({ el, params, title }) {
 
   // the buttons work on the task's current round, so only the latest change shows them
   if (d.is_current) {
+    const rwBox = reviewWaitBox(t, () => refreshPage()); // item 161
+    if (rwBox) el.append(rwBox);
     const active = t.assignments.find((a) => ['PENDING', 'ACCEPTED'].includes(a.status));
     const isAssignee = Boolean(active && Number(active.assignee_user_id) === Number(session.me.id));
     if (t.view_only) {
@@ -90,7 +96,7 @@ export default async function changeDetail({ el, params, title }) {
       kv('Asked by', c.requested_by_name), kv('Asked on', c.requested_at ? fmtDateTime(c.requested_at) : null),
       kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : d.artist_stopped ? ' (stopped)' : ''}` : 'Nobody yet'),
       kv('Deadline', c.deadline ? fmtDate(c.deadline) : rev.deadline ? fmtDate(rev.deadline) : null),
-      kv('Complexity', complexityText(t.complexity)), kv('Work pages', c.quantity || null),
+      kv('Complexity', c.complexity ? complexityText(c.complexity) : t.complexity ? `${complexityText(t.complexity)} (of the task)` : complexityText(null)), // item 159: the change's own kv('Work pages', c.quantity || null),
       kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),
       kv('Cancelled', c.cancelled_at ? `${fmtDateTime(c.cancelled_at)}${c.cancel_reason ? ` · ${c.cancel_reason}` : ''}` : null),
       kv('Task', `${t.task_no} · ${t.task_type || ''}`.replace(/ · $/, '')), kv('Creative team', t.handling_division))));

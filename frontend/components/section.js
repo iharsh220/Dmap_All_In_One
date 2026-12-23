@@ -1,22 +1,22 @@
 // Item 100 (user 2026-12-14): every info card of the project / task / change pages opens and closes with an arrow,
 // so the work (tasks, changes, output, updates + the action buttons) is right at the top and nobody scrolls much.
 // A closed card is one thin line: title, a short hint ("Files · 4", "Comments · 2 new") and the arrow.
-// Each person's choice is kept per card in this browser (localStorage; works without it too).
+// Item 157 (user 2026-12-23): every card is OPEN when the page opens (project, task and change pages), each can be
+// closed with its arrow; closing lasts only while the page is open (no choice is kept: "hamesha khule").
 import { h, icon } from '../assets/js/core/dom.js';
 
-const KEY = (k) => `dmap.sec.${k}`;
-const read = (k) => { try { return localStorage.getItem(KEY(k)); } catch (_) { return null; } };
-const write = (k, v) => { try { localStorage.setItem(KEY(k), v ? '1' : '0'); } catch (_) { /* private mode */ } };
+// item 157: older builds kept each person's choice in the browser; it is no longer read, so clear it once
+try { Object.keys(localStorage).filter((k) => k.startsWith('dmap.sec.')).forEach((k) => localStorage.removeItem(k)); } catch (_) { /* private mode */ }
 
 /*
  * section(card, { key, open, hint, onOpen })
  *   card   = a div.card with a .card-head (h2 inside)
- *   key    = name kept in the browser, e.g. 'project.files'
- *   open   = default when the person never chose (false = closed)
+ *   key    = name of the card, e.g. 'project.files' (item 157: no longer stored)
+ *   open   = ignored since item 157: every card starts open
  *   onOpen = called the first time the card is opened (e.g. comments: mark as read)
  * returns { el, setHint(text, { dot }), open(), close(), isOpen() }
  */
-export function section(card, { key, open = false, hint = '', onOpen } = {}) {
+export function section(card, { hint = '', onOpen } = {}) {
   const head = card.querySelector('.card-head');
   const title = head && head.querySelector('h2, h3');
   if (!head || !title) return { el: card, setHint() {}, open() {}, close() {}, isOpen: () => true };
@@ -28,14 +28,13 @@ export function section(card, { key, open = false, hint = '', onOpen } = {}) {
   card.classList.add('sec');
   head.classList.add('sec-head');
   let opened = false;
-  const stored = read(key);
-  let isOpen = stored === null ? open : stored === '1';
+  let isOpen = true; // item 157: always open on load
   const paint = () => {
     card.classList.toggle('is-closed', !isOpen);
     btn.setAttribute('aria-expanded', String(isOpen));
     if (isOpen && !opened) { opened = true; if (onOpen) onOpen(); }
   };
-  const set = (v, keep = true) => { isOpen = v; if (keep) write(key, v); paint(); };
+  const set = (v) => { isOpen = v; paint(); };
   btn.addEventListener('click', (e) => { e.stopPropagation(); set(!isOpen); });
   // a tap anywhere on the head toggles too, except on its own buttons / links / fields
   head.addEventListener('click', (e) => { if (!e.target.closest('button, a, input, select, label, textarea')) set(!isOpen); });
@@ -43,7 +42,7 @@ export function section(card, { key, open = false, hint = '', onOpen } = {}) {
   setHint(hint);
   paint();
   card._sec = { set };
-  return { el: card, setHint, open: () => set(true, false), close: () => set(false, false), isOpen: () => isOpen };
+  return { el: card, setHint, open: () => set(true), close: () => set(false), isOpen: () => isOpen };
 }
 
 // "Open all / Close all" for the cards inside root

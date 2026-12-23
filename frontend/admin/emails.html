@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emails · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+<style>
+.em-bar { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; align-items: end; margin-bottom: 14px; }
+.em-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--text-2); min-width: 0; }
+.em-bar .dm-input, .em-bar .dm-select { width: 100%; min-width: 0; }
+.em-bar .em-btns { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
+.em-wrap { overflow-x: auto; }
+.em { width: 100%; border-collapse: collapse; font-size: 13px; }
+.em th { text-align: left; padding: 10px 12px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--border); white-space: nowrap; }
+.em th button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.em th button:hover, .em th button:focus-visible { color: var(--text-1); text-decoration: underline; }
+.em th.is-sorted { color: var(--text-1); }
+.em td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.em td.nw { white-space: nowrap; }
+.em tr.is-link { cursor: pointer; }
+.em tr.is-link:hover, .em tr.is-link:focus { background: var(--surface-3); outline: none; }
+.em .sub { color: var(--text-3); font-size: 12px; }
+.em-foot { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px; font-size: 13px; color: var(--text-2); flex-wrap: wrap; }
+.em-empty { padding: 28px 14px; text-align: center; color: var(--text-3); }
+.em-kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+.em-kv td { padding: 7px 4px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.em-kv td:first-child { color: var(--text-3); width: 34%; }
+.em-frame { width: 100%; min-height: 420px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+h4 { margin: 18px 0 8px; font-size: 13px; }
+.em-note { color: var(--text-3); font-size: 12.5px; margin: 4px 0 8px; }
+@media (max-width: 640px) { .em-bar { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// Item 158 (user 2026-12-23): every email of D-Map for the admin: to whom (name + full email), about what (project, task,
+// change, requester), its status (sent, failed, waiting, or why it was not sent), its content; Excel; send a failed one again.
+// Searching, opening, exporting and sending again are logged by the API.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap; const esc = D.esc;
+    const body = D.shell({ page: 'emails', title: 'Emails', icon: 'envelope', subtitle: 'Every email of D-Map: who got it, about what, and whether it went out.' });
+    const APP = D.apiBase; const SIZE = 50;
+    const when = v => { if (!v) return '—'; const s = String(v).replace(' ', 'T'); const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
+        return isNaN(d) ? '—' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+    const words = c => { const s = String(c || '').replace(/[._]/g, ' ').toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+    const two = (a, b) => esc(a || '—') + (b ? `<div class="sub">${esc(b)}</div>` : '');
+    const tone = r => (r.status === 'SENT' ? 'success' : r.status === 'FAILED' ? 'danger' : ['PENDING', 'QUEUED'].includes(r.status) ? 'warning' : 'neutral');
+    const pill = r => `<span class="dm-pill no-dot tone-${tone(r)}">${esc(r.status_label || r.status)}</span>`;
+    const STATUS = [['', 'All'], ['sent', 'Sent'], ['failed', 'Failed'], ['waiting', 'Waiting'], ['mail_off', 'Not sent: mail is off'], ['bell_only', 'Bell only (no email for this step)'], ['in_cc', 'In CC of the team email'], ['not_sent', 'Not sent: other reason']];
+    const ago = n => { const d = new Date(); d.setDate(d.getDate() - n); return D.isoDay(d); };
+    const FRESH = () => ({ person: '', requester: '', project: '', task: '', change: '', event: '', status: '', from: ago(6), to: ago(0) });
+    const st = FRESH(); let sort = 'when'; let dir = 'desc'; let offset = 0; let turn = 0;
+    const COLS = [['when', 'When'], ['to', 'To'], ['event', 'Mail'], ['project', 'Project'], ['task', 'Task / change'], ['requester', 'Requester'], ['status', 'Status'], [null, 'Tries / error']];
+
+    const bar = document.createElement('form'); bar.className = 'em-bar'; bar.autocomplete = 'off';
+    const card = document.createElement('div'); card.className = 'dm-card';
+    body.append(bar, card);
+    const field = (name, label, html) => { const l = document.createElement('label'); l.textContent = label; l.insertAdjacentHTML('beforeend', html); const i = l.querySelector('input,select'); i.name = name; i.value = st[name]; bar.append(l); };
+    field('person', 'To (person)', '<input class="dm-input" placeholder="Name or email">');
+    field('requester', 'Requester', '<input class="dm-input" placeholder="Name or email">');
+    field('project', 'Project', '<input class="dm-input" placeholder="WR-… or name">');
+    field('task', 'Task', '<input class="dm-input" placeholder="TK-… or name">');
+    field('change', 'Change', '<input class="dm-input" placeholder="CR-…">');
+    field('event', 'Mail', '<input class="dm-input" placeholder="e.g. approved, reminder">');
+    field('status', 'Status', '<select class="dm-select">' + STATUS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('') + '</select>');
+    field('from', 'From', '<input class="dm-input" type="date">');
+    field('to', 'To (date)', '<input class="dm-input" type="date">');
+    const btns = document.createElement('div'); btns.className = 'em-btns'; bar.append(btns);
+    const go = D.button({ label: 'Show', icon: 'search', variant: 'primary' }); go.type = 'submit'; btns.append(go);
+    btns.append(D.button({ label: 'Clear', onClick: () => { Object.assign(st, FRESH()); [...bar.elements].forEach(i => { if (i.name) i.value = st[i.name]; }); offset = 0; load(); } }));
+    btns.append(D.button({ label: 'Download Excel', icon: 'file-earmark-excel', onClick: async (e, b) => {
+        D.setBusy(b, true, 'Making the file…');
+        try { const p = query(); p.delete('limit'); p.delete('offset'); const blob = await D.api(APP + 'admin/email-log/export?' + p, { responseType: 'blob' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `dmap-emails-${st.from || 'all'}-${st.to || 'now'}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        } catch (err) { D.toast(err.message, 'danger'); } finally { D.setBusy(b, false); }
+    } }));
+    bar.addEventListener('submit', e => { e.preventDefault(); [...bar.elements].forEach(i => { if (i.name) st[i.name] = i.value.trim(); }); offset = 0; load(); });
+
+    function query() {
+        const p = new URLSearchParams({ limit: SIZE, offset, sort, dir });
+        // the days of the person in India; the API works in UTC
+        if (st.from) p.set('from', new Date(st.from + 'T00:00:00+05:30').toISOString());
+        if (st.to) p.set('to', new Date(st.to + 'T23:59:59+05:30').toISOString());
+        ['person', 'requester', 'project', 'task', 'change', 'event', 'status'].forEach(k => { if (st[k]) p.set(k, st[k]); });
+        return p;
+    }
+    async function load() {
+        const my = ++turn;
+        card.innerHTML = '<div class="em-empty"><i class="bi bi-arrow-repeat dm-spin"></i> Loading…</div>';
+        try {
+            const r = await D.api(APP + 'admin/email-log?' + query()); if (my !== turn) return;
+            const items = r.items || []; const total = Number(r.total || 0);
+            if (!items.length) { card.innerHTML = '<div class="em-empty">No email found. Choose other dates or clear the filters.</div>'; return; }
+            const head = COLS.map(([k, l]) => (k ? `<th class="${sort === k ? 'is-sorted' : ''}" aria-sort="${sort === k ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" data-sort="${k}">${esc(l)} <i class="bi bi-${sort === k ? (dir === 'asc' ? 'sort-up' : 'sort-down') : 'arrow-down-up'}"></i></button></th>` : `<th>${esc(l)}</th>`)).join('');
+            const rows = items.map(x => `<tr class="is-link" tabindex="0" data-id="${Number(x.id)}">
+                <td class="nw">${when(x.created_at)}${x.sent_at ? `<div class="sub">sent ${when(x.sent_at)}</div>` : ''}</td>
+                <td>${two(x.to_name, x.to_email)}</td>
+                <td>${two(x.title, words(x.event_code))}</td>
+                <td>${two(x.request_no, x.project)}</td>
+                <td>${x.task_no || x.change_no ? two(x.change_no || x.task_no, x.change_no ? x.task_no : x.task) : '—'}</td>
+                <td>${two(x.requester_name, x.requester_email)}</td>
+                <td>${pill(x)}</td>
+                <td>${x.tries ? esc(`${x.tries} ${x.tries > 1 ? 'tries' : 'try'}`) : '—'}${x.last_error ? `<div class="sub">${esc(x.smtp_code ? `${x.smtp_code} · ` : '')}${esc(x.last_error)}</div>` : ''}</td></tr>`).join('');
+            card.innerHTML = `<div class="em-wrap"><table class="em"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+            const foot = document.createElement('div'); foot.className = 'em-foot';
+            foot.innerHTML = `<span>${offset + 1} to ${offset + items.length} of ${D.fmt.num(total)}</span>`;
+            const nav = document.createElement('span');
+            const prev = D.button({ label: 'Previous', small: true, onClick: () => { offset = Math.max(0, offset - SIZE); load(); } });
+            const next = D.button({ label: 'Next', small: true, onClick: () => { offset += SIZE; load(); } });
+            prev.disabled = offset === 0; next.disabled = offset + items.length >= total; nav.append(prev, ' ', next); foot.append(nav); card.append(foot);
+        } catch (e) { if (my === turn) card.innerHTML = `<div class="em-empty">${esc(e.message)}</div>`; }
+    }
+    card.addEventListener('click', e => {
+        const s = e.target.closest('button[data-sort]');
+        if (s) { const k = s.dataset.sort; if (sort === k) dir = dir === 'asc' ? 'desc' : 'asc'; else { sort = k; dir = k === 'when' ? 'desc' : 'asc'; } offset = 0; load(); return; }
+        const tr = e.target.closest('tr[data-id]'); if (tr) open(tr.dataset.id);
+    });
+    card.addEventListener('keydown', e => { const tr = e.target.closest('tr[data-id]'); if (tr && e.key === 'Enter') open(tr.dataset.id); });
+
+    async function open(id) {
+        const box = document.createElement('div'); box.textContent = 'Loading…';
+        const dr = D.drawer({ title: 'Email', icon: 'envelope', body: box });
+        try {
+            const r = await D.api(APP + 'admin/email-log/' + Number(id));
+            const kv = (k, v) => (v ? `<tr><td>${esc(k)}</td><td>${v}</td></tr>` : '');
+            box.innerHTML = `<table class="em-kv"><tbody>
+                ${kv('Status', pill(r))}${kv('To', two(r.to_name, r.to_email))}${kv('CC', r.cc && r.cc.length ? esc(r.cc.join(', ')) : '')}
+                ${kv('Made', esc(when(r.created_at)))}${kv('Sent', r.sent_at ? esc(when(r.sent_at)) : '')}${kv('Mail', two(r.title, words(r.event_code)))}
+                ${kv('Project', r.request_no ? two(r.request_no, r.project) : '')}${kv('Task', r.task_no ? two(r.task_no, r.task) : '')}${kv('Change', r.change_no ? esc(r.change_no) : '')}
+                ${kv('Requester', r.requester_name ? two(r.requester_name, r.requester_email) : '')}</tbody></table>`;
+            if ((r.attempts || []).length) box.insertAdjacentHTML('beforeend', `<h4>Tries</h4><table class="em-kv"><tbody>${r.attempts.map(a => `<tr><td>${esc(`Try ${a.attempt_no} · ${when(a.attempted_at)}`)}</td><td>${esc(words(a.status))}${a.smtp_code ? esc(` · ${a.smtp_code}`) : ''}${a.error_message ? `<div class="sub">${esc(a.error_message)}</div>` : ''}</td></tr>`).join('')}</tbody></table>`);
+            if (r.can_resend) {
+                const wrap = document.createElement('div'); wrap.style.margin = '14px 0';
+                wrap.append(D.button({ label: 'Send again', icon: 'arrow-repeat', variant: 'primary', onClick: () => resend(r, dr) })); box.append(wrap);
+            }
+            box.insertAdjacentHTML('beforeend', `<h4>Content</h4><p class="em-note">${esc(r.template_note || '')}</p>`);
+            if (r.content) {
+                box.insertAdjacentHTML('beforeend', `<p><b>Subject:</b> ${esc(r.content.subject)}</p>`);
+                // the mail in a closed frame: no script, no link can run inside the admin panel
+                const f = document.createElement('iframe'); f.className = 'em-frame'; f.setAttribute('sandbox', ''); f.setAttribute('title', 'Email content'); f.srcdoc = r.content.html || ''; box.append(f);
+            } else box.insertAdjacentHTML('beforeend', `<p><b>${esc(r.title || '')}</b></p><p style="white-space:pre-wrap">${esc(r.body || '')}</p>`);
+        } catch (e) { box.textContent = e.message; }
+    }
+    function resend(r, dr) {
+        const reason = document.createElement('textarea'); reason.className = 'dm-input'; reason.rows = 3; reason.maxLength = 200; reason.placeholder = 'For example: the mail server was down yesterday';
+        const b = document.createElement('div'); b.innerHTML = `<p style="margin:0 0 8px;color:var(--text-2)">${esc(`This email to ${r.to_name} gets new tries. The reason is kept in the logs.`)}</p>`; b.append(reason);
+        D.modal({ title: 'Send this email again?', icon: 'arrow-repeat', size: 'sm', body: b, actions: [{ label: 'Cancel' }, { label: 'Send again', variant: 'primary', onClick: async (dlg, btn) => {
+            if (!reason.value.trim()) { D.toast('Write why you send it again', 'danger'); reason.focus(); return; }
+            D.setBusy(btn, true, 'Sending…');
+            try { await D.api(APP + 'admin/email-log/' + Number(r.id) + '/resend', { method: 'POST', body: { reason: reason.value.trim() } }); D.toast('Queued. D-Map sends it in a moment.', 'success'); dlg.close(); dr.close(); load(); }
+            catch (e) { D.toast(e.message, 'danger'); D.setBusy(btn, false); }
+        } }] });
+    }
+    load();
+});
+</script>
+</body>
+</html>

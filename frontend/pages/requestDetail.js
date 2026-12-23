@@ -372,7 +372,7 @@ function changeRow(c, t, act, pmt, reload) {
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
-    h('div.meta', statusBadge('task', c.status, null, c.phase), internalTag(t), // item 153
+    h('div.meta', statusBadge('task', c.status, null, c.phase), internalTag(t), complexityBadge(c.complexity), // item 153; item 159
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
       c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
       c.current && t && t.with && !['completed', 'cancelled'].includes(c.phase) ? h('span.light', `With: ${t.with}`) : c.current ? h('span.light', waitingOn(c.status, pmt)) : null),

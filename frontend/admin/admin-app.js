@@ -274,6 +274,7 @@
             { page: 'master-card', label: 'Rate card', icon: 'credit-card-2-front' },
             { page: 'users', label: 'Users and roles', icon: 'person-gear' }, // B-01
             { page: 'logs', label: 'Logs', icon: 'journal-text' }, // B-01
+            { page: 'emails', label: 'Emails', icon: 'envelope' }, // item 158: every email, its status and content
             { page: 'data-check', label: 'Data check', icon: 'clipboard-check' } // item 119 (A8)
         ] }
     ];

@@ -25,6 +25,7 @@ import { compareButton } from '../components/compare.js';
 import { watchPage } from '../components/live.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editTaskButton } from '../components/editTask.js'; // item 153
+import { reviewWaitBox } from '../components/reviewWait.js'; // item 161
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
@@ -91,6 +92,8 @@ export default async function taskDetail({ el, params, title }) {
   if (t.is_internal && t.status === 'COMPLETED' && kind() === 'pmt') notes.push(h('div.former-box', icon('lock'), h('div', h('b', 'Done internally'),
     h('div.small', 'The creative team finished this part inside the team. There is nothing for you to check here.'))));
   if (!out) el.append(...notes);
+  const rwBox = old ? null : reviewWaitBox(t, () => refreshPage()); // item 161
+  if (rwBox) el.append(rwBox);
   if (old) { /* the buttons are on the latest version */ } else if (t.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
       h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
