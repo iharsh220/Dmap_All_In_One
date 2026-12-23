@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.112.2', date: '2026-12-23', title: 'Cancel the right thing',
+    items: [
+      { for: MGR, title: 'Cancel a change or the whole task', text: 'Pressed "Cancel task" but only want to drop the change? The window has "Cancel only Change N". The change window says it cancels only the change, with a way to the whole-task cancel.' },
+    ],
+  },
+  {
     version: '0.112.1', date: '2026-12-23', title: 'Clearer "Cancel task"',
     items: [
       { for: MGR, title: 'Know what "Cancel task" does', text: 'The Cancel task window now shows clearly that the whole task and its open change are cancelled. To drop only a change, use "Cancel this change".' },

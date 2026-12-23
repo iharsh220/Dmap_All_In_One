@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.112.2 (2026-12-23): "Cancel task" and "Cancel this change" point to each other
+No database change, no patch.
+- "Cancel task" pressed by mistake while a change is open: a button "Cancel only Change N" opens the change window instead (when the change can still be cancelled).
+- "Cancel this change" window: an orange note on top "This cancels only Change N (VN), not the task", with "Go to Cancel task" for the whole task.
+- Lint clean (frontend only).
+
 ## 0.112.1 (2026-12-23): Clear warning on "Cancel task"
 No database change, no patch.
 - The "Cancel task" window now says in a red box that the whole task is cancelled, including its open change (named, e.g. "Change 1 (V2)"), that the people are told and that it cannot be undone. If a change is open it points to "Cancel this change" to drop only the change. Buttons: "Keep the task" / "Yes, cancel the whole task"; reason required as before.

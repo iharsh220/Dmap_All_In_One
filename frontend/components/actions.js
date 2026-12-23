@@ -198,7 +198,12 @@ async function run(entity, row, t, { workRequestId, onDone }) {
         return true;
       } }] });
   }
-  if (code === 'withdraw_change') return cancelChange(row, onDone);
+  // user 2026-12-23: the change window and the task window point to each other (wrong button pressed)
+  const taskCancel = () => transitionsFrom('task', row.status).find((x) => x.transition_code === 'cancel');
+  if (code === 'withdraw_change') {
+    const tc = taskCancel();
+    return cancelChange(row, onDone, { onWholeTask: tc ? () => run(entity, row, tc, { workRequestId, onDone }) : null });
+  }
   if (code === 'submit') {
     // item 29: the team's numbers (legacy submit form per division)
     let form = null;
@@ -282,9 +287,12 @@ async function run(entity, row, t, { workRequestId, onDone }) {
         h('b', 'This cancels the whole task, not only one version'),
         h('ul.small', h('li', `It stops ${what}.`), h('li', 'The person working on it is told to stop, and the requester is informed.'),
           h('li', 'Work already delivered stays visible, but nothing more can be done on this task. This cannot be undone.')),
-        open ? h('div.small', h('b', 'Only want to drop the change?'), ' Close this window and use "Cancel this change" (possible until the artist starts) so the task stays as it was.') : null)),
+        open && row.can_cancel_change === false ? h('div.small', h('b', 'Only want to drop the change?'), ' The artist already started it, so only the creative manager can stop it from the change page.') : null)),
       r.el),
-    actions: [{ label: 'Keep the task' }, { label: 'Yes, cancel the whole task', kind: 'danger', onClick: async () => { if (!needReason(r)) return false; await send({ reason: r.get() }); return true; } }] });
+    actions: [{ label: 'Keep the task' },
+      open && row.can_cancel_change !== false && transitionsFrom('task', row.status).some((x) => x.transition_code === 'withdraw_change')
+        ? { label: `Cancel only Change ${Number(open.revision_no) - 1}`, kind: 'secondary', onClick: async () => { setTimeout(() => cancelChange(row, onDone, { onWholeTask: () => run(entity, row, t, { workRequestId, onDone }) }), 0); return true; } } : null,
+      { label: 'Yes, cancel the whole task', kind: 'danger', onClick: async () => { if (!needReason(r)) return false; await send({ reason: r.get() }); return true; } }].filter(Boolean) });
   }
   if (t.requires_reason) {
     const r = reasonBox('Write the reason…');
@@ -525,10 +533,20 @@ async function sendRequest(row) {
 }
 
 // U14: cancel a change (until the artist starts), then ask the requester what to do with the work
-function cancelChange(row, onDone) {
+function cancelChange(row, onDone, { onWholeTask = null } = {}) {
   const r = h('textarea.textarea', { rows: '2', placeholder: 'For example: we keep it as it was' });
-  modal({ title: 'Cancel this change?', body: h('div.stack', h('p.muted', 'The creative team stops working on this change. The work goes back to how it was before.'), field('Why do you cancel it?', r, { required: true })),
-    actions: [{ label: 'No, keep the change' }, { label: 'Yes, cancel the change', kind: 'danger', onClick: async () => {
+  const open = (row.changes || []).find((c) => c.current);
+  const name = open ? `Change ${Number(open.revision_no) - 1} (V${open.revision_no})` : 'this change';
+  let win = null;
+  win = modal({ title: 'Cancel this change?', body: h('div.stack',
+    // user 2026-12-23: say clearly that only the change goes, not the task; the whole task is cancelled elsewhere
+    h('div.warn-box', { role: 'note' }, icon('alert'), h('div',
+      h('b', `This cancels only ${name}, not the task`),
+      h('div.small', 'The creative team stops working on this change and the task goes back to how it was before it. The task itself stays open.'),
+      onWholeTask ? h('div.small', { style: { marginTop: '6px' } }, 'Want to cancel the whole task instead? ',
+        h('button.link-btn', { type: 'button', onclick: () => { if (win) win.close(); setTimeout(onWholeTask, 0); } }, 'Go to Cancel task')) : null)),
+    field('Why do you cancel it?', r, { required: true })),
+  actions: [{ label: 'No, keep the change' }, { label: 'Yes, cancel the change', kind: 'danger', onClick: async () => {
       if (!r.value.trim()) { r.setAttribute('aria-invalid', 'true'); r.focus(); return false; }
       await post(`/tasks/${row.id}/transitions/withdraw_change`, { rowVersion: row.row_version, reason: r.value.trim() });
       toast('The change is cancelled'); refreshSummary();
@@ -537,6 +555,7 @@ function cancelChange(row, onDone) {
       if (sideOf() === 'pmt') setTimeout(() => whatNext(t, onDone), 60);
       return true;
     } }] });
+  return win;
 }
 function whatNext(t) {
   const done = t.status === 'COMPLETED';

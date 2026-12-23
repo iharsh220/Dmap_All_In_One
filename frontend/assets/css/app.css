@@ -307,6 +307,7 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .info-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--primary-bg); color: var(--primary-dark); border: 1px solid var(--primary-bg-2); }
 .danger-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); } /* cancel task warning */
 .danger-box ul { margin: 6px 0 6px 18px; padding: 0; } .danger-box b { color: inherit; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary, #4f46e5); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; } /* a button that looks like a link */
 .warn-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--review-bg); color: #8a4100; border: 1px solid #fdd9b5; }
 .skeleton { position: relative; overflow: hidden; background: #eceaf3; border-radius: 8px; height: 14px; }
 .skeleton::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%);
