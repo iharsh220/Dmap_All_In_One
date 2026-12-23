@@ -18,7 +18,7 @@ module.exports = [
     version: '0.117.0', date: '2026-12-23', title: 'Help is one click away',
     items: [
       { for: ALL, title: 'Help required', text: 'Stuck with something in D-Map? Open Help required in the side menu (on the phone: your account menu) to see who to contact, with email, phone and WhatsApp.' },
-      { for: ['admin'], title: 'Keep the help contacts up to date', text: 'In Help required, use Edit contacts to change the message and the people. Everyone sees the change at once.' },
+      { for: ['admin'], title: 'Pick who people should contact', text: 'In Help required, use Pick people to choose Digilabs users from a list. Their designation, email and phone come from their profile.' },
     ],
   },
   {

@@ -5961,29 +5961,44 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('162: "Show all tips again" clears the list (logged)', x.status === 200 && (await G(T.pmt, '/me/help')).body.seen.length === 0 && Number(ar.n) === 1, ar);
     }
 
-    console.log('\n-- item 166: "Help required" popup (everyone reads, admin edits, logged)');
+    console.log('\n-- item 166: "Help required" popup (everyone reads, admin picks Digilabs users, logged)');
     {
       const G = (tok, p) => call('GET', p, { token: tok }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 });
       let x = await G(T.pmt, '/help/contacts');
-      ok('166: everyone sees the help message + the 3 people (Kiran, Gautam, Harsh); a requester cannot edit', x.status === 200 && x.body.message.length > 10
-        && x.body.contacts.map((c) => c.name).join() === 'Kiran,Gautam,Harsh' && x.body.canEdit === false, x.body);
-      const a1 = await G(T.artist || T.pa, '/help/contacts');
-      ok('166: the creative team sees it too', a1.status === 200 && a1.body.contacts.length === 3, a1.status);
-      x = await U1(T.pmt, '/help/contacts', { message: 'x', contacts: [{ name: 'Hacker' }] });
+      ok('166: everyone sees the help message; no one picked yet; a requester cannot edit', x.status === 200 && x.body.message.length > 10
+        && x.body.contacts.length === 0 && x.body.canEdit === false, x.body);
+      x = await G(T.pmt, '/help/contacts/people');
+      ok('166: a requester cannot open the people list (403)', x.status === 403, x.status);
+      // three registered users in the Digilabs department, one outside it
+      const [{ id: dig }] = await q("SELECT id FROM departments WHERE tenant_id = 1 AND name = 'Digilabs'");
+      const [{ id: other }] = await q("SELECT id FROM departments WHERE tenant_id = 1 AND name <> 'Digilabs' ORDER BY id LIMIT 1");
+      const mkU = async (n, dept, phone) => (await root.query(`INSERT INTO users (tenant_id, public_id, user_type, name, email, phone, department_id, status)
+        VALUES (1, UUID(), 'staff', ?, ?, ?, ?, 'active')`, [`Help ${n}`, `help166-${n}@alembic.co.in`, phone, dept]))[0].insertId;
+      const u1 = await mkU('one', dig, '9876543210'); const u2 = await mkU('two', dig, null); const u3 = await mkU('three', dig, null); const u4 = await mkU('four', other, null);
+      x = await G(T.admin, '/help/contacts/people');
+      const pick = x.body.items || [];
+      ok('166: the admin gets the Digilabs users for the dropdown (name, designation, email, phone)', x.status === 200 && x.body.department === 'Digilabs'
+        && [u1, u2, u3].every((id) => pick.some((p) => p.id === id)) && pick.every((p) => 'email' in p && 'phone' in p && 'role' in p), { s: x.status, n: pick.length });
+      x = await U1(T.admin, '/help/contacts', { message: 'Need help?', userIds: [] });
+      ok('166: saving without a person refused (400)', x.status === 400 && JSON.stringify(x.body).includes('at least one person'), x.body);
+      x = await U1(T.admin, '/help/contacts', { message: 'Need help?', userIds: [u1, u4] });
+      ok('166: a user outside Digilabs cannot be picked (400); not in the dropdown', x.status === 400 && JSON.stringify(x.body).includes('Digilabs') && !pick.some((p) => p.id === u4), x.body);
+      x = await U1(T.pmt, '/help/contacts', { message: 'x', userIds: [u1] });
       ok('166: a requester cannot change the contacts (403)', x.status === 403, x.status);
-      x = await U1(T.admin, '/help/contacts', { message: 'Need help?', contacts: [{ name: 'Kiran', email: 'not-an-email' }, { name: '' }] });
-      ok('166: wrong email / empty name refused with the reasons (400)', x.status === 400 && JSON.stringify(x.body).includes('email is not valid') && JSON.stringify(x.body).includes('name is required'), x.body);
-      const before = (await G(T.admin, '/help/contacts')).body;
-      ok('166: the admin may edit', before.canEdit === true, before.canEdit);
-      x = await U1(T.admin, '/help/contacts', { message: 'D-Map issue? Contact us.', contacts: [
-        { name: 'Kiran', role: 'Manager', email: 'kiran@example.com', phone: '+91 98765 43210', whatsapp: '9876543210' },
-        { name: 'Gautam', role: 'Support', email: 'gautam@example.com' }, { name: 'Harsh', role: 'D-Map admin', phone: '9123456780' }] });
-      const [ev] = await q("SELECT before_data, after_data FROM audit_logs WHERE event_code = 'CONFIG.SETTING_CHANGED' AND action = 'help_contacts' ORDER BY id DESC LIMIT 1");
-      const now = (await G(T.pmt, '/help/contacts')).body;
-      ok('166: saved by the admin, logged with before / after, everyone sees the new details', x.status === 200 && x.body.changed === true && ev
-        && now.contacts[0].email === 'kiran@example.com' && now.contacts[0].whatsapp === '9876543210' && now.message === 'D-Map issue? Contact us.', { s: x.status, ev: Boolean(ev), now });
-      x = await U1(T.admin, '/help/contacts', { message: now.message, contacts: now.contacts });
+      x = await U1(T.admin, '/help/contacts', { message: 'D-Map issue? Contact us.', userIds: [u1, u2, u3] });
+      const [ev] = await q("SELECT after_data FROM audit_logs WHERE event_code = 'CONFIG.SETTING_CHANGED' AND action = 'help_contacts' ORDER BY id DESC LIMIT 1");
+      const now = (await G(T.artist || T.pa, '/help/contacts')).body;
+      const [me1] = await q('SELECT name, email FROM users WHERE id = ?', [u1]);
+      ok('166: the admin picks 3 people, logged; everyone sees their details from the user record (WhatsApp = phone)', x.status === 200 && x.body.changed === true && ev
+        && now.contacts.map((c) => c.id).join() === [u1, u2, u3].join() && now.contacts[0].email === me1.email && now.contacts[0].phone === '9876543210'
+        && now.contacts[0].whatsapp === '9876543210' && now.message === 'D-Map issue? Contact us.', { s: x.status, ev: Boolean(ev), now });
+      x = await U1(T.admin, '/help/contacts', { message: now.message, userIds: [u1, u2, u3] });
       ok('166: saving the same again changes nothing (no extra log)', x.status === 200 && x.body.changed === false, x.body.changed);
+      await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [u3]);
+      require('../../backend/src/services/settings.service').clear();
+      const after = (await G(T.pmt, '/help/contacts')).body;
+      ok('166: a person who becomes inactive is no longer shown', after.contacts.length === 2 && !after.contacts.some((c) => c.id === u3), after.contacts.map((c) => c.id));
+      await root.query("UPDATE users SET status = 'active' WHERE id = ?", [u3]);
     }
 
     console.log('\n-- item 164: old D-Map work never shared with the requester ("Closed in old D-Map")');

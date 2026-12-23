@@ -3,9 +3,9 @@
 ## 0.117.0 (2026-12-23): "Help required" in the side menu (item 166)
 **Run `database/patches/2026-12-23_help_contacts.sql` (after the 0.115.0 patch).** Details: `docs/progress/PLAN-166-HELP-REQUIRED.md`.
 - Side menu > Support > Help required (phone: account menu), for everyone: a popup with a message and the people to contact for a D-Map issue (role, email, phone, WhatsApp; click to mail / call / chat).
-- The admin edits the message and people in the same popup (Edit contacts); logged as CONFIG.SETTING_CHANGED with before / after.
-- New API: `GET /help/contacts`, `PUT /help/contacts` (settings.manage). New setting `help.contacts` (names only; details filled in by the admin).
-- API tests: 1614 passed, 0 failed. DB tests: 52 passed.
+- The admin picks the people in the same popup (Pick people): a dropdown of the registered Digilabs users; designation, email and phone come from the user record (nothing typed). Logged as CONFIG.SETTING_CHANGED with before / after.
+- New API: `GET /help/contacts`, `GET /help/contacts/people`, `PUT /help/contacts` (settings.manage). New setting `help.contacts` (message + picked user ids).
+- API tests: 1616 passed, 0 failed. DB tests: 52 passed.
 
 ## 0.116.0 (2026-12-23): Migrate only this financial year's work (item 165)
 No database change, no patch. Details: `docs/progress/PLAN-165-MIGRATE-THIS-FY.md`.

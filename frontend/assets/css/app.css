@@ -1699,5 +1699,8 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .hc-line .svg-icon { flex: none; width: 16px; height: 16px; }
 .hc-edit { display: grid; gap: 8px; }
 .hc-edit-list { display: grid; gap: 8px; }
-.hc-edit-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; }
-@media (max-width: 768px) { .hc-edit-row { grid-template-columns: 1fr 1fr; } .hc-grid { grid-template-columns: 1fr; } }
+.hc-edit-row { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.hc-pick { display: flex; gap: 8px; align-items: center; }
+.hc-pick .select { flex: 1; min-width: 0; }
+.hc-pick-info .hc-card { border-style: dashed; }
+@media (max-width: 768px) { .hc-grid { grid-template-columns: 1fr; } }

@@ -19,6 +19,7 @@ router.get('/me/whats-new', h((req) => require('../services/whatsNew.service').g
 router.get('/me/help', h((req) => require('../services/help.service').get(req.user))); // item 162
 // item 166: "Help required" popup (everyone reads; settings.manage edits, logged)
 router.get('/help/contacts', h((req) => require('../services/helpContacts.service').get(req.user)));
+router.get('/help/contacts/people', h((req) => require('../services/helpContacts.service').options(req.user)));
 router.put('/help/contacts', h((req) => require('../services/helpContacts.service').update(req.user, req.body || {})));
 router.post('/me/help/seen', h((req) => require('../services/help.service').seen(req.user, req.body || {})));
 router.post('/me/help/reset', h((req) => require('../services/help.service').reset(req.user)));
