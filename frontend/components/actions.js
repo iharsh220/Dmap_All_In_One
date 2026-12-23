@@ -289,10 +289,10 @@ async function run(entity, row, t, { workRequestId, onDone }) {
           h('li', 'Work already delivered stays visible, but nothing more can be done on this task. This cannot be undone.')),
         open && row.can_cancel_change === false ? h('div.small', h('b', 'Only want to drop the change?'), ' The artist already started it, so only the creative manager can stop it from the change page.') : null)),
       r.el),
-    actions: [{ label: 'Keep the task' },
+    actions: [{ label: 'Keep task' },
       open && row.can_cancel_change !== false && transitionsFrom('task', row.status).some((x) => x.transition_code === 'withdraw_change')
-        ? { label: `Cancel only Change ${Number(open.revision_no) - 1}`, kind: 'secondary', onClick: async () => { setTimeout(() => cancelChange(row, onDone, { onWholeTask: () => run(entity, row, t, { workRequestId, onDone }) }), 0); return true; } } : null,
-      { label: 'Yes, cancel the whole task', kind: 'danger', onClick: async () => { if (!needReason(r)) return false; await send({ reason: r.get() }); return true; } }].filter(Boolean) });
+        ? { label: `Cancel only Change ${Number(open.revision_no) - 1}`, kind: 'warn', onClick: async () => { setTimeout(() => cancelChange(row, onDone, { onWholeTask: () => run(entity, row, t, { workRequestId, onDone }) }), 0); return true; } } : null,
+      { label: 'Cancel whole task', kind: 'danger', onClick: async () => { if (!needReason(r)) return false; await send({ reason: r.get() }); return true; } }].filter(Boolean) });
   }
   if (t.requires_reason) {
     const r = reasonBox('Write the reason…');

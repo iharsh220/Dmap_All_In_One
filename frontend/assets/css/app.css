@@ -307,6 +307,7 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .info-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--primary-bg); color: var(--primary-dark); border: 1px solid var(--primary-bg-2); }
 .danger-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); } /* cancel task warning */
 .danger-box ul { margin: 6px 0 6px 18px; padding: 0; } .danger-box b { color: inherit; }
+.modal-foot .btn { max-width: 100%; white-space: normal; text-align: center; } /* long labels wrap inside the window, never outside */
 .link-btn { background: none; border: 0; padding: 0; color: var(--primary, #4f46e5); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; } /* a button that looks like a link */
 .warn-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius); background: var(--review-bg); color: #8a4100; border: 1px solid #fdd9b5; }
 .skeleton { position: relative; overflow: hidden; background: #eceaf3; border-radius: 8px; height: 14px; }
@@ -391,7 +392,7 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 18px 20px 6px; }
 .modal-head h2 { flex: 1; }
 .modal-body { padding: 10px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); position: sticky; bottom: 0; }
+.modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); position: sticky; bottom: 0; }
 .menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 230px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-lg); padding: 6px; z-index: 40; animation: rise .15s var(--ease); }
 .menu a, .menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 8px; border: 0; background: none;
