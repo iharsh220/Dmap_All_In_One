@@ -29,6 +29,8 @@ User choices: package `web-push`; every bell notification also comes as a push a
 3. `PUSH_DELIVERY_ENABLED=true` in `.env`, restart. The start screen shows "Push alerts: ON".
 4. Tenant setting `push.enabled = false` switches alerts off without a restart (bell only).
 
+- 0.114.1: a worker without push keys (a local copy on the same database) does not take push jobs; they wait for the server that has the keys.
+
 ## Logs
 - `PUSH.SUBSCRIBED`, `PUSH.UNSUBSCRIBED` (turned_off / signed_out / removed / moved_to_other_user), `PUSH.SENT`, `PUSH.FAILED`, `PUSH.EXPIRED`, `PUSH.TEST_SENT` (audit_logs).
 - Every device attempt: `notification_deliveries` with channel `push` (device name + host, status, error code, time). Attempt numbers now count per channel.

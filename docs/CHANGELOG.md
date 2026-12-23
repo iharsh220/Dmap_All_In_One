@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.114.1 (2026-12-23): Push alerts not lost to a copy without push keys
+No database change, no patch.
+- A worker without push keys (for example a local copy on the same database) no longer takes push jobs and closes them as "push off"; it leaves them to the server that can send them. Found by the user: the test alert came, real alerts did not.
+- API tests: 1597 passed, 0 failed.
+
 ## 0.114.0 (2026-12-23): D-Map as an app (PWA) + push alerts on phone and computer (item 163)
 **Run `database/patches/2026-12-23_push_alerts.sql` (after the 0.113.0 patch) before the new version starts. New package `web-push`: run `npm install`.** Details: `docs/progress/PLAN-163-PWA-PUSH.md`.
 - Installable app (manifest, service worker, icons, offline page; no data is cached).

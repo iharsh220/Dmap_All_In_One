@@ -20,7 +20,11 @@ const STALE_MINUTES = 10;
 
 async function claim(limit) {
   return tx(async (t) => {
+    // item 163 (user 2026-12-23): a process without push keys (e.g. a local copy on the same database) leaves push jobs
+    // to the server that can send them, instead of closing them as "push off"
+    const skipPush = !require('../services/push.service').configured();
     const rows = await select(`SELECT id FROM outbox_jobs WHERE status IN ('PENDING','FAILED') AND available_at <= UTC_TIMESTAMP(3)
+                                ${skipPush ? "AND job_type <> 'push.deliver'" : ''}
                                 ORDER BY priority, id LIMIT ? FOR UPDATE SKIP LOCKED`, [limit], t);
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id); const ph = ids.map(() => '?').join(',');

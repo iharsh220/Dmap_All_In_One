@@ -6014,6 +6014,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         b0 = await bell(U.pmt);
         const bNo = await bell(U.art3);
         ok('163: bell row -> push job for the person with a device, none for a person without', b0.o && b0.o.status === 'PENDING' && !bNo.o, { o: b0.o, no: bNo.o });
+        // a worker without push keys (local copy on the same database) must leave the job to the server
+        envp.push.enabled = false; await drainP(); envp.push.enabled = true;
+        const [lj] = await q('SELECT status, attempts FROM outbox_jobs WHERE id = ?', [b0.o.id]);
+        ok('163: a worker with push OFF does not take push jobs (left for the server)', lj.status === 'PENDING' && Number(lj.attempts) === 0 && sentP.length === 0, lj);
         await drainP();
         const sp = sentP[sentP.length - 1];
         const [pd] = await q("SELECT * FROM notification_deliveries WHERE notification_id = ? AND channel = 'push'", [b0.n.id]);
