@@ -96,11 +96,14 @@ router.get('/workflow', h(async () => ({
 })));
 
 // --- my notifications (bell) ----------------------------------------------
-router.get('/notifications', h(async (req) => ({
-  items: await select(`SELECT id, event_code, title, link_path, work_request_id, task_id, status, read_at, created_at
-                         FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND cleared_at IS NULL ORDER BY id DESC LIMIT ?`,
-  [req.user.id, req.user.tenantId, Math.min(Number(req.query.limit) || 30, 100)]),
-})));
+router.get('/notifications', h(async (req) => {
+  const rows = await select(`SELECT id, event_code, title, body, link_path, work_request_id, task_id, status, read_at, created_at, recipient_user_id, correlation_id
+                               FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND cleared_at IS NULL ORDER BY id DESC LIMIT ?`,
+  [req.user.id, req.user.tenantId, Math.min(Number(req.query.limit) || 30, 100)]);
+  // item 163 (user 2026-12-23): each item also has `card` = task name / project - IDs / what happened / due · priority · by / extra (same as the alert)
+  const cards = await require('../services/notifyCard.service').cards(rows);
+  return { items: rows.map(({ body: _b, recipient_user_id: _r, correlation_id: _c, ...n }) => ({ ...n, card: cards.get(Number(n.id)) || null })) };
+}));
 router.post('/notifications/:id/read', h(async (req) => {
   const r = await exec(`UPDATE notifications SET read_at = COALESCE(read_at, UTC_TIMESTAMP(3)) WHERE id = ? AND recipient_user_id = ?`,
     [req.params.id, req.user.id]);

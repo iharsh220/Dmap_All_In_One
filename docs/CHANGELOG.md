@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.114.3 (2026-12-23): Bell and alerts in the same layout
+No database change, no patch. Email unchanged.
+- Bell and phone / computer alert now look the same: **task name** / project name - task ID (· Change N) · project ID / what happened / Due · priority · by who / extra text.
+- `GET /notifications`: each item has `card` (heading, sub, what, meta, extra); old rows without a project or task keep their title.
+- The requester never sees an artist's name (D-016): "by the creative team".
+- API tests: 1600 passed, 0 failed.
+
 ## 0.114.2 (2026-12-23): Push alerts show the work first, with details
 No database change, no patch. The bell and the emails stay as they were.
 - Alert title = the task name (or the project name). Text: what happened; task ID (+ change) and project ID + name; due date, High / Critical priority, who did it.

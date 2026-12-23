@@ -198,6 +198,14 @@ function openMenu(wrap) {
   const first = menu.querySelector('a'); if (first) first.focus();
 }
 
+// item 163 (user 2026-12-23): bell = same layout as the phone alert: task name / project - IDs / what happened / due · priority · by / extra
+function bellText(n) {
+  const c = n.card;
+  if (!c) return [h('div.t', n.title)];
+  return [h('div.t.nc-head', c.heading), c.sub ? h('div.nc-sub', c.sub) : null, c.what ? h('div.nc-what', c.what) : null,
+    c.meta ? h('div.nc-meta', c.meta) : null, c.extra ? h('div.nc-extra', c.extra) : null].filter(Boolean);
+}
+
 async function openNotifications(wrap) {
   const old = wrap.querySelector('.menu'); if (old) { old.remove(); return; }
   const list = h('div.menu.notif-list', { role: 'menu' }, h('div.center', h('div.spinner')));
@@ -231,7 +239,7 @@ async function openNotifications(wrap) {
       const k = kindOf(n.event_code);
       const row = h('button.notif', { type: 'button', class: n.read_at ? '' : 'unread', style: { textAlign: 'left', border: 0, width: '100%', background: undefined } },
         h('span.ni', icon(k.ic)),
-        h('div', { style: { flex: '1', minWidth: '0' } }, h('div.t', n.title), h('div.small.light', ago(n.created_at))));
+        h('div', { style: { flex: '1', minWidth: '0' } }, ...bellText(n), h('div.small.light', ago(n.created_at))));
       row.addEventListener('click', async () => {
         list.remove();
         if (!n.read_at) { try { await post(`/notifications/${n.id}/read`); poll(); } catch (_) { /* ignore */ } }

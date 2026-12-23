@@ -6074,11 +6074,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         await drainP();
         const got = sentP.slice(n0).map((z) => ({ to: z.s.endpoint, ...z.data }));
         const toPmt = got.find((z) => z.to === EP); const toMgr = got.find((z) => z.to.endsWith('mgr-device'));
-        ok('163: alert title = the task name; body = what happened, task + project IDs, High priority',
-          toPmt && toPmt.title === tw.title && toPmt.body.split('\n')[0] === 'New comment' && toPmt.body.includes(`${tw.task_no} · ${tw.request_no} ${tw.project}`) && toPmt.body.includes('High priority'), got);
+        ok('163: alert title = the task name; then project - task ID · project ID, what happened, High priority',
+          toPmt && toPmt.title === tw.title && toPmt.body.split('\n')[0] === `${tw.project} - ${tw.task_no} · ${tw.request_no}` && toPmt.body.split('\n')[1] === 'New comment' && toPmt.body.includes('High priority'), got);
         ok('163: who did it: the manager sees the name, the requester never sees an artist name (D-016)',
           toMgr && toMgr.body.includes('by Artist Two') && toPmt.body.includes('by the creative team') && !toPmt.body.includes('Artist Two'), got);
         await q("UPDATE push_subscriptions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'removed' WHERE user_id = ?", [U.mgr]);
+        const bl = await G(T.pmt, '/notifications');
+        const bc = bl.body.items.find((z) => z.card && z.card.heading === tw.title && z.card.what === 'New comment');
+        ok('163: the bell has the same layout (task name / project - IDs / what / due · priority · by), no hidden fields',
+          bl.status === 200 && bc && bc.card.sub === `${tw.project} - ${tw.task_no} · ${tw.request_no}` && bc.card.meta.includes('High priority') && bc.card.meta.includes('by the creative team')
+          && !('correlation_id' in bc) && !('recipient_user_id' in bc), bc);
         x = await P(T.pmt2, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
         const [mv] = await q('SELECT user_id FROM push_subscriptions WHERE endpoint_hash = SHA2(?, 256)', [EP]);
         const [ml] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'PUSH.UNSUBSCRIBED' AND JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.reason')) = 'moved_to_other_user'");

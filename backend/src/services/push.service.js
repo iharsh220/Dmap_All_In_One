@@ -162,39 +162,6 @@ async function wanted(t, tenantId, userId) {
   return r.length > 0;
 }
 
-const plain = (s) => String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-
-// item 163 (user 2026-12-23): the alert shows WHAT work came first, then what happened, the IDs, the date, priority and who did it.
-//   title: task name (or project name)
-//   body : what happened / TK-… · WR-… project / Due … · High priority · by … / extra text of the bell row
-// The requester side never sees an artist's name (D-016): "by the creative team".
-const BOSS = ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD', 'TENANT_ADMIN', 'SUPER_ADMIN', 'PMT'];
-async function details(n) {
-  const v = await one(`SELECT wr.request_no, wr.title AS project, wr.priority, wr.requester_user_id, tk.task_no, tk.title AS task, cr.change_no,
-                              DATE_FORMAT(COALESCE(${require('./deadline.service').ROUND_SQL('tk')}, IF(tk.id IS NULL, ${require('../utils/phase').wrDeadlineSql('wr')}, NULL)), '%d %b %Y') AS due
-                         FROM notifications x LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id
-                         LEFT JOIN change_requests cr ON cr.id = x.change_request_id WHERE x.id = ?`, [n.id]);
-  const title = plain(n.title); const extra = plain(n.body);
-  if (!v || (!v.task && !v.project)) return { title: title.slice(0, 120) || 'D-Map', body: extra.slice(0, 300) };
-  const name = plain(v.task || v.project);
-  // "New task for you: TK-0012 Banner" -> "New task for you"; a full sentence stays as it is
-  const cut = title.indexOf(': ');
-  const tail = cut > 0 ? title.slice(cut + 2) : '';
-  const what = cut > 0 && [v.task_no, v.request_no, name].some((x) => x && tail.includes(x)) ? title.slice(0, cut) : title;
-  const ids = [v.task_no ? `${v.task_no}${v.change_no ? ` · Change ${v.change_no}` : ''}` : null,
-    v.request_no ? `${v.request_no}${v.task ? ` ${plain(v.project)}` : ''}` : null].filter(Boolean).join(' · ');
-  let by = null;
-  const a = n.correlation_id ? await one(`SELECT actor_user_id, actor_name, actor_role_code FROM audit_logs
-                                            WHERE correlation_id = ? AND actor_type = 'user' AND actor_user_id IS NOT NULL ORDER BY id LIMIT 1`, [n.correlation_id]) : null;
-  if (a && Number(a.actor_user_id) !== Number(n.recipient_user_id)) {
-    let requesterSide = Number(v.requester_user_id) === Number(n.recipient_user_id);
-    if (!requesterSide && v.requester_user_id) requesterSide = (await require('./cover.service').backupsOf(v.requester_user_id)).map(Number).includes(Number(n.recipient_user_id));
-    by = requesterSide && !BOSS.includes(String(a.actor_role_code || '').toUpperCase()) ? 'by the creative team' : (a.actor_name ? `by ${plain(a.actor_name)}` : null);
-  }
-  const meta = [v.due ? `Due ${v.due}` : null, ['high', 'critical'].includes(v.priority) ? `${v.priority === 'high' ? 'High' : 'Critical'} priority` : null, by].filter(Boolean).join(' · ');
-  const lines = [what.slice(0, 160), ids.slice(0, 160), meta, extra && extra !== what ? extra.slice(0, 200) : null].filter(Boolean);
-  return { title: name.slice(0, 120), body: lines.join('\n').slice(0, 600) };
-}
 
 // outbox handler 'push.deliver'
 async function deliver(job) {
@@ -209,7 +176,8 @@ async function deliver(job) {
   if (!u || u.status !== 'active' || u.deleted_at) return { skipped: 'inactive_user' };
   const subs = await activeSubs(n.recipient_user_id);
   if (!subs.length) return { skipped: 'no_device' };
-  const d = await details(n);
+  const card = require('./notifyCard.service'); // item 163: same layout as the bell
+  const d = card.pushText(n, (await card.cards([n])).get(Number(n.id)));
   const data = { id: Number(n.id), title: d.title || 'D-Map', body: d.body, path: n.link_path || '/', tag: `dmap-${n.id}` };
   const ev = { tenantId: n.tenant_id, actorType: 'worker', entityType: 'notification', entityId: n.id, workRequestId: n.work_request_id, taskId: n.task_id };
   const { c } = await one("SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ? AND channel = 'push'", [n.id]);

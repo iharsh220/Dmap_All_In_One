@@ -219,7 +219,7 @@ PMT-only users never get artist names (task list / detail, request detail, comme
 | Method | Path | |
 |---|---|---|
 | GET | /workflow | states (labels, colours, whose queue) + user transitions, used to build UI buttons |
-| GET | /notifications?limit= | my bell |
+| GET | /notifications?limit= | my bell; item 163: each item has `card` { heading, sub, what, meta, extra } (same layout as the push alert; null = show title) |
 | POST | /notifications/:id/read | |
 | POST | /notifications/read-all | mark all my in-app notifications read → `{ marked }` |
 | POST | /notifications/:id/clear | removes one from my bell → `{ cleared }` (0 when it is not mine) |
