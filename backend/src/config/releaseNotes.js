@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.118.0', date: '2026-12-23', title: 'Finished old projects come over as completed',
+    items: [
+      { for: ['admin'], title: 'Old projects with all work done are completed', text: 'When the old D-Map data is brought over, a project whose every task and change was completed there is now Completed here too, even if a review was still pending. The completion date is the date of its last task.' },
+    ],
+  },
+  {
     version: '0.117.0', date: '2026-12-23', title: 'Help is one click away',
     items: [
       { for: ALL, title: 'Help required', text: 'Stuck with something in D-Map? Open Help required in the side menu (on the phone: your account menu) to see who to contact, with email, phone and WhatsApp.' },

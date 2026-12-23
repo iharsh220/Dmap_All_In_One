@@ -13,6 +13,7 @@
 Naya kya hai (part 09 apne aap karta hai, details `docs/progress/PLAN-122-MIGRATION-FINAL.md`):
 - **Completed project** → uske saare task, change, round, assignment completed. Khaali start / end / deadline paas wali date se bhar jati hai (P06).
 - **In-progress project jiske saare task done** → project Completed (P02, pehle se).
+- **Old project jiske saare task / change old D-Map mein "completed" hain, review pending ho to bhi** → tasks Completed (P08, item 167), phir P02 project Completed (date = last task). Dump: 418 tasks, 347 projects.
 - **Start date > end date** → start = end (T07), har purane task aur round par.
 - **Excel** `storage/migration-reports/missing-dates-count-<date>.xlsx`: sheet Tasks (V1), Changes (V2+), Fixes done. Jisme start / end / work pages nahi hai.
 - **Old / New**: Dashboard me "Data source" column, app me "Old D-Map" tag.

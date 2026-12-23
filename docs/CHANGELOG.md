@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.118.0 (2026-12-23): Old projects with every task / change completed come over as Completed (item 167)
+No database change, no patch. Details: `docs/progress/PLAN-167-REVIEW-PENDING-DONE.md`.
+- Legacy migration part 09, new fix P08: an open old project whose every live task has the old status "completed" and every live change is completed / cancelled has its tasks still in review (manager or requester review) set to COMPLETED; P02 then completes the project with the date of its last task (example WR-LEG-1770).
+- Each fixed task: one migration_issues row ("Data fix P08") and one timeline row (legacy_data_fix, source migration). Summary key `p08_review_pending_tasks_completed`.
+- 2 Dec dump: P08 418 tasks, P02 347 projects completed; WR-LEG-1770 completed on 2026-07-03; all count diffs 0, 7/7 checks OK.
+- API tests: 1616 passed, 0 failed (no app code changed).
+
 ## 0.117.0 (2026-12-23): "Help required" in the side menu (item 166)
 **Run `database/patches/2026-12-23_help_contacts.sql` (after the 0.115.0 patch).** Details: `docs/progress/PLAN-166-HELP-REQUIRED.md`.
 - Side menu > Support > Help required (phone: account menu), for everyone: a popup with a message and the people to contact for a D-Map issue (role, email, phone, WhatsApp; click to mail / call / chat).
