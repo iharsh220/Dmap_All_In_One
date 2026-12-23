@@ -150,6 +150,12 @@ async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, e
       [tenantId, uid, eventCode, templateCode, title.slice(0, 255), body, linkPath || null, workRequest ? workRequest.id : null,
         task ? task.id : null, changeRequestId || null, payload ? JSON.stringify(payload) : null, dedupe, c.correlationId || null], t);
     if (!res.affectedRows) continue; // already notified (retry)
+    // item 163: the same bell row as a push alert on the person's phone / computer (own job; mail ON or OFF does not matter)
+    if (await require('./push.service').wanted(t, tenantId, uid)) {
+      await insert('outbox_jobs', { tenant_id: tenantId, job_type: 'push.deliver', aggregate_type: 'notification', aggregate_id: res.insertId,
+        payload: { notification_id: res.insertId, event_code: eventCode, recipient_user_id: uid }, priority: 3, max_attempts: 3,
+        dedupe_key: `push:${dedupe}`.slice(0, 190), correlation_id: c.correlationId || null, created_by: actorId || null }, t);
+    }
     // item 133 (user 2026-12-21): MAIL_DELIVERY_ENABLED=false -> no email is ever queued. The bell row stays; the email part is
     // closed now as SKIPPED mail_disabled, so it can never be sent later (when the worker starts or mail is switched on).
     if (!require('../config/env').mail.enabled) {

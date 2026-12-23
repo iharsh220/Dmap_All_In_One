@@ -11,6 +11,8 @@ import { signOut } from '../components/shell.js';
 import { group as teamGroup } from './team.js';
 import { tabsBar } from './tasks.js';
 import { commentPath } from '../components/search.js';
+import { resetTips } from '../components/helpTips.js'; // item 162
+import { alertsCard } from '../components/push.js'; // item 163
 
 export default async function profile({ el, title }) {
   title('Profile');
@@ -105,6 +107,10 @@ export default async function profile({ el, title }) {
     (() => { const c = commentsTab(); return { id: 'comments', label: 'Comments', el: c.el, onShow: c.onShow, count: (session.summary && session.summary.unreadComments) || 0 }; })(),
     coverCard ? { id: 'cover', label: 'When I am on leave', el: coverCard } : null,
     { id: 'devices', label: 'My devices', el: devCard },
+    (() => { const c = alertsCard(); return { id: 'alerts', label: 'Alerts & app', el: c.el, onShow: c.onShow }; })(), // item 163
+    { id: 'help', label: 'Help tips', el: h('div.card', { id: 'help' }, h('div.card-head', h('h2', 'Help tips')), h('div.card-body.stack', // item 162
+      h('p.muted', 'Every page shows short tips the first time you open it. The ? button at the top shows them again at any time.'),
+      h('div', h('button.btn.btn-secondary', { type: 'button', onclick: async (e) => { const stop = busy(e.currentTarget); try { await resetTips(); toast('Done. Each page shows its tips again the next time you open it.'); } catch (err) { toastError(err); } finally { stop(); } } }, 'Show all tips again')))) },
     { id: 'password', label: 'Change password', el: pwCard },
   ].filter(Boolean);
   const alias = { team: 'details' };

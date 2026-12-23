@@ -4,11 +4,13 @@ import { BRAND_LIBRARY } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, token } from '../assets/js/core/api.js';
 import { canStartProject, newLabel, roles, session, kind, can, refreshSummary } from '../assets/js/core/session.js';
-import { go, href } from '../assets/js/core/router.js';
+import { go, href, appPath } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
 import { globalSearch } from './search.js';
+import { helpButton } from './helpTips.js'; // item 162
 import { awayBar } from './away.js'; // item 146
+import { pushBar, pushSignOut } from './push.js'; // item 163
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 // item 120 (user 2026-12-17): Home = what needs my attention; My work = what is given to me; Requests = what comes in;
@@ -115,7 +117,7 @@ export function shell() {
   const gs = can('search.global') ? globalSearch() : null;
   // phone: the sidebar is hidden, so the Dashboard gets its own highlighted button in the top bar (user 2026-12-14)
   const dashTop = dash ? h('a.top-dash', { href: href(dash.path), title: 'Open the Dashboard (reports and admin)' }, icon('grid'), h('span', 'Dashboard')) : null;
-  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, dashTop, themeButton(), bellWrap, menuWrap);
+  const topbar = h('header.topbar', sideBtn, crumbs, h('div.grow'), gs ? gs.el : null, gs ? gs.openBtn : null, dashTop, helpButton(() => appPath()), themeButton(), bellWrap, menuWrap);
   const bottom = h('nav.bottomnav', { 'aria-label': 'Main' }, items.filter((it) => !it.sideOnly).map((it) => {
     const c = mkCount();
     const a = h('a', { href: href(it.path), 'data-area': it.area }, icon(it.icon), it.label, c);
@@ -125,7 +127,7 @@ export function shell() {
   const fab = canStartProject() ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': newLabel() }, icon('plus')) : null;
 
   const away = awayBar(); // item 146: "You are away" / "You act for …"
-  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, away.el, content), bottom, fab);
+  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, away.el, pushBar().el, content), bottom, fab);
 
   const setActive = (path) => {
     for (const { a, it } of [...navLinks, ...bottomLinks]) {
@@ -246,6 +248,7 @@ async function openNotifications(wrap) {
 }
 
 export async function signOut() {
+  await pushSignOut(); // item 163: this device gets no more alerts for this person
   try { await post('/auth/logout'); } catch (_) { /* already gone */ }
   resetShell();
   token.clear();

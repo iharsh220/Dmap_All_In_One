@@ -99,9 +99,10 @@ async function getOutbox(actor, id) {
   const runs = await select(`SELECT id, attempt_no, worker_id, status, error_message, started_at, finished_at, duration_ms
                                FROM job_runs WHERE outbox_job_id = ? ORDER BY id`, [id]);
   let deliveries = [];
-  if (r.job_type === 'notification.deliver' && r.aggregate_id) {
-    deliveries = await select(`SELECT attempt_no, recipient_masked, provider, provider_message_id, status, smtp_code, error_message, duration_ms, attempted_at
-                                 FROM notification_deliveries WHERE notification_id = ? ORDER BY attempt_no`, [r.aggregate_id]);
+  if ((r.job_type === 'notification.deliver' || r.job_type === 'push.deliver') && r.aggregate_id) { // item 163: push attempts too
+    deliveries = await select(`SELECT channel, attempt_no, recipient_masked, provider, provider_message_id, status, smtp_code, error_message, duration_ms, attempted_at
+                                 FROM notification_deliveries WHERE notification_id = ? AND channel = ? ORDER BY attempt_no`,
+    [r.aggregate_id, r.job_type === 'push.deliver' ? 'push' : 'email']);
   }
   return { ...outboxShape(r), runs, deliveries };
 }

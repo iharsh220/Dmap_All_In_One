@@ -1,6 +1,6 @@
 {
   "name": "dmap-allinone",
-  "version": "0.112.2",
+  "version": "0.114.0",
   "private": true,
   "description": "DMap All-in-One revamp (vanilla JS frontend, Express + Sequelize backend, MariaDB)",
   "engines": {
@@ -43,6 +43,7 @@
     "multer": "^2.5.0",
     "mysql2": "^3.26.1",
     "nodemailer": "^10.6.4",
-    "sequelize": "^6.37.8"
+    "sequelize": "^6.37.8",
+    "web-push": "^4.0.0"
   }
 }

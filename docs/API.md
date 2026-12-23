@@ -55,6 +55,14 @@ While `mustChangePassword` is true, only `me`, `change-password` and `logout` wo
 | GET | /admin/email-log/:id | item 158: one email + `cc`, `attempts`, `content { subject, html, text }` |
 | POST | /admin/email-log/:id/resend | item 158: `{ reason }`, failed emails only (422 `NOT_FAILED`, 422 `MAIL_OFF`, 409 `STILL_TRYING`), `job.retry`, logged `JOB.RETRIED_MANUALLY` |
 | PUT | /tasks/:id/details | item 153: "Edit task" (task.update on the task: CM, Creative Head, admin, CL in scope) `{ title?, taskTypeId? (team's types), quantity?, complexity?, description?, internal?, reason (required, max 500), rowVersion }`. Item 156: `internal` before approval = mark (approve panel comes ticked); false on a task approved internally = runs `send_to_requester` (response `sentToRequester: true`); true on work that went to the requester = 422 `NOT_INTERNAL`. Logs `TASK.UPDATED` (before / after), timeline `task_edited` (hidden from the requester), bell to artist + managers |
+| GET | /me/help | item 162: `{ seen: [page keys], autoShow }` (help tips) |
+| POST | /me/help/seen | item 162: `{ page, how: finished \| skipped }`; logs `HELP.TIPS_SEEN` |
+| POST | /me/help/reset | item 162: Profile "Show all tips again" (logged, action reset) |
+| GET | /me/push | item 163: `{ available, publicKey, devices }` (push alerts) |
+| POST | /me/push/subscribe | item 163: `{ subscription: { endpoint, keys: { p256dh, auth } }, label }`; browser push services only (400), 422 `PUSH_NOT_AVAILABLE`; logs `PUSH.SUBSCRIBED` |
+| POST | /me/push/unsubscribe | item 163: `{ endpoint, reason: turned_off \| signed_out }`; logs `PUSH.UNSUBSCRIBED` |
+| DELETE | /me/push/devices/:id | item 163: remove one of my devices (404 for others) |
+| POST | /me/push/test | item 163: test alert to my devices (422 `NO_DEVICE`); logs `PUSH.TEST_SENT` |
 | GET | /me/review-block | item 161: shared work I did not answer in time (I am the requester): `{ items: [{ task_id, task_public_id, task_no, title, version, request_no, project, since, passed, allowed, path }] }`. `/me/summary` has `reviewBlocked`; `GET /tasks/:id` has `review_wait` |
 | POST | /tasks/:id/review-extra-days | item 161: `{ days (1-30), reason }`, manager of the task or admin (not the requester): extra working days to answer. 422 `NOT_COUNTING` |
 | GET | /me/change-checks | item 160: changes the manager raised that wait for my answer (I am the requester): `{ items: [{ id, change_no, reason, description, types, raised_by_name, raised_at, task_no, task_title, request_no, request_title, path }] }`. `/me/summary` has `changeChecks` |

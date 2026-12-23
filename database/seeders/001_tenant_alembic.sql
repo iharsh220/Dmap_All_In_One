@@ -40,6 +40,8 @@ INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description)
  (1, 'audit.log_reads_of_sensitive', 'true', 'Write data_access_logs for sensitive views'),
  (1, 'audit.log_api_requests',     'true',  'Write api_request_logs'),
  (1, 'audit.log_client_events',    'true',  'Accept browser events'),
+ (1, 'push.enabled',                'true',  'Item 163: send every bell notification as a push alert to the devices where people turned alerts on (false = bell only)'),
+ (1, 'help.auto_show',             'true',  'Item 162: help tips open by themselves on the first visit of a page (false = only with the ? button)'),
  (1, 'review.response_days',       '7',     'Item 161: working days the requester has to answer shared work; then a window blocks every page'),
  (1, 'review.block_enabled',       'true',  'Item 161: block the requester after review.response_days (false = reminders only)'),
  (1, 'review.response_start_at',   JSON_QUOTE(DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s')), 'Item 161: only work shared after this UTC time counts (set once, when the version went live)')

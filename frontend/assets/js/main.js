@@ -12,6 +12,8 @@ import { promptQc } from '../../components/qc.js';
 import { promptWhatsNew } from '../../components/whatsNew.js';
 import { promptChangeChecks } from '../../components/changeCheck.js'; // item 160
 import { promptReviewBlock } from '../../components/reviewWait.js'; // item 161
+import { autoHelp } from '../../components/helpTips.js'; // item 162
+import { initPwa, resumePush } from '../../components/push.js'; // item 163
 
 // item 63 / 145: an approved output or a completed project without feedback opens the form on any page,
 // right after the approval (every action refreshes the summary); feedbackPrompt = without those put on "Later" today
@@ -101,7 +103,7 @@ onRender(async (cur) => {
   if (r && r.bare) { resetShell(); clear(app); const el = h('div.page-enter'); app.append(el); return runPage(r, cur.params, el, my); }
 
   const f = shell();
-  if (!app.contains(f.root)) { clear(app).append(f.root); refreshSummary(); goLive(); setTimeout(promptWhatsNew, 1200); } // item 101
+  if (!app.contains(f.root)) { clear(app).append(f.root); refreshSummary(); goLive(); setTimeout(promptWhatsNew, 1200); setTimeout(resumePush, 2500); } // item 101; item 163: alerts follow the signed-in person
   f.setActive(cur.path);
   clear(f.content);
   const el = h('div.page-enter');
@@ -136,6 +138,7 @@ async function runPage(r, params, el, my, f) {
     if (my !== renderSeq) return;
     await mod.default({ el, params, title: (t) => { setTitle(t); if (f) f.setTitle(t); } });
     afterLogin(); // the page opened fine
+    if (f) autoHelp(appPath()); // item 162: the page's help tips, the first time
     if (f) f.content.focus({ preventScroll: true });
   } catch (e) {
     if (my !== renderSeq || e.status === 401) return;
@@ -168,4 +171,5 @@ function notFound(el, f) {
     h('a.btn.btn-primary', { href: document.baseURI }, 'Go to My work')));
 }
 
+initPwa(); // item 163: app mode (service worker) + alert clicks
 start();

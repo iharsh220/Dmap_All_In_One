@@ -15,6 +15,19 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.114.0', date: '2026-12-23', title: 'D-Map as an app, with alerts on your phone and computer',
+    items: [
+      { for: ALL, title: 'Alerts even when D-Map is closed', text: 'Turn on alerts with the blue line at the top, or in Profile > Alerts & app. Everything that comes in your bell then also pops up on that phone or computer. A tap opens the right page.', link: '/profile#alerts' },
+      { for: ALL, title: 'Install D-Map like an app', text: 'Chrome / Edge: browser menu > Install D-Map. iPhone: Safari > Share > Add to Home Screen (alerts on iPhone work from the installed app).', link: '/profile#alerts' },
+    ],
+  },
+  {
+    version: '0.113.0', date: '2026-12-23', title: 'Help tips on every page',
+    items: [
+      { for: ALL, title: 'Short tips on each page', text: 'The first time you open a page, a few short tips show its main parts. The ? button at the top shows them again any time. Profile > Help tips shows all of them again.' },
+    ],
+  },
+  {
     version: '0.112.2', date: '2026-12-23', title: 'Cancel the right thing',
     items: [
       { for: MGR, title: 'Cancel a change or the whole task', text: 'Pressed "Cancel task" but only want to drop the change? The window has "Cancel only Change N". The change window says it cancels only the change, with a way to the whole-task cancel.' },

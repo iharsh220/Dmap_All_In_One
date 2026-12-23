@@ -14,7 +14,7 @@ const audit = require('../services/audit.service');
 const notifications = require('./notifications');
 
 const WORKER_ID = `${os.hostname()}:${process.pid}`.slice(0, 100);
-const HANDLERS = { 'notification.deliver': notifications.deliver };
+const HANDLERS = { 'notification.deliver': notifications.deliver, 'push.deliver': (job) => require('../services/push.service').deliver(job) }; // item 163
 const ON_DEAD = { 'notification.deliver': notifications.onDead };
 const STALE_MINUTES = 10;
 

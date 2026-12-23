@@ -46,9 +46,9 @@ const COLS = `n.id, n.created_at, n.sent_at, n.event_code, n.title, n.status, n.
   wr.id AS work_request_id, wr.public_id AS work_request_public_id, wr.request_no, wr.title AS project,
   ru.name AS requester_name, ru.email AS requester_email,
   tk.id AS task_id, tk.public_id AS task_public_id, tk.task_no, tk.title AS task, cr.change_no,
-  (SELECT COUNT(*) FROM notification_deliveries d WHERE d.notification_id = n.id) AS tries,
-  (SELECT d.error_message FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.id DESC LIMIT 1) AS last_error,
-  (SELECT d.smtp_code FROM notification_deliveries d WHERE d.notification_id = n.id ORDER BY d.id DESC LIMIT 1) AS smtp_code`;
+  (SELECT COUNT(*) FROM notification_deliveries d WHERE d.notification_id = n.id AND d.channel = 'email') AS tries,
+  (SELECT d.error_message FROM notification_deliveries d WHERE d.notification_id = n.id AND d.channel = 'email' ORDER BY d.id DESC LIMIT 1) AS last_error,
+  (SELECT d.smtp_code FROM notification_deliveries d WHERE d.notification_id = n.id AND d.channel = 'email' ORDER BY d.id DESC LIMIT 1) AS smtp_code`;
 
 function where(actor, q) {
   const w = ['n.tenant_id = ?']; const p = [actor.tenantId];
@@ -90,7 +90,7 @@ async function get(actor, id) {
   const r = await one(`SELECT ${COLS}, n.body, n.link_path, n.template_code, n.tenant_id, n.payload ${FROM} WHERE n.id = ? AND n.tenant_id = ?`, [Number(id), actor.tenantId]);
   if (!r) throw E.notFound('Email');
   const attempts = await select(`SELECT attempt_no, status, smtp_code, error_message, duration_ms, attempted_at, provider_message_id
-                                   FROM notification_deliveries WHERE notification_id = ? ORDER BY attempt_no`, [r.id]);
+                                   FROM notification_deliveries WHERE notification_id = ? AND channel = 'email' ORDER BY attempt_no`, [r.id]); // item 163: email log = email tries only
   const vars = await one(`SELECT wr.request_no, wr.title AS project, wr.brand, wr.priority, tk.task_no, tk.title AS task,
                                  DATE_FORMAT(COALESCE(${require('../deadline.service').ROUND_SQL('tk')}, IF(tk.id IS NULL, ${require('../../utils/phase').wrDeadlineSql('wr')}, NULL)), '%d %b %Y') AS deadline, cr.change_no
                             FROM notifications x LEFT JOIN work_requests wr ON wr.id = x.work_request_id LEFT JOIN tasks tk ON tk.id = x.task_id

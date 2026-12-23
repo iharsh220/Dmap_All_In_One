@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.114.0 (2026-12-23): D-Map as an app (PWA) + push alerts on phone and computer (item 163)
+**Run `database/patches/2026-12-23_push_alerts.sql` (after the 0.113.0 patch) before the new version starts. New package `web-push`: run `npm install`.** Details: `docs/progress/PLAN-163-PWA-PUSH.md`.
+- Installable app (manifest, service worker, icons, offline page; no data is cached).
+- Every bell notification also comes as a push alert on the devices where the person turned alerts on; a click opens the page and marks it read.
+- Turn on: banner under the top bar (Not now = 14 days) or Profile > Alerts & app (turn on / off, test alert, my devices + Remove). Sign out = no more alerts on that device.
+- Off unless `PUSH_DELIVERY_ENABLED=true` + VAPID keys in `.env`; tenant setting `push.enabled`. Only browser push services are accepted.
+- Logged: `PUSH.*` events, every device attempt in `notification_deliveries` (channel `push`), outbox job `push.deliver`.
+- API tests: 1596 passed, 0 failed. Database tests: 52 passed. Patch tested twice on the old build = new build.
+
+## 0.113.0 (2026-12-23): Help tips on every page (item 162)
+**Run `database/patches/2026-12-23_help_tips.sql` (after the 0.112.0 patch) before the new version starts.** Details: `docs/progress/PLAN-162-HELP-TIPS.md`.
+- First visit of a page: short tips with the part of the page highlighted (per role); Back / Next / Got it / Skip tips.
+- "?" button in the top bar shows the page's tips again; Profile > Help tips > "Show all tips again".
+- Pages: Home (general tour), My work, Projects, New request, Project, Task, Change, My Team. Phone: the card at the bottom.
+- Logged: `HELP.TIPS_SEEN` (page, finished / skipped, reset).
+- API tests: 1575 passed, 0 failed. Database tests: 52 passed. Patch tested twice on the old build = new build.
+
 ## 0.112.2 (2026-12-23): "Cancel task" and "Cancel this change" point to each other
 No database change, no patch.
 - "Cancel task" pressed by mistake while a change is open: a button "Cancel only Change N" opens the change window instead (when the change can still be cancelled).

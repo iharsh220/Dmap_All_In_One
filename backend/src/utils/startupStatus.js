@@ -31,6 +31,15 @@ function mailLines(tag) {
   return problems;
 }
 
+// item 163: push alerts ON / OFF and whether the keys are there (never prints a key)
+function pushLines(tag) {
+  if (!env.push.enabled) { say(tag, 'Push alerts: OFF (PUSH_DELIVERY_ENABLED is not true) - the bell still works.'); return ['push_off']; }
+  const missing = [!env.push.publicKey && 'VAPID_PUBLIC_KEY', !env.push.privateKey && 'VAPID_PRIVATE_KEY', !(env.push.subject || env.frontendUrl) && 'VAPID_SUBJECT (or FRONTEND_URL)'].filter(Boolean);
+  if (missing.length) { warn(tag, `PUSH IS ON but ${missing.join(', ')} is empty - no push alert is sent. Fill it in .env and restart.`); return ['push_keys_missing']; }
+  say(tag, 'Push alerts: ON');
+  return [];
+}
+
 // SMTP login check in the background (does not block the start); prints only OK or the error code
 function checkSmtp(tag) {
   if (!env.mail.enabled || !env.mail.host || env.nodeEnv === 'test') return;
@@ -43,6 +52,7 @@ function checkSmtp(tag) {
 function api() {
   const tag = 'dmap';
   mailLines(tag);
+  pushLines(tag);
   if (env.workers.inApi) say(tag, 'Worker: running inside the API (emails + daily jobs)');
   else {
     warn(tag, 'WORKER IS NOT RUNNING inside the API (WORKERS_IN_API=false).');
@@ -56,6 +66,7 @@ function api() {
 function worker() {
   const tag = 'dmap-worker';
   mailLines(tag);
+  pushLines(tag);
   if (env.workers.inApi) say(tag, 'Note: the API also runs a worker (WORKERS_IN_API=true). Both are safe together; keep MAIL settings the same for both.');
   checkSmtp(tag);
 }
@@ -97,4 +108,4 @@ function mailSkipped() {
   }
 }
 
-module.exports = { api, worker, mailLines, mailSkipped, stopWatch };
+module.exports = { api, worker, mailLines, pushLines, mailSkipped, stopWatch };

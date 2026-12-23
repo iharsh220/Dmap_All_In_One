@@ -16,6 +16,15 @@ router.post('/me/comments/read', h((req) => commentFeed.markAll(req.user))); // 
 router.get('/me/summary', h((req) => pins.summary(req.user)));
 // item 101: What's new for my role (popup once per release + the full list)
 router.get('/me/whats-new', h((req) => require('../services/whatsNew.service').get(req.user)));
+router.get('/me/help', h((req) => require('../services/help.service').get(req.user))); // item 162
+router.post('/me/help/seen', h((req) => require('../services/help.service').seen(req.user, req.body || {})));
+router.post('/me/help/reset', h((req) => require('../services/help.service').reset(req.user)));
+// item 163: push alerts on phone / computer (PWA)
+router.get('/me/push', h((req) => require('../services/push.service').status(req.user)));
+router.post('/me/push/subscribe', h((req) => require('../services/push.service').subscribe(req.user, req.body || {})));
+router.post('/me/push/unsubscribe', h((req) => require('../services/push.service').unsubscribe(req.user, req.body || {})));
+router.delete('/me/push/devices/:id', h((req) => require('../services/push.service').removeDevice(req.user, req.params.id)));
+router.post('/me/push/test', h((req) => require('../services/push.service').test(req.user)));
 router.post('/me/whats-new/seen', h((req) => require('../services/whatsNew.service').seen(req.user, req.body || {})));
 // polled by the app every ~30 s (D-035); not written to api_request_logs (see apiLogger)
 router.get('/me/updates', h((req) => pins.updates(req.user, req.query)));

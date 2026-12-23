@@ -92,7 +92,7 @@ async function deliver(job) {
   const msg = await mail.render(n, u, vars || {});
   if (!msg) return skip('template_inactive');
 
-  const { c } = await one('SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ?', [n.id]);
+  const { c } = await one("SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ? AND channel = 'email'", [n.id]); // item 163: push attempts count apart
   const attempt = Number(c) + 1;
   try {
     const r = await mail.send(to, msg, { cc, topic: mail.topicFor(n.event_code) });

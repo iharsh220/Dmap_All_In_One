@@ -47,6 +47,14 @@ const env = {
     // leave emails: always CC these addresses (comma list, legacy LEAVE_CC_EMAIL); empty = nobody extra
     leaveCc: (process.env.LEAVE_CC_EMAIL || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
   },
+  // item 163: push alerts (PWA). false = no push is ever sent (like MAIL_DELIVERY_ENABLED). Keys: npx web-push generate-vapid-keys
+  push: {
+    enabled: bool(process.env.PUSH_DELIVERY_ENABLED, false),
+    publicKey: (process.env.VAPID_PUBLIC_KEY || '').trim(),
+    privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim(),
+    // contact for the push services: mailto:someone@domain or the https app address (FRONTEND_URL when empty)
+    subject: (process.env.VAPID_SUBJECT || '').trim(),
+  },
   workers: {
     inApi: bool(process.env.WORKERS_IN_API, true),          // run outbox + scheduler inside the API process
     pollMs: int(process.env.WORKER_POLL_MS, 5000),

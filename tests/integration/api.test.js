@@ -5944,6 +5944,141 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       require('../../backend/src/services/settings.service').clear();
     }
 
+    console.log('\n-- item 162: help tips per page (seen list on the user)');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });
+      let x = await G(T.pmt, '/me/help');
+      ok('162: a new person has seen no tips, auto show on', x.status === 200 && Array.isArray(x.body.seen) && x.body.seen.length === 0 && x.body.autoShow === true, x.body);
+      x = await P(T.pmt, '/me/help/seen', { page: 'Bad Key!' });
+      ok('162: unknown page key -> 400', x.status === 400, x.status);
+      x = await P(T.pmt, '/me/help/seen', { page: 'project', how: 'skipped' });
+      const x2 = await P(T.pmt, '/me/help/seen', { page: 'project' });
+      const [al] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.page')) AS p, JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.how')) AS how FROM audit_logs WHERE event_code = 'HELP.TIPS_SEEN' AND actor_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
+      ok('162: seen saved once (second time no change), logged with page + skipped', x.status === 200 && x.body.seen.includes('project') && x2.body.changed === false && al && al.p === 'project' && al.how === 'skipped', { b: x.body, al });
+      ok('162: kept for the person (every device)', (await G(T.pmt, '/me/help')).body.seen.includes('project') && !(await G(T.pm, '/me/help')).body.seen.includes('project'));
+      x = await P(T.pmt, '/me/help/reset', {});
+      const [ar] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'HELP.TIPS_SEEN' AND action = 'reset' AND actor_user_id = ?", [U.pmt]);
+      ok('162: "Show all tips again" clears the list (logged)', x.status === 200 && (await G(T.pmt, '/me/help')).body.seen.length === 0 && Number(ar.n) === 1, ar);
+    }
+
+    console.log('\n-- item 163: app (PWA) + push alerts on phone / computer');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });
+      const envp = require('../../backend/src/config/env');
+      const pushSvc = require('../../backend/src/services/push.service');
+      const ctxp = require('../../backend/src/utils/context'); const dbp = require('../../backend/src/utils/db');
+      const notifyP = require('../../backend/src/services/notify.service'); const outboxP = require('../../backend/src/worker/outbox');
+      const savedPush = { ...envp.push }; const savedSend = pushSvc.transport.send;
+      const sentP = []; let pushFail = 0;
+      pushSvc.transport.send = async (s, data, o) => {
+        if (pushFail) { const e = new Error(`push service said ${pushFail}`); e.statusCode = pushFail; throw e; }
+        sentP.push({ s, data: JSON.parse(data), o }); return { statusCode: 201 };
+      };
+      const drainP = async () => { let k; do { k = await outboxP.drain(50); } while (k); };
+      let pseq = 0;
+      const bell = async (uid) => {
+        const id = 990000 + (++pseq);
+        await ctxp.run({ correlationId: ctxp.newId(), tenantId: 1 }, () => dbp.tx((t) => notifyP.toUsers(t, { tenantId: 1, actorId: null, userIds: [uid],
+          eventCode: 'COMMENT.CREATED', entityType: 'test', entityId: id, version: 1, title: `Push test ${id}`, body: 'A new <b>comment</b> on your task', linkPath: `/tasks/${id}` })));
+        const [n] = await q('SELECT * FROM notifications WHERE dedupe_key = ?', [`COMMENT.CREATED:test:${id}:v1:u${uid}`]);
+        const [o] = await q("SELECT * FROM outbox_jobs WHERE job_type = 'push.deliver' AND aggregate_id = ?", [n.id]);
+        return { n, o };
+      };
+      const EP = 'https://fcm.googleapis.com/fcm/send/test-endpoint-abc123';
+      const sub = (ep) => ({ endpoint: ep, keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } });
+      try {
+        Object.assign(envp.push, { enabled: false, publicKey: '', privateKey: '', subject: '' });
+        let x = await G(T.pmt, '/me/push');
+        ok('163: push OFF in .env -> not available, no key given out', x.status === 200 && x.body.available === false && x.body.publicKey === null && x.body.devices.length === 0, x.body);
+        x = await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP) });
+        ok('163: turning alerts on while push is OFF -> 422 PUSH_NOT_AVAILABLE', x.status === 422 && x.body.error.code === 'PUSH_NOT_AVAILABLE', x.body);
+        let b0 = await bell(U.pmt);
+        ok('163: push OFF -> no push job for a bell row', b0.n && !b0.o, b0.o);
+
+        Object.assign(envp.push, { enabled: true, publicKey: 'BTestPublicKey_only-for-tests', privateKey: 'test-private-key', subject: 'mailto:it@example.test' });
+        x = await G(T.pmt, '/me/push');
+        ok('163: push ON -> available with the public key', x.body.available === true && x.body.publicKey === 'BTestPublicKey_only-for-tests', x.body);
+        x = await P(T.pmt, '/me/push/subscribe', { subscription: sub('https://evil.example.com/collect') });
+        const x1 = await P(T.pmt, '/me/push/subscribe', { subscription: sub('http://fcm.googleapis.com/fcm/send/x') });
+        const x1b = await P(T.pmt, '/me/push/subscribe', { subscription: { endpoint: EP, keys: { p256dh: 'bad key!', auth: '' } } });
+        ok('163: only https push services of the browsers are taken; bad keys -> 400', x.status === 400 && x1.status === 400 && x1b.status === 400, [x.body, x1.body]);
+        x = await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows<script>' });
+        const [ps] = await q('SELECT * FROM push_subscriptions WHERE user_id = ?', [U.pmt]);
+        const [pa] = await q("SELECT after_data FROM audit_logs WHERE event_code = 'PUSH.SUBSCRIBED' AND actor_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
+        ok('163: device saved (label cleaned, host kept), PUSH.SUBSCRIBED logged without the push address',
+          x.status === 200 && x.body.changed === true && ps && ps.device_label === 'Chrome on Windowsscript' && ps.push_host === 'fcm.googleapis.com' && !ps.revoked_at
+          && pa && !JSON.stringify(pa.after_data).includes('test-endpoint'), { b: x.body, ps, pa });
+        x = await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
+        ok('163: the same device again -> no second row', x.body.changed === false && (await q('SELECT COUNT(*) n FROM push_subscriptions WHERE user_id = ?', [U.pmt]))[0].n === 1, x.body);
+
+        b0 = await bell(U.pmt);
+        const bNo = await bell(U.art3);
+        ok('163: bell row -> push job for the person with a device, none for a person without', b0.o && b0.o.status === 'PENDING' && !bNo.o, { o: b0.o, no: bNo.o });
+        await drainP();
+        const sp = sentP[sentP.length - 1];
+        const [pd] = await q("SELECT * FROM notification_deliveries WHERE notification_id = ? AND channel = 'push'", [b0.n.id]);
+        const [pl] = await q("SELECT metadata FROM audit_logs WHERE event_code = 'PUSH.SENT' AND entity_id = ? ORDER BY id DESC LIMIT 1", [b0.n.id]);
+        ok('163: the alert went out with title, plain text, link + key; delivery logged (device, no address); PUSH.SENT logged',
+          sentP.length === 1 && sp.s.endpoint === EP && sp.data.title === b0.n.title && sp.data.body === 'A new comment on your task' && sp.data.path === b0.n.link_path
+          && sp.o.vapidDetails.subject === 'mailto:it@example.test' && pd && pd.status === 'SENT' && pd.provider === 'webpush'
+          && pd.recipient_masked.includes('Chrome on Windows') && !pd.recipient_masked.includes('test-endpoint') && pl, { sp, pd, pl });
+        const [ej] = await q("SELECT status FROM outbox_jobs WHERE id = ?", [b0.o.id]);
+        ok('163: push job DONE', ej.status === 'DONE', ej);
+
+        const bRead = await bell(U.pmt);
+        await q('UPDATE notifications SET read_at = UTC_TIMESTAMP(3) WHERE id = ?', [bRead.n.id]);
+        const before = sentP.length; await drainP();
+        ok('163: already read in the bell -> no alert', sentP.length === before, sentP.length);
+
+        x = await P(T.pmt, '/me/push/test', {});
+        const [tl] = await q("SELECT after_data FROM audit_logs WHERE event_code = 'PUSH.TEST_SENT' AND actor_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
+        ok('163: "Send a test alert" reaches my device (logged)', x.status === 200 && x.body.sent === 1 && sentP[sentP.length - 1].data.title === 'D-Map test alert' && tl, x.body);
+        x = await P(T.pmt2, '/me/push/test', {});
+        ok('163: test alert with no device -> 422 NO_DEVICE', x.status === 422 && x.body.error.code === 'NO_DEVICE', x.body);
+
+        pushFail = 500;
+        const bErr = await bell(U.pmt); await outboxP.drain(50);
+        const [fj] = await q('SELECT status, attempts FROM outbox_jobs WHERE id = ?', [bErr.o.id]);
+        const [fd] = await q("SELECT status, smtp_code FROM notification_deliveries WHERE notification_id = ? AND channel = 'push'", [bErr.n.id]);
+        ok('163: push service error -> FAILED delivery row, job tried again later', fj.status === 'FAILED' && fd && fd.status === 'FAILED' && fd.smtp_code === '500', { fj, fd });
+        await q("UPDATE outbox_jobs SET status = 'DONE' WHERE id = ?", [bErr.o.id]);
+
+        pushFail = 410;
+        const bGone = await bell(U.pmt); await drainP();
+        const [gs] = await q('SELECT revoked_at, revoke_reason FROM push_subscriptions WHERE user_id = ?', [U.pmt]);
+        const [gj] = await q('SELECT status FROM outbox_jobs WHERE id = ?', [bGone.o.id]);
+        const [ge] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'PUSH.EXPIRED'");
+        ok('163: push service says the device is gone (410) -> device removed, PUSH.EXPIRED, no retry', gs.revoked_at && gs.revoke_reason === 'expired' && gj.status === 'DONE' && Number(ge.n) === 1, { gs, gj, ge });
+        pushFail = 0;
+        ok('163: a removed device gets no push job', !(await bell(U.pmt)).o);
+
+        x = await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
+        ok('163: turning alerts on again brings the device back', x.body.changed === true && !(await q('SELECT revoked_at FROM push_subscriptions WHERE user_id = ?', [U.pmt]))[0].revoked_at, x.body);
+        x = await P(T.pmt2, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
+        const [mv] = await q('SELECT user_id FROM push_subscriptions WHERE endpoint_hash = SHA2(?, 256)', [EP]);
+        const [ml] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'PUSH.UNSUBSCRIBED' AND JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.reason')) = 'moved_to_other_user'");
+        ok('163: another person signs in on the same browser -> the device moves to them (logged)', Number(mv.user_id) === U.pmt2 && Number(ml.n) === 1
+          && (await G(T.pmt, '/me/push')).body.devices.length === 0, { mv, ml });
+        x = await P(T.pmt2, '/me/push/unsubscribe', { endpoint: EP, reason: 'signed_out' });
+        const [so] = await q('SELECT revoke_reason FROM push_subscriptions WHERE endpoint_hash = SHA2(?, 256)', [EP]);
+        ok('163: sign out -> no more alerts on that device (logged signed_out)', x.body.removed === true && so.revoke_reason === 'signed_out' && (await G(T.pmt2, '/me/push')).body.devices.length === 0, so);
+
+        await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP) });
+        const dev = (await G(T.pmt, '/me/push')).body.devices[0];
+        const xo = await call('DELETE', `/me/push/devices/${dev.id}`, { token: T.pmt2 });
+        x = await call('DELETE', `/me/push/devices/${dev.id}`, { token: T.pmt });
+        ok('163: Remove a device: only my own (404 for others), logged', xo.status === 404 && x.status === 200 && (await G(T.pmt, '/me/push')).body.devices.length === 0, [xo.body, x.body]);
+
+        await root.query("UPDATE tenant_settings SET setting_value = 'false' WHERE tenant_id = 1 AND setting_key = 'push.enabled'");
+        require('../../backend/src/services/settings.service').clear();
+        ok('163: tenant setting push.enabled = false -> not available', (await G(T.pmt, '/me/push')).body.available === false);
+        await root.query("UPDATE tenant_settings SET setting_value = 'true' WHERE tenant_id = 1 AND setting_key = 'push.enabled'");
+        require('../../backend/src/services/settings.service').clear();
+      } finally {
+        Object.assign(envp.push, savedPush); pushSvc.transport.send = savedSend;
+      }
+    }
+
     console.log('\n-- logout');
     r = await call('POST', '/auth/logout', { token: T.pmt });
     r = await call('GET', '/auth/me', { token: T.pmt });

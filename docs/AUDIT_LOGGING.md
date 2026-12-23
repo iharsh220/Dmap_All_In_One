@@ -158,3 +158,11 @@ No new event. `TASK.ASSIGNED` / reassign / `assign_change` / `accept_change` car
 |---|---|---|
 | `REVIEW.EXTRA_DAYS_GIVEN` | manager / admin "Give extra days" (reason) | before / after extra days + allowed; timeline `review_extra_days`; requester bell + email |
 | `REVIEW.ACCESS_PAUSED` | reminder job, the first time a share is past its working days | system, once per share (`review_waits.paused_at`); managers bell + email |
+
+## Item 162 (2026-12-23): help tips
+| Event | When | Notes |
+|---|---|---|
+| `PUSH.SUBSCRIBED` / `PUSH.UNSUBSCRIBED` | item 163: alerts turned on / off for a device (turned_off, signed_out, removed, moved_to_other_user) | after: device name, push host (never the push address) |
+| `PUSH.SENT` / `PUSH.FAILED` / `PUSH.EXPIRED` | item 163: worker sent a bell row as push alert / a device failed / the push service says the device is gone (removed) | metadata: event_code, devices, sent / failed list; every attempt also in `notification_deliveries` (channel `push`) |
+| `PUSH.TEST_SENT` | item 163: Profile "Send a test alert" | after: devices, sent, failed |
+| `HELP.TIPS_SEEN` | the person finishes or skips a page's tips; action `reset` for "Show all tips again" | after: page, how (finished / skipped); no bell, no email |
