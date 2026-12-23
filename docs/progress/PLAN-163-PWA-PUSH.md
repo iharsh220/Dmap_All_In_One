@@ -31,6 +31,8 @@ User choices: package `web-push`; every bell notification also comes as a push a
 
 - 0.114.1: a worker without push keys (a local copy on the same database) does not take push jobs; they wait for the server that has the keys.
 
+- 0.114.2 (user 2026-12-23): the alert shows the work first. Title = task name (or project name). Text lines: what happened / `TK-… · Change N · WR-… project` / `Due … · High priority · by …` / extra text of the bell row. Requester side: an artist is "the creative team" (D-016). Bell + email unchanged.
+
 ## Logs
 - `PUSH.SUBSCRIBED`, `PUSH.UNSUBSCRIBED` (turned_off / signed_out / removed / moved_to_other_user), `PUSH.SENT`, `PUSH.FAILED`, `PUSH.EXPIRED`, `PUSH.TEST_SENT` (audit_logs).
 - Every device attempt: `notification_deliveries` with channel `push` (device name + host, status, error code, time). Attempt numbers now count per channel.

@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.114.2', date: '2026-12-23', title: 'Clearer alerts',
+    items: [
+      { for: ALL, title: 'See what work came in the alert', text: 'Phone and computer alerts now show the task or project name first, then what happened, the IDs, the due date, the priority and who did it.' },
+    ],
+  },
+  {
     version: '0.114.0', date: '2026-12-23', title: 'D-Map as an app, with alerts on your phone and computer',
     items: [
       { for: ALL, title: 'Alerts even when D-Map is closed', text: 'Turn on alerts with the blue line at the top, or in Profile > Alerts & app. Everything that comes in your bell then also pops up on that phone or computer. A tap opens the right page.', link: '/profile#alerts' },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.114.2 (2026-12-23): Push alerts show the work first, with details
+No database change, no patch. The bell and the emails stay as they were.
+- Alert title = the task name (or the project name). Text: what happened; task ID (+ change) and project ID + name; due date, High / Critical priority, who did it.
+- The requester never sees an artist's name in an alert (D-016): "by the creative team".
+- API tests: 1599 passed, 0 failed.
+
 ## 0.114.1 (2026-12-23): Push alerts not lost to a copy without push keys
 No database change, no patch.
 - A worker without push keys (for example a local copy on the same database) no longer takes push jobs and closes them as "push off"; it leaves them to the server that can send them. Found by the user: the test alert came, real alerts did not.

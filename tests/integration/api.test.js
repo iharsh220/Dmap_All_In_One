@@ -6058,6 +6058,27 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
         x = await P(T.pmt, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
         ok('163: turning alerts on again brings the device back', x.body.changed === true && !(await q('SELECT revoked_at FROM push_subscriptions WHERE user_id = ?', [U.pmt]))[0].revoked_at, x.body);
+
+        // the alert shows the work first: task name, what happened, IDs + project, due date, priority, who did it
+        const [tw] = await q(`SELECT t.id, t.task_no, t.title, w.id AS wr_id, w.request_no, w.title AS project, w.tenant_id, w.requester_user_id
+                                FROM tasks t JOIN work_requests w ON w.id = t.work_request_id WHERE w.requester_user_id = ? ORDER BY t.id DESC LIMIT 1`, [U.pmt]);
+        await q("UPDATE work_requests SET priority = 'high' WHERE id = ?", [tw.wr_id]);
+        await q(`INSERT INTO push_subscriptions (tenant_id, user_id, endpoint, endpoint_hash, p256dh, auth_key, device_label, push_host)
+                 VALUES (1, ?, 'https://fcm.googleapis.com/fcm/send/mgr-device', SHA2('https://fcm.googleapis.com/fcm/send/mgr-device', 256), 'BNcR', 'tBHI', 'Safari on iPhone (app)', 'web.push.apple.com')`, [U.mgr]);
+        const cid = ctxp.newId(); const n0 = sentP.length;
+        await ctxp.run({ correlationId: cid, tenantId: 1 }, async () => {
+          await require('../../backend/src/services/audit.service').logEvent('COMMENT.CREATED', { actorType: 'user', actorUserId: U.art2, actorName: 'Artist Two', roleCode: 'ARTIST', entityType: 'task', entityId: tw.id });
+          await dbp.tx((t) => notifyP.toUsers(t, { tenantId: 1, actorId: U.art2, userIds: [U.pmt, U.mgr], eventCode: 'COMMENT.CREATED', entityType: 'task', entityId: tw.id,
+            version: 777, workRequest: { id: tw.wr_id, tenant_id: 1, requester_user_id: U.pmt }, task: { id: tw.id }, title: `New comment: ${tw.task_no} ${tw.title}`, linkPath: `/tasks/${tw.id}` }));
+        });
+        await drainP();
+        const got = sentP.slice(n0).map((z) => ({ to: z.s.endpoint, ...z.data }));
+        const toPmt = got.find((z) => z.to === EP); const toMgr = got.find((z) => z.to.endsWith('mgr-device'));
+        ok('163: alert title = the task name; body = what happened, task + project IDs, High priority',
+          toPmt && toPmt.title === tw.title && toPmt.body.split('\n')[0] === 'New comment' && toPmt.body.includes(`${tw.task_no} · ${tw.request_no} ${tw.project}`) && toPmt.body.includes('High priority'), got);
+        ok('163: who did it: the manager sees the name, the requester never sees an artist name (D-016)',
+          toMgr && toMgr.body.includes('by Artist Two') && toPmt.body.includes('by the creative team') && !toPmt.body.includes('Artist Two'), got);
+        await q("UPDATE push_subscriptions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'removed' WHERE user_id = ?", [U.mgr]);
         x = await P(T.pmt2, '/me/push/subscribe', { subscription: sub(EP), label: 'Chrome on Windows' });
         const [mv] = await q('SELECT user_id FROM push_subscriptions WHERE endpoint_hash = SHA2(?, 256)', [EP]);
         const [ml] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'PUSH.UNSUBSCRIBED' AND JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.reason')) = 'moved_to_other_user'");
