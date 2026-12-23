@@ -85,12 +85,16 @@ export const internalTag = (row) => {
   return h('span.mchip.c-internal', { title: 'Approved by the manager as internal work. Nothing for the requester to check.' }, icon('lock'), ' Done internally');
 };
 
+// item 164 (point 5): a project or a change the old D-Map closed without sharing it with the requester
+export const closedOldTag = (row) => (row && Number(row.legacy_closed)
+  ? h('span.mchip.c-internal', { title: 'Closed in the old D-Map without sharing it with the requester.' }, icon('lock'), ' Closed in old D-Map') : null);
+
 export function secondPills(row, { withCol = false } = {}) {
   const out = [];
   // item 119 (A9, A10): everyone sees who has it now ("With: Ravi (Artist)"); my own turn stays "Your turn"
   // (also when I put it on hold myself: only I can start it again)
   const closed = ['completed', 'cancelled'].includes(row.phase);
-  const tag = internalTag(row); if (tag) out.push(tag); // item 151
+  const tag = internalTag(row) || closedOldTag(row); if (tag) out.push(tag); // item 151; item 164: projects too
   if (kind() !== 'admin' && (row.my_turn || row.with_me)) out.push(h('span.turn-pill', { title: row.with_on_hold ? 'You put it on hold. Start it again when ready.' : null }, row.with_on_hold ? 'Your turn (on hold)' : 'Your turn'));
   else if (!closed && row.with && !withCol) out.push(withPill(row));
   else if (kind() === 'admin' && !withCol) { const w = !closed && waitingLabel(row.waiting_on); if (w) out.push(h('span.wait-pill', `With: ${w}`)); }

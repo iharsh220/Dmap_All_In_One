@@ -211,7 +211,8 @@ async function projects(user, q) {
     const taskIds = tasksLive.map(({ t }) => t.id);
     const remindTasks = (code) => taskIds.reduce((s, id) => s + m.remind(code, null, id, null), 0);
     return {
-      project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, data_source: m.source(w.request_no), project_name: w.title, request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
+      project_request_status: w.lstatus, ...wrNow(m, w), work_request_id: w.id, data_source: m.source(w.request_no), project_name: w.title, project_closed_old: Number(w.legacy_closed) ? 'Closed in old D-Map' : 'No', // item 164
+      request_type_name: (m.RT.get(w.request_type_id) || {}).name || null,
       project_type_name: (m.PT.get(w.project_type_id) || {}).name || null, project_priority: w.priority,
       project_requester_name: x.requester ? x.requester.name : null, client_division: x.clientDivision,
       request_accepted_by: x.acceptor ? x.acceptor.name : 'N/A', project_count: 1, task_count: tasksLive.length, change_count: chInfos.length,
@@ -359,6 +360,7 @@ async function changes(user, q) {
     const cs = stepStamps(st, oldRow((m.crBy.get(r.id) || {}).change_no || t.task_no), roundStage(t, r)); // item 146
     return {
       issue_status: r.lstatus, ...changeNow(t, r), work_request_id: t.work_request_id, task_id: t.id, issue_id: r.id, data_source: m.source((m.crBy.get(r.id) || {}).change_no || t.task_no), task_name: t.title, task_type_name: (m.TT.get(t.task_type_id) || {}).name || null,
+      change_closed_old: Number((m.crBy.get(r.id) || {}).legacy_closed) ? 'Closed in old D-Map' : 'No', // item 164
       issue_requester_name: m.name(r.opened_by) || (requester ? requester.name : null), client_division: (m.D.get(w.requester_division_id) || {}).name || m.divNames(requester) || null,
       project_manager: wx.pm ? wx.pm.user.name : 'N/A', project_manager_vertical: wx.pm ? NA(wx.pm.vertical) : 'N/A',
       ...managerColumns(m, t, revs[0]),

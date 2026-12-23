@@ -5,10 +5,11 @@
 - Legacy migration part 09, new block P07: approved by the manager but never shared (old `intimate_client = 0`, no date) = Completed + internal (P07a); last change not shared = change closed (P07b); completed and never shared = "Closed in old D-Map" (P07c). Each fix in migration_issues + the timeline.
 - Projects whose work is all done (internal too) become Completed (P02). Open / in progress / shared and waiting / change work keep their status.
 - New column `tasks.legacy_closed` (migration 036). Tag, task page, search and Dashboard work sheet show "Closed in old D-Map".
+- Also on projects and changes (migration 037, user point 5): P07d changes completed without sharing, P07e projects where nothing was shared. Tag on project list / page and change rows; Dashboard Projects + Changes column "Closed in old D-Map". Reopen or send to requester removes the mark (logged).
 - A migrated manager approval no longer locks the internal tick; only an old share does. Send to requester clears the mark (logged `was_closed_in_old_dmap`).
 - Migrated manager approval text now says "never shared with the requester" when nothing was shared.
-- Local test on the 2 Dec dump: P07a 84, P07b 5, P07c 115, P02 8; 0 never-shared tasks left in requester review.
-- API tests: 1605 passed, 0 failed. DB tests: 52 passed.
+- Local test on the 2 Dec dump: P07a 84, P07b 5, P07c 115, P07d 24, P07e 29, P02 8; 0 never-shared tasks left in requester review.
+- API tests: 1607 passed, 0 failed. DB tests: 52 passed.
 
 ## 0.114.3 (2026-12-23): Bell and alerts in the same layout
 No database change, no patch. Email unchanged.

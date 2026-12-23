@@ -766,7 +766,10 @@ async function transition(user, id, code, body = {}, opts = {}) {
         await exec("UPDATE task_revisions SET status = 'open', closed_at = NULL WHERE id = ?", [task.current_revision_id], t);
         task.is_internal = 0; // the step's message goes to the requester now
         syncRequest = true;
-        return { patch: { is_internal: 0, legacy_closed: 0, completed_at: null }, after: { internal: false }, metadata: { internal: false, ...(Number(task.legacy_closed) ? { was_closed_in_old_dmap: true } : {}) } };
+        // item 164: the project / its change are no longer "Closed in old D-Map" once something goes to the requester
+        await exec('UPDATE change_requests SET legacy_closed = 0 WHERE revision_id = ? AND legacy_closed = 1', [task.current_revision_id], t);
+        await exec('UPDATE work_requests SET legacy_closed = 0 WHERE id = ? AND legacy_closed = 1', [wr.id], t);
+        return { patch: { is_internal: 0, legacy_closed: 0, completed_at: null }, after: { internal: false }, metadata: { internal: false, ...(Number(task.legacy_closed) ? { was_closed_in_old_dmap: true } : {}), ...(Number(wr.legacy_closed) ? { project_was_closed_in_old_dmap: true } : {}) } };
       },
       pmt_approve: async () => {
         const decisionId = await decide('pmt', 'approved');
@@ -1036,7 +1039,7 @@ async function get(user, id) {
   const may = async (rec) => { try { await rbac.authorize(user, 'task.assign', rec); return true; } catch (_) { return false; } };
   const [canDelegate, canAssign] = await Promise.all([may(wrs.scopeOf(wr)), may(wrs.taskScope(wr, task, false))]);
   // every change asked on this task (newest first): who asked, when, what, the reference files (orange box on the task page)
-  const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.reason, c.description, c.link, c.quantity, c.complexity, /* item 159 */
+  const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.revision_id, r.revision_no, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date, c.origin, c.status, c.legacy_closed, c.reason, c.description, c.link, c.quantity, c.complexity, /* item 159; item 164 */
           DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, c.requested_by, u.name AS requested_by_name, c.created_at AS requested_at,
           c.accepted_at, c.resolved_at, c.cancelled_at, c.cancel_reason,
           c.requester_check, c.requester_check_at, c.requester_check_note, c.dispute_decision, c.dispute_decided_at, c.dispute_note, /* item 160 */

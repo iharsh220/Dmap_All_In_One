@@ -6,7 +6,7 @@ import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { canStartProject, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
-import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill, internalTag } from '../components/list.js';
+import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill, internalTag, closedOldTag } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editDetailsButton } from '../components/editDetails.js'; // item 152 B
 import { phaseOf } from '../assets/js/core/phase.js';
@@ -372,7 +372,7 @@ function changeRow(c, t, act, pmt, reload) {
       h('div.small.light', { style: { fontWeight: 500 } }, `${c.change_no} · ${c.task_no}`)),
       act && waits ? h('span.badge.b-green', 'Waiting for you') : null, locked ? lockedTag() : null),
     h('div.ch-ask', h('span.small.muted', 'Asked: '), `“${c.reason}”`),
-    h('div.meta', statusBadge('task', c.status, null, c.phase), internalTag(t), complexityBadge(c.complexity), // item 153; item 159
+    h('div.meta', statusBadge('task', c.status, null, c.phase), closedOldTag(c) || internalTag(t), complexityBadge(c.complexity), // item 153; item 159
       h('span.light', `By ${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
       c.deadline ? h('span', icon('calendar'), ' ', fmtDate(c.deadline)) : null,
       c.current && t && t.with && !['completed', 'cancelled'].includes(c.phase) ? h('span.light', `With: ${t.with}`) : c.current ? h('span.light', waitingOn(c.status, pmt)) : null),

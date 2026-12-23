@@ -5990,11 +5990,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('164: project task list carries legacy_closed (for the "Closed in old D-Map" tag)', Array.isArray(rows) && rows.some((r) => Number(r.id) === Number(a.id) && Number(r.legacy_closed) === 1), pl.status);
       const se = await G(T.pm, `/search?q=${encodeURIComponent('Old closed banner')}`);
       ok('164: search result carries legacy_closed', se.status === 200 && JSON.stringify(se.body).includes('"legacy_closed":1'), se.status);
+      await root.query('UPDATE work_requests SET legacy_closed = 1 WHERE id = ?', [ow.id]); // like P07e
+      const lst = await G(T.pm, '/work-requests?sort=newest&limit=100');
+      ok('164: project list carries legacy_closed (project "Closed in old D-Map" tag)', lst.status === 200 && (lst.body.items || []).some((r) => Number(r.id) === Number(ow.id) && Number(r.legacy_closed) === 1), lst.status);
       x = await U1(T.pm, `/tasks/${a.id}/details`, { internal: false, reason: 'Requester asked for it after all', rowVersion: md.body.row_version });
+      const [rw] = await q('SELECT legacy_closed FROM work_requests WHERE id = ?', [ow.id]);
       const [ra] = await q('SELECT is_internal, legacy_closed, status FROM tasks WHERE id = ?', [a.id]);
       const [sh] = await q("SELECT metadata FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'send_to_requester' ORDER BY id DESC LIMIT 1", [a.id]);
       const meta = sh ? (typeof sh.metadata === 'string' ? JSON.parse(sh.metadata) : sh.metadata) : {};
       ok('164: send to requester clears "Closed in old D-Map" and logs was_closed_in_old_dmap', x.status === 200 && ra.status === 'PMT_REVIEW' && ra.is_internal === 0 && ra.legacy_closed === 0 && meta.was_closed_in_old_dmap === true, { s: x.status, ra, meta });
+      ok('164: sending work to the requester also clears the project mark (logged project_was_closed_in_old_dmap)', rw.legacy_closed === 0 && meta.project_was_closed_in_old_dmap === true, { rw, meta });
       // the migrated share row (old shared_with_client_at) still counts as sent
       v = await work(b2.id);
       await P(T.pm, `/tasks/${b2.id}/transitions/manager_complete`, { rowVersion: v });

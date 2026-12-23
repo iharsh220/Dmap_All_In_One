@@ -5,7 +5,7 @@ import { get, put, download } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
 import { session, can, kind } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, dueInfo, refreshPage, ago, toastError, modal, field, toast } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, pinButton, typeMark, oldTag } from '../components/list.js';
+import { statusBadge, secondPills, pinButton, typeMark, oldTag, closedOldTag } from '../components/list.js';
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
@@ -213,7 +213,7 @@ function changesCard(t) {
   if (!list.length) return null;
   const row = (c) => h('li', h('a.chg-row', { href: href(changePath(t.public_id, c)) },
     h('span.chg-no', `Change ${c.revision_no - 1}`), h('span.chg-v', `v${c.revision_no}`),
-    h('span.chg-what', c.reason || c.change_no),
+    h('span.chg-what', c.reason || c.change_no, closedOldTag(c) ? [' ', closedOldTag(c)] : null), // item 164
     h('span.chg-meta.small.muted', `${c.requested_by_name || '—'} · ${fmtDate(c.requested_at)}`),
     h('span.cb-status', { class: `${c.current ? 'now ' : ''}${crClass(c)}` }, c.current ? `Now · ${crLabel(c)}` : crLabel(c)),
     icon('chevronRight')));

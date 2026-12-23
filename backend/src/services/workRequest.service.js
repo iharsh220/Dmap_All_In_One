@@ -407,8 +407,9 @@ async function systemSync(t, user, wrId) {
   if (!code) return null;
   const out = await wf.apply(t, { user, system: true, entityType: 'work_request', row: wr, code, workRequest: wr,
     entityLabel: label(wr), divisionId: wr.handling_division_id,
-    handler: async () => ({ patch: code === 'complete' ? { completed_at: new Date() } : code === 'reopen' ? { completed_at: null } : {},
-      metadata: { triggered_by_user_id: user.id, tasks_done: Number(done) || 0, tasks_total: Number(total) || 0 } }) });
+    // item 164: a reopened "Closed in old D-Map" project loses the mark (logged in the step metadata)
+    handler: async () => ({ patch: code === 'complete' ? { completed_at: new Date() } : code === 'reopen' ? { completed_at: null, ...(Number(wr.legacy_closed) ? { legacy_closed: 0 } : {}) } : {},
+      metadata: { triggered_by_user_id: user.id, tasks_done: Number(done) || 0, tasks_total: Number(total) || 0, ...(code === 'reopen' && Number(wr.legacy_closed) ? { was_closed_in_old_dmap: true } : {}) } }) });
   if (code === 'complete') { // item 24: the PMT is told by the step itself; the project's managers are told too
     const notify = require('./notify.service');
     const ids = await notify.recipients('manager', { workRequest: wr }, t);
@@ -466,7 +467,7 @@ async function list(user, q = {}) {
   const order = q.sort === 'newest' ? 'wr.id DESC'
     : "pinned DESC, my_turn DESC, wr.status NOT IN ('COMPLETED','REJECTED','CANCELLED') DESC, wr.updated_at DESC, wr.id DESC";
   const rows = await select(
-    `SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.priority, wr.due_date, ${phase.finalDeadlineSql('wr')} AS final_deadline, wr.execution_date, wr.send_on, wr.row_version,
+    `SELECT wr.id, wr.public_id, wr.request_no, wr.title, wr.status, wr.legacy_closed, wr.priority, wr.due_date, ${phase.finalDeadlineSql('wr')} AS final_deadline, wr.execution_date, wr.send_on, wr.row_version,
             wr.requester_user_id, u.name AS requester_name, wr.requester_division_id, wr.handling_division_id,
             hd.name AS handling_division, wr.request_type_id, rt.name AS request_type, wr.created_at, wr.updated_at,
             ws.label AS status_label, ws.waiting_on, ${pinSql} AS pinned, ${turn.sql} AS my_turn,
@@ -714,7 +715,8 @@ async function get(user, id) {
   }
   // project page (user 2026-12-08): every change round of every task, apart from the tasks themselves
   const changes = await select(`SELECT c.id, c.public_id, c.change_no, c.task_id, t.public_id AS task_public_id, t.task_no, t.title AS task_title, c.revision_id, r.revision_no, c.origin,
-          c.status AS change_status, c.reason, c.complexity, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
+          c.status AS change_status, c.legacy_closed, -- item 164
+          c.reason, c.complexity, DATE_FORMAT(c.deadline, '%Y-%m-%d') AS deadline, u.name AS requested_by_name,
           c.created_at AS requested_at, c.resolved_at, (r.revision_no = t.current_revision_no) AS current,
           c.accepted_at, ua.name AS accepted_by_name, -- item 72: the manager took the change on
           (SELECT MAX(d.decided_at) FROM review_decisions d WHERE d.revision_id = c.revision_id AND d.stage = 'manager' AND d.decision = 'approved') AS manager_approved_at,

@@ -13,6 +13,7 @@ module.exports = {
     ['work_request_id', 'Project Request ID', 'id'],
     ['data_source', 'Data source', 'text'],
     ['project_name', 'Project Name', 'name'],
+    ['project_closed_old', 'Closed in old D-Map', 'text'], // item 164
     ['request_type_name', 'Requested Vertical', 'text'],
     ['project_type_name', 'Project Type', 'text'],
     ['project_priority', 'Project Priority', 'enum'],
@@ -148,6 +149,7 @@ module.exports = {
     ['issue_id', 'Change ID', 'id'],
     ['task_name', 'Task Name', 'name'],
     ['task_type_name', 'Task Type', 'text'],
+    ['change_closed_old', 'Closed in old D-Map', 'text'], // item 164
     ['issue_requester_name', 'Client Name', 'text'],
     ['client_division', 'Client Division', 'text'],
     ['project_manager', 'Project Manager', 'text'],

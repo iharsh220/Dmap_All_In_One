@@ -7,7 +7,7 @@ import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
 import { can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
-import { statusBadge, secondPills, typeMark, oldTag, internalTag } from '../components/list.js';
+import { statusBadge, secondPills, typeMark, oldTag, internalTag, closedOldTag } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { filesPanel } from '../components/files.js';
 import { outputBox } from '../components/output.js'; // item 139
@@ -46,7 +46,7 @@ export default async function changeDetail({ el, params, title }) {
       h('div.row',
         h('span.badge.plain.b-change', `Change ${c.number}`), h('span.badge.plain.b-indigo', `Version ${c.version}`),
         // item 112: the change's own status (cancelled stays cancelled; the latest one follows the task: on hold, ...)
-        statusBadge('change_request', c.status, null, c.phase), ...(d.is_current ? secondPills({ ...t, my_turn: false }) : [internalTag(t)]),
+        statusBadge('change_request', c.status, null, c.phase), ...(closedOldTag(c) ? [closedOldTag(c)] : d.is_current ? secondPills({ ...t, my_turn: false }) : [internalTag(t)]), // item 164
         oldTag(c.change_no), complexityBadge(c.complexity, { withLabel: true }), h('span.small.muted', c.change_no))), // item 159
     h('div.row', { style: { gap: '8px' } }, d.is_current ? editChangeButton(c, t, () => refreshPage()) : null, correctButton('change', c.id))));
 

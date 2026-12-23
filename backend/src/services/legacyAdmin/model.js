@@ -84,7 +84,7 @@ async function load(user, q, isAdmin) {
       WHERE tenant_id = ${tn} AND channel = 'email' AND event_code IN ('WORK_REQUEST.ACCEPT_REMINDER','TASK.ACCEPT_REMINDER','PMT.REVIEW_PENDING_REMINDER')
       GROUP BY event_code, work_request_id, task_id, change_request_id`),
     select(`SELECT * FROM rate_cards WHERE tenant_id = ${tn}`),
-    select(`SELECT id, revision_id, change_no, quantity FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
+    select(`SELECT id, revision_id, change_no, quantity, legacy_closed FROM change_requests WHERE tenant_id = ${tn} AND deleted_at IS NULL`),
     // item 123: the Super Admin's corrections (per round): their work pages and start date win over the steps
     select(`SELECT JSON_EXTRACT(metadata, '$.revision_id') AS rev_id, JSON_EXTRACT(metadata, '$.quantity') AS qty, JSON_EXTRACT(metadata, '$.start_fixed') AS sf
       FROM status_history WHERE tenant_id = ${tn} AND transition_code = 'admin_correct' AND entity_type = 'task' ORDER BY occurred_at, id`),

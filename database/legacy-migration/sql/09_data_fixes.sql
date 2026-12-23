@@ -43,6 +43,8 @@ SET @run = LAST_INSERT_ID();
 --   P07b  waiting for the requester, the task was shared before but its last change was not -> COMPLETED (change closed), not internal
 --   P07c  (at the end) COMPLETED and nothing of it ever shared (closed with "mark as complete", or a completed project) -> internal +
 --         "Closed in old D-Map" (tasks.legacy_closed)
+--   P07d  (at the end) a change completed and never shared -> "Closed in old D-Map" (change_requests.legacy_closed)
+--   P07e  (at the end) a completed project whose tasks are all old internal work -> "Closed in old D-Map" (work_requests.legacy_closed)
 -- Open, in-progress, shared-and-waiting and change work is NOT closed: it keeps its status (user 2026-12-23, point 4).
 DROP TEMPORARY TABLE IF EXISTS fx_share;
 CREATE TEMPORARY TABLE fx_share (task_id INT PRIMARY KEY, legacy_id BIGINT, wr_id INT, status VARCHAR(40), rev_no INT,
@@ -332,9 +334,62 @@ SELECT 1, 'task', f.task_id, f.wr_id, f.task_id, 'COMPLETED', 'COMPLETED', 'lega
 UPDATE tasks n JOIN fx_p07c f ON f.task_id = n.id SET n.is_internal = 1, n.legacy_closed = 1;
 SET @fix_p07c = (SELECT COUNT(*) FROM fx_p07c);
 
+-- ---------- P07d (item 164, point 5): a change COMPLETED in the old D-Map without sharing it with the requester -> "Closed in old D-Map" ----------
+DROP TEMPORARY TABLE IF EXISTS fx_p07d;
+CREATE TEMPORARY TABLE fx_p07d (change_id INT PRIMARY KEY, legacy_id BIGINT, task_id INT, wr_id INT, done_at DATETIME(3));
+INSERT INTO fx_p07d (change_id, legacy_id, task_id, wr_id, done_at)
+SELECT c.id, mc.legacy_id, c.task_id, n.work_request_id, COALESCE(c.resolved_at, c.updated_at, UTC_TIMESTAMP(3))
+  FROM change_requests c
+  JOIN tasks n ON n.id = c.task_id AND n.deleted_at IS NULL
+  JOIN legacy_id_mappings mc ON mc.tenant_id = 1 AND mc.legacy_table = 'issue_assignments' AND mc.target_table = 'change_requests' AND mc.target_id = c.id
+  JOIN alembicdigilabs_Digi_dmap.issue_assignments li ON li.id = mc.legacy_id
+ WHERE c.tenant_id = 1 AND c.deleted_at IS NULL AND c.status = 'RESOLVED' AND c.legacy_closed = 0
+   AND COALESCE(li.intimate_client, 0) = 0 AND li.shared_with_client_at IS NULL
+   AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.revision_id = c.revision_id AND d.stage = 'pmt')
+   AND NOT EXISTS (SELECT 1 FROM attachments a JOIN submissions s ON s.id = a.submission_id
+                    WHERE s.revision_id = c.revision_id AND a.shared_with_pmt = 1 AND a.deleted_at IS NULL);
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'issue_assignments', f.legacy_id, 'invalid_value', 'info', 'intimate_client', '0',
+       'Data fix P07d: change completed in the old D-Map but never shared with the requester: shown as "Closed in old D-Map"', 'defaulted'
+  FROM fx_p07d f;
+INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, from_status, to_status, transition_code,
+                            actor_type, reason, metadata, source, occurred_at)
+SELECT 1, 'change_request', f.change_id, f.wr_id, f.task_id, 'RESOLVED', 'RESOLVED', 'legacy_data_fix', 'migration',
+       'Old D-Map: change closed without sharing it with the requester (Closed in old D-Map)', JSON_OBJECT('fix', 'P07d'), 'migration', f.done_at
+  FROM fx_p07d f;
+UPDATE change_requests c JOIN fx_p07d f ON f.change_id = c.id SET c.legacy_closed = 1;
+SET @fix_p07d = (SELECT COUNT(*) FROM fx_p07d);
+
+-- ---------- P07e (item 164, point 5): a COMPLETED project where nothing was ever shared with the requester -> "Closed in old D-Map" ----------
+-- every task that is not cancelled is internal from the old D-Map (P07a "done internally" or P07c "closed in old D-Map"); at least one task
+DROP TEMPORARY TABLE IF EXISTS fx_p07e;
+CREATE TEMPORARY TABLE fx_p07e (wr_id INT PRIMARY KEY, legacy_id BIGINT, done_at DATETIME(3));
+INSERT INTO fx_p07e (wr_id, legacy_id, done_at)
+SELECT w.id, mw.legacy_id, COALESCE(w.completed_at, w.updated_at, UTC_TIMESTAMP(3))
+  FROM work_requests w
+  JOIN legacy_id_mappings mw ON mw.tenant_id = 1 AND mw.legacy_table = 'work_requests' AND mw.target_table = 'work_requests' AND mw.target_id = w.id
+ WHERE w.tenant_id = 1 AND w.deleted_at IS NULL AND w.status = 'COMPLETED' AND w.legacy_closed = 0
+   AND EXISTS (SELECT 1 FROM tasks n WHERE n.work_request_id = w.id AND n.deleted_at IS NULL AND n.status = 'COMPLETED')
+   AND NOT EXISTS (SELECT 1 FROM tasks n WHERE n.work_request_id = w.id AND n.deleted_at IS NULL AND n.status <> 'CANCELLED'
+                     AND NOT (n.status = 'COMPLETED' AND n.is_internal = 1
+                              AND EXISTS (SELECT 1 FROM legacy_id_mappings mt WHERE mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id)));
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'work_requests', f.legacy_id, 'invalid_value', 'info', 'status', 'completed',
+       'Data fix P07e: project closed in the old D-Map and nothing of it was ever shared with the requester: shown as "Closed in old D-Map"', 'defaulted'
+  FROM fx_p07e f;
+INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, from_status, to_status, transition_code,
+                            actor_type, reason, metadata, source, occurred_at)
+SELECT 1, 'work_request', f.wr_id, f.wr_id, NULL, 'COMPLETED', 'COMPLETED', 'legacy_data_fix', 'migration',
+       'Old D-Map: project closed and nothing of it was shared with the requester (Closed in old D-Map)', JSON_OBJECT('fix', 'P07e'), 'migration', f.done_at
+  FROM fx_p07e f;
+UPDATE work_requests w JOIN fx_p07e f ON f.wr_id = w.id SET w.legacy_closed = 1;
+SET @fix_p07e = (SELECT COUNT(*) FROM fx_p07e);
+
 DROP TEMPORARY TABLE IF EXISTS fx_share;
 DROP TEMPORARY TABLE IF EXISTS fx_p07;
 DROP TEMPORARY TABLE IF EXISTS fx_p07c;
+DROP TEMPORARY TABLE IF EXISTS fx_p07d;
+DROP TEMPORARY TABLE IF EXISTS fx_p07e;
 DROP TEMPORARY TABLE IF EXISTS fx_task;
 DROP TEMPORARY TABLE IF EXISTS fx_wr;
 DROP TEMPORARY TABLE IF EXISTS fx_date;
@@ -345,7 +400,7 @@ DROP TEMPORARY TABLE IF EXISTS fx_se;
 
 UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
-       summary = JSON_OBJECT('p07a_done_internally', @fix_p07a, 'p07b_last_change_closed', @fix_p07b, 'p07c_closed_in_old_dmap', @fix_p07c, 'p03_tasks_completed', @fix_p03, 'p02_projects_completed', @fix_p02, 'p05_projects_back_to_accepted', @fix_p05,
+       summary = JSON_OBJECT('p07a_done_internally', @fix_p07a, 'p07b_last_change_closed', @fix_p07b, 'p07c_closed_in_old_dmap', @fix_p07c, 'p07d_changes_closed_in_old_dmap', @fix_p07d, 'p07e_projects_closed_in_old_dmap', @fix_p07e, 'p03_tasks_completed', @fix_p03, 'p02_projects_completed', @fix_p02, 'p05_projects_back_to_accepted', @fix_p05,
                              't04_end_dates_emptied', @fix_t04, 't06_start_dates_set', @fix_t06, 'r02_round_end_dates_set', @fix_r02,
                              'p06_rounds_closed', @fix_p06_rounds, 'p06_rounds_dates_filled', @fix_p06_dates, 'p06_tasks_touched', @fix_p06_tasks, 't07_start_after_end', @fix_t07,
                              'issues_this_run', (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))

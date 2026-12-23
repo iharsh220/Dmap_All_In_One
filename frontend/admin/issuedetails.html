@@ -39,6 +39,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('issue_id', 'Change ID', 'id'),
             C('task_name', 'Task Name', 'name'),
             C('task_type_name', 'Task Type', 'text', { filter: 'select', options: 'task_types' }),
+            C('change_closed_old', 'Closed in old D-Map', 'text', { filter: 'select', options: ['Closed in old D-Map', 'No'] }), // item 164
             C('issue_requester_name', 'Client Name', 'text', { filter: 'select', options: 'clients' }),
             C('client_division', 'Client Division', 'text', { filter: 'select', options: 'divisions', match: 'contains' }),
             C('project_manager', 'Project Manager', 'text', { filter: 'select', options: 'managers', match: 'contains' }),

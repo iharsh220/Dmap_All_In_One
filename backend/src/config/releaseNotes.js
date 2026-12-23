@@ -17,7 +17,7 @@ module.exports = [
   {
     version: '0.115.0', date: '2026-12-23', title: 'Old D-Map work shown correctly',
     items: [
-      { for: ALL, title: '"Closed in old D-Map"', text: 'Work that was finished in the old D-Map without being sent to the requester now shows "Closed in old D-Map". It no longer waits for the requester.' },
+      { for: ALL, title: '"Closed in old D-Map"', text: 'Projects, tasks and changes that were finished in the old D-Map without being sent to the requester now show "Closed in old D-Map". They no longer wait for the requester.' },
       { for: MGR, title: 'Send old work to the requester when needed', text: 'Old work approved but never shared is now done internally. If the requester needs it after all, untick "Internal work" in Edit task to send it.' },
     ],
   },
