@@ -273,7 +273,9 @@
             { page: 'work-report', label: 'Daily Report', icon: 'file-earmark-bar-graph' },
             // Leaves: everyone (own leaves); managers also their team; Super Admin everyone
             { page: 'leaves', label: 'Leaves', icon: 'calendar2-week' },
-            { page: 'reports', label: 'Weekly report', icon: 'file-earmark-slides', reportsOnly: true }
+            { page: 'reports', label: 'Weekly report', icon: 'file-earmark-slides', reportsOnly: true },
+            { page: 'brand-report', label: 'Brand report', icon: 'tags', editorsOnly: true }, // item 176: admin all, managers / leads their team
+            { page: 'change-reasons', label: 'Change reasons', icon: 'question-diamond', editorsOnly: true } // item 177
         ] },
         // Master data: Super Admin (everything) and managers (their own department); the API checks it too
         { section: 'Setup', items: [

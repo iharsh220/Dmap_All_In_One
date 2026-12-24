@@ -430,6 +430,23 @@ async function systemSync(t, user, wrId) {
 // Default order (D-031 / D-032): my pins, then waiting for me, then open, then latest activity.
 // ?sort=newest = plain newest first. Filters: status, mine (I raised it), turn=mine, pinned=true, q (search).
 // item 119 (D3): the verticals and managers of the projects I may see (Creative Head / admin filters; one vertical -> no filter shown)
+// item 175 (user 2026-12-24): brand suggestions on the request form = the person's own brands only:
+// `top` = 5 most used (then most recent), `recent` = the last 10 other brands (not already in `top`). Same brand in another case counts once
+// (grouped by the column collation, which ignores case). Drafts and deleted requests are left out.
+async function myBrands(user) {
+  const rows = await select(`SELECT MIN(TRIM(brand)) AS brand, COUNT(*) AS n, MAX(COALESCE(requested_at, created_at)) AS last_at
+                               FROM work_requests
+                              WHERE tenant_id = ? AND (requester_user_id = ? OR created_by = ?) AND deleted_at IS NULL
+                                AND status <> 'DRAFT' AND brand IS NOT NULL AND TRIM(brand) <> ''
+                              GROUP BY TRIM(brand)`, [user.tenantId, user.id, user.id]);
+  const at = (r) => new Date(r.last_at).getTime() || 0;
+  const view = (r) => ({ brand: r.brand, count: Number(r.n), lastAt: r.last_at });
+  const top = [...rows].sort((a, b) => Number(b.n) - Number(a.n) || at(b) - at(a)).slice(0, 5).map(view);
+  const inTop = new Set(top.map((r) => r.brand.toLowerCase())); // shown once: "recent" = the last 10 other brands
+  const recent = [...rows].sort((a, b) => at(b) - at(a)).filter((r) => !inTop.has(String(r.brand).toLowerCase())).slice(0, 10).map(view);
+  return { top, recent };
+}
+
 async function filterOptions(user) {
   const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const base = `FROM work_requests wr WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status <> 'DRAFT' AND ${f.sql}`;
@@ -915,4 +932,4 @@ async function activity(user, id, q = {}) {
 const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
 async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
 
-module.exports = { draftGate, draftSql, sendPatch, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { draftGate, draftSql, sendPatch, myBrands, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

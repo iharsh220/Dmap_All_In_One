@@ -191,3 +191,25 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 |---|---|---|
 | `DATA.LIST_EXPORTED` | Dashboard > Users > Download Excel | resource_type `user`, record_count, filters |
 | `USER.UPDATED` / `USER.DELETED` | Edit (now also department, designation, job role, location) / Delete (reason) | as before (before / after, reason) |
+
+## Item 176 (2026-12-24): brand report
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | Dashboard > Reports > Brand report is opened / filtered | data_access_logs: resource `brand_report`, access view / search, record_count = rows, filters (page, search, column filters) |
+| `DATA.REPORT_EXPORTED` | "Download Excel" of the brand report (By brand + Work sheets) | resource `brand_report`, format xlsx, rows, filters (search, column filters, brands) |
+
+## Item 177 (2026-12-24): change reasons report
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | Dashboard > Reports > Change reasons is opened / filtered | data_access_logs: resource `change_reasons`, access view / search, record_count = rows, filters |
+| `DATA.REPORT_EXPORTED` | "Download Excel" of the change reasons | resource `change_reasons`, format xlsx, rows, filters |
+
+## Item 178 (2026-12-24): My Team > Next 2 weeks
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | a manager / Creative Lead / admin opens the "Next 2 weeks" tab | data_access_logs: resource `team_forecast`, record_count = people, filters (days, from, to) |
+
+## Item 179 (2026-12-24): monthly summary email
+| Event | When | Notes |
+|---|---|---|
+| `DIGEST.MONTHLY` | job `monthly_summary`, 1st of the month 09:00 IST | one bell + email per Super Admin (whole company + one line per division) and per Manager (their divisions); dedupe `monthly-YYYY-MM` per person; deliveries in notification_deliveries; the run in scheduled_job_runs (counts admin / manager) |

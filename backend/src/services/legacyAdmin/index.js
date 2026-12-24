@@ -14,4 +14,6 @@ module.exports = {
   breakdown: require('./breakdown.service'), // item 142
   costReport: require('./costReport.service'), // item 79
   firstTimeRight: require('./firstTimeRight.service'), // item 81
+  brandReport: require('./brandReport.service'), // item 176
+  changeReasons: require('./changeReasons.service'), // item 177
 };

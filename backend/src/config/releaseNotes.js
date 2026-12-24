@@ -15,6 +15,36 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.129.0', date: '2026-12-24', title: 'Monthly summary',
+    items: [
+      { for: MGR, title: 'A summary of last month on the 1st', text: 'On the 1st of every month you get an email with last month: projects asked and completed, work done, how much was on time, the top brands and the client feedback. Managers get their own team, the Super Admin the whole company.' },
+    ],
+  },
+  {
+    version: '0.128.0', date: '2026-12-24', title: 'Plan the next 2 weeks',
+    items: [
+      { for: MGR, title: 'Next 2 weeks on My Team', text: 'My Team > Next 2 weeks shows, for each person, the work due on each of the next 14 days, what is overdue, and their leaves. Weekends and holidays are grey. Red means work is due while the person is away.', link: '/team?view=plan' },
+    ],
+  },
+  {
+    version: '0.127.0', date: '2026-12-24', title: 'Why changes are asked',
+    items: [
+      { for: MGR, title: 'Change reasons report', text: 'Dashboard > Reports > Change reasons: the done changes by change type, brand, artist and division, and who asked them (requester review, after completion, manager). Filter by completed date and download it as Excel.' },
+    ],
+  },
+  {
+    version: '0.126.0', date: '2026-12-24', title: 'Brand report',
+    items: [
+      { for: MGR, title: 'See every brand at a glance', text: 'Dashboard > Reports > Brand report: for each brand, the projects, tasks and changes done, how many were on time or late, and how many changes were asked per task. Filter by completed date and download it as Excel.' },
+    ],
+  },
+  {
+    version: '0.125.0', date: '2026-12-24', title: 'Your brands on the request form',
+    items: [
+      { for: ['pmt'], title: 'Pick a brand you used before', text: 'Click "Which brand is this for?" to see your most used brands and your recent brands. Pick one, or type a new brand.', link: '/work-requests/new' },
+    ],
+  },
+  {
     version: '0.124.1', date: '2026-12-24', title: 'Cleaner request form',
     items: [
       { for: ['pmt'], title: 'Simpler word count', text: 'Under "Tell us about your project" you now see only how many words are written and how many are still needed, without the coloured bar.' },

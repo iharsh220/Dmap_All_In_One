@@ -58,6 +58,7 @@ const nextStep = (text) => (text ? notice('info', 'Next step', text) : '');
 // ---- what each notification looks like (first match wins) -----------------------------------------------
 const CATALOG = [
   [/^PMT\.REVIEW_PENDING_REMINDER$/, { topic: 'Approval Reminder', heading: 'Waiting for your approval', tone: 'warn', next: 'Open each item and approve it, or ask for changes.', btn: 'Review now' }],
+  [/^DIGEST\.MONTHLY$/, { topic: 'Monthly Summary', heading: 'Last month at a glance', tone: 'info', next: 'Open the Dashboard reports for the details.', btn: 'Open D-Map' }], // item 179
   [/^DIGEST\.DAILY$/, { topic: 'Daily Digest', heading: 'Your team today', tone: 'info', next: 'Open D-Map to act on them.', btn: 'Open D-Map' }], // item 80
   [/^TASK\.OVERDUE_WEEKLY$/, { topic: 'Deadline Alert', heading: 'Your overdue work this week', tone: 'danger', next: 'Please finish them or agree a new date with your manager.', btn: 'Open my tasks' }], // item 75
   [/OVERDUE$/, { topic: 'Deadline Alert', heading: 'Overdue', tone: 'danger', next: 'Please finish it or update the plan with your manager.', btn: 'Open' }],

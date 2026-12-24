@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Brand report · D-Map Admin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b2be0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='16' font-weight='700' fill='white' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+    <link href="../admin/fonts/inter.css" rel="stylesheet">
+    <link href="../admin/fonts/bootstrap-icons.css" rel="stylesheet">
+    <link href="../admin/dmap-theme.css" rel="stylesheet">
+    <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
+    <script src="../admin/admin-app.js" defer></script>
+</head>
+<body>
+<noscript>The D-Map admin panel needs JavaScript.</noscript>
+<script>
+// item 176: per brand: projects, done tasks + changes, on time / late, changes asked per task. Filter by End Date = completed date.
+document.addEventListener('DOMContentLoaded', function () {
+    const D = window.DMap;
+    const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
+    const body = D.shell({ page: 'brand-report', title: 'Brand report', icon: 'tags', subtitle: 'Done tasks and changes per brand: on time or late, and how many changes were asked. Filter End Date for the completed dates.' });
+    const card = document.createElement('div');
+    card.className = 'dm-card dm-br-card';
+    let grid = null;
+    const n = v => D.fmt.num(v || 0);
+    const tone = p => (p >= 80 ? 'ok' : p >= 50 ? 'mid' : 'low');
+    async function download(btn) {
+        D.setBusy(btn, true, 'Preparing…');
+        try {
+            const blob = await D.api('brand-report/export?' + grid.params(true).toString(), { responseType: 'blob' });
+            D.saveBlob(blob, `dmap-brand-report_${D.isoDay(new Date())}.xlsx`);
+        } catch (err) { D.toast('Download failed: ' + err.message, 'danger', 6000); }
+        finally { D.setBusy(btn, false); }
+    }
+    function paint(s) {
+        const list = s.by_brand || [];
+        card.innerHTML = '<div class="dm-br-top"><div><div class="dm-br-h">By brand</div><div class="dm-muted" style="font-size:12.5px">' + n(list.length) + ' brands · same filters as the list below</div></div>'
+            + '<button type="button" class="dm-btn" data-x="dl"><i class="bi bi-file-earmark-excel"></i> Download Excel</button></div>'
+            + (list.length ? '<div class="dm-br-scroll"><table class="dm-mini"><thead><tr><th>Brand</th><th class="num">Projects</th><th class="num">Tasks done</th><th class="num">Changes done</th>'
+                + '<th class="num">On time</th><th class="num">Late</th><th class="num">On time %</th><th class="num">Avg days late</th><th class="num">Changes per task</th></tr></thead><tbody>'
+                + list.map(b => '<tr><td><button type="button" class="dm-br-link" data-brand="' + D.esc(b.brand) + '" title="Show only this brand in the list">' + D.esc(b.brand) + '</button></td>'
+                    + '<td class="num">' + n(b.projects) + '</td><td class="num">' + n(b.tasks) + '</td><td class="num">' + n(b.changes) + '</td>'
+                    + '<td class="num">' + n(b.on_time) + '</td><td class="num">' + n(b.late) + '</td>'
+                    + '<td class="num">' + (b.on_time + b.late ? '<b class="' + tone(b.on_time_pct) + '">' + b.on_time_pct + '%</b>' : '<span class="dm-muted">—</span>') + '</td>'
+                    + '<td class="num">' + b.avg_days_late + '</td><td class="num">' + b.avg_changes + '</td></tr>').join('')
+                + '</tbody></table></div>'
+              : '<p class="dm-muted">No done work for these filters.</p>');
+        card.querySelector('[data-x="dl"]').addEventListener('click', e => download(e.currentTarget));
+        card.querySelectorAll('[data-brand]').forEach(b => b.addEventListener('click', () => {
+            const input = body.querySelector('.dm-search input');
+            if (input) { input.value = b.dataset.brand; input.dispatchEvent(new Event('input', { bubbles: true })); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        }));
+    }
+    grid = D.grid(body, {
+        id: 'brand-report', version: 1, title: 'Done work', icon: 'tags',
+        endpoint: 'brand-report/data', exportEndpoint: 'brand-report/export', exportName: 'brand_report', pinned: 1, scopeable: true,
+        defaultSort: { key: 'end_date', dir: 'desc' },
+        searchPlaceholder: 'Search brand, project, task, change, type or division…',
+        quick: ['end_date', 'brand', 'on_time', 'division', 'kind', 'fy'],
+        kpis: [
+            { label: 'On time', icon: 'clock-history', tone: 'success', value: s => s.on_time_pct, format: v => `${v}%`,
+              hint: s => `${n(s.on_time)} on time · ${n(s.late)} late`, filter: { key: 'on_time', values: ['On time'] } },
+            { label: 'Late', icon: 'exclamation-triangle', tone: 'danger', value: s => s.late, filter: { key: 'on_time', values: ['Late'] } },
+            { label: 'Brands', icon: 'tags', tone: 'info', value: s => s.brands, hint: s => `${n(s.projects)} projects` },
+            { label: 'Done work', icon: 'check2-all', tone: 'brand', value: s => s.rounds, hint: () => 'tasks + changes' }
+        ],
+        rowsFrom: res => res.data || [],
+        columns: [
+            C('brand', 'Brand', 'text', { filter: 'text' }),
+            C('on_time', 'On time', 'text', { filter: 'select', options: ['On time', 'Late', 'No deadline'] }),
+            C('days_late', 'Days late', 'number'),
+            C('kind', 'Type', 'text', { filter: 'select', options: ['New task', 'Change'] }),
+            C('task_no', 'Task No.', 'text', { filter: 'text' }),
+            C('task_name', 'Task', 'name'),
+            C('change_no', 'Change No.', 'text', { filter: 'text' }),
+            C('version', 'Version', 'text'),
+            C('changes_asked', 'Changes asked on the task', 'number'),
+            C('division', 'Division', 'text', { filter: 'select', options: 'divisions' }),
+            C('task_type', 'Task Type', 'text', { filter: 'select', options: 'task_types' }),
+            C('project_no', 'Project No.', 'text', { filter: 'text' }),
+            C('project_name', 'Project', 'name'),
+            C('deadline', 'Deadline', 'date'),
+            C('end_date', 'End Date', 'date'),
+            C('month', 'Month', 'text'),
+            C('fy', 'Financial Year', 'text', { filter: 'text' })
+        ],
+        onLoad: g => {
+            paint(g.summary || {});
+            if (!card.isConnected) body.insertBefore(card, body.firstChild);
+        },
+        detailTitle: row => `${row.brand} · ${row.kind}: ${row.task_name || row.task_no || ''}`,
+        detailSubtitle: row => `${row.project_no || ''} · ${row.version}${row.change_no ? ' · ' + row.change_no : ''} · ${row.on_time}`
+    });
+});
+</script>
+<style>
+.dm-br-card { padding: 14px 16px; margin-bottom: 16px; }
+.dm-br-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.dm-br-h { font-weight: 600; }
+.dm-br-scroll { overflow-x: auto; max-height: 480px; overflow-y: auto; }
+.dm-br-link { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.dm-br-link:hover { text-decoration: underline; }
+.dm-mini { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dm-mini th { text-align: left; font-weight: 600; font-size: 12px; color: var(--dm-muted, #6b7280); padding: 6px 4px; border-bottom: 1px solid var(--dm-border, #e5e7eb); white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
+.dm-mini td { padding: 6px 4px; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
+.dm-mini .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dm-mini b.ok { color: #15803d; } .dm-mini b.mid { color: #b45309; } .dm-mini b.low { color: #b91c1c; }
+</style>
+</body>
+</html>

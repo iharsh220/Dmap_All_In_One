@@ -23,7 +23,7 @@ const env = require('../config/env');
 const DIR = path.join(__dirname, '..', '..', '..', 'frontend', 'admin');
 const PAGES = { projectsdetails: 'admin.html' };
 ['overview', 'whats-new', 'clients', 'taskdetails', 'issuedetails', 'workrequesttasks', 'work-report', 'leaves',
-  'reports', 'master-data', 'feedback', 'feedback-manager', 'feedback-creative', 'master-card', 'cost-report', 'holidays', 'first-time-right', 'handover', 'users', 'logs', 'emails', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
+  'reports', 'master-data', 'feedback', 'feedback-manager', 'feedback-creative', 'master-card', 'cost-report', 'holidays', 'first-time-right', 'brand-report', 'change-reasons', 'handover', 'users', 'logs', 'emails', 'data-check'].forEach((p) => { PAGES[p] = `${p}.html`; });
 // item 142: pages taken out (user 2026-12-21); an old bookmark opens the overview
 const REMOVED = ['powerbi', 'main-report'];
 
@@ -119,6 +119,10 @@ data.get('/datatable/admin/taskdetails/data', h((req) => legacy.work.tasks(req.u
 data.get('/datatable/admin/issuedetails/data', h((req) => legacy.work.changes(req.user, req.query)));
 data.get('/datatable/admin/cost-report/data', h((req) => legacy.costReport.data(req.user, req.query))); // item 79
 data.get('/datatable/admin/first-time-right/data', h((req) => legacy.firstTimeRight.data(req.user, req.query))); // item 81
+data.get('/datatable/admin/brand-report/data', h((req) => legacy.brandReport.data(req.user, req.query))); // item 176
+data.get('/datatable/admin/brand-report/export', h((req, res) => legacy.brandReport.exportExcel(req.user, req.query, res)));
+data.get('/datatable/admin/change-reasons/data', h((req) => legacy.changeReasons.data(req.user, req.query))); // item 177
+data.get('/datatable/admin/change-reasons/export', h((req, res) => legacy.changeReasons.exportExcel(req.user, req.query, res)));
 data.get('/datatable/admin/workrequesttasks/data', h((req) => legacy.raw.data(req.user, req.query)));
 data.get('/datatable/admin/linked/:kind/:id', h((req) => legacy.work.linked(req.user, req.params.kind, req.params.id)));
 // edit / delete / cancel buttons: through the app's own services (same rules + logs)

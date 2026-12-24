@@ -1705,3 +1705,24 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .hc-pick .select { flex: 1; min-width: 0; }
 .hc-pick-info .hc-card { border-style: dashed; }
 @media (max-width: 768px) { .hc-grid { grid-template-columns: 1fr; } }
+/* item 175: brand suggestions under the brand box */
+.ss-list li.ss-head { padding: 8px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-gray); cursor: default; background: none; }
+.ss-list li[role="option"]:has(.bs-n) { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.ss-list li .bs-n { font-size: 12px; color: var(--text-gray); white-space: nowrap; }
+/* item 178: My Team > Next 2 weeks */
+.plan-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.plan-table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; font-size: 13px; }
+.plan-table th, .plan-table td { border-bottom: 1px solid var(--border); padding: 6px 4px; text-align: center; vertical-align: middle; }
+.plan-table thead th { font-weight: 600; color: var(--text-gray); white-space: nowrap; }
+.plan-table thead th span, .plan-table thead th b { display: block; }
+.plan-table thead th b { color: var(--text-strong); font-size: 14px; }
+.plan-table .plan-name { text-align: left; position: sticky; left: 0; z-index: 1; background: var(--surface); min-width: 170px; padding-right: 10px; }
+.plan-table .plan-over { border-right: 2px solid var(--border); }
+.plan-table .is-off { background: var(--surface-2); color: var(--text-light); }
+.plan-table td.is-away { background: var(--warning-bg); }
+.plan-table td.is-clash { box-shadow: inset 0 0 0 2px var(--error); }
+.plan-n { min-width: 28px; height: 26px; padding: 0 6px; border-radius: 999px; border: 0; background: var(--primary-bg-2); color: var(--primary-dark); font-weight: 700; cursor: pointer; }
+.plan-n:hover, .plan-n:focus-visible { background: var(--primary); color: #fff; }
+.plan-n.is-late { background: var(--error-bg); color: var(--error); }
+.plan-leave { display: block; font-size: 10.5px; font-weight: 600; color: var(--review); white-space: nowrap; margin-top: 2px; }
+.plan-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }

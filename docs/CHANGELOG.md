@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.129.0 (2026-12-24): Monthly summary email (item 179)
+**Run `database/patches/2026-12-24_monthly_summary.sql` (after the 0.124.0 patch), before the new version starts.** Details: `docs/progress/PLAN-179-MONTHLY-SUMMARY.md`.
+- 1st of every month, 09:00 IST: last month's summary (projects asked / completed, tasks + changes done, on time %, top 5 brands, client feedback stars). Super Admin: whole company + one line per division; each Manager: their division(s). Bell + email; once per person per month; nothing to say = no mail.
+- New job `monthly_summary`, event `DIGEST.MONTHLY`; switch off with `notify.monthly_summary_enabled` = false or in Jobs.
+- Tests: API 1723 passed; patch tested twice on an old build = same as the new build.
+
+## 0.128.0 (2026-12-24): My Team "Next 2 weeks" (item 178)
+No patch. Details: `docs/progress/PLAN-178-TEAM-NEXT-2-WEEKS.md`.
+- My Team (managers, Creative Leads, admin): new tab "Next 2 weeks": per person the tasks / changes due on each of the next 14 days, overdue, leaves (Full day / Optional / Half day / Short hours / WFH), weekends + regional holidays in grey, red when work is due on a day off or while away; click a number for the list.
+- New `GET /team/forecast`, logged DATA.REPORT_VIEWED (resource team_forecast).
+- Brand report and Change reasons: the "opened" log now keeps the report name, rows and filters (data_access_logs resource brand_report / change_reasons).
+- Tests: API 1718 passed.
+
+## 0.127.0 (2026-12-24): Change reasons report (item 177)
+No patch. Details: `docs/progress/PLAN-177-CHANGE-REASONS.md`.
+- Dashboard > Reports > Change reasons (Super Admin all, managers / leads their team): done changes by change type, brand, artist whose work was changed, division; cards + filter "Asked by" (Requester review / Requester after completion / Manager); filter End Date = completed date; list of done changes with the reason; Excel with every breakdown.
+- New `GET /datatable/admin/change-reasons/data` and `/export`; logged DATA.REPORT_VIEWED / DATA.REPORT_EXPORTED.
+- Tests: API 1711 passed.
+
+## 0.126.0 (2026-12-24): Brand report on the Dashboard (item 176)
+No patch. Details: `docs/progress/PLAN-176-BRAND-REPORT.md`.
+- Dashboard > Reports > Brand report (Super Admin all, managers / leads their team): per brand the projects, done tasks, done changes, on time, late, on time %, average days late and changes asked per task; list of every done task / change below; filter by End Date (= completed date), brand, on time, division, type, FY; Excel with "By brand" + "Work".
+- New `GET /datatable/admin/brand-report/data` and `/export`; logged DATA.REPORT_VIEWED / DATA.REPORT_EXPORTED.
+- Tests: API 1705 passed.
+
+## 0.125.0 (2026-12-24): Brand suggestions on the request form (item 175)
+No patch. Details: `docs/progress/PLAN-175-BRAND-SUGGESTIONS.md`.
+- "Which brand is this for?": a list under the box with "Most used by you" (5) and "Your recent brands" (10 other brands), each with its number of requests; only the person's own requests; typing filters; a new brand can still be typed.
+- New `GET /work-requests/my-brands`.
+- Tests: API 1697 passed.
+
 ## 0.124.1 (2026-12-24): No word count bar on the request form (item 174)
 No patch. "Tell us about your project": the small coloured progress bar under the description is removed; the message ("N words more needed" / "Looks good · N words left") and "N words written" stay. See `docs/progress/PLAN-174-NO-WORDCOUNT-BAR.md`.
 

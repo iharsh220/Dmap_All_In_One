@@ -240,4 +240,68 @@ async function projects(user, q = {}) {
     total: Number(n), limit, offset };
 }
 
-module.exports = { team, member, profile, myDivisions, projects };
+// item 178 (user 2026-12-24): "Next 2 weeks" on My Team for managers / leads (admin: every division): per person of the
+// creative team, the open tasks / changes due on each of the next 14 days (deadline of the round they are in now), what is
+// already overdue, and their leaves (Full day / Half day / Optional Leave / Short Hours / WFH). Weekends + regional
+// holidays are marked. Read only; logged DATA.REPORT_VIEWED.
+const LEAD_ROLES = ['MANAGER', 'CREATIVE_LEAD', 'ADMIN'];
+const AWAY = ['Full day', 'Half day', 'Optional Leave'];
+const LEAVE_ORDER = ['Full day', 'Optional Leave', 'Half day', 'Short Hours', 'WFH'];
+async function forecast(user, q = {}) {
+  const lt = require('../utils/leadTime');
+  const holiday = require('./holiday.service');
+  const span = Math.min(Math.max(Number(q.days) || 14, 7), 28);
+  const divs = (await teamDivisions(user)).filter((d) => d.side === 'creative' && d.roles.some((r) => LEAD_ROLES.includes(r)));
+  if (!divs.length) throw E.forbidden('Only managers and Creative Leads see the plan of their team', { code: 'SECURITY.PERMISSION_DENIED' });
+  const today = lt.todayIndia(); const last = lt.addDays(today, span - 1);
+  const [hol, holNames] = await Promise.all([holiday.set(user.tenantId), holiday.regionalIn(user.tenantId, today, last)]);
+  const names = new Map(holNames.map((x) => [x.date, x.name]));
+  const days = [];
+  for (let i = 0; i < span; i += 1) {
+    const d = lt.addDays(today, i); const off = lt.offDay(d, hol);
+    days.push({ date: d, weekday: new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
+      off: off ? (names.get(d) || (off === 'a Saturday' ? 'Saturday' : off === 'a Sunday' ? 'Sunday' : 'Holiday')) : null });
+  }
+  const groups = [];
+  const ids = new Set();
+  for (const d of divs) {
+    const members = await select(`SELECT u.id, u.public_id, u.name, GROUP_CONCAT(DISTINCT r.code ORDER BY r.priority) AS roles
+                                    FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.status = 'active'
+                                    JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                   WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE} AND r.code IN (${inList(CREATIVE)})
+                                   GROUP BY u.id, u.public_id, u.name ORDER BY u.name`, [user.tenantId, d.division_id, ...CREATIVE]);
+    if (!members.length) continue;
+    members.forEach((m) => ids.add(Number(m.id)));
+    groups.push({ division: { id: d.division_id, name: d.name }, members });
+  }
+  const list = [...ids];
+  const [due, leaves] = list.length ? await Promise.all([
+    select(`SELECT ta.assignee_user_id AS uid, t.public_id, t.task_no, t.title, t.current_revision_no AS rev, DATE_FORMAT(${ROUND}, '%Y-%m-%d') AS due
+              FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
+             WHERE ta.assignee_user_id IN (${inList(list)}) AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}
+               AND ${ROUND} IS NOT NULL AND ${ROUND} <= ? ORDER BY ${ROUND}, t.id`, [...list, last]),
+    select(`SELECT user_id AS uid, DATE_FORMAT(from_date, '%Y-%m-%d') AS f, DATE_FORMAT(to_date, '%Y-%m-%d') AS t, day_type FROM leaves
+             WHERE user_id IN (${inList(list)}) AND deleted_at IS NULL AND to_date >= ? AND from_date <= ?`, [...list, today, last]),
+  ]) : [[], []];
+  const view = (x) => ({ public_id: x.public_id, task_no: x.task_no, title: x.title, version: `V${x.rev || 1}`, due: x.due });
+  for (const g of groups) {
+    g.members = g.members.map((m) => {
+      const id = Number(m.id);
+      const mine = due.filter((x) => Number(x.uid) === id);
+      const away = leaves.filter((l) => Number(l.uid) === id);
+      const cells = days.map((d) => {
+        const lv = away.filter((l) => l.f <= d.date && l.t >= d.date).map((l) => l.day_type);
+        const leave = lv.sort((a, b) => LEAVE_ORDER.indexOf(a) - LEAVE_ORDER.indexOf(b))[0] || null; // same order as "On leave" today (item 169)
+        const work = mine.filter((x) => x.due === d.date).map(view);
+        return { date: d.date, due: work.length, items: work, leave, clash: Boolean(work.length && (AWAY.includes(leave) || d.off)) };
+      });
+      const overdue = mine.filter((x) => x.due < today).map(view);
+      return { id, public_id: m.public_id, name: m.name, roles: String(m.roles || '').split(','), me: id === Number(user.id),
+        overdue: overdue.length, overdueItems: overdue, total: cells.reduce((a, c) => a + c.due, 0), daysAway: cells.filter((c) => AWAY.includes(c.leave)).length, cells };
+    }).sort((a, b) => (b.total + b.overdue) - (a.total + a.overdue) || a.name.localeCompare(b.name));
+  }
+  await audit.logSafe('DATA.REPORT_VIEWED', { resourceType: 'team_forecast', recordCount: list.length, filters: { page: 'team-forecast', days: span, from: today, to: last } });
+  return { from: today, to: last, days, groups };
+}
+
+module.exports = { team, member, profile, myDivisions, projects, forecast };

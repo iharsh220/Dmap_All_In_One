@@ -457,4 +457,113 @@ async function slaAlerts({ job, now }) {
   return st.result({ today });
 }
 
-module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly, dailyDigest, slaAlerts };
+// ---- item 179 (user 2026-12-24): monthly summary on the 1st (09:00 IST) ------------------------------------------
+// Last month (India dates): projects asked / completed, tasks + changes done, on time / late (done rounds with a deadline),
+// top brands, client feedback (average of the 3 star ratings). Super Admin: the whole company + one line per division;
+// each Manager: their own division(s). A division with nothing in the month is left out; nothing at all = no email.
+// Switch off: tenant_settings notify.monthly_summary_enabled = false or the job. Once per person per month (dedupe).
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function lastMonth(today) {
+  const y = Number(today.slice(0, 4)); const m = Number(today.slice(5, 7));
+  const py = m === 1 ? y - 1 : y; const pm = m === 1 ? 12 : m - 1;
+  const from = `${py}-${String(pm).padStart(2, '0')}-01`;
+  const to = new Date(Date.UTC(py, pm, 0)).toISOString().slice(0, 10);
+  return { from, to, label: `${MONTHS[pm - 1]} ${py}`, key: from.slice(0, 7) };
+}
+async function monthFacts(tenantId, from, to) {
+  const IST = (c) => `DATE(${c} + INTERVAL 330 MINUTE)`;
+  const [asked, done, rounds, brands, fb] = await Promise.all([
+    select(`SELECT handling_division_id AS dv, COUNT(*) AS n FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND status <> 'DRAFT'
+             AND ${IST('COALESCE(requested_at, created_at)')} BETWEEN ? AND ? GROUP BY handling_division_id`, [tenantId, from, to]),
+    select(`SELECT handling_division_id AS dv, COUNT(*) AS n FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND status = 'COMPLETED'
+             AND completed_at IS NOT NULL AND ${IST('completed_at')} BETWEEN ? AND ? GROUP BY handling_division_id`, [tenantId, from, to]),
+    select(`SELECT x.dv, SUM(x.rev = 1) AS tasks, SUM(x.rev > 1) AS changes, SUM(x.dl IS NOT NULL AND x.ed <= x.dl) AS on_time, SUM(x.dl IS NOT NULL AND x.ed > x.dl) AS late
+              FROM (SELECT t.handling_division_id AS dv, r.revision_no AS rev, COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)) AS ed,
+                           COALESCE(r.deadline, IF(r.revision_no = 1, t.deadline, NULL)) AS dl
+                      FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+                      JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+                     WHERE r.tenant_id = ? AND r.status <> 'cancelled' AND NOT (r.revision_no = 1 AND t.status = 'CANCELLED')) x
+             WHERE x.ed BETWEEN ? AND ? GROUP BY x.dv`, [tenantId, from, to]),
+    select(`SELECT t.handling_division_id AS dv, MIN(TRIM(w.brand)) AS brand, COUNT(*) AS n
+              FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+              JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+             WHERE r.tenant_id = ? AND r.status <> 'cancelled' AND NOT (r.revision_no = 1 AND t.status = 'CANCELLED') AND w.brand IS NOT NULL AND TRIM(w.brand) <> ''
+               AND COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)) BETWEEN ? AND ?
+             GROUP BY t.handling_division_id, TRIM(w.brand)`, [tenantId, from, to]),
+    select(`SELECT w.handling_division_id AS dv, COUNT(*) AS n, SUM((f.rating_functionality + f.rating_timeliness + f.rating_communication) / 3) AS stars
+              FROM task_feedback f JOIN work_requests w ON w.id = f.work_request_id AND w.deleted_at IS NULL
+             WHERE w.tenant_id = ? AND ${IST('f.created_at')} BETWEEN ? AND ? GROUP BY w.handling_division_id`, [tenantId, from, to]),
+  ]);
+  const D = new Map();
+  const get = (dv) => { const k = Number(dv) || 0; if (!D.has(k)) D.set(k, { asked: 0, completed: 0, tasks: 0, changes: 0, on_time: 0, late: 0, brands: new Map(), fb: 0, stars: 0 }); return D.get(k); };
+  asked.forEach((r) => { get(r.dv).asked = Number(r.n); });
+  done.forEach((r) => { get(r.dv).completed = Number(r.n); });
+  rounds.forEach((r) => Object.assign(get(r.dv), { tasks: Number(r.tasks) || 0, changes: Number(r.changes) || 0, on_time: Number(r.on_time) || 0, late: Number(r.late) || 0 }));
+  brands.forEach((r) => { const b = get(r.dv).brands; const k = String(r.brand).toLowerCase(); const was = b.get(k) || { name: r.brand, n: 0 }; was.n += Number(r.n); b.set(k, was); });
+  fb.forEach((r) => Object.assign(get(r.dv), { fb: Number(r.n), stars: Number(r.stars) || 0 }));
+  return D;
+}
+function sumFacts(list) {
+  const t = { asked: 0, completed: 0, tasks: 0, changes: 0, on_time: 0, late: 0, brands: new Map(), fb: 0, stars: 0 };
+  for (const f of list) {
+    ['asked', 'completed', 'tasks', 'changes', 'on_time', 'late', 'fb', 'stars'].forEach((k) => { t[k] += f[k]; });
+    f.brands.forEach((v, k) => { const was = t.brands.get(k) || { name: v.name, n: 0 }; was.n += v.n; t.brands.set(k, was); });
+  }
+  return t;
+}
+const anyWork = (f) => f.asked + f.completed + f.tasks + f.changes + f.fb > 0;
+function factLines(f) {
+  const pct = f.on_time + f.late ? Math.round((f.on_time / (f.on_time + f.late)) * 100) : null;
+  const top = [...f.brands.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 5);
+  return [
+    `Projects: ${f.asked} asked · ${f.completed} completed`,
+    `Work done: ${plural(f.tasks, 'task')} · ${plural(f.changes, 'change')}`,
+    pct === null ? 'On time: no deadlines in the done work' : `On time: ${pct}% (${f.on_time} on time · ${f.late} late)`,
+    top.length ? `Top brands: ${top.map((b) => `${b.name} (${b.n})`).join(', ')}` : null,
+    f.fb ? `Client feedback: ${(f.stars / f.fb).toFixed(1)} of 5 stars from ${plural(f.fb, 'feedback')}` : 'Client feedback: none this month',
+  ].filter(Boolean);
+}
+async function monthlySummary({ job, now }) {
+  const tz = TZ(job); const today = localDate(now, tz); const M = lastMonth(today);
+  const st = runner();
+  for (const tn of await tenants(job)) {
+    if (!on(await settings.get(tn.id, 'notify.monthly_summary_enabled', true))) continue;
+    const D = await monthFacts(tn.id, M.from, M.to);
+    const divs = await select('SELECT id, name FROM divisions WHERE tenant_id = ? ORDER BY name', [tn.id]);
+    const name = (dv) => (divs.find((d) => Number(d.id) === Number(dv)) || {}).name || 'No division';
+    const active = `g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`;
+    // Super Admin: everything
+    const admins = (await select(`SELECT DISTINCT g.user_id AS uid FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code IN ('TENANT_ADMIN','PLATFORM_ADMIN')
+                                    JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                   WHERE g.tenant_id = ? AND ${active}`, [tn.id])).map((r) => Number(r.uid));
+    const all = sumFacts([...D.values()]);
+    if (anyWork(all) && admins.length) {
+      const perDiv = [...D.entries()].filter(([, f]) => anyWork(f)).sort((a, b) => name(a[0]).localeCompare(name(b[0])))
+        .map(([dv, f]) => `${name(dv)}: ${f.asked} asked · ${f.completed} completed · ${f.tasks + f.changes} done${f.on_time + f.late ? ` · ${Math.round((f.on_time / (f.on_time + f.late)) * 100)}% on time` : ''}`);
+      for (const uid of admins) {
+        await st.send('admin', { tenantId: tn.id, userIds: [uid], eventCode: 'DIGEST.MONTHLY', entityType: 'reminder', entityId: uid, version: `monthly-${M.key}`,
+          linkPath: '/', title: `D-Map in ${M.label}: ${plural(all.tasks + all.changes, 'piece')} of work done`,
+          body: [`Whole company, ${M.label}:`, ...factLines(all), '', 'By division:', ...perDiv, 'Details: Dashboard > Reports > Brand report and Change reasons.'].join('\n') });
+      }
+    }
+    // each Manager: their own division(s)
+    const mgrs = await select(`SELECT DISTINCT g.user_id AS uid, g.scope_id AS dv FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+                                 JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                WHERE g.tenant_id = ? AND g.scope_type = 'division' AND ${active} ORDER BY g.user_id`, [tn.id]);
+    const by = new Map();
+    mgrs.forEach((m) => { if (!by.has(m.uid)) by.set(m.uid, []); by.get(m.uid).push(Number(m.dv)); });
+    for (const [uid, dvs] of by) {
+      if (admins.includes(Number(uid))) continue; // already has the whole company
+      const parts = dvs.map((dv) => [dv, D.get(dv)]).filter(([, f]) => f && anyWork(f));
+      if (!parts.length) continue;
+      const lines = parts.flatMap(([dv, f]) => [`${name(dv)}:`, ...factLines(f), '']);
+      const tot = sumFacts(parts.map(([, f]) => f));
+      await st.send('manager', { tenantId: tn.id, userIds: [Number(uid)], eventCode: 'DIGEST.MONTHLY', entityType: 'reminder', entityId: Number(uid), version: `monthly-${M.key}`,
+        linkPath: '/team', title: `Your team in ${M.label}: ${plural(tot.tasks + tot.changes, 'piece')} of work done`,
+        body: [...lines, 'Details: Dashboard > Reports > Brand report and Change reasons.'].join('\n') });
+    }
+  }
+  return st.result({ month: M.key });
+}
+
+module.exports = { pmtReviewReminder, deadlineAlerts, pendingReminders, holdCheck, artistOverdueWeekly, dailyDigest, slaAlerts, monthlySummary, lastMonth };

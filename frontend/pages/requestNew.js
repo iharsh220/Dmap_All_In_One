@@ -83,6 +83,7 @@ export default async function requestNew({ el, params = {}, title }) {
   desc.addEventListener('input', () => { paintWords(); check(); });
   paintWords();
   const brand = h('input.input', { id: 'brand', maxlength: String(MAX_BRAND), placeholder: 'Name of the brand or product', value: pre ? pre.brand || '' : '' });
+  const brandBox = brandSuggest(brand); // item 175: own most used + recent brands under the box; a new brand can still be typed
 
   // item 152 (user 2026-12-22): both types as a list with a search box; each choice shows its description under the name
   // (Dashboard > Master data: Request types / Project types > Description, for example "VA, LBL, Standees, SNS post, …")
@@ -269,7 +270,7 @@ export default async function requestNew({ el, params = {}, title }) {
     h('div.card.card-pad.stack',
       field(`Give ${forOther ? 'the' : 'your'} project a name`, name, { required: true }),
       h('div', field(`Tell us about ${forOther ? 'the' : 'your'} project (at least ${MIN_WORDS} words)`, desc, { required: true }), wc),
-      field(`Which brand is this for? (at most ${MAX_BRAND} letters)`, brand, { required: true }),
+      h('div.field', h('label', { for: 'brand', class: 'req' }, `Which brand is this for? (at most ${MAX_BRAND} letters)`), brandBox),
       h('div.form-grid',
         // item 152: the two types one below the other, full width (long descriptions)
         h('div.span-2', h('div.field', h('label', { for: 'worktype', class: 'req' }, 'What type of work do you need?'), workSel.el), workHint),
@@ -401,4 +402,50 @@ function submitted(res) {
     h('div.row', { style: { justifyContent: 'center' } },
       h('a.btn.btn-secondary', { href: href(`/work-requests/${res.publicId || res.public_id || res.id}`) }, 'Open the request'),
       h('a.btn.btn-primary', { href: href('/') }, 'Back to my work')));
+}
+
+// item 175 (user 2026-12-24): brand suggestions = only my own brands: "Most used" (5) + "Recent" (10 other brands).
+// Typing filters the list; any new brand can still be typed. If the list cannot be loaded the box works as before.
+function brandSuggest(input) {
+  let data = { top: [], recent: [] }; let opts = []; let at = -1;
+  const list = h('ul.ss-list.hidden', { id: 'brand-list', role: 'listbox', 'aria-label': 'Your brands' });
+  Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': 'brand-list', 'aria-expanded': 'false', autocomplete: 'off' })
+    .forEach(([k, v]) => input.setAttribute(k, v));
+  const el = h('div.ss', input, list);
+  const isOpen = () => !list.classList.contains('hidden');
+  const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); at = -1; };
+  const pick = (b) => { input.value = b.brand; input.dispatchEvent(new Event('input')); close(); };
+  const mark = (i) => {
+    at = i;
+    opts.forEach(({ li }, n) => { li.classList.toggle('on', n === i); if (n === i) { input.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } });
+  };
+  const paint = () => {
+    const term = input.value.trim().toLowerCase();
+    const fit = (b) => !term || b.brand.toLowerCase().includes(term);
+    const groups = [['Most used by you', data.top.filter(fit)], ['Your recent brands', data.recent.filter(fit)]].filter(([, items]) => items.length);
+    if (!groups.length) { list.replaceChildren(); close(); return; }
+    opts = []; const rows = [];
+    groups.forEach(([title, items]) => {
+      rows.push(h('li.ss-head', { role: 'presentation' }, title));
+      items.forEach((b) => {
+        const li = h('li', { id: `brand-opt-${opts.length}`, role: 'option', onmousedown: (e) => { e.preventDefault(); pick(b); } },
+          h('span', b.brand), h('span.bs-n', `${b.count} request${b.count === 1 ? '' : 's'}`));
+        opts.push({ li, b }); rows.push(li);
+      });
+    });
+    list.replaceChildren(...rows); list.classList.remove('hidden'); input.setAttribute('aria-expanded', 'true'); at = -1;
+  };
+  get('/work-requests/my-brands').then((r) => { data = { top: r.top || [], recent: r.recent || [] }; if (document.activeElement === input) paint(); }).catch(() => {});
+  input.addEventListener('focus', paint);
+  input.addEventListener('click', () => { if (!isOpen()) paint(); });
+  input.addEventListener('input', paint);
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen()) paint();
+      if (opts.length) mark((at + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length);
+    } else if (e.key === 'Enter' && isOpen() && at >= 0) { e.preventDefault(); pick(opts[at].b); } else if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); close(); }
+  });
+  return el;
 }

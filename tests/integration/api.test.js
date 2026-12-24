@@ -6167,6 +6167,149 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('173: request types come as Design, Video, Web, Shoot, Content, Consulting', x.status === 200 && JSON.stringify(got) === JSON.stringify(want), got);
     }
 
+    console.log('\n-- item 176: brand report (done tasks + changes per brand, on time / late, changes per task)');
+    {
+      const BR = '/datatable/admin/brand-report/';
+      const x = await call('GET', BR + 'data?page=1&limit=-1', { token: T.admin });
+      const rows = (x.body && x.body.data) || []; const s = (x.body && x.body.summary) || {}; const by = s.by_brand || [];
+      ok('176: one row per done task / change, each with an end date; late = end date after the deadline', x.status === 200 && rows.length > 0
+        && rows.every((r) => r.end_date && (r.on_time === 'No deadline' ? !r.deadline : (r.on_time === 'Late') === (r.end_date > r.deadline)) && (r.on_time !== 'Late' || r.days_late > 0)),
+        { status: x.status, n: rows.length, bad: rows.find((r) => !r.end_date || (r.deadline && (r.on_time === 'Late') !== (r.end_date > r.deadline))) });
+      const [dn] = await q(`SELECT COUNT(*) AS n FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+                             WHERE r.status <> 'cancelled' AND COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)) IS NOT NULL
+                               AND NOT (r.revision_no = 1 AND t.status = 'CANCELLED') AND NOT (r.revision_no > 1 AND t.status = 'CANCELLED' AND r.revision_no = t.current_revision_no)
+                               AND EXISTS (SELECT 1 FROM work_requests w WHERE w.id = t.work_request_id AND w.deleted_at IS NULL)`);
+      ok('176: admin sees every done round of the database (roughly: cancelled changes left out)', rows.length <= Number(dn.n) && rows.length > 0, { rows: rows.length, db: dn.n });
+      ok('176: by brand adds up to the rows (tasks + changes, on time + late + no deadline)', by.reduce((a, b) => a + b.done, 0) === rows.length
+        && by.every((b) => b.tasks + b.changes === b.done && b.on_time + b.late + b.no_deadline === b.done && b.on_time_pct >= 0 && b.on_time_pct <= 100)
+        && by.reduce((a, b) => a + b.late, 0) === s.late, by.slice(0, 3));
+      const one = rows.find((r) => r.kind === 'New task');
+      if (one) {
+        const mine = rows.filter((r) => r.brand === one.brand && r.kind === 'New task');
+        const b = by.find((y) => y.brand === one.brand);
+        ok('176: changes per task = changes asked on the done tasks of the brand / their number', b && b.avg_changes === Math.round((mine.reduce((a, r) => a + r.changes_asked, 0) / mine.length) * 10) / 10, { b, n: mine.length });
+      }
+      const d0 = rows.map((r) => r.end_date).sort()[Math.floor(rows.length / 2)];
+      const f = await call('GET', BR + 'data?page=1&limit=-1&col_ranges=' + encodeURIComponent(JSON.stringify({ end_date: { from: d0, to: d0 } })), { token: T.admin });
+      ok('176: filter by completed date (End Date) also filters the brand table', f.status === 200 && f.body.data.length > 0 && f.body.data.every((r) => r.end_date === d0)
+        && f.body.summary.by_brand.reduce((a, b) => a + b.done, 0) === f.body.data.length, { d0, n: f.body && f.body.data && f.body.data.length });
+      const mgTok = T.other || T.mgr; // a signed-in manager (the other division's)
+      const mg = await call('GET', BR + 'data?page=1&limit=-1', { token: mgTok });
+      ok('176: a manager sees only their team (a part of the admin rows)', mg.status === 200 && mg.body.data.length <= rows.length, { s: mg.status, b: mg.body && (mg.body.error || mg.body.code || mg.body.message) });
+      const ar = await call('GET', BR + 'data?page=1&limit=5', { token: T.art });
+      ok('176: an artist cannot open it (403)', ar.status === 403, ar.status);
+      const ex = await fetch(`${base}${BR}export?col_ranges=${encodeURIComponent(JSON.stringify({ end_date: { from: d0, to: d0 } }))}`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const buf = Buffer.from(await ex.arrayBuffer());
+      const [lg] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'brand_report'");
+      const [vw] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED' AND resource_type = 'brand_report' AND record_count IS NOT NULL");
+      ok('176: opening it is logged with the report name and rows (DATA.REPORT_VIEWED)', vw.n >= 1, vw);
+      ok('176: Excel (By brand + Work), logged DATA.REPORT_EXPORTED', ex.status === 200 && buf.slice(0, 2).toString() === 'PK' && lg.n >= 1, { s: ex.status, lg });
+    }
+
+    console.log('\n-- item 177: change reasons report (done changes by type, brand, artist, division)');
+    {
+      const CR = '/datatable/admin/change-reasons/';
+      const x = await call('GET', CR + 'data?page=1&limit=-1', { token: T.admin });
+      const rows = (x.body && x.body.data) || []; const s = (x.body && x.body.summary) || {};
+      const [dn] = await q(`SELECT COUNT(*) AS n FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+                             JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+                             WHERE r.revision_no > 1 AND r.end_date IS NOT NULL AND r.status <> 'cancelled'
+                               AND NOT (r.status <> 'completed' AND r.revision_no >= t.current_revision_no AND t.status = 'CANCELLED')`);
+      ok('177: one row per done change (end date, not cancelled) = the database', x.status === 200 && rows.length === Number(dn.n) && rows.length > 0
+        && rows.every((r) => r.end_date && /^V\d+$/.test(r.version) && r.version !== 'V1'), { n: rows.length, db: dn.n });
+      const typed = rows.reduce((a, r) => a + String(r.change_types).split(', ').length, 0);
+      ok('177: by change type counts each type of a change; brand / division / asked by add up to the changes',
+        s.by_type.reduce((a, b) => a + b.changes, 0) === typed && s.by_brand.reduce((a, b) => a + b.changes, 0) === rows.length
+        && s.by_division.reduce((a, b) => a + b.changes, 0) === rows.length && s.by_asked.reduce((a, b) => a + b.changes, 0) === rows.length
+        && rows.every((r) => ['Requester review', 'Requester after completion', 'Manager'].includes(r.asked_by)), { typed, by_type: s.by_type.slice(0, 3) });
+      const [ty] = await q(`SELECT cr.change_no, GROUP_CONCAT(ct.name ORDER BY ct.name SEPARATOR ', ') AS names FROM change_request_types crt JOIN change_types ct ON ct.id = crt.change_type_id
+                             JOIN change_requests cr ON cr.id = crt.change_request_id GROUP BY cr.id, cr.change_no LIMIT 1`);
+      const tr = ty && rows.find((r) => r.change_no === ty.change_no);
+      ok('177: change types come from the change (change_request_types)', !tr || tr.change_types === ty.names, { ty, tr: tr && tr.change_types });
+      const asked = rows[0] && rows[0].asked_by;
+      const f = await call('GET', CR + 'data?page=1&limit=-1&col_exact=' + encodeURIComponent(JSON.stringify({ asked_by: [asked] })), { token: T.admin });
+      ok('177: filter "Asked by" also filters the tables', f.status === 200 && f.body.data.every((r) => r.asked_by === asked) && f.body.summary.changes === f.body.data.length, f.status);
+      const mg = await call('GET', CR + 'data?page=1&limit=-1', { token: T.other || T.mgr });
+      ok('177: a manager sees only their team; an artist 403', mg.status === 200 && mg.body.data.length <= rows.length
+        && (await call('GET', CR + 'data?page=1&limit=5', { token: T.art })).status === 403, mg.status);
+      const ex = await fetch(`${base}${CR}export`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const buf = Buffer.from(await ex.arrayBuffer());
+      const [lg] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'change_reasons'");
+      ok('177: Excel (breakdowns + Changes), logged DATA.REPORT_EXPORTED', ex.status === 200 && buf.slice(0, 2).toString() === 'PK' && lg.n >= 1, { s: ex.status, lg });
+    }
+
+    console.log('\n-- item 178: My Team > Next 2 weeks (due work per day, leaves, days off)');
+    {
+      const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+      const day3 = new Date(Date.parse(`${today}T00:00:00Z`) + 3 * 864e5).toISOString().slice(0, 10);
+      const [ins] = await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, reason, created_at) VALUES (1, ?, ?, ?, 'Full day', 'item 178 test', UTC_TIMESTAMP(3))", [U.art2, day3, day3]).catch((e) => [{ err: e.message }]);
+      const x = await call('GET', '/team/forecast', { token: T.admin }); // admin: every division (T.mgr gave its division away in the handover test)
+      const b = x.body || {}; const people = (b.groups || []).flatMap((g) => g.members);
+      ok('178: 14 days from today, weekends marked', x.status === 200 && b.days.length === 14 && b.days[0].date === today
+        && b.days.every((d) => (['Sat', 'Sun'].includes(d.weekday) ? Boolean(d.off) : true)), { s: x.status, days: b.days && b.days.slice(0, 3), err: b.error });
+      const [dueDb] = await q(`SELECT COUNT(*) AS n FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
+                                WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ('COMPLETED','CANCELLED')
+                                  AND ${require('../../backend/src/utils/phase').roundDeadlineSql('t')} BETWEEN ? AND ?`, [U.art, today, b.to]);
+      const a1 = people.find((m) => m.id === U.art);
+      ok('178: each person: 14 day cells, total = sum of the days, items listed per day', Boolean(a1) && people.every((m) => m.cells.length === 14 && m.total === m.cells.reduce((s2, c) => s2 + c.due, 0)
+        && m.cells.every((c) => c.items.length === c.due)) && (!dueDb || a1.total === Number(dueDb.n)), { a1: a1 && a1.total, dueDb });
+      const a2 = people.find((m) => m.id === U.art2);
+      ok('178: a leave shows on its day ("Full day"), counted as a day away', ins && !ins.err && a2 && a2.cells[3].leave === 'Full day' && a2.daysAway >= 1, { ins, cell: a2 && a2.cells[3] });
+      if (ins && ins.insertId) await root.query('DELETE FROM leaves WHERE id = ?', [ins.insertId]);
+      const om = await call('GET', '/team/forecast', { token: T.other });
+      const omIds = ((om.body && om.body.groups) || []).flatMap((g) => g.members.map((m) => m.id));
+      ok('178: a manager sees only their own divisions', om.status === 200 && !omIds.includes(U.art2) && omIds.length <= people.length, { s: om.status, omIds });
+      const ar = await call('GET', '/team/forecast', { token: T.art });
+      ok('178: an artist does not get it (403)', ar.status === 403, ar.status);
+      const [lg] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED' AND resource_type = 'team_forecast' AND record_count > 0").catch(() => [{ n: -1 }]);
+      ok('178: opening it is logged (DATA.REPORT_VIEWED)', lg.n >= 1, lg);
+    }
+
+    console.log('\n-- item 179: monthly summary email (Super Admin = company, manager = their division)');
+    {
+      const jobs = require('../../backend/src/worker/jobs');
+      const { lastMonth } = require('../../backend/src/worker/jobs/alerts');
+      const lm = lastMonth('2027-01-01'); const lm2 = lastMonth('2026-03-01');
+      ok('179: "last month" = the whole previous month (also over the year end, February)', lm.from === '2026-12-01' && lm.to === '2026-12-31' && lm.label === 'December 2026'
+        && lm2.from === '2026-02-01' && lm2.to === '2026-02-28', { lm, lm2 });
+      const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+      const y = Number(today.slice(0, 4)); const mo = Number(today.slice(5, 7));
+      const first = `${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}-01`; // the 1st after this month = this month is "last month"
+      const job = { tenant_id: 1, timezone: 'Asia/Kolkata' };
+      const r1 = await jobs.monthly_summary({ job, now: new Date(`${first}T09:00:00+05:30`) });
+      await jobs.monthly_summary({ job, now: new Date(`${first}T09:05:00+05:30`) });
+      const ms = await q("SELECT recipient_user_id AS u, title, body FROM notifications WHERE event_code = 'DIGEST.MONTHLY'");
+      const adm = ms.filter((n) => n.u === U.admin);
+      ok('179: Super Admin: one mail with the whole company + each division (no repeat on a second run)', adm.length === 1 && /Whole company/.test(adm[0].body) && /By division:/.test(adm[0].body)
+        && /Projects: \d+ asked/.test(adm[0].body) && /Work done: /.test(adm[0].body) && /On time: /.test(adm[0].body) && !r1.failed, { adm, s: r1.summary });
+      const [mgrRow] = await q(`SELECT DISTINCT g.user_id AS u FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+                                 JOIN users us ON us.id = g.user_id AND us.status = 'active' WHERE g.scope_type = 'division' AND g.revoked_at IS NULL AND g.scope_id = ?`, [handling]);
+      const mm = mgrRow ? ms.filter((n) => n.u === mgrRow.u) : [];
+      ok('179: the manager of a division with work gets one mail about their division only', !mgrRow || (mm.length === 1 && !/Whole company/.test(mm[0].body) && /Work done: /.test(mm[0].body)), { mgrRow, mm });
+      ok('179: no mail for artists and requesters', !ms.some((n) => [U.art, U.art2, U.art3, U.pmt, U.pmt2].includes(n.u)), ms.map((n) => n.u));
+      const [ev] = await q("SELECT COUNT(*) n FROM scheduled_jobs WHERE code = 'monthly_summary' AND cron_expression = '0 9 1 * *' AND is_enabled = 1");
+      ok('179: the job is in the list (1st of the month, 09:00)', ev.n === 1, ev);
+    }
+
+    console.log('\n-- item 175: brand suggestions on the request form (own brands only)');
+    {
+      const own = await q(`SELECT TRIM(brand) AS b, COUNT(*) AS n FROM work_requests WHERE tenant_id = 1 AND (requester_user_id = ? OR created_by = ?)
+                             AND deleted_at IS NULL AND status <> 'DRAFT' AND brand IS NOT NULL AND TRIM(brand) <> '' GROUP BY TRIM(brand)`, [U.pmt, U.pmt]);
+      const [theirs] = await q(`SELECT id, brand FROM work_requests WHERE requester_user_id = ? AND created_by <> ? AND deleted_at IS NULL AND status <> 'DRAFT' LIMIT 1`, [U.pmt2, U.pmt]);
+      if (theirs) await root.query("UPDATE work_requests SET brand = 'Other person brand 175' WHERE id = ?", [theirs.id]);
+      const x = await call('GET', '/work-requests/my-brands', { token: T.pmt });
+      if (theirs) await root.query('UPDATE work_requests SET brand = ? WHERE id = ?', [theirs.brand, theirs.id]);
+      const top = x.body.top || []; const recent = x.body.recent || [];
+      const all = [...top, ...recent].map((b) => b.brand.toLowerCase());
+      const maxN = Math.max(0, ...own.map((r) => Number(r.n)));
+      ok('175: my brands: at most 5 most used + 10 recent, no brand twice', x.status === 200 && top.length <= 5 && recent.length <= 10
+        && new Set(all).size === all.length && top.length + recent.length === Math.min(own.length, 15), { body: x.body, own: own.length });
+      ok('175: most used first, with the number of requests', top.every((b, i) => i === 0 || top[i - 1].count >= b.count) && (!top.length || top[0].count === maxN), top);
+      ok('175: only brands of my own requests (not another person\'s)', all.every((b) => own.some((r) => r.b.toLowerCase() === b)) && !all.includes('other person brand 175'), all);
+      const z = await call('GET', '/work-requests/my-brands');
+      ok('175: needs sign-in (401)', z.status === 401, z.status);
+    }
+
     console.log('\n-- item 172: task types under a project type; Users list: Excel, more fields');
     {
       const [pt1] = await q("SELECT id FROM project_types WHERE tenant_id = 1 AND status = 'active' ORDER BY id LIMIT 1");
