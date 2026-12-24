@@ -1,6 +1,6 @@
 # Item 178: My Team > "Next 2 weeks" (workload forecast)
 
-Written for: the D-Map team (developer). Status: BUILT 2026-12-24 (0.128.0), no database change, no patch.
+Written for: the D-Map team (developer). Status: BUILT 2026-12-24 (0.128.0), no database change, no patch. REPLACED in the page by the Team calendar (item 180, 0.130.0); the API stays.
 
 ## Request (user, 2026-12-24)
 Idea E of the management list: managers see the next 2 weeks of work of each person, with leaves and holidays.

@@ -6291,6 +6291,47 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('179: the job is in the list (1st of the month, 09:00)', ev.n === 1, ev);
     }
 
+    console.log('\n-- item 180: My Team > Team calendar (month: due / overdue / done / leaves / days off)');
+    {
+      const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10); const month = today.slice(0, 7);
+      const [ins] = await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, reason, created_at) VALUES (1, ?, ?, ?, 'Half day', 'item 180 test', UTC_TIMESTAMP(3))", [U.art2, today, today]);
+      const x = await call('GET', '/team/calendar', { token: T.admin });
+      const b = x.body || {}; const days = b.days || [];
+      const wd = (d) => new Date(`${d}T00:00:00Z`).getUTCDay();
+      ok('180: this month, whole weeks Monday to Sunday, today marked, weekends off', x.status === 200 && b.month === month && days.length % 7 === 0 && wd(days[0].date) === 1
+        && wd(days[days.length - 1].date) === 0 && days.filter((d) => d.today).length === 1 && days.find((d) => d.today).date === today
+        && days.every((d) => ([0, 6].includes(wd(d.date)) ? Boolean(d.off) : true)), { s: x.status, err: b.error, first: days[0], n: days.length });
+      const td = days.find((d) => d.today) || { leaves: [], due: [] };
+      ok('180: a leave shows on its day with its type', td.leaves.some((l) => l.user_id === U.art2 && l.type === 'Half day'), td.leaves);
+      ok('180: open work on a passed day = overdue, on today / later = due', days.every((d) => d.due.every((i) => (d.date < today ? i.kind === 'overdue' : i.kind === 'due'))), null);
+      const ROUND = require('../../backend/src/utils/phase').roundDeadlineSql('t');
+      const [dueDb] = await q(`SELECT COUNT(*) AS n FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL
+                                JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+                                WHERE ta.assignee_user_id = ? AND ta.assignment_role = 'artist' AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ('COMPLETED','CANCELLED')
+                                  AND ${ROUND} BETWEEN ? AND ?`, [U.art, b.from, b.to]);
+      const artDue = days.reduce((a, d) => a + d.due.filter((i) => i.user_id === U.art).length, 0);
+      ok('180: open work per person = the database (current round deadline in the shown weeks)', artDue === Number(dueDb.n), { artDue, db: dueDb.n });
+      const [doneDb] = await q(`SELECT COUNT(*) AS n FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL
+                                 JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+                                 WHERE r.status <> 'cancelled' AND NOT (r.revision_no = 1 AND t.status = 'CANCELLED')
+                                   AND COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)) BETWEEN ? AND ?
+                                   AND (SELECT ta.assignee_user_id FROM task_assignments ta WHERE ta.revision_id = r.id AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED'
+                                        ORDER BY ta.assigned_at DESC, ta.id DESC LIMIT 1) = ?`, [b.from, b.to, U.art]);
+      const artDone = days.reduce((a, d) => a + d.done.filter((i) => i.user_id === U.art).length, 0);
+      ok('180: done work per person = the database (rounds that ended that day)', artDone === Number(doneDb.n), { artDone, db: doneDb.n });
+      const prev = await call('GET', '/team/calendar?month=2026-02&user=' + U.art2, { token: T.admin });
+      ok('180: another month + one person', prev.status === 200 && prev.body.month === '2026-02' && prev.body.days.some((d) => d.date === '2026-02-28' && d.in_month)
+        && prev.body.days.every((d) => d.due.concat(d.done).every((i) => i.user_id === U.art2) && d.leaves.every((l) => l.user_id === U.art2)), prev.status);
+      const bad = await call('GET', '/team/calendar?month=2026-13', { token: T.admin });
+      ok('180: a wrong month falls back to this month', bad.status === 200 && bad.body.month === month, bad.body && bad.body.month);
+      const om = await call('GET', '/team/calendar', { token: T.other });
+      ok('180: a manager sees only their own team; an artist 403', om.status === 200 && !om.body.people.some((p) => p.id === U.art2)
+        && (await call('GET', '/team/calendar', { token: T.art })).status === 403, { s: om.status });
+      const [lg] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.REPORT_VIEWED' AND resource_type = 'team_calendar'");
+      ok('180: opening it is logged (DATA.REPORT_VIEWED)', lg.n >= 1, lg);
+      await root.query('DELETE FROM leaves WHERE id = ?', [ins.insertId]);
+    }
+
     console.log('\n-- item 175: brand suggestions on the request form (own brands only)');
     {
       const own = await q(`SELECT TRIM(brand) AS b, COUNT(*) AS n FROM work_requests WHERE tenant_id = 1 AND (requester_user_id = ? OR created_by = ?)

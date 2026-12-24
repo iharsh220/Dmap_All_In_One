@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.130.0', date: '2026-12-24', title: 'Team calendar',
+    items: [
+      { for: MGR, title: 'Your team on a calendar', text: 'My Team > Team calendar shows the whole month: who has work due, what is overdue, what was done and who is on leave, day by day. Move to any month, pick a person, and click a day for its list.', link: '/team?view=plan' },
+    ],
+  },
+  {
     version: '0.129.0', date: '2026-12-24', title: 'Monthly summary',
     items: [
       { for: MGR, title: 'A summary of last month on the 1st', text: 'On the 1st of every month you get an email with last month: projects asked and completed, work done, how much was on time, the top brands and the client feedback. Managers get their own team, the Super Admin the whole company.' },

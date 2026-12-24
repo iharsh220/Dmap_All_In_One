@@ -213,3 +213,8 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 | Event | When | Notes |
 |---|---|---|
 | `DIGEST.MONTHLY` | job `monthly_summary`, 1st of the month 09:00 IST | one bell + email per Super Admin (whole company + one line per division) and per Manager (their divisions); dedupe `monthly-YYYY-MM` per person; deliveries in notification_deliveries; the run in scheduled_job_runs (counts admin / manager) |
+
+## Item 180 (2026-12-24): My Team > Team calendar
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | the Team calendar is opened / a month or filter is changed | data_access_logs: resource `team_calendar`, record_count = people shown, filters (month, division, user) |

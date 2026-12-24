@@ -304,4 +304,75 @@ async function forecast(user, q = {}) {
   return { from: today, to: last, days, groups };
 }
 
-module.exports = { team, member, profile, myDivisions, projects, forecast };
+// item 180 (user 2026-12-24): My Team > Team calendar (replaces the "Next 2 weeks" tab): a month (Mon-Sun weeks) for managers /
+// leads (their creative divisions) and the admin (every division). Per day:
+//   due     = open tasks / changes assigned to a person whose CURRENT round deadline is that day (a passed day = overdue)
+//   done    = rounds (new task or change) that ended that day, with the person who did them (not cancelled)
+//   leaves  = who is on leave that day (Full day / Optional Leave / Half day / Short Hours / WFH)
+//   off     = Saturday / Sunday / regional holiday name
+// Filters: ?month=YYYY-MM (default this month), ?division=<id>, ?user=<id> (must be in my teams). Logged DATA.REPORT_VIEWED.
+async function calendar(user, q = {}) {
+  const lt = require('../utils/leadTime');
+  const holiday = require('./holiday.service');
+  const today = lt.todayIndia();
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.month || '')) ? String(q.month) : today.slice(0, 7);
+  const first = `${month}-01`;
+  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const wd = (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
+  const from = lt.addDays(first, -wd(first)); const to = lt.addDays(lastDay, 6 - wd(lastDay));
+  let divs = (await teamDivisions(user)).filter((d) => d.side === 'creative' && d.roles.some((r) => LEAD_ROLES.includes(r)));
+  if (!divs.length) throw E.forbidden('Only managers and Creative Leads see the calendar of their team', { code: 'SECURITY.PERMISSION_DENIED' });
+  const allDivs = divs.map((d) => ({ id: d.division_id, name: d.name }));
+  if (q.division) divs = divs.filter((d) => Number(d.division_id) === Number(q.division));
+  const people = new Map(); // id -> { id, public_id, name, divisions: [] }
+  for (const d of divs) {
+    const rows = await select(`SELECT DISTINCT u.id, u.public_id, u.name FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.status = 'active'
+                                 JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+                                WHERE g.tenant_id = ? AND g.scope_type = 'division' AND g.scope_id = ? AND ${ACTIVE} AND r.code IN (${inList(CREATIVE)})`,
+    [user.tenantId, d.division_id, ...CREATIVE]);
+    rows.forEach((u) => { const k = Number(u.id); if (!people.has(k)) people.set(k, { id: k, public_id: u.public_id, name: u.name, divisions: [] }); people.get(k).divisions.push(d.name); });
+  }
+  const allPeople = [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+  let ids = allPeople.map((p) => p.id);
+  if (q.user) ids = ids.filter((id) => id === Number(q.user));
+  const [hol, holNames] = await Promise.all([holiday.set(user.tenantId), holiday.regionalIn(user.tenantId, from, to)]);
+  const names = new Map(holNames.map((x) => [x.date, x.name]));
+  const [due, done, leaves] = ids.length ? await Promise.all([
+    select(`SELECT ta.assignee_user_id AS uid, t.public_id, t.task_no, t.title, t.current_revision_no AS rev, DATE_FORMAT(${ROUND}, '%Y-%m-%d') AS d, w.request_no, w.title AS project
+              FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+             WHERE ta.assignee_user_id IN (${inList(ids)}) AND ta.status IN ('PENDING','ACCEPTED') AND ta.assignment_role = 'artist' AND t.status NOT IN ${CLOSED_TASK}
+               AND ${ROUND} BETWEEN ? AND ? ORDER BY t.id`, [...ids, from, to]),
+    select(`SELECT x.uid, x.public_id, x.task_no, x.title, x.rev, x.d, x.request_no, x.project FROM (
+              SELECT (SELECT ta.assignee_user_id FROM task_assignments ta WHERE ta.revision_id = r.id AND ta.assignment_role = 'artist' AND ta.status <> 'DECLINED'
+                       ORDER BY ta.assigned_at DESC, ta.id DESC LIMIT 1) AS uid,
+                     t.public_id, t.task_no, t.title, r.revision_no AS rev, DATE_FORMAT(COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)), '%Y-%m-%d') AS d,
+                     w.request_no, w.title AS project
+                FROM task_revisions r JOIN tasks t ON t.id = r.task_id AND t.deleted_at IS NULL JOIN work_requests w ON w.id = t.work_request_id AND w.deleted_at IS NULL
+               WHERE r.tenant_id = ? AND r.status <> 'cancelled' AND NOT (r.revision_no = 1 AND t.status = 'CANCELLED')
+                 AND COALESCE(r.end_date, IF(r.revision_no = 1, t.end_date, NULL)) BETWEEN ? AND ?) x
+             WHERE x.uid IN (${inList(ids)}) ORDER BY x.d, x.task_no`, [user.tenantId, from, to, ...ids]),
+    select(`SELECT user_id AS uid, DATE_FORMAT(from_date, '%Y-%m-%d') AS f, DATE_FORMAT(to_date, '%Y-%m-%d') AS t, day_type FROM leaves
+             WHERE user_id IN (${inList(ids)}) AND deleted_at IS NULL AND to_date >= ? AND from_date <= ?`, [...ids, from, to]),
+  ]) : [[], [], []];
+  const who = (uid) => people.get(Number(uid)) || { name: '—' };
+  const item = (x, kind) => ({ kind, user_id: Number(x.uid), name: who(x.uid).name, public_id: x.public_id, task_no: x.task_no, title: x.title,
+    version: `V${x.rev || 1}`, project_no: x.request_no, project: x.project });
+  const days = [];
+  for (let d = from; d <= to; d = lt.addDays(d, 1)) {
+    const off = lt.offDay(d, hol);
+    const lv = leaves.filter((l) => l.f <= d && l.t >= d).map((l) => ({ user_id: Number(l.uid), name: who(l.uid).name, type: l.day_type }))
+      .sort((a, b) => LEAVE_ORDER.indexOf(a.type) - LEAVE_ORDER.indexOf(b.type) || a.name.localeCompare(b.name));
+    const open = due.filter((x) => x.d === d).map((x) => ({ ...item(x, d < today ? 'overdue' : 'due') }));
+    days.push({ date: d, in_month: d.slice(0, 7) === month, today: d === today,
+      off: off ? (names.get(d) || (off === 'a Saturday' ? 'Saturday' : off === 'a Sunday' ? 'Sunday' : 'Holiday')) : null,
+      due: open, done: done.filter((x) => x.d === d).map((x) => item(x, 'done')), leaves: lv });
+  }
+  const inMonth = days.filter((d) => d.in_month);
+  const totals = { due: inMonth.reduce((a, d) => a + d.due.filter((x) => x.kind === 'due').length, 0), overdue: inMonth.reduce((a, d) => a + d.due.filter((x) => x.kind === 'overdue').length, 0),
+    done: inMonth.reduce((a, d) => a + d.done.length, 0), leave_days: inMonth.reduce((a, d) => a + d.leaves.filter((l) => AWAY.includes(l.type)).length, 0) };
+  await audit.logSafe('DATA.REPORT_VIEWED', { resourceType: 'team_calendar', recordCount: ids.length,
+    filters: { page: 'team-calendar', month, division: q.division || null, user: q.user || null } });
+  return { month, from, to, today, divisions: allDivs, people: allPeople.map((p) => ({ id: p.id, public_id: p.public_id, name: p.name, divisions: p.divisions })), totals, days };
+}
+
+module.exports = { team, member, profile, myDivisions, projects, forecast, calendar };

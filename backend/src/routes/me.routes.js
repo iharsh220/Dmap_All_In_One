@@ -40,6 +40,7 @@ router.get('/me/profile', h((req) => team.profile(req.user)));
 router.get('/team', h((req) => team.team(req.user, req.query)));
 router.get('/team/projects', h((req) => team.projects(req.user, req.query)));
 router.get('/team/forecast', h((req) => team.forecast(req.user, req.query))); // item 178: next 2 weeks per person
+router.get('/team/calendar', h((req) => team.calendar(req.user, req.query))); // item 180: month calendar of the team
 router.get('/team/members/:id', h((req) => team.member(req.user, req.params.id)));
 // leave backup (D-038)
 router.get('/me/covers', h((req) => covers.mine(req.user)));

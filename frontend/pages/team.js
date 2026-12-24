@@ -20,7 +20,7 @@ export default async function team({ el, title }) {
   title('My Team');
   const box = h('div.stack');
   // two views: the people (workload) and the team's projects (user 2026-12-08)
-  // item 178: "Next 2 weeks" only for managers, Creative Leads and the admin
+  // item 178 / 180: "Team calendar" only for managers, Creative Leads and the admin
   const leads = (session.me.roles || []).some((r) => ['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD'].includes(r.role) || ['tenant', 'platform'].includes(r.scope_type));
   const asked = query().get('view');
   let view = asked === 'projects' ? 'projects' : asked === 'plan' && leads ? 'plan' : 'members';
@@ -28,12 +28,15 @@ export default async function team({ el, title }) {
   const search = h('input.input', { type: 'search', placeholder: view === 'projects' ? 'Search projects' : 'Search for a member', 'aria-label': 'Search' });
   const allBox = h('label.check.small', { style: { whiteSpace: 'nowrap' } }, h('input', { type: 'checkbox', onchange: (e) => { showAll = e.target.checked; load(); } }), h('span.box', icon('check')), h('span', 'Show finished too'));
   allBox.hidden = view !== 'projects';
-  const tabs = tabsBar([{ id: 'members', label: 'Members' }, { id: 'projects', label: 'Team projects' }, ...(leads ? [{ id: 'plan', label: 'Next 2 weeks' }] : [])], view, (id) => {
+  const tabs = tabsBar([{ id: 'members', label: 'Members' }, { id: 'projects', label: 'Team projects' }, ...(leads ? [{ id: 'plan', label: 'Team calendar' }] : [])], view, (id) => {
     view = id; setQuery({ view: id === 'members' ? undefined : id }); search.value = '';
-    search.placeholder = id === 'projects' ? 'Search projects' : 'Search for a member'; allBox.hidden = id !== 'projects'; load();
+    search.placeholder = id === 'projects' ? 'Search projects' : 'Search for a member'; allBox.hidden = id !== 'projects'; bar.hidden = id === 'plan'; load();
   });
+  const bar = h('div.toolbar', h('div.input-icon.grow', icon('search'), search), allBox);
+  bar.hidden = view === 'plan';
+  const cal = { month: null, division: '', user: '' }; // item 180: the calendar's month + filters (kept while the page is open)
   el.append(h('div.page-head', h('div.grow', h('h1', 'My Team'), h('p', 'Who is in your team, how much work everyone has, and the team\'s projects.'))),
-    tabs, h('div.toolbar', h('div.input-icon.grow', icon('search'), search), allBox), box);
+    tabs, bar, box);
 
   async function load() {
     clear(box).append(skeletonRows(4));
@@ -57,13 +60,9 @@ export default async function team({ el, title }) {
   }
   async function loadPlan() {
     try {
-      const res = await get('/team/forecast');
-      clear(box);
-      const term = search.value.trim().toLowerCase();
-      const groups = res.groups.map((g) => ({ ...g, members: g.members.filter((m) => !term || m.name.toLowerCase().includes(term)) })).filter((g) => g.members.length);
-      if (!groups.length) { box.append(empty({ icon: 'user', title: term ? 'Nobody matches the search' : 'No team yet', text: term ? 'Try another name.' : 'Your divisions have no creative members yet.' })); return; }
-      box.append(h('p.small.muted', 'Open tasks and changes due on each day (the deadline of the round they are in now). Grey = weekend or holiday. Red = work due on a day off or while the person is away. Click a number for the list.'));
-      for (const g of groups) box.append(planGroup(g, res.days));
+      const res = await get('/team/calendar', { month: cal.month || undefined, division: cal.division || undefined, user: cal.user || undefined });
+      cal.month = res.month;
+      clear(box).append(teamCalendar(res, cal, () => { clear(box).append(skeletonRows(4)); loadPlan(); }));
     } catch (e) { clear(box).append(errorBox(e, load)); }
   }
   search.addEventListener('input', debounce(load, 300));
@@ -166,29 +165,69 @@ function projectTable(items) {
 
 const chip = (n, label, tone) => h('span.mchip', { class: tone ? `c-${tone}` : '' }, h('b', String(n)), ` ${label}`);
 
-// item 178 (user 2026-12-24): the next 14 days per person: due work, leaves, weekends / holidays
-const LEAVE_SHORT = { 'Full day': ['Leave', 'Full day leave'], 'Optional Leave': ['Opt. leave', 'Optional leave'], 'Half day': ['Half day', 'Half day leave'], 'Short Hours': ['Short hrs', 'Short hours'], WFH: ['WFH', 'Working from home'] };
-function workList(title, items) {
-  modal({ title, body: h('ul.plan-list', items.map((t) => h('li', h('a', { href: href(`/tasks/${t.public_id}`) }, h('b', t.task_no || ''), ` ${t.title}`), h('span.small.muted', ` · ${t.version} · due ${t.due}`)))) });
+// item 180 (user 2026-12-24): Team calendar = a month (Mon-Sun) with the team's work per day: due / overdue (open work, current
+// round deadline), done (ended that day), leaves, weekends + holidays. Click a day = its full list. Phone: one day per row.
+const LEAVE_SHORT = { 'Full day': 'Leave', 'Optional Leave': 'Optional leave', 'Half day': 'Half day', 'Short Hours': 'Short hours', WFH: 'WFH' };
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const monthLabel = (m) => `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const shiftMonth = (m, n) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+const dayLabel = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+// per person on one day: { name, due, overdue, done }
+function perPerson(day) {
+  const m = new Map();
+  const add = (x, k) => { if (!m.has(x.user_id)) m.set(x.user_id, { name: x.name, due: 0, overdue: 0, done: 0 }); m.get(x.user_id)[k] += 1; };
+  day.due.forEach((x) => add(x, x.kind)); day.done.forEach((x) => add(x, 'done'));
+  return [...m.values()].sort((a, b) => (b.overdue + b.due + b.done) - (a.overdue + a.due + a.done) || a.name.localeCompare(b.name));
 }
-function planGroup(g, days) {
-  const dayHead = (d) => h('th', { class: d.off ? 'is-off' : '', scope: 'col', title: d.off || '' }, h('span.small', d.weekday), h('b', d.date.slice(8)));
-  const cell = (m, c, d) => {
-    const lv = c.leave ? LEAVE_SHORT[c.leave] || [c.leave, c.leave] : null;
-    const cls = [d.off ? 'is-off' : '', c.leave && ['Full day', 'Optional Leave', 'Half day'].includes(c.leave) ? 'is-away' : '', c.clash ? 'is-clash' : ''].filter(Boolean).join(' ');
-    const label = `${m.name}, ${d.weekday} ${d.date}: ${c.due} due${lv ? `, ${lv[1]}` : ''}${d.off ? `, ${d.off}` : ''}`;
-    return h('td', { class: cls, title: label },
-      c.due ? h('button.plan-n', { type: 'button', 'aria-label': label, onclick: () => workList(`${m.name}: due ${d.weekday} ${d.date}`, c.items) }, String(c.due)) : null,
-      lv ? h('span.plan-leave', lv[0]) : null);
+function dayList(day) {
+  const row = (t) => h('li', h('a', { href: href(`/tasks/${t.public_id}`) }, h('b', t.task_no || ''), ` ${t.title}`),
+    h('div.small.muted', [t.name, t.version, t.project_no, t.project].filter(Boolean).join(' · ')));
+  const part = (title, list, cls) => (list.length ? h('div.cal-part', h('h3', { class: cls }, `${title} (${list.length})`), h('ul.plan-list', list.map(row))) : null);
+  const over = day.due.filter((x) => x.kind === 'overdue'); const due = day.due.filter((x) => x.kind === 'due');
+  const body = h('div.stack',
+    day.off ? h('p.small.muted', `${day.off}: not a working day.`) : null,
+    part('Overdue (still open)', over, 'c-red'), part('Due', due, 'c-blue'), part('Done', day.done, 'c-green'),
+    day.leaves.length ? h('div.cal-part', h('h3', `On leave (${day.leaves.length})`), h('ul.plan-list', day.leaves.map((l) => h('li', h('b', l.name), ` · ${LEAVE_SHORT[l.type] || l.type}`)))) : null,
+    !over.length && !due.length && !day.done.length && !day.leaves.length ? h('p.muted', 'Nothing on this day.') : null);
+  modal({ title: dayLabel(day.date), body, wide: true });
+}
+function teamCalendar(res, cal, reload) {
+  const go = (patch) => { Object.assign(cal, patch); reload(); };
+  const sel = (label, value, opts, on) => h('select.select', { 'aria-label': label, onchange: (e) => on(e.target.value) },
+    opts.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));
+  const people = res.people.filter((p) => !cal.division || p.divisions.includes((res.divisions.find((d) => String(d.id) === String(cal.division)) || {}).name));
+  const head = h('div.cal-head',
+    h('div.cal-nav',
+      h('button.btn.btn-secondary.btn-sm', { type: 'button', 'aria-label': 'Previous month', onclick: () => go({ month: shiftMonth(res.month, -1) }) }, icon('chevronLeft')),
+      h('h2', monthLabel(res.month)),
+      h('button.btn.btn-secondary.btn-sm', { type: 'button', 'aria-label': 'Next month', onclick: () => go({ month: shiftMonth(res.month, 1) }) }, icon('chevronRight')),
+      res.today.slice(0, 7) !== res.month ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => go({ month: res.today.slice(0, 7) }) }, 'This month') : null),
+    h('div.cal-filters',
+      res.divisions.length > 1 ? sel('Division', cal.division, [['', 'All divisions'], ...res.divisions.map((d) => [d.id, d.name])], (v) => go({ division: v, user: '' })) : null,
+      sel('Person', cal.user, [['', 'Everyone'], ...people.map((p) => [p.id, p.name])], (v) => go({ user: v }))));
+  const t = res.totals;
+  const sum = h('div.cal-sum', h('span.mchip.c-blue', h('b', String(t.due)), ' due'), h('span.mchip.c-red', h('b', String(t.overdue)), ' overdue'),
+    h('span.mchip.c-green', h('b', String(t.done)), ' done'), h('span.mchip.c-orange', h('b', String(t.leave_days)), ' leave days'),
+    h('span.small.muted', 'in this month · Grey = weekend / holiday · click a day for its list'));
+  const MAX = 4;
+  const cell = (d) => {
+    const ppl = perPerson(d);
+    const lines = [
+      ...ppl.map((p) => h('div.cal-line', h('span.cal-who', p.name),
+        p.overdue ? h('span.cal-n.c-red', { title: `${p.overdue} overdue` }, String(p.overdue)) : null,
+        p.due ? h('span.cal-n.c-blue', { title: `${p.due} due` }, String(p.due)) : null,
+        p.done ? h('span.cal-n.c-green', { title: `${p.done} done` }, `✓${p.done}`) : null)),
+      ...d.leaves.map((l) => h('div.cal-line.is-leave', h('span.cal-who', l.name), h('span.cal-lv', LEAVE_SHORT[l.type] || l.type))),
+    ];
+    const more = lines.length - MAX;
+    const cls = ['cal-day', d.in_month ? '' : 'is-out', d.off ? 'is-off' : '', d.today ? 'is-today' : '', d.due.some((x) => x.kind === 'overdue') ? 'has-late' : ''].filter(Boolean).join(' ');
+    const label = `${dayLabel(d.date)}${d.off ? `, ${d.off}` : ''}: ${d.due.length} open, ${d.done.length} done, ${d.leaves.length} on leave`;
+    return h('button', { type: 'button', class: cls, 'aria-label': label, onclick: () => dayList(d) },
+      h('div.cal-date', h('b', String(Number(d.date.slice(8)))), h('span.cal-wd', WEEK[(new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7]), d.off && !['Saturday', 'Sunday'].includes(d.off) ? h('span.cal-hol', d.off) : null),
+      lines.slice(0, more > 0 ? MAX - 1 : MAX), more > 0 ? h('div.cal-more', `+${more + 1} more`) : null);
   };
-  const rows = g.members.map((m) => h('tr',
-    h('th', { scope: 'row', class: 'plan-name' }, h('a', { href: href(`/team/${m.public_id || m.id}`) }, m.name), m.me ? h('span.small.muted', ' (you)') : null,
-      h('div.small.muted', `${m.total} due in 2 weeks${m.daysAway ? ` · ${m.daysAway} day${m.daysAway === 1 ? '' : 's'} away` : ''}`)),
-    h('td.plan-over', m.overdue ? h('button.plan-n.is-late', { type: 'button', 'aria-label': `${m.name}: ${m.overdue} overdue`, onclick: () => workList(`${m.name}: overdue`, m.overdueItems) }, String(m.overdue)) : h('span.zero', '0')),
-    m.cells.map((c, i) => cell(m, c, days[i]))));
-  return h('section.card',
-    h('div.card-head', h('h2', g.division.name), h('span.small.muted', `${g.members.length} ${g.members.length === 1 ? 'member' : 'members'}`)),
-    h('div.card-body', h('div.plan-wrap', h('table.plan-table',
-      h('thead', h('tr', h('th', { scope: 'col', class: 'plan-name' }, 'Member'), h('th', { scope: 'col', class: 'plan-over' }, 'Overdue'), days.map(dayHead))),
-      h('tbody', rows)))));
+  const grid = h('div.cal-grid', WEEK.map((w) => h('div.cal-wk', w)), res.days.map(cell));
+  return h('section.card', h('div.card-body.stack', head, sum, people.length ? grid : empty({ icon: 'user', title: 'No team yet', text: 'Your divisions have no creative members yet.' })));
 }
