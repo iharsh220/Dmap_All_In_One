@@ -47,6 +47,7 @@ signed out only when the app was not opened for 3 months. For phone and PC.
 - Kept sessions are not closed by the idle check or the nightly session job, and count in "My devices" (max 5) with
   "Kept signed in". Profile > My devices > Sign out closes a kept device at once.
 - Login page: tick "Keep me signed in on this device", ON in the installed app, OFF in a browser tab.
+- 0.121.1 (user 2026-12-24): the tick is called "Remember me" (no long text) and is ON by default for everyone (app and browser).
 - App start without a token: tries the cookie first, then the sign-in page. Admin panel pages renew the same way.
 - Logs (auth_events): `AUTH.LOGIN_SUCCEEDED` metadata remember / remember_days, `AUTH.TOKEN_REFRESHED` (repeat_within_grace),
   `AUTH.REFRESH_REUSE_DETECTED`, `AUTH.SESSION_EXPIRED` (remember_days_passed), `AUTH.SESSION_REVOKED` (user_disabled),

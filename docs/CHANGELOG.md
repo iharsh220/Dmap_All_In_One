@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.121.1 (2026-12-24): "Remember me" on the sign-in page (item 170)
+No patch. The "Keep me signed in on this device" tick is now a short "Remember me" (hover = what it does), ticked by default for everyone (app and browser). Untick = signed out as before (12 h / 60 min idle).
+
 ## 0.121.0 (2026-12-24): Working days only in every work date; "On leave" shown everywhere (item 169)
 No patch. Details: `docs/progress/PLAN-169-APP-HOLIDAYS-ON-LEAVE.md`.
 - A NEW or CHANGED work date can never be a Saturday, Sunday or regional holiday, for everyone (managers, PMT, Super Admin): task / change deadline, sister vertical wished date, go live date, manager's tentative date, Correct data dates. 400 names the next working day. Dates already saved stay. Old rule C13 (weekend allowed with a warning) replaced.

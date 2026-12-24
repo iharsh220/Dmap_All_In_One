@@ -30,9 +30,8 @@ export default async function login({ el }) {
     const show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
     eye.replaceChildren(icon(show ? 'eyeOff' : 'eye')); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
   });
-  // item 170: "Keep me signed in on this device": on by default in the installed app (home screen), off in a browser
-  const installed = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-  const keep = h('input', { type: 'checkbox', id: 'remember', checked: installed });
+  // item 170: "Remember me" (user 2026-12-24: short label, ticked by default for everyone, app and browser)
+  const keep = h('input', { type: 'checkbox', id: 'remember', checked: true });
   const msg = h('div.error-box.hidden', { role: 'alert' });
   const submit = h('button.btn.btn-primary.btn-lg.btn-block', { type: 'submit' }, 'Sign in');
   const form = h('form.auth-box', { novalidate: true },
@@ -41,9 +40,7 @@ export default async function login({ el }) {
     msg,
     h('div.field', h('label', { for: 'email' }, 'Email'), h('div.input-icon', icon('mail'), email)),
     h('div.field', h('label', { for: 'password' }, 'Password'), h('div.input-icon', icon('lock'), pw, eye)),
-    h('label.check', { for: 'remember', style: { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer' } }, keep,
-      h('span', h('span', 'Keep me signed in on this device'),
-        h('span.small.muted', { style: { display: 'block' } }, 'You stay signed in until you sign out, or 90 days without opening D-Map. Do not tick this on a shared computer.'))),
+    h('label', { for: 'remember', style: { display: 'flex', gap: '8px', alignItems: 'center', cursor: 'pointer', fontSize: '14px' }, title: 'Stay signed in on this device until you sign out (or 90 days without opening D-Map)' }, keep, 'Remember me'),
     submit,
     h('p.small.muted', { style: { textAlign: 'center' } }, h('a', { href: document.baseURI + 'forgot-password' }, 'Forgot password?')),
     h('p.small.muted', { style: { textAlign: 'center', marginTop: '-6px' } }, 'New here? ', h('a', { href: document.baseURI + 'signup' }, 'Create your account')));
