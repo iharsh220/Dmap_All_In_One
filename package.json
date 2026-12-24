@@ -1,6 +1,6 @@
 {
   "name": "dmap-allinone",
-  "version": "0.131.0",
+  "version": "0.132.0",
   "private": true,
   "description": "DMap All-in-One revamp (vanilla JS frontend, Express + Sequelize backend, MariaDB)",
   "engines": {
@@ -22,7 +22,13 @@
     "postman:build": "node scripts/generate-postman.js",
     "migrate:check-files": "node scripts/check-legacy-files.js",
     "files:expiry": "node scripts/file-expiry.js",
-    "migrate:legacy": "node scripts/migrate-legacy.js"
+    "migrate:legacy": "node scripts/migrate-legacy.js",
+    "mail:xmas:test": "node storage/mail/send-christmas-mail.js --test",
+    "mail:xmas:dry": "node storage/mail/send-christmas-mail.js --all",
+    "mail:xmas:send": "node storage/mail/send-christmas-mail.js --all --yes",
+    "mail:back:test": "node storage/mail/send-christmas-mail.js --mail back --test",
+    "mail:back:dry": "node storage/mail/send-christmas-mail.js --mail back --all",
+    "mail:back:send": "node storage/mail/send-christmas-mail.js --mail back --all --yes"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

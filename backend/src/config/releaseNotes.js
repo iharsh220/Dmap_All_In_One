@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.132.0', date: '2026-12-24', title: 'Just pick your go live date',
+    items: [
+      { for: ['pmt', 'manager'], title: 'Urgency is set for you', text: 'On a new request you only choose when you want to go live (from tomorrow; weekends and holidays are not counted). D-Map shows the urgency that fits that date.', link: '/work-requests/new' },
+    ],
+  },
+  {
     version: '0.131.0', date: '2026-12-24', title: 'User details from the old D-Map',
     items: [
       { for: ['admin'], title: 'User details complete after the move', text: 'When the old D-Map data is moved again, every user gets their department, job role, designation, location, phone and active status from the old D-Map, also users who were already here.' },

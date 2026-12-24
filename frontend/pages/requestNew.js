@@ -4,7 +4,7 @@
 //
 // Order: project name -> description (10-100 words) -> brand (max 50) -> type of work ->
 // type of project (depends on the type of work) -> where published (checkboxes) -> target audience
-// (checkboxes) -> files (max 10, more can be added later on the project page) -> how urgent (gives a tentative date) ->
+// (checkboxes) -> files (max 10, more can be added later on the project page) -> go live date (the urgency is picked from it: item 185) ->
 // when the work is used (required) -> send now or on a later day (item 144) -> Submit (confirm) / Cancel (confirm).
 import { dayPicker } from '../components/dayPicker.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
@@ -171,7 +171,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   /*
    * Item 144 (user 2026-12-21): two questions instead of "how much time" + "needed by":
-   *   1. How urgent is your request? -> only a tentative timeline (7 / 5 / 3 / 2 working days, no date shown: item 145); the manager decides the final deadline
+   *   1. How urgent is your request? (item 185: no longer asked, picked from the go live date) -> only a tentative timeline (7 / 5 / 3 / 2 working days, no date shown: item 145); the manager decides the final deadline
    *   2. When do you want to go live? -> the requester's own day (required, any WORKING day from the day the request is sent: item 169)
    * and the request can be sent on a later working day: the tentative date is then counted from that day.
    */
@@ -191,18 +191,36 @@ export default async function requestNew({ el, params = {}, title }) {
   const sendPick = dayPicker({ id: 'sendon', holidays, min: firstDay, value: oldSend >= firstDay ? oldSend : '', foot: 'Choose a working day after today. Grey days cannot be chosen.', onChange: () => { paintDates(); check(); } });
   const sendDay = () => (later ? sendPick.value : '');
 
+  /*
+   * Item 185 (user 2026-12-24): "How urgent is your request?" is not asked any more. The requester only chooses the go live date
+   * (at the earliest the next working day: 24 hours later, weekends + holidays not counted) and the urgency is picked from it:
+   * working days from the day the request is sent to the go live date >= the lead days of Visionary (7) / Well-timed (5) /
+   * Rushed (3), else Delayed (lead days + holidays from /reference/lead-times = backend utils/leadTime.js).
+   * The four cards stay under the date, read only, the picked one marked. A sent request whose date is not changed keeps its urgency.
+   */
   let prioValue = wr ? wr.priority : '';
-  const prioBox = h('div.prio-cards', { role: 'radiogroup', 'aria-label': 'How urgent is your request?' },
+  const workDaysTo = (from, to) => { let n = 0; for (let v = from; v < to;) { v = nextDay(v); if (works(v)) n += 1; } return n; };
+  const firstAfter = (from) => { let v = nextDay(from); while (!works(v)) v = nextDay(v); return v; };
+  const byLead = PRIORITY.map((p) => ({ value: p.value, days: Number(lead[p.value] && lead[p.value].days) || 0 })).sort((a, b) => b.days - a.days);
+  const prioRadios = {};
+  const prioBox = h('div.prio-cards.is-auto', { role: 'radiogroup', 'aria-label': 'Urgency (picked from the go live date)', 'aria-readonly': 'true' },
     PRIORITY.map((p) => {
-      const r = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, onchange: () => { prioValue = p.value; paintDates(); check(); } });
-      return h('label.prio-card', { class: `tone-${p.tone}` }, r,
+      prioRadios[p.value] = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, disabled: true, tabindex: '-1' });
+      return h('label.prio-card', { class: `tone-${p.tone}` }, prioRadios[p.value],
         h('span.pc-dot'), h('span.pc-body', h('b', p.label), h('span.small.muted', p.text),
           p.tag ? h('span.pc-tag', p.tag) : null));
     }));
   const tentative = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
   const oldUse = wr ? day10(wr.execution_date) : '';
-  const use = dayPicker({ id: 'usedate', holidays, min: today, value: oldUse, foot: 'Choose a working day. Grey days (weekends, holidays) cannot be chosen.', // item 169
+  const use = dayPicker({ id: 'usedate', holidays, min: firstAfter(today), value: oldUse, foot: 'Choose a working day from tomorrow. Grey days (weekends, holidays) cannot be chosen.', // items 169 + 185
     onChange: () => { paintDates(); check(); } });
+  function autoPrio() {
+    if (!use.value) return editing && !isDraft ? wr.priority : '';
+    if (editing && !isDraft && use.value === oldUse && !later) return wr.priority; // a sent request keeps its urgency while the date stays
+    const n = workDaysTo(sendDay() || today, use.value);
+    const fit = byLead.find((x) => x.days > 0 && n >= x.days);
+    return fit ? fit.value : byLead[byLead.length - 1].value;
+  }
   const useHint = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
   // the tentative date now: a request that is already with the manager keeps its own date while the urgency stays the same
   function tentativeDay() {
@@ -211,15 +229,20 @@ export default async function requestNew({ el, params = {}, title }) {
     const had = editing && !isDraft && prioValue === wr.priority ? day10(wr.due_date) : '';
     return had && had > soon ? had : soon;
   }
-  const useTooEarly = () => Boolean(use.value) && use.value < (sendDay() || today) && !(use.value === oldUse && !later);
+  const useTooEarly = () => Boolean(use.value) && use.value < firstAfter(sendDay() || today) && !(use.value === oldUse && !later);
   function paintDates() {
     const from = sendDay() || today;
+    prioValue = autoPrio();
+    Object.entries(prioRadios).forEach(([v, r]) => { r.checked = v === prioValue; });
     const t = tentativeDay();
-    tentative.replaceChildren(h('span.due-note.later-note', icon('info'), h('span', 'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
-    use.min = from;
-    useHint.replaceChildren(h('span', 'The day the work goes to the field or your digital activity starts.'),
-      useTooEarly() ? h('div.due-warn', icon('alert'), ' The go live date is before the day the request is sent. Please choose a later day.')
-        : use.value && t && use.value < t ? h('div.due-warn', icon('alert'), ' Your go live date is very close for this urgency. The work may not be ready by then. You can still send it, and the creative manager will confirm the deadline.') : '');
+    const pick = PRIORITY.find((p) => p.value === prioValue);
+    tentative.replaceChildren(
+      pick ? h('div.due-note', icon('info'), h('span', h('b', pick.label), ` was picked from your go live date (${workDaysTo(from, use.value || from)} working days from ${later ? 'the day it is sent' : 'today'}).`)) : '',
+      h('span.due-note.later-note', icon('info'), h('span', 'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
+    use.min = firstAfter(from);
+    useHint.replaceChildren(h('span', 'The day the work goes to the field or your digital activity starts. Choose a working day from tomorrow; weekends and holidays are not counted.'),
+      useTooEarly() ? h('div.due-warn', icon('alert'), ' The go live date must be at least one working day after the day the request is sent. Please choose a later day.')
+        : use.value && t && use.value < t ? h('div.due-warn', icon('alert'), ' Your go live date is very close. The work may not be ready by then. You can still send it, and the creative manager will confirm the deadline.') : '');
   }
   const sendRadio = (v, text) => h('label', h('input', { type: 'radio', name: 'sendwhen', value: v, checked: (v === 'later') === later,
     onchange: () => { later = v === 'later'; schedBox.classList.toggle('hidden', !later); paintDates(); paintButtons(); check(); } }), h('span', text));
@@ -254,7 +277,6 @@ export default async function requestNew({ el, params = {}, title }) {
     if (!projSel.disabled() && !projSel.value()) p.push('type of project');
     if (!picked(devices).length) p.push('where it will be used');
     if (!picked(audience).length) p.push('who it is for');
-    if (!prioValue) p.push('how urgent it is');
     if (!use.value) p.push('go live date'); else if (useTooEarly()) p.push('a later go live date');
     if (later && !sendPick.value) p.push('the day to send it');
     if (!editing && !forOther && !rdSel.value) p.push('your division (ask your admin)');
@@ -286,8 +308,8 @@ export default async function requestNew({ el, params = {}, title }) {
       h('div.field', h('span.label.req', 'Who is it for?'), audience),
       h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList,
         h('div.hint.later-note', icon('info'), h('span', 'Not ready yet? You can add more files later, on the project page.'))),
-      h('div.field', h('span.label.req', `How urgent is ${forOther ? 'the' : 'your'} request?`), prioBox, tentative),
       h('div.field.due-field', field(forOther ? 'When do they want to go live?' : 'When do you want to go live?', use.el, { required: true }), useHint),
+      h('div.field', h('span.label', 'Urgency (picked from the go live date)'), prioBox, tentative), // item 185
       schedField),
     h('div.row.form-foot', missing, cancel, draftBtn, submit));
 
@@ -346,7 +368,7 @@ export default async function requestNew({ el, params = {}, title }) {
     h('p', editing ? 'Change what is needed. The creative manager sees the new details.' : forOther ? 'For a requester who asked you. The project is accepted at once and you are its manager.' : 'Tell us what you need. The creative manager gets it at once, or on the day you choose.'),
     !editing && !forOther && can('work_request.accept') ? h('p', h('a', { href: href('/work-requests/new?for=other') }, 'Start it for someone else')) : null)),
   src ? h('div.repeat-box', { style: { maxWidth: '860px' } }, icon('copy'), h('div', h('b', `Copied from ${src.request_no} · ${src.title}`),
-    h('div.small', 'Name, description, brand, type of work, where it is used and who it is for are filled in. Choose how urgent it is and the go live date. Change anything that is new. Files are not copied: add them again if needed.'))) : null,
+    h('div.small', 'Name, description, brand, type of work, where it is used and who it is for are filled in. Choose the go live date (the urgency is picked from it). Change anything that is new. Files are not copied: add them again if needed.'))) : null,
   h('div', { style: { maxWidth: '860px' } }, form)].filter(Boolean)); // a null child would show as the text "null"
   setTimeout(() => { const first = forOther && !src ? form.querySelector('#req-search') : name; if (first) first.focus(); }, 50);
 }

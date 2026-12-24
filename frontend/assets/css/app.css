@@ -612,6 +612,9 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .prio-card.tone-warn:has(input:checked) .pc-dot { border-color: var(--review); }
 .prio-card.tone-bad:has(input:checked) .pc-dot { border-color: var(--error); }
 .prio-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* item 185: urgency picked from the go live date: cards are read only, the picked one stands out */
+.prio-cards.is-auto .prio-card { cursor: default; }
+.prio-cards.is-auto .prio-card:not(:has(input:checked)) { opacity: .5; }
 .form-foot { justify-content: flex-end; gap: 10px; align-items: center; }
 /* submitted screen */
 .done-screen { max-width: 520px; margin: 24px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }

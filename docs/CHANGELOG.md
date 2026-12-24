@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.132.0 (2026-12-24): Request form, urgency picked from the go live date (item 185)
+No patch. "How urgent is your request?" is not asked: the go live date (from the next working day, weekends + holidays not counted) picks the urgency (7+ working days Visionary, 5-6 Well-timed, 3-4 Rushed, 1-2 Delayed), shown read only under the date. Details: `docs/progress/PLAN-185-URGENCY-FROM-GO-LIVE.md`. Tests: lint OK, frontend only.
+
 ## 0.131.0 (2026-12-24): Migration updates users already in the new D-Map (item 184)
 No patch, run the migration again. Part 01: a user already in the new DB gets name, phone, department, job role, designation, location and status from the old D-Map on every run (logged in migration_issues `profile_updated`); missing divisions + roles added as before. Details: `docs/progress/PLAN-184-MIGRATE-USER-DETAILS.md`. Tests: local migration test (2 Dec dump, parts 01-09 + part 01 twice more) all PASS; API not affected (SQL only).
 
