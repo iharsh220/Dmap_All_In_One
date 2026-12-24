@@ -21,8 +21,8 @@ weekends + holidays count nai honge (holiday list hai). Database me changes nai 
   | 3-4 | Urgent (Rushed) |
   | 1-2 | Very late (Delayed) |
 
-- Under the date: "Urgency (picked from the go live date)" with the 4 cards, read only; the picked one is marked, the others faded,
-  plus a line "<urgency> was picked from your go live date (N working days from today)" and the tentative-timeline note.
+- Under the date: nothing until a date is chosen; then ONLY the picked urgency as one card (read only) + the tentative-timeline note.
+  (First build showed all 4 cards; changed the same day, user: "sirf vo dikhega date ke hisab se, sara kuch nai".)
 - Editing a request already with the manager: while the go live date is not changed, the urgency stays as it was.
 - The request still sends `priority` (same API), so Dashboard, reports, Excel, emails and the manager screens work as before.
 

@@ -33,13 +33,14 @@ export default async function requestNew({ el, params = {}, title }) {
   title(editing ? 'Edit request' : forOther ? 'Start a project' : 'New request');
   if (!can('work_request.create') && !forOther) { el.append(empty({ icon: 'lock', title: 'Not allowed', text: 'You do not have the right to start a project. Please ask the admin.' })); return; }
 
-  let types; let divisions; let projectTypes; let options; let leads; let wr = null; let oldFiles = [];
+  let types; let divisions; let projectTypes; let options; let leads; let tat = { items: [] }; let wr = null; let oldFiles = [];
   let teams = null; // item 105 (T1): my verticals (null = all)
   let src = null; // item 86: "Repeat" an old project (/work-requests/new?repeat=<uuid>)
   const repeatId = !editing ? query().get('repeat') : null;
   try {
     [types, divisions, projectTypes, options, leads] = await Promise.all([get('/reference/request-types'), get('/reference/divisions'),
       get('/reference/project-types'), get('/reference/brief-options'), get('/reference/lead-times')]);
+    tat = await get('/reference/turnaround-times').catch(() => ({ items: [] })); // item 186: no table is fine (old server)
     if (editing) {
       wr = await get(`/work-requests/${encodeURIComponent(params.id)}`);
       showPublicId('/work-requests', params.id, wr.public_id, '/edit'); // the URL shows the UUID
@@ -102,6 +103,26 @@ export default async function requestNew({ el, params = {}, title }) {
   const projSel = searchSelect([], { id: 'projtype', placeholder: 'Choose the type of work first', label: 'Type of project' });
   projSel.setDisabled(true);
   const projHint = h('div.small.muted.hint-line');
+  // item 186 (user 2026-12-24): after a project type is chosen, the turnaround times of the chosen type of work
+  // (Digilabs Turnaround Times.xlsx, table turnaround_times): a table on a computer, cards on a phone (CSS .tat-*)
+  // user 2026-12-24: open / close (closed at first) so a big table does not push the form down, on a phone and on a computer
+  const tatBox = h('details.tat-box.hidden');
+  const TAT_LEVELS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
+  function paintTat() {
+    const g = projSel.value() ? (tat.items || []).find((x) => String(x.requestTypeId) === String(workSel.value())) : null;
+    tatBox.classList.toggle('hidden', !g);
+    if (!g) { tatBox.replaceChildren(); return; }
+    tatBox.open = false;
+    tatBox.replaceChildren(
+      h('summary.tat-head', icon('clock'), h('div', h('b', `Typical turnaround times: ${g.sheet}`),
+        h('div.small.muted', 'The days we need depend on the complexity of your request. Based on our past 5 years of data.')),
+        h('span.tat-toggle', h('span.tat-show', 'Show'), h('span.tat-hide', 'Hide'), icon('chevron-down'))),
+      h('div.tat-table-wrap', h('table.tat-table',
+        h('thead', h('tr', h('th', 'Task type'), ...TAT_LEVELS.map(([, l]) => h('th', l)))),
+        h('tbody', g.rows.map((r) => h('tr', h('th', { scope: 'row' }, r.task), ...TAT_LEVELS.map(([k]) => h('td', r[k]))))))),
+      h('div.tat-cards', g.rows.map((r) => h('div.tat-card', h('b', r.task),
+        h('dl', TAT_LEVELS.map(([k, l]) => [h('dt', l), h('dd', r[k])]).flat())))));
+  }
   const teamSel = h('select.select', { id: 'team' });
   const teamField = field('Which team should do it?', teamSel); teamField.classList.add('hidden');
 
@@ -114,6 +135,7 @@ export default async function requestNew({ el, params = {}, title }) {
     projSel.setPlaceholder(t ? (ids.length ? 'Choose or type the type of project' : 'Not needed for this work') : 'Choose the type of work first');
     projSel.setDisabled(!ids.length);
     projHint.textContent = ptDesc(projSel.value());
+    paintTat();
     teamSel.replaceChildren(...(t ? t.divisionIds : []).map((id) => h('option', { value: String(id) }, divName[id] || `#${id}`)));
     teamField.classList.toggle('hidden', !t || t.divisionIds.length < 2 || editing);
   }
@@ -132,7 +154,7 @@ export default async function requestNew({ el, params = {}, title }) {
     setTimeout(() => workSel.input.focus(), 50);
   }
   workSel.onChange(() => { fillProjects(); check(); if (isContent(workSel.value())) askContent(); });
-  projSel.onChange(() => { projHint.textContent = ptDesc(projSel.value()); check(); });
+  projSel.onChange(() => { projHint.textContent = ptDesc(projSel.value()); paintTat(); check(); });
   if (pre && usable.some((x) => Number(x.id) === Number(pre.request_type_id))) {
     workSel.set(pre.request_type_id, true); fillProjects(pre.project_type_id);
     if (src && src.handling_division_id && [...teamSel.options].some((o) => Number(o.value) === Number(src.handling_division_id))) teamSel.value = String(src.handling_division_id);
@@ -196,20 +218,15 @@ export default async function requestNew({ el, params = {}, title }) {
    * (at the earliest the next working day: 24 hours later, weekends + holidays not counted) and the urgency is picked from it:
    * working days from the day the request is sent to the go live date >= the lead days of Visionary (7) / Well-timed (5) /
    * Rushed (3), else Delayed (lead days + holidays from /reference/lead-times = backend utils/leadTime.js).
-   * The four cards stay under the date, read only, the picked one marked. A sent request whose date is not changed keeps its urgency.
+   * Under the date only the picked urgency shows (one card, read only); nothing before a date is chosen.
+   * A sent request whose date is not changed keeps its urgency.
    */
   let prioValue = wr ? wr.priority : '';
   const workDaysTo = (from, to) => { let n = 0; for (let v = from; v < to;) { v = nextDay(v); if (works(v)) n += 1; } return n; };
   const firstAfter = (from) => { let v = nextDay(from); while (!works(v)) v = nextDay(v); return v; };
   const byLead = PRIORITY.map((p) => ({ value: p.value, days: Number(lead[p.value] && lead[p.value].days) || 0 })).sort((a, b) => b.days - a.days);
-  const prioRadios = {};
-  const prioBox = h('div.prio-cards.is-auto', { role: 'radiogroup', 'aria-label': 'Urgency (picked from the go live date)', 'aria-readonly': 'true' },
-    PRIORITY.map((p) => {
-      prioRadios[p.value] = h('input', { type: 'radio', name: 'prio', value: p.value, checked: p.value === prioValue, disabled: true, tabindex: '-1' });
-      return h('label.prio-card', { class: `tone-${p.tone}` }, prioRadios[p.value],
-        h('span.pc-dot'), h('span.pc-body', h('b', p.label), h('span.small.muted', p.text),
-          p.tag ? h('span.pc-tag', p.tag) : null));
-    }));
+  // user 2026-12-24 (later): no heading and no list of the four; after a date is chosen only the picked urgency shows under it
+  const prioBox = h('div.prio-picked', { 'aria-live': 'polite' });
   const tentative = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
   const oldUse = wr ? day10(wr.execution_date) : '';
   const use = dayPicker({ id: 'usedate', holidays, min: firstAfter(today), value: oldUse, foot: 'Choose a working day from tomorrow. Grey days (weekends, holidays) cannot be chosen.', // items 169 + 185
@@ -233,12 +250,11 @@ export default async function requestNew({ el, params = {}, title }) {
   function paintDates() {
     const from = sendDay() || today;
     prioValue = autoPrio();
-    Object.entries(prioRadios).forEach(([v, r]) => { r.checked = v === prioValue; });
     const t = tentativeDay();
-    const pick = PRIORITY.find((p) => p.value === prioValue);
-    tentative.replaceChildren(
-      pick ? h('div.due-note', icon('info'), h('span', h('b', pick.label), ` was picked from your go live date (${workDaysTo(from, use.value || from)} working days from ${later ? 'the day it is sent' : 'today'}).`)) : '',
-      h('span.due-note.later-note', icon('info'), h('span', 'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')));
+    const pick = use.value ? PRIORITY.find((p) => p.value === prioValue) : null;
+    prioBox.replaceChildren(pick ? h('div.prio-card.is-picked', { class: `tone-${pick.tone}` }, h('span.pc-dot'),
+      h('span.pc-body', h('b', pick.label), h('span.small.muted', pick.text), pick.tag ? h('span.pc-tag', pick.tag) : null)) : '');
+    tentative.replaceChildren(pick ? h('span.due-note.later-note', icon('info'), h('span', 'This timeline is tentative. The creative manager decides the final deadline, and you will see it on the project page.')) : '');
     use.min = firstAfter(from);
     useHint.replaceChildren(h('span', 'The day the work goes to the field or your digital activity starts. Choose a working day from tomorrow; weekends and holidays are not counted.'),
       useTooEarly() ? h('div.due-warn', icon('alert'), ' The go live date must be at least one working day after the day the request is sent. Please choose a later day.')
@@ -302,14 +318,13 @@ export default async function requestNew({ el, params = {}, title }) {
       h('div.form-grid',
         // item 152: the two types one below the other, full width (long descriptions)
         h('div.span-2', h('div.field', h('label', { for: 'worktype', class: 'req' }, 'What type of work do you need?'), workSel.el), workHint),
-        h('div.span-2', h('div.field', h('label', { for: 'projtype', class: 'req' }, 'What type of project do you need?'), projSel.el), projHint),
+        h('div.span-2', h('div.field', h('label', { for: 'projtype', class: 'req' }, 'What type of project do you need?'), projSel.el), projHint, tatBox),
         teamField, rdField),
       h('div.field', h('span.label.req', 'Where will it be used?'), devices),
       h('div.field', h('span.label.req', 'Who is it for?'), audience),
       h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList,
         h('div.hint.later-note', icon('info'), h('span', 'Not ready yet? You can add more files later, on the project page.'))),
-      h('div.field.due-field', field(forOther ? 'When do they want to go live?' : 'When do you want to go live?', use.el, { required: true }), useHint),
-      h('div.field', h('span.label', 'Urgency (picked from the go live date)'), prioBox, tentative), // item 185
+      h('div.field.due-field', field(forOther ? 'When do they want to go live?' : 'When do you want to go live?', use.el, { required: true }), useHint, prioBox, tentative), // item 185
       schedField),
     h('div.row.form-foot', missing, cancel, draftBtn, submit));
 

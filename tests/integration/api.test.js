@@ -175,6 +175,17 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [n1] = await q("SELECT COUNT(*) n FROM notifications WHERE recipient_user_id = ? AND event_code = 'WORK_REQUEST.CREATED'", [U.mgr]);
     ok('handling division manager notified (notification + outbox)', n1.n === 1, n1);
     {
+      // item 186: turnaround times per type of work (Excel), linked to the request types
+      const ta = await call('GET', '/reference/turnaround-times', { token: T.pmt });
+      const g = Object.fromEntries(((ta.body && ta.body.items) || []).map((x) => [x.requestTypeId, x]));
+      ok('186: turnaround times: Design 4, Video 3, Content 2, Web 5, Shoot 4 rows, none for Consulting; Low..Ultra text with line breaks',
+        ta.status === 200 && g[1] && g[1].rows.length === 4 && g[2].rows.length === 3 && g[3].rows.length === 2 && g[4].rows.length === 5 && g[5].rows.length === 4 && !g[6]
+        && g[1].sheet === 'Artwork' && g[1].rows[0].task === 'Visual Aid, LBL, Booklet' && g[1].rows[0].low === '4 pages per day\nTurnaround: 1 day'
+        && g[4].rows[4].ultra === '1 project\nin 60 days' && ta.body.levels.join() === 'Low,Medium,High,Ultra', ta.body);
+      const tf = await call('GET', '/reference/turnaround-times', { token: T.art });
+      ok('186: any signed-in user can read them, no sign-in = 401', tf.status === 200 && (await call('GET', '/reference/turnaround-times', {})).status === 401, tf.status);
+    }
+    {
       // "How planned" sets the earliest needed-by date (user 2026-12-08): 7 / 5 / 3 / 2 working days, Mon-Fri
       const lt = await call('GET', '/reference/lead-times', { token: T.pmt });
       const byP = Object.fromEntries(((lt.body && lt.body.items) || []).map((x) => [x.priority, x]));

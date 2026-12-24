@@ -196,6 +196,19 @@ async function reference(actor, type) {
     return { ...require('../../utils/leadTime').table(undefined, await hol.set(actor.tenantId)),
       holidays: (await hol.list(actor, { kind: 'regional' })).items.filter((x) => x.date >= today).map((x) => ({ date: x.date, name: x.name })) };
   }
+  // item 186 (user 2026-12-24): turnaround times per type of work (Digilabs Turnaround Times.xlsx), shown on the request form
+  if (type === 'turnaround-times') {
+    const rows = await select(`SELECT t.request_type_id, t.sheet_name, t.task_label, t.low_text, t.medium_text, t.high_text, t.ultra_text
+                                 FROM turnaround_times t JOIN request_types rt ON rt.id = t.request_type_id AND rt.status = 'active'
+                                WHERE t.tenant_id = ? AND t.status = 'active' ORDER BY t.request_type_id, t.sort_order, t.id`, [actor.tenantId])
+      .catch(async (e) => { await audit.logError(e, { level: 'warn', source: 'reference.turnaround_times' }); return []; }); // before the patch: no table, the form simply shows no table
+    const by = new Map();
+    for (const r of rows) {
+      if (!by.has(r.request_type_id)) by.set(r.request_type_id, { requestTypeId: r.request_type_id, sheet: r.sheet_name, rows: [] });
+      by.get(r.request_type_id).rows.push({ task: r.task_label, low: r.low_text, medium: r.medium_text, high: r.high_text, ultra: r.ultra_text });
+    }
+    return { levels: ['Low', 'Medium', 'High', 'Ultra'], items: [...by.values()] };
+  }
   // legacy "about project" checkboxes on the request form
   if (type === 'brief-options') {
     const rows = await select(`SELECT option_group, label FROM brief_options WHERE tenant_id = ? AND status = 'active'

@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.133.0', date: '2026-12-24', title: 'Turnaround times',
+    items: [
+      { for: ['pmt', 'manager'], title: 'See how long work takes', text: 'On a new request, after you choose the type of project, open "Typical turnaround times" to see how many days the team needs for each complexity.', link: '/work-requests/new' },
+    ],
+  },
+  {
     version: '0.132.0', date: '2026-12-24', title: 'Just pick your go live date',
     items: [
       { for: ['pmt', 'manager'], title: 'Urgency is set for you', text: 'On a new request you only choose when you want to go live (from tomorrow; weekends and holidays are not counted). D-Map shows the urgency that fits that date.', link: '/work-requests/new' },

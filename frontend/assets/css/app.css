@@ -612,9 +612,41 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .prio-card.tone-warn:has(input:checked) .pc-dot { border-color: var(--review); }
 .prio-card.tone-bad:has(input:checked) .pc-dot { border-color: var(--error); }
 .prio-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-/* item 185: urgency picked from the go live date: cards are read only, the picked one stands out */
-.prio-cards.is-auto .prio-card { cursor: default; }
-.prio-cards.is-auto .prio-card:not(:has(input:checked)) { opacity: .5; }
+/* item 185: only the urgency picked from the go live date, under the date (read only) */
+.prio-picked:empty { display: none; }
+.prio-picked { margin-top: 10px; max-width: 420px; }
+.prio-card.is-picked { cursor: default; border-color: var(--primary); background: var(--primary-bg); }
+.prio-card.is-picked .pc-dot { border: 5px solid var(--success); }
+.prio-card.is-picked.tone-warn .pc-dot { border-color: var(--review); }
+.prio-card.is-picked.tone-bad .pc-dot { border-color: var(--error); }
+/* item 186: turnaround times under "What type of project": table on a computer, cards on a phone */
+.tat-box { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 12px 14px; }
+.tat-head { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; list-style: none; }
+.tat-head::-webkit-details-marker { display: none; }
+.tat-head > div { flex: 1; min-width: 0; }
+.tat-box[open] > .tat-head { margin-bottom: 10px; }
+.tat-toggle { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--primary); white-space: nowrap; }
+.tat-toggle svg, .tat-toggle .icon { transition: transform .15s; }
+.tat-box[open] .tat-toggle svg, .tat-box[open] .tat-toggle .icon { transform: rotate(180deg); }
+.tat-box .tat-hide, .tat-box[open] .tat-show { display: none; }
+.tat-box[open] .tat-hide { display: inline; }
+.tat-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.tat-head > svg, .tat-head > .icon { flex: none; margin-top: 2px; color: var(--primary); }
+.tat-table-wrap { overflow-x: auto; }
+.tat-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
+.tat-table th, .tat-table td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; white-space: pre-line; }
+.tat-table thead th { background: var(--primary-bg); color: var(--text-strong); font-weight: 600; }
+.tat-table tbody th { font-weight: 600; color: var(--text-strong); min-width: 160px; }
+.tat-cards { display: none; }
+.tat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.tat-card > b { display: block; white-space: pre-line; color: var(--text-strong); margin-bottom: 6px; }
+.tat-card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.tat-card dt { font-weight: 600; color: var(--primary); }
+.tat-card dd { margin: 0; white-space: pre-line; }
+@media (max-width: 768px) {
+  .tat-table-wrap { display: none; }
+  .tat-cards { display: flex; flex-direction: column; gap: 8px; }
+}
 .form-foot { justify-content: flex-end; gap: 10px; align-items: center; }
 /* submitted screen */
 .done-screen { max-width: 520px; margin: 24px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
