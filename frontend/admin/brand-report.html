@@ -19,11 +19,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const D = window.DMap;
     const C = (key, title, type, extra) => Object.assign({ key, title, type }, extra || {});
     const body = D.shell({ page: 'brand-report', title: 'Brand report', icon: 'tags', subtitle: 'Done tasks and changes per brand: on time or late, and how many changes were asked. Filter End Date for the completed dates.' });
-    const card = document.createElement('div');
-    card.className = 'dm-card dm-br-card';
     let grid = null;
     const n = v => D.fmt.num(v || 0);
-    const tone = p => (p >= 80 ? 'ok' : p >= 50 ? 'mid' : 'low');
     async function download(btn) {
         D.setBusy(btn, true, 'Preparing…');
         try {
@@ -32,24 +29,70 @@ document.addEventListener('DOMContentLoaded', function () {
         } catch (err) { D.toast('Download failed: ' + err.message, 'danger', 6000); }
         finally { D.setBusy(btn, false); }
     }
-    function paint(s) {
-        const list = s.by_brand || [];
-        card.innerHTML = '<div class="dm-br-top"><div><div class="dm-br-h">By brand</div><div class="dm-muted" style="font-size:12.5px">' + n(list.length) + ' brands · same filters as the list below</div></div>'
-            + '<button type="button" class="dm-btn" data-x="dl"><i class="bi bi-file-earmark-excel"></i> Download Excel</button></div>'
-            + (list.length ? '<div class="dm-br-scroll"><table class="dm-mini"><thead><tr><th>Brand</th><th class="num">Projects</th><th class="num">Tasks done</th><th class="num">Changes done</th>'
-                + '<th class="num">On time</th><th class="num">Late</th><th class="num">On time %</th><th class="num">Avg days late</th><th class="num">Changes per task</th></tr></thead><tbody>'
-                + list.map(b => '<tr><td><button type="button" class="dm-br-link" data-brand="' + D.esc(b.brand) + '" title="Show only this brand in the list">' + D.esc(b.brand) + '</button></td>'
-                    + '<td class="num">' + n(b.projects) + '</td><td class="num">' + n(b.tasks) + '</td><td class="num">' + n(b.changes) + '</td>'
-                    + '<td class="num">' + n(b.on_time) + '</td><td class="num">' + n(b.late) + '</td>'
-                    + '<td class="num">' + (b.on_time + b.late ? '<b class="' + tone(b.on_time_pct) + '">' + b.on_time_pct + '%</b>' : '<span class="dm-muted">—</span>') + '</td>'
-                    + '<td class="num">' + b.avg_days_late + '</td><td class="num">' + b.avg_changes + '</td></tr>').join('')
-                + '</tbody></table></div>'
-              : '<p class="dm-muted">No done work for these filters.</p>');
-        card.querySelector('[data-x="dl"]').addEventListener('click', e => download(e.currentTarget));
-        card.querySelectorAll('[data-brand]').forEach(b => b.addEventListener('click', () => {
-            const input = body.querySelector('.dm-search input');
-            if (input) { input.value = b.dataset.brand; input.dispatchEvent(new Event('input', { bubbles: true })); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    // item 176 fix (user 2026-12-24): same look as the Overview tables, sortable headings, Total row, a brand filters the list
+    const COLS = [
+        { key: 'brand', label: 'Brand', text: true },
+        { key: 'projects', label: 'Projects' },
+        { key: 'tasks', label: 'Tasks done' },
+        { key: 'changes', label: 'Changes done' },
+        { key: 'on_time', label: 'On time' },
+        { key: 'late', label: 'Late' },
+        { key: 'on_time_pct', label: 'On time %', title: 'On time ÷ (on time + late); work without a deadline is not counted' },
+        { key: 'avg_days_late', label: 'Avg days late', title: 'Average days after the deadline, of the late work' },
+        { key: 'avg_changes', label: 'Changes per task', title: 'Changes asked on the done tasks ÷ done tasks' }
+    ];
+    let sort = { key: 'tasks', dir: 'desc' };
+    let last = [];
+    const pctOf = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+    const pctCell = (p, has) => has ? `<span class="dm-inline-meter"><span style="width:${Math.min(100, p)}%;background:var(--${p >= 80 ? 'success' : p >= 50 ? 'warning' : 'danger'})"></span></span><b>${p}%</b>` : '<span class="muted">—</span>';
+    const chosen = () => { const f = grid && grid.state.filters.brand; return f && f.type === 'exact' && f.values.length === 1 ? String(f.values[0]).toLowerCase() : null; };
+    function card() {
+        card.el = document.createElement('section');
+        card.el.className = 'dm-card dm-br-card';
+        card.el.innerHTML = '<div class="dm-card-head"><div><h3 class="dm-card-title">By brand</h3><p class="dm-card-sub" data-br-sub></p></div><div class="dm-ptable-tools" data-br-tools></div></div>'
+            + '<div class="dm-card-body"><div class="dm-ptable-wrap"><table class="dm-mini-table dm-ptable" data-br-table aria-label="Done work by brand"></table></div></div>';
+        card.el.querySelector('[data-br-tools]').appendChild(D.button({ label: 'Download Excel', icon: 'file-earmark-excel', small: true, onClick: (e, b) => download(b) }));
+        return card.el;
+    }
+    function paint(list) {
+        last = list;
+        const el = card.el;
+        const on = chosen();
+        el.querySelector('[data-br-sub]').textContent = `${n(list.length)} brands · follows the filters of the list below · click a brand to show only its work`;
+        const rows = [...list].sort((a, b) => {
+            const x = a[sort.key]; const y = b[sort.key];
+            const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+            return (sort.dir === 'asc' ? c : -c) || String(a.brand).localeCompare(String(b.brand));
+        });
+        const head = '<thead><tr>' + COLS.map(c => `<th data-sort="${c.key}" class="${c.text ? '' : 't-num'}${sort.key === c.key ? ' is-sorted' : ''}"${c.title ? ` title="${D.esc(c.title)}"` : ''} aria-sort="${sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${D.esc(c.label)}${sort.key === c.key ? `<i class="bi bi-arrow-${sort.dir === 'asc' ? 'up' : 'down'}"></i>` : ''}</th>`).join('') + '</tr></thead>';
+        const body = rows.length ? rows.map(b => `<tr tabindex="0" data-brand="${D.esc(b.brand)}" class="${on === String(b.brand).toLowerCase() ? 'is-me' : ''}" title="${on === String(b.brand).toLowerCase() ? 'Click again to show every brand' : 'Show only ' + D.esc(b.brand) + ' in the list below'}">`
+            + `<td><b>${D.esc(b.brand)}</b></td><td class="t-num">${n(b.projects)}</td><td class="t-num">${n(b.tasks)}</td><td class="t-num">${n(b.changes)}</td>`
+            + `<td class="t-num">${b.on_time ? n(b.on_time) : '<span class="muted">0</span>'}</td>`
+            + `<td class="t-num">${b.late ? `<span class="dm-pill no-dot tone-danger">${n(b.late)}</span>` : '<span class="muted">0</span>'}</td>`
+            + `<td class="t-num">${pctCell(b.on_time_pct, b.on_time + b.late)}</td>`
+            + `<td class="t-num">${b.late ? b.avg_days_late : '<span class="muted">—</span>'}</td>`
+            + `<td class="t-num">${b.tasks ? b.avg_changes : '<span class="muted">—</span>'}</td></tr>`).join('')
+            : `<tr><td colspan="${COLS.length}" class="muted">No done work for these filters</td></tr>`;
+        const sum = k => list.reduce((t, b) => t + (Number(b[k]) || 0), 0);
+        const T = { tasks: sum('tasks'), changes: sum('changes'), on_time: sum('on_time'), late: sum('late'), dl: sum('days_late_total'), ca: sum('changes_asked') };
+        const foot = list.length ? `<tfoot><tr><td>Total · ${n(list.length)} brands</td><td class="t-num">${n(sum('projects'))}</td><td class="t-num">${n(T.tasks)}</td><td class="t-num">${n(T.changes)}</td>`
+            + `<td class="t-num">${n(T.on_time)}</td><td class="t-num">${n(T.late)}</td><td class="t-num">${pctCell(pctOf(T.on_time, T.on_time + T.late), T.on_time + T.late)}</td>`
+            + `<td class="t-num">${T.late ? Math.round((T.dl / T.late) * 10) / 10 : '—'}</td><td class="t-num">${T.tasks ? Math.round((T.ca / T.tasks) * 10) / 10 : '—'}</td></tr></tfoot>` : '';
+        const table = el.querySelector('[data-br-table]');
+        table.innerHTML = head + '<tbody>' + body + '</tbody>' + foot;
+        table.querySelectorAll('th[data-sort]').forEach(th => th.addEventListener('click', () => {
+            const key = th.dataset.sort;
+            sort = { key, dir: sort.key === key && sort.dir === 'desc' ? 'asc' : (key === 'brand' ? 'asc' : 'desc') };
+            paint(last);
         }));
+        table.querySelectorAll('tbody tr[data-brand]').forEach(tr => {
+            const pick = () => {
+                const same = chosen() === tr.dataset.brand.toLowerCase();
+                grid.setFilter('brand', same ? null : { type: 'exact', values: [tr.dataset.brand] });
+            };
+            tr.addEventListener('click', pick);
+            tr.addEventListener('keydown', e => { if (e.key === 'Enter') pick(); });
+        });
     }
     grid = D.grid(body, {
         id: 'brand-report', version: 1, title: 'Done work', icon: 'tags',
@@ -85,8 +128,8 @@ document.addEventListener('DOMContentLoaded', function () {
             C('fy', 'Financial Year', 'text', { filter: 'text' })
         ],
         onLoad: g => {
-            paint(g.summary || {});
-            if (!card.isConnected) body.insertBefore(card, body.firstChild);
+            if (!card.el) body.insertBefore(card(), body.firstChild);
+            paint((g.summary || {}).by_brand || []);
         },
         detailTitle: row => `${row.brand} · ${row.kind}: ${row.task_name || row.task_no || ''}`,
         detailSubtitle: row => `${row.project_no || ''} · ${row.version}${row.change_no ? ' · ' + row.change_no : ''} · ${row.on_time}`
@@ -94,17 +137,10 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 <style>
-.dm-br-card { padding: 14px 16px; margin-bottom: 16px; }
-.dm-br-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.dm-br-h { font-weight: 600; }
-.dm-br-scroll { overflow-x: auto; max-height: 480px; overflow-y: auto; }
-.dm-br-link { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-.dm-br-link:hover { text-decoration: underline; }
-.dm-mini { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dm-mini th { text-align: left; font-weight: 600; font-size: 12px; color: var(--dm-muted, #6b7280); padding: 6px 4px; border-bottom: 1px solid var(--dm-border, #e5e7eb); white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
-.dm-mini td { padding: 6px 4px; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
-.dm-mini .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dm-mini b.ok { color: #15803d; } .dm-mini b.mid { color: #b45309; } .dm-mini b.low { color: #b91c1c; }
+.dm-br-card { margin-bottom: 16px; }
+.dm-br-card .dm-ptable-wrap { max-height: 480px; }
+.dm-br-card .dm-ptable tbody tr.is-me td { background: var(--brand-soft); }
+@media (max-width: 640px) { .dm-br-card .dm-card-head { flex-wrap: wrap; } }
 </style>
 </body>
 </html>

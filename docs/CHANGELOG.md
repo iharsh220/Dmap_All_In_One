@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.129.1 (2026-12-24): Brand report table fixed (item 176)
+No patch. "By brand" table in the Overview look, sortable headings, Total row; a click on a brand filters the list below (click again = all). See `docs/progress/PLAN-176-BRAND-REPORT.md`.
+
 ## 0.129.0 (2026-12-24): Monthly summary email (item 179)
 **Run `database/patches/2026-12-24_monthly_summary.sql` (after the 0.124.0 patch), before the new version starts.** Details: `docs/progress/PLAN-179-MONTHLY-SUMMARY.md`.
 - 1st of every month, 09:00 IST: last month's summary (projects asked / completed, tasks + changes done, on time %, top 5 brands, client feedback stars). Super Admin: whole company + one line per division; each Manager: their division(s). Bell + email; once per person per month; nothing to say = no mail.

@@ -29,3 +29,10 @@ Idea C of the management list: a brand-wise report. Decisions:
 
 ## Tests
 - API: item 176 block (late rule, sums, changes per task, End Date filter, manager scope, artist 403, Excel + log).
+
+## 0.129.1 fix (user 2026-12-24: "table proper karo")
+- "By brand" table now in the Overview look (card heading, same table style as People), sortable headings (click again =
+  other direction), a Total row (on time % and averages worked out from all brands together), late in red, on time % with a bar.
+- Click a brand = the list below gets the filter Brand = that brand (chip shown); click it again = every brand.
+- Both tables stay linked: every filter of the list below also changes the "By brand" table.
+- by_brand rows also carry `days_late_total` and `changes_asked` (for the Total row).

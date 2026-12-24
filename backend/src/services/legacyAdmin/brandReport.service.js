@@ -79,6 +79,7 @@ function byBrand(rows) {
     on_time: a.on_time, late: a.late, no_deadline: a.no_deadline, on_time_pct: pct(a.on_time, a.on_time + a.late),
     avg_days_late: a.late ? Math.round((a.days_late / a.late) * 10) / 10 : 0,
     avg_changes: a.tasks ? Math.round((a.changes_asked / a.tasks) * 10) / 10 : 0,
+    days_late_total: a.days_late, changes_asked: a.changes_asked, // for the Total row of the page
   })).sort((a, b) => b.done - a.done || a.brand.localeCompare(b.brand));
 }
 
