@@ -134,6 +134,9 @@ Actions of a covering Creative Lead store `on_behalf_of` `{ type: 'manager_leave
 | Event | When | Notes |
 |---|---|---|
 | `CONFIG.SETTING_CHANGED` (action `help_contacts`) | item 166: an admin saves the "Help required" message / picked people | before / after (message + people ids and names); nothing when nothing changed |
+| `HOLIDAY.IMPORTED` | item 168: the Super Admin saves the yearly holiday Excel (Regional + Optional) | before / after (every holiday of the year: date, name, kind), file name, counts added / changed / removed; the preview writes nothing |
+| `HOLIDAY.ADDED` / `HOLIDAY.REMOVED` | item 168: now with `kind` (regional / optional) | |
+| `LEAVE.CREATED` / `LEAVE.UPDATED` | item 168: `backup_user_id` in after / changed fields, metadata `backup` (name); the backup gets a bell + email | |
 | `TASK.UPDATED` | a manager edits a task ("Edit task": name, type, how many, difficulty, instructions, internal) or a change ("Edit change", action `update_change`) | reason required from the app; before / after + changed fields; status_history `task_edited` with one line per field (not shown to the requester); bell to artist + managers. Item 164: unticking internal on a "Closed in old D-Map" task sends it to the requester with metadata `was_closed_in_old_dmap: true` |
 
 ## Item 158 (2026-12-23): email log

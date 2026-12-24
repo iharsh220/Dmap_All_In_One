@@ -326,3 +326,9 @@ File lists (`GET /tasks/:id/attachments`, `/work-requests/:id/attachments`) add 
 - `GET /work-requests` for an artist: only projects with a task they are / were assigned to (any division).
 - `GET /work-requests/:id`: `artist_view` (true for an artist), `tasks[].can_open`, `changes[].can_open` (false = another person's task; its page answers 403).
 - `GET /work-requests/:id/attachments` for an artist: project files + own tasks' files.
+
+## Holidays, optional leaves, leave backup (item 168, v0.119.0)
+- `GET /holidays?year=&kind=` (everyone), `POST /holidays` `{ date, name, kind: regional|optional }`, `DELETE /holidays/:id` (Super Admin).
+- `POST /holidays/import` (multipart `file`, sheets Regional + Optional; `?apply=1` saves, else a preview) and `GET /holidays/template?year=` (Super Admin).
+- Only regional holidays are days off (lead times, start dates, reminders, leave days). Optional ones: any 3 a year per person.
+- Leaves: `backupUserId` in `POST /leaves` / `PATCH /leaves/:id`; `GET /leaves/backups`, `GET /leaves/optional-days`. Details: **docs/LEAVES.md**.

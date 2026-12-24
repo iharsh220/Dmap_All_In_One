@@ -40,6 +40,11 @@ router.get('/me/feedback', h((req) => require('../services/feedback.service').mi
 router.get('/holidays', h((req) => require('../services/holiday.service').list(req.user, req.query)));
 router.post('/holidays', h(async (req, res) => { res.status(201); return require('../services/holiday.service').add(req.user, req.body || {}); }));
 router.delete('/holidays/:id', h((req) => require('../services/holiday.service').remove(req.user, req.params.id)));
+// item 168: the yearly list from Excel (sheets Regional + Optional): ?apply=1 saves, else a preview; the format / the list of a year
+const holidayUpload = (req, res, next) => require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 5, fieldSize: 200 } })
+  .single('file')(req, res, (err) => next(err ? require('../utils/errors').E.badRequest(err.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 5 MB' : 'Upload one .xlsx file') : undefined));
+router.post('/holidays/import', holidayUpload, h((req) => require('../services/holiday.service').importFile(req.user, req.file, { apply: ['1', 'true'].includes(String(req.query.apply || (req.body && req.body.apply) || '')) })));
+router.get('/holidays/template', h((req, res) => require('../services/holiday.service').template(req.user, req.query, res)));
 router.post('/work-requests/:id/transfer', h((req) => wrs.transfer(req.user, req.params.id, req.body || {}))); // item 65
 router.post('/work-requests/:id/forward', h((req) => tasks.forwardMany(req.user, req.params.id, req.body || {})));
 router.post('/work-requests/:id/tasks', h(async (req, res) => { res.status(201); return tasks.create(req.user, req.params.id, req.body || {}); }));

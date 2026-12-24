@@ -10,6 +10,8 @@ const body = (req) => req.body || {};
 
 router.get('/leaves/options', h(() => leaves.options()));
 router.get('/leaves/users', h((req) => leaves.users(req.user, req.query)));
+router.get('/leaves/backups', h((req) => leaves.backups(req.user, req.query))); // item 168
+router.get('/leaves/optional-days', h((req) => leaves.optionalDays(req.user, req.query))); // item 168
 router.get('/leaves/kpis', h((req) => leaves.kpis(req.user, req.query)));
 router.get('/leaves/export', h((req, res) => leaves.exportLeaves(req.user, req.query, res)));
 router.get('/leaves', h((req) => leaves.list(req.user, req.query)));

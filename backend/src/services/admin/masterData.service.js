@@ -194,7 +194,7 @@ async function reference(actor, type) {
     const hol = require('../holiday.service');
     const today = require('../../utils/leadTime').todayIndia();
     return { ...require('../../utils/leadTime').table(undefined, await hol.set(actor.tenantId)),
-      holidays: (await hol.list(actor)).items.filter((x) => x.date >= today).map((x) => ({ date: x.date, name: x.name })) };
+      holidays: (await hol.list(actor, { kind: 'regional' })).items.filter((x) => x.date >= today).map((x) => ({ date: x.date, name: x.name })) };
   }
   // legacy "about project" checkboxes on the request form
   if (type === 'brief-options') {

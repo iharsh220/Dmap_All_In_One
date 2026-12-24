@@ -1205,7 +1205,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('options: day types incl. Optional Leave, reasons', r.status === 200 && r.body.dayTypes.includes('Optional Leave') && r.body.reasons.length === 15, r.body);
 
     // Mon 2026-12-14 .. Mon 2026-12-21 = 6 working days (weekend not counted)
-    r = await call('POST', '/leaves', { token: TL.a, body: { fromDate: '2026-12-14', toDate: '2026-12-21', dayType: 'Full day', leaveType: 'Planned', leaveReason: 'Personal', remark: 'Family trip' } });
+    r = await call('POST', '/leaves', { token: TL.a, body: { fromDate: '2026-12-14', toDate: '2026-12-21', dayType: 'Full day', leaveType: 'Planned', leaveReason: 'Personal', remark: 'Family trip', backupUserId: UL.b } });
     const l1 = r.body;
     ok('artist records own leave: 6 working days (Sat/Sun not counted), vertical = own division', r.status === 201 && l1.days_count === 6 && l1.user_id === UL.a && l1.vertical, r.body);
     const [c1] = await q("SELECT actor_user_id, entity_type, JSON_EXTRACT(after_data, '$.days_count') d, division_id FROM audit_logs WHERE event_code = 'LEAVE.CREATED' AND entity_id = ?", [l1.id]);
@@ -1220,12 +1220,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const [ns] = await q("SELECT n.status, JSON_LENGTH(a.metadata, '$.cc') ccn FROM notifications n JOIN audit_logs a ON a.entity_type = 'notification' AND a.entity_id = n.id AND a.event_code = 'NOTIFICATION.SENT' WHERE n.dedupe_key LIKE ?", [`LEAVE.CREATED:leave:${l1.id}:%`]);
     ok('notification SENT, NOTIFICATION.SENT logs the masked CC list', ns && ns.status === 'SENT' && ns.ccn >= 2, ns);
 
-    r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-16', toDate: '2026-12-18', dayType: 'Half day', leaveReason: 'Medical' } });
+    r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-16', toDate: '2026-12-18', dayType: 'Half day', leaveReason: 'Medical', backupUserId: UL.m } });
     ok('Half day: one day only (to = from), 0.5 days', r.status === 201 && r.body.to_date === '2026-12-16' && r.body.days_count === 0.5, r.body);
     r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-17', toDate: '2026-12-19', dayType: 'WFH', leaveReason: 'WFH' } });
     ok('WFH longer than 2 days -> 400', r.status === 400, r.body);
-    r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-19', dayType: 'Optional Leave', leaveReason: 'Optional' } });
-    ok('Optional Leave on a Saturday -> 0 days', r.status === 201 && r.body.days_count === 0, r.body);
+    r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-19', dayType: 'Optional Leave', leaveReason: 'Optional', backupUserId: UL.m } });
+    ok('item 168: Optional Leave on a Saturday -> 400 (weekend, not an optional holiday)', r.status === 400 && /weekend/.test(JSON.stringify(r.body)), r.body);
+    await call('POST', '/holidays', { token: T.admin, body: { date: '2026-12-18', name: 'Test optional day', kind: 'optional' } });
+    r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-18', dayType: 'Optional Leave', leaveReason: 'Personal', backupUserId: UL.m } });
+    ok('item 168: Optional Leave on an optional holiday -> 1 day, reason Optional', r.status === 201 && r.body.days_count === 1 && r.body.leave_reason === 'Optional', r.body);
     r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-12-20', toDate: '2026-12-10', dayType: 'Full day' } });
     ok('to before from -> 400', r.status === 400, r.body);
     r = await call('POST', '/leaves', { token: TL.b, body: { fromDate: '2026-02-30', dayType: 'Full day' } });
@@ -1244,7 +1247,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('on_behalf + role recorded', [true, 1, 'true'].includes(ob2.ob) && ob2.actor_role_code === 'MANAGER', ob2);
     r = await call('POST', '/leaves', { token: T.other, body: { userId: UL.a, fromDate: '2026-12-23' } });
     ok('manager of another division cannot (403 + SCOPE_VIOLATION)', r.status === 403, r.body);
-    r = await call('POST', '/leaves', { token: TL.m, body: { fromDate: '2026-12-24' } });
+    r = await call('POST', '/leaves', { token: TL.m, body: { fromDate: '2026-12-03', backupUserId: UL.b } }); // a past day: a leave of today would make lvmgr "away" in the item 146 tests
     const l3 = r.body;
     await drainL();
     const m3 = mails.find((m) => m.to === 'lvmgr@alembic.co.in' && /Leave applied: lvmgr -/.test(m.subject));
@@ -1314,7 +1317,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     const lx = await fetch(`${base}/leaves/export?format=csv&from=2026-12-01&to=2026-12-31`, { headers: { Authorization: `Bearer ${T.admin}` } });
     const lcsv = await lx.text();
     ok('CSV export: header, rows, formula neutralised', lx.status === 200 && /attachment; filename="leaves-/.test(lx.headers.get('content-disposition'))
-      && lcsv.includes('id,user_name,user_email,from_date') && lcsv.includes("'=cmd()") && Number(lx.headers.get('x-export-rows')) === 4, lcsv.slice(0, 300));
+      && lcsv.includes('id,user_name,user_email,backup_name,from_date') && lcsv.includes("'=cmd()") && Number(lx.headers.get('x-export-rows')) === 4, lcsv.slice(0, 300));
     const [lxe] = await q("SELECT record_count, export_format FROM data_access_logs WHERE event_code = 'DATA.REPORT_EXPORTED' AND resource_type = 'leave' ORDER BY id DESC LIMIT 1");
     ok('export logged: DATA.REPORT_EXPORTED with count + format', lxe && lxe.record_count === 4 && lxe.export_format === 'csv', lxe);
     r = await call('GET', '/leaves/export?format=xlsx', { token: T.admin });
@@ -4491,7 +4494,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       }
 
       // leaves: own leave through the legacy page (leave.service rules + LEAVE.* events)
-      d = await call('POST', D + 'leaves', { token: T.art, body: { from_date: '2027-03-03', to_date: '2027-03-03', leave_day_type: 'Half day', leave_type: 'Planned', status: 'Inform', leave_reason: 'Personal', remark: 'dash' } });
+      // item 168: a backup is needed; art + art2 become members of their division for this test (the team comes from division_members)
+      const addedDm = [];
+      for (const uid of [U.art, U.art2]) {
+        const [has] = await q('SELECT id FROM division_members WHERE user_id = ? AND division_id = ? AND valid_to IS NULL', [uid, handling]);
+        if (!has) addedDm.push((await root.query('INSERT INTO division_members (tenant_id, user_id, division_id, is_primary) VALUES (1, ?, ?, 0)', [uid, handling]))[0].insertId);
+      }
+      const bk = await call('GET', D + 'leaves/backups?from=2027-03-03&to=2027-03-03', { token: T.art });
+      const bkId = bk.body && bk.body.data && (bk.body.data.find((x) => !x.onLeave) || {}).id;
+      ok('item 168: Dashboard backup list (same division, active)', bk.status === 200 && bkId, bk.body);
+      d = await call('POST', D + 'leaves', { token: T.art, body: { from_date: '2027-03-03', to_date: '2027-03-03', leave_day_type: 'Half day', leave_type: 'Planned', status: 'Inform', leave_reason: 'Personal', remark: 'dash', backup_user_id: bkId } });
       const leaveId = d.body && d.body.data && d.body.data.id;
       ok('leaves: artist adds own leave (legacy body)', d.status === 201 && leaveId && d.body.email.status === 'queued', d.body);
       d = await call('GET', D + 'leaves/data?page=1&limit=-1', { token: T.art });
@@ -4506,6 +4518,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('leaves: delete own leave', d.status === 200, d.body);
       const [ld] = await q("SELECT COUNT(*) n FROM audit_logs WHERE entity_type = 'leave' AND entity_id = ? AND event_code IN ('LEAVE.CREATED','LEAVE.DELETED')", [leaveId]);
       ok('leaves: LEAVE.CREATED + LEAVE.DELETED logged', ld.n === 2, ld);
+      if (addedDm.length) await root.query(`UPDATE division_members SET valid_to = UTC_TIMESTAMP(3) WHERE id IN (${addedDm.map(() => '?').join(',')})`, addedDm);
 
       // daily report
       d = await call('GET', D + 'work-report/options', { token: T.admin });
@@ -5999,6 +6012,102 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const after = (await G(T.pmt, '/help/contacts')).body;
       ok('166: a person who becomes inactive is no longer shown', after.contacts.length === 2 && !after.contacts.some((c) => c.id === u3), after.contacts.map((c) => c.id));
       await root.query("UPDATE users SET status = 'active' WHERE id = ?", [u3]);
+    }
+
+    console.log('\n-- item 168: regional + optional holidays (yearly Excel), 3 optional leaves a year, backup on a leave');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });
+      const H = require('../../backend/src/services/holiday.service');
+      const xlsx = async (rows) => Buffer.from(await H.build(2031, rows).xlsx.writeBuffer());
+      const R = (date, name) => ({ date, name, kind: 'regional' }); const O = (date, name) => ({ date, name, kind: 'optional' });
+      const list1 = [R('2031-01-01', 'New Year'), R('2031-03-03', 'Holi'), O('2031-02-10', 'Opt A'), O('2031-02-11', 'Opt B'), O('2031-02-12', 'Opt C'), O('2031-02-13', 'Opt D')];
+      const n2031 = async () => Number((await q("SELECT COUNT(*) AS n FROM holidays WHERE holiday_date BETWEEN '2031-01-01' AND '2031-12-31'"))[0].n);
+      let x = await upload('/holidays/import', T.mgr || T.pm, 'h.xlsx', await xlsx(list1));
+      ok('168: only the Super Admin uploads the holiday list (403)', x.status === 403, x.status);
+      x = await upload('/holidays/import', T.admin, 'h.xlsx', await xlsx(list1));
+      ok('168: upload preview: 2 regional + 4 optional, 6 added, nothing saved yet', x.status === 200 && x.body.applied === false && x.body.regional.length === 2
+        && x.body.optional.length === 4 && x.body.changes.added.length === 6 && x.body.errors.length === 0 && (await n2031()) === 0, x.body);
+      x = await upload('/holidays/import?apply=1', T.admin, 'h.xlsx', await xlsx(list1));
+      const [imp] = await q("SELECT JSON_EXTRACT(metadata, '$.added') a FROM audit_logs WHERE event_code = 'HOLIDAY.IMPORTED' ORDER BY id DESC LIMIT 1");
+      ok('168: saved on confirm, HOLIDAY.IMPORTED logged', x.status === 200 && x.body.applied === true && (await n2031()) === 6 && imp && Number(imp.a) === 6, { b: x.body.applied, imp });
+      H.clear();
+      const regSet = await H.set(1);
+      ok('168: a regional holiday is not a working day, an optional one is', regSet.has('2031-01-01') && !regSet.has('2031-02-10'));
+      // a wrong file: bad date + the same day in both sheets -> listed, nothing saved
+      const wb = H.build(2031, [R('2031-01-01', 'New Year'), O('2031-01-01', 'Twice')]); wb.getWorksheet('Regional').addRow({ sr: 9, date: '32-13-2031', day: '', name: 'Bad' });
+      x = await upload('/holidays/import?apply=1', T.admin, 'bad.xlsx', Buffer.from(await wb.xlsx.writeBuffer()));
+      ok('168: a file with mistakes is refused (400, every mistake listed), nothing changed', x.status === 400 && /not a date/.test(JSON.stringify(x.body)) && /only once/.test(JSON.stringify(x.body)) && (await n2031()) === 6, x.body);
+      // replace: Opt D removed, Opt C renamed
+      const list2 = list1.filter((h) => h.name !== 'Opt D').map((h) => (h.name === 'Opt C' ? { ...h, name: 'Opt C (new name)' } : h));
+      x = await upload('/holidays/import?apply=1', T.admin, 'h2.xlsx', await xlsx(list2));
+      ok('168: the upload replaces the year: 1 removed, 1 renamed', x.status === 200 && x.body.changes.removed.length === 1 && x.body.changes.changed.length === 1 && (await n2031()) === 5, x.body.changes);
+      const tf = await fetch(`${base}/holidays/template?year=2031`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const twb = new (require('exceljs').Workbook)(); await twb.xlsx.load(Buffer.from(await tf.arrayBuffer()));
+      ok('168: "Download Excel format" gives the year in the upload format (Regional + Optional sheets)', tf.status === 200 && twb.getWorksheet('Regional').rowCount === 3 && twb.getWorksheet('Optional').rowCount === 4, tf.status);
+      x = await G(T.pmt, '/holidays?year=2031&kind=optional');
+      ok('168: everyone reads the list by kind', x.status === 200 && x.body.items.length === 3 && x.body.items.every((i) => i.kind === 'optional') && x.body.optionalPerYear === 3, x.body);
+
+      // a team in its own division: h1, h2, h3 (same division), h4 in another one
+      const [[dv]] = await root.query('SELECT department_id FROM divisions WHERE id = ?', [handling]);
+      const div = (await root.query("INSERT INTO divisions (tenant_id, department_id, name, division_kind) VALUES (1, ?, 'Leave 168 team', 'creative')", [dv.department_id]))[0].insertId;
+      const HU = {}; const HT = {};
+      for (const k of ['h1', 'h2', 'h3', 'h4']) {
+        HU[k] = await mk(`lv168${k}`, 'ARTIST', 'division', k === 'h4' ? handling : div);
+        await root.query('INSERT INTO division_members (tenant_id, user_id, division_id, is_primary) VALUES (1, ?, ?, 1)', [HU[k], k === 'h4' ? handling : div]);
+        HT[k] = (await login(`lv168${k}`)).body.token;
+      }
+      const L = (tok, b1) => P(tok, '/leaves', b1);
+      x = await L(HT.h1, { fromDate: '2031-02-14', dayType: 'Full day', leaveReason: 'Personal' });
+      ok('168: a Full day leave without a backup is refused', x.status === 400 && /Choose a backup/.test(JSON.stringify(x.body)), x.body);
+      x = await G(HT.h1, '/leaves/backups?from=2031-02-14');
+      const ids = (x.body.items || []).map((i) => i.id);
+      ok('168: backup list = active people of the same division (not self, not other divisions)', x.status === 200 && ids.includes(HU.h2) && ids.includes(HU.h3) && !ids.includes(HU.h1) && !ids.includes(HU.h4), x.body);
+      x = await L(HT.h1, { fromDate: '2031-03-03', dayType: 'Full day', leaveReason: 'Personal', backupUserId: HU.h2 });
+      ok('168: a leave cannot start on a regional holiday', x.status === 400 && /company holiday \(Holi\)/.test(JSON.stringify(x.body)), x.body);
+      x = await L(HT.h1, { fromDate: '2031-03-01', dayType: 'Half day', leaveReason: 'Personal', backupUserId: HU.h2 });
+      ok('168: a leave cannot be on a Saturday', x.status === 400 && /Saturday/.test(JSON.stringify(x.body)), x.body);
+      x = await L(HT.h1, { fromDate: '2031-02-14', dayType: 'Full day', leaveReason: 'Personal', backupUserId: HU.h4 });
+      ok('168: a backup from another division is refused', x.status === 400 && /same division/.test(JSON.stringify(x.body)), x.body);
+      x = await L(HT.h1, { fromDate: '2031-02-14', dayType: 'Full day', leaveReason: 'Personal', backupUserId: HU.h1 });
+      ok('168: the person cannot be their own backup', x.status === 400 && /someone else/.test(JSON.stringify(x.body)), x.body);
+      const mails168 = []; require('../../backend/src/services/mail.service').setTransport({ sendMail: async (m) => { mails168.push(m); return { messageId: `<l168-${mails168.length}@test.invalid>` }; } });
+      const drain = async () => { const ob = require('../../backend/src/worker/outbox'); let k; do { k = await ob.drain(50); } while (k); };
+      x = await L(HT.h1, { fromDate: '2031-02-28', toDate: '2031-03-04', dayType: 'Full day', leaveReason: 'Personal', backupUserId: HU.h2 });
+      const lv1 = x.body;
+      ok('168: Fri - Tue with Holi on Monday = 2 days (weekend + regional holiday not counted), backup saved', x.status === 201 && lv1.days_count === 2 && lv1.backup_user_id === HU.h2 && lv1.backup_name === 'lv168h2', x.body);
+      await drain();
+      const toEmp = mails168.find((m) => m.to === 'lv168h1@alembic.co.in'); const toBk = mails168.find((m) => m.to === 'lv168h2@alembic.co.in');
+      ok('168: the leave mail names the backup; the backup gets a mail too', toEmp && /Backup: lv168h2/.test(toEmp.text) && toBk && /You are the backup for lv168h1/.test(toBk.subject), { e: toEmp && toEmp.text, b: toBk && toBk.subject });
+      const [bell] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND title LIKE 'You are the backup%'", [HU.h2]);
+      ok('168: the backup gets a bell', Number(bell.n) === 1, bell);
+      x = await G(HT.h3, '/leaves/backups?from=2031-03-04');
+      ok('168: a person on leave is marked in the backup list', (x.body.items || []).some((i) => i.id === HU.h1 && /Full day/.test(i.onLeave || '')), x.body);
+      x = await L(HT.h3, { fromDate: '2031-03-04', dayType: 'Half day', leaveReason: 'Personal', backupUserId: HU.h1 });
+      ok('168: a backup who is on leave those days is refused', x.status === 400 && /is on leave/.test(JSON.stringify(x.body)), x.body);
+      x = await L(HT.h3, { fromDate: '2031-03-04', dayType: 'Short Hours', leaveReason: 'Going Early' });
+      const x2 = await L(HT.h3, { fromDate: '2031-03-05', dayType: 'WFH', leaveReason: 'FWFH' });
+      ok('168: Short Hours and WFH need no backup', x.status === 201 && x2.status === 201 && x.body.backup_user_id === null, [x.body, x2.body]);
+      x = await call('PATCH', `/leaves/${lv1.id}`, { token: HT.h1, body: { backupUserId: HU.h3 } });
+      const [chg] = await q("SELECT changed_fields FROM audit_logs WHERE event_code = 'LEAVE.UPDATED' AND entity_id = ? ORDER BY id DESC LIMIT 1", [lv1.id]);
+      const [bell3] = await q("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND title LIKE 'You are the backup%'", [HU.h3]);
+      ok('168: changing the backup is logged and the new backup is told', x.status === 200 && JSON.stringify(chg.changed_fields).includes('backup_user_id') && Number(bell3.n) === 1, { b: x.body, chg });
+      x = await call('PATCH', `/leaves/${lv1.id}`, { token: HT.h1, body: { backupUserId: null } });
+      ok('168: the backup cannot be taken away from a Full day leave', x.status === 400, x.body);
+      // optional leave: only on the list, at most 3 in a year
+      x = await L(HT.h1, { fromDate: '2031-02-14', dayType: 'Optional Leave', backupUserId: HU.h2 });
+      ok('168: Optional Leave on a day that is not an optional holiday is refused (the list is shown)', x.status === 400 && /not an optional holiday/.test(JSON.stringify(x.body)) && /Opt A/.test(JSON.stringify(x.body)), x.body);
+      for (const d of ['2031-02-10', '2031-02-11', '2031-02-12']) await L(HT.h1, { fromDate: d, dayType: 'Optional Leave', backupUserId: HU.h2 });
+      x = await G(HT.h1, '/leaves/optional-days?year=2031');
+      ok('168: 3 optional leaves taken: used 3, left 0', x.status === 200 && x.body.used === 3 && x.body.left === 0 && x.body.items.length === 3, x.body);
+      await upload('/holidays/import?apply=1', T.admin, 'h3.xlsx', await xlsx(list1)); // Opt D back
+      x = await L(HT.h1, { fromDate: '2031-02-13', dayType: 'Optional Leave', backupUserId: HU.h2 });
+      ok('168: a 4th optional leave in the year is refused', x.status === 400 && /Only 3 optional leaves/.test(JSON.stringify(x.body)), x.body);
+      x = await G(HT.h4, `/leaves/backups?userId=${HU.h1}`);
+      ok('168: someone else\'s backup list is not open to an artist', x.status === 404 || x.status === 403, x.status);
+      // an old leave (no backup) can still be edited (remark only)
+      const old = (await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, leave_reason, days_count) VALUES (1, ?, '2026-11-06', '2026-11-06', 'Full day', 'Personal', 1)", [HU.h1]))[0].insertId;
+      x = await call('PATCH', `/leaves/${old}`, { token: HT.h1, body: { remark: 'old one' } });
+      ok('168: an old leave without a backup can still get a remark', x.status === 200, x.body);
     }
 
     console.log('\n-- item 164: old D-Map work never shared with the requester ("Closed in old D-Map")');

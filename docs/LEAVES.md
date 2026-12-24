@@ -22,7 +22,7 @@ Fields:
 - `checkerRemark` (admin only).
 
 Rules:
-- `days_count` is calculated, not typed. Saturdays and Sundays are not counted. Half day = 0.5. Other day types = 1 per working day.
+- `days_count` is calculated, not typed. Saturdays, Sundays and regional holidays (item 168) are not counted. Half day = 0.5. Other day types = 1 per working day.
 - WFH: at most 2 calendar days. A leave spans at most 366 days.
 
 ## Who can do what
@@ -49,7 +49,6 @@ Rules:
 | GET | `/leaves/kpis` | Team scope: totals (leaves, days, people), by day type / leave type / informed / reason / vertical / month, top 10 people |
 | GET | `/leaves/export?format=csv\|json` | Same filters, max 10 000 rows, headers `X-Export-Rows` / `X-Export-Truncated`. CSV with BOM; values starting with `= + - @` get a leading `'` so Excel never runs them as formulas. |
 
-## Email "Leave applied" (on create only, like legacy)
 - **To:** the employee, also when they recorded it themselves.
 - **CC:** active MANAGER / CREATIVE_LEAD users holding a division grant on one of the employee's divisions, plus `LEAVE_CC_EMAIL` from `.env` (comma list).
 - If the employee is a manager, lead or admin, the CC is only `LEAVE_CC_EMAIL`.

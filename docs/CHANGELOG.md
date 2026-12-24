@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.119.0 (2026-12-24): Leaves: backup, yearly holiday list (regional + optional), 3 optional leaves a year (item 168)
+**Run `database/patches/2026-12-24_holiday_kind_leave_backup.sql` (after the 0.117.0 patch).** Details: `docs/progress/PLAN-168-HOLIDAYS-OPTIONAL-BACKUP.md`.
+- Holidays have a kind: regional (no work, as before) or optional (any 3 a year per person). Only regional ones are days off.
+- Dashboard > Setup > Holidays: two lists per year, "Upload Excel" (sheets Regional + Optional, preview then save, replaces the year) and "Download Excel format". Demo file: `docs/Holiday_List_2027_Upload_Format.xlsx`. Logged as HOLIDAY.IMPORTED.
+- Leaves: a backup of the same division is required except for Short Hours and WFH; the leave mail names the backup; the backup gets a bell + email. People on leave those days cannot be picked.
+- Leaves cannot start / end on a Saturday, Sunday or regional holiday (calendar greys them out); regional holidays are not counted in the days.
+- Optional Leave only on an optional holiday of the year, at most 3 a year (Jan - Dec).
+- New API: `GET /leaves/backups`, `GET /leaves/optional-days`, `POST /holidays/import`, `GET /holidays/template`; `kind` on `/holidays`; `backupUserId` on leaves.
+- Calendar (`datePick.js`): date boxes can block weekends + holidays or allow only listed days.
+- Item 169 listed (holidays / weekends blocked in the whole app, "On leave" shown everywhere): `PLAN-169-APP-HOLIDAYS-ON-LEAVE.md`.
+- API tests: 1645 passed, 0 failed. DB tests: 52 passed.
+
 ## 0.118.0 (2026-12-23): Old projects with every task / change completed come over as Completed (item 167)
 No database change, no patch. Details: `docs/progress/PLAN-167-REVIEW-PENDING-DONE.md`.
 - Legacy migration part 09, new fix P08: an open old project whose every live task has the old status "completed" and every live change is completed / cancelled has its tasks still in review (manager or requester review) set to COMPLETED; P02 then completes the project with the date of its last task (example WR-LEG-1770).

@@ -132,6 +132,8 @@ data.post('/datatable/admin/projects/:id/cancel', h((req) => legacy.actions.canc
 data.get('/datatable/admin/leaves/data', h((req) => legacy.leaves.data(req.user, req.query)));
 data.get('/datatable/admin/leaves/users', h((req) => legacy.leaves.users(req.user)));
 data.get('/datatable/admin/leaves/users/:id/division', h((req) => legacy.leaves.division(req.user, req.params.id)));
+data.get('/datatable/admin/leaves/backups', h((req) => legacy.leaves.backups(req.user, req.query))); // item 168
+data.get('/datatable/admin/leaves/optional-days', h((req) => legacy.leaves.optionalDays(req.user, req.query))); // item 168
 data.post('/datatable/admin/leaves/upload', (req, res, next) => rateUpload(req, res, next), h((req) => legacy.leaves.upload(req.user, req.file)));
 data.get('/datatable/admin/leaves/:id/logs', h((req) => legacy.leaves.logs(req.user, req.params.id)));
 data.get('/datatable/admin/leaves/:id', h((req) => legacy.leaves.get(req.user, req.params.id)));

@@ -23,6 +23,7 @@ function legacyRow(r) {
   const d = new Date(`${r.from_date}T00:00:00Z`);
   return {
     id: r.id, user_id: r.user_id, name: r.user_name, user: { id: r.user_id, name: r.user_name, email: r.user_email },
+    backup_user_id: r.backup_user_id || null, backup_name: r.backup_name || null, // item 168
     from_date: r.from_date, to_date: r.to_date, day: WD[d.getUTCDay()], leave_day_type: r.day_type, leave_type: r.leave_type,
     status: r.inform_status, leave_reason: r.leave_reason, vertical: r.vertical, days_count: Number(r.days_count),
     remark: r.remark, checker_remark: r.checker_remark, month: MONTHS[d.getUTCMonth()], year: String(d.getUTCFullYear()),
@@ -43,11 +44,11 @@ async function data(user, q) {
   const w = ['l.tenant_id = ?', 'l.deleted_at IS NULL']; const p = [user.tenantId];
   if (ids !== null) { w.push(`l.user_id IN (${ids.map(() => '?').join(',') || 'NULL'})`); p.push(...ids); }
   const rows = (await select(`${leaves.SELECT} WHERE ${w.join(' AND ')} ORDER BY l.from_date DESC, l.id DESC`, p)).map(leaves.shape).map(legacyRow);
-  const keys = ['id', 'user_id', 'name', 'from_date', 'to_date', 'day', 'leave_day_type', 'leave_type', 'status', 'leave_reason', 'vertical',
+  const keys = ['id', 'user_id', 'name', 'backup_name', 'from_date', 'to_date', 'day', 'leave_day_type', 'leave_type', 'status', 'leave_reason', 'vertical',
     'days_count', 'remark', 'checker_remark', 'month', 'year'];
   const out = G.run(rows, q, {
     keys, defaultSort: ['from_date', 'DESC'],
-    searchKeys: ['name', 'leave_reason', 'vertical', 'remark', 'checker_remark', 'leave_day_type'],
+    searchKeys: ['name', 'backup_name', 'leave_reason', 'vertical', 'remark', 'checker_remark', 'leave_day_type'],
     summary: (r) => {
       const n = (f) => r.filter(f).length;
       return {
@@ -90,6 +91,7 @@ function body(b, isEdit) {
     leaveReason: b.leave_reason, vertical: b.vertical, remark: b.remark,
   };
   if (!isEdit) out.userId = b.user_id;
+  if (b.backup_user_id !== undefined) out.backupUserId = b.backup_user_id === '' ? null : b.backup_user_id; // item 168
   if (b.checker_remark !== undefined && b.checker_remark !== null) out.checkerRemark = b.checker_remark;
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
 }
@@ -163,11 +165,13 @@ async function upload(user, file) {
     if (!email) { skip('no email'); continue; }
     const uid = emails.get(email.toLowerCase());
     if (!uid) { skip(`no user with the email "${email.slice(0, 80)}"`); continue; }
+    const bEmail = pick(r, 'backup_email', 'backup'); const bid = bEmail ? emails.get(bEmail.toLowerCase()) : undefined; // item 168
+    if (bEmail && !bid) { skip(`no user with the backup email "${bEmail.slice(0, 80)}"`); continue; }
     const dayType = same(pick(r, 'day_type', 'leave_day_type'), leaves.DAY_TYPES) || 'Full day';
     const [dup] = await select(`SELECT id FROM leaves WHERE tenant_id = ? AND user_id = ? AND deleted_at IS NULL AND day_type = ? AND DATE_FORMAT(from_date, '%Y-%m-%d') = ? LIMIT 1`, [user.tenantId, uid, dayType, from]);
     if (dup) { skip('this leave is already there'); continue; }
     try {
-      await leaves.create(user, { userId: uid, fromDate: from, toDate: to, dayType, leaveType: same(pick(r, 'leave_type'), leaves.LEAVE_TYPES),
+      await leaves.create(user, { userId: uid, ...(bid ? { backupUserId: bid } : {}), fromDate: from, toDate: to, dayType, leaveType: same(pick(r, 'leave_type'), leaves.LEAVE_TYPES),
         informStatus: same(pick(r, 'status', 'inform_status'), leaves.INFORM), leaveReason: same(pick(r, 'reason', 'leave_reason'), leaves.REASONS), remark: pick(r, 'remark') }, { quiet: true });
       added += 1;
     } catch (e) { if (!e.status || e.status >= 500) throw e; skip([].concat(e.details || e.message).join('; ').slice(0, 200)); }
@@ -177,4 +181,8 @@ async function upload(user, file) {
   return { success: true, message: `${added} leave${added === 1 ? '' : 's'} added${skipped.length ? `, ${skipped.length} row${skipped.length === 1 ? '' : 's'} left out` : ''}`, rows: rows.length, added, skipped };
 }
 
-module.exports = { data, users, division, get, create, update, remove, logs, upload };
+// item 168: backup list + optional holidays of the year for the leave form (same rules as the app API)
+const backups = async (user, q) => ({ success: true, data: (await leaves.backups(user, q)).items });
+const optionalDays = async (user, q) => ({ success: true, data: await leaves.optionalDays(user, q) });
+
+module.exports = { data, users, division, get, create, update, remove, logs, upload, backups, optionalDays };

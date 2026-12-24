@@ -26,12 +26,12 @@ document.addEventListener('DOMContentLoaded', function () {
         'WFH': ['FWFH', 'Medical', 'RWFH'],
         'Optional Leave': ['Optional'] // one day, counts 1
     };
-    // Days of a leave: Saturdays and Sundays are not counted; Half day 0.5, every other day type 1 per working day (same rule as the API)
-    const leaveDays = (from, to, dayType) => {
+    // Days of a leave: Saturdays, Sundays and company holidays (item 168) are not counted; Half day 0.5, every other day type 1 per working day (same rule as the API)
+    const leaveDays = (from, to, dayType, hol) => {
         const a = Date.parse(from), b = Date.parse(to);
         if (isNaN(a) || isNaN(b) || b < a) return 0;
         let days = 0;
-        for (let t = a; t <= b && t - a < 400 * 864e5; t += 864e5) { const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) days += 1; }
+        for (let t = a; t <= b && t - a < 400 * 864e5; t += 864e5) { const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6 && !(hol && hol.has(new Date(t).toISOString().slice(0, 10)))) days += 1; }
         return dayType === 'Half day' ? days * 0.5 : days;
     };
     // Who sees what (the API enforces the same): Super Admin every user's leaves; managers
@@ -42,7 +42,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const actions = [];
     if (admin) actions.push({ label: 'Upload', icon: 'cloud-arrow-up', onClick: () => D.modal({ title: 'Upload leaves', subtitle: 'An Excel (.xlsx) or .csv file, one leave per row', icon: 'cloud-arrow-up',
-        body: '<p>First row = these column names:</p><p><code>email, from_date, to_date, day_type, leave_type, status, reason, remark</code></p>'
+        body: '<p>First row = these column names:</p><p><code>email, from_date, to_date, day_type, leave_type, status, reason, remark, backup_email</code></p>'
             + '<p class="dm-help">Dates: 2026-12-17 or 17/12/2026. Only email and from_date are needed. A leave that is already there is left out. No email is sent.</p>',
         actions: [{ label: 'Cancel' }, { label: 'Choose the file', icon: 'cloud-arrow-up', variant: 'primary', onClick: d => { d.close(); D.uploadWithProgress({ title: 'Importing leaves', endpoint: 'leaves/upload', progress: id => 'leaves/upload/progress/' + id, onDone: res => { grid.reload(); leftOut(res.skipped || []); } }); } }] }) });
     function leftOut(list) {
@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     const team = manager && tab === 'team';
     grid = D.grid(mount, {
-        id: team ? 'leaves-team' : 'leaves', version: 5,
+        id: team ? 'leaves-team' : 'leaves', version: 6,
         title: admin ? 'Leaves' : team ? 'Team leaves' : 'My leaves', icon: 'calendar2-week',
         endpoint: 'leaves/data', params: team ? { view: 'team' } : {}, exportName: team ? 'team-leaves' : 'leaves', pinned: 3,
         allowRowActions: true, // own / team leaves are editable for every role (scoped by the API)
@@ -117,6 +117,7 @@ document.addEventListener('DOMContentLoaded', function () {
             C('id', 'ID', 'id'),
             C('user_id', 'User ID', 'id', { filter: 'text' }),
             C('name', 'Username', 'name', { get: r => r.user && r.user.name }),
+            C('backup_name', 'Backup', 'text'),
             C('from_date', 'From Date', 'date'),
             C('to_date', 'To Date', 'date'),
             C('day', 'Day', 'text'),
@@ -174,6 +175,8 @@ document.addEventListener('DOMContentLoaded', function () {
                   : pickEmployee ? [{ value: '', label: 'Select employee' }].concat(users.map(u => ({ value: u.id, label: `${u.name} (${u.email})` })))
                   : [{ value: me.id, label: `${me.name || 'Me'}${me.email ? ' (' + me.email + ')' : ''}` }] },
             { name: 'leave_day_type', label: 'Day type', type: 'select', required: true, value: dayType0, options: DAY_TYPES },
+            { name: 'backup_user_id', label: 'Backup', type: 'select', required: true, span: 2, value: isEdit ? leave.backup_user_id || '' : '',
+              options: [{ value: '', label: 'Choose who covers the work' }], help: 'A person of the same team who covers the work while away. Not needed for Short Hours and WFH.' },
             { name: 'vertical', label: 'Vertical', type: 'readonly', value: isEdit ? leave.vertical || '' : '', help: 'Taken from the employee’s division' },
             { name: 'from_date', label: 'From', type: 'date', required: true, value: from0 },
             { name: 'to_date', label: 'To', type: 'date', required: true, value: to0 },
@@ -205,7 +208,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 f.to_date.value = from; f.to_date.disabled = true;
             }
-            f.days_count.value = from && f.to_date.value ? leaveDays(from, f.to_date.value, dayType) : 0;
+            f.days_count.value = from && f.to_date.value ? leaveDays(from, f.to_date.value, dayType, new Set(regional.map(h => h.date))) : 0;
         };
         const loadVertical = async () => {
             if (!f.user_id.value) { f.vertical.value = ''; return; }
@@ -214,13 +217,61 @@ document.addEventListener('DOMContentLoaded', function () {
                 f.vertical.value = (res.data && res.data.division_name) || '';
             } catch (e) { f.vertical.value = ''; }
         };
+        // item 168: the calendar greys out weekends and company holidays; Optional Leave = only the optional holidays of the year
+        const NO_BACKUP = ['Short Hours', 'WFH'];
+        const backupWrap = f.backup_user_id.closest('.dm-field');
+        const optHelp = document.createElement('div'); optHelp.className = 'dm-help'; f.from_date.closest('.dm-field').appendChild(optHelp);
+        const thisYear = new Date().getFullYear();
+        const years = [...new Set([thisYear - 1, thisYear, thisYear + 1, Number(from0.slice(0, 4))])];
+        const regional = [];
+        await Promise.all(years.map(y => D.api(D.apiBase + 'holidays?kind=regional&year=' + y).then(r => regional.push(...r.items.map(x => ({ date: x.date, name: x.name })))).catch(() => {})));
+        let optional = { items: [], taken: [] };
+        const loadOptional = async () => {
+            const uid = f.user_id.value || me.id; optional = { items: [], taken: [], text: [] };
+            for (const y of [thisYear, thisYear + 1]) {
+                try {
+                    const r = (await D.api(`leaves/optional-days?userId=${encodeURIComponent(uid)}&year=${y}`)).data;
+                    optional.items.push(...r.items.filter(x => !x.takenLeaveId || (isEdit && Number(x.takenLeaveId) === Number(leave.id))).map(x => ({ date: x.date, name: x.name })));
+                    optional.text.push(r.items.length ? `${y}: ${r.used} of ${r.limit} used` : `${y}: list not uploaded yet`);
+                } catch (e) { /* no access: the API checks again on save */ }
+            }
+        };
+        const setCalendar = () => {
+            const opt = f.leave_day_type.value === 'Optional Leave';
+            [f.from_date, f.to_date].forEach(inp => {
+                inp.dataset.holidays = JSON.stringify(regional);
+                inp.setAttribute('data-strict', '');
+                if (opt && inp === f.from_date) { inp.dataset.only = JSON.stringify(optional.items); inp.dataset.foot = 'Only the optional holidays you have not taken yet can be chosen.'; }
+                else { delete inp.dataset.only; inp.dataset.foot = 'Grey days (weekends, company holidays) cannot be chosen.'; }
+            });
+            optHelp.textContent = opt ? `Optional holidays (any ${3} a year): ${optional.text.join(' · ')}` : '';
+            backupWrap.hidden = NO_BACKUP.includes(f.leave_day_type.value);
+        };
+        const loadBackups = async () => {
+            const keep = f.backup_user_id.value || (isEdit ? String(leave.backup_user_id || '') : '');
+            f.backup_user_id.innerHTML = '<option value="">Choose who covers the work</option>';
+            const uid = f.user_id.value; if (!uid || !f.from_date.value) return;
+            try {
+                const list = (await D.api(`leaves/backups?userId=${encodeURIComponent(uid)}&from=${f.from_date.value}&to=${f.to_date.value || f.from_date.value}${isEdit ? '&leaveId=' + leave.id : ''}`)).data || [];
+                list.forEach(p => {
+                    const o = document.createElement('option'); o.value = p.id;
+                    o.textContent = p.name + (p.division ? ' · ' + p.division : '') + (p.onLeave ? ' (on leave: ' + p.onLeave + ')' : '');
+                    o.disabled = Boolean(p.onLeave); f.backup_user_id.appendChild(o);
+                });
+                if (!list.length) f.backup_user_id.innerHTML = '<option value="">No one else in the team</option>';
+                if (keep && [...f.backup_user_id.options].some(o => o.value === keep && !o.disabled)) f.backup_user_id.value = keep;
+            } catch (e) { /* shown on save */ }
+        };
+        await loadOptional();
         setReasons(dayType0, isEdit ? leave.leave_reason : null);
+        setCalendar();
         setDerived();
+        loadBackups();
         if (!isEdit) loadVertical();
-        f.leave_day_type.addEventListener('change', () => { setReasons(f.leave_day_type.value); setDerived(); });
-        f.from_date.addEventListener('change', setDerived);
-        f.to_date.addEventListener('change', setDerived);
-        f.user_id.addEventListener('change', loadVertical);
+        f.leave_day_type.addEventListener('change', () => { setReasons(f.leave_day_type.value); setCalendar(); setDerived(); loadBackups(); });
+        f.from_date.addEventListener('change', () => { setDerived(); loadBackups(); });
+        f.to_date.addEventListener('change', () => { setDerived(); loadBackups(); });
+        f.user_id.addEventListener('change', async () => { loadVertical(); await loadOptional(); setCalendar(); loadBackups(); });
 
         D.modal({
             title: isEdit ? 'Edit leave' : 'Add leave', subtitle: isEdit ? `${(leave.user && leave.user.name) || ''}` : 'Leave type, informed status and days are filled in automatically',
@@ -230,10 +281,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 const data = {
                     from_date: v.from_date, to_date: f.to_date.value, user_id: parseInt(f.user_id.value, 10),
                     leave_day_type: v.leave_day_type.trim(), leave_type: f.leave_type.value.trim(), status: f.status.value.trim(),
+                    backup_user_id: NO_BACKUP.includes(v.leave_day_type) ? null : (parseInt(f.backup_user_id.value, 10) || null),
                     leave_reason: v.leave_reason.trim(), vertical: v.vertical.trim() || null, days_count: parseFloat(v.days_count) || 1,
                     remark: v.remark.trim() || null, checker_remark: v.checker_remark.trim() || null
                 };
                 if (!data.from_date || !data.to_date || !data.user_id) { D.toast('Please choose the employee and the dates', 'warning'); return; }
+                if (!NO_BACKUP.includes(data.leave_day_type) && !data.backup_user_id) { D.toast('Please choose a backup: who covers the work while away', 'warning'); return; }
                 if (data.leave_day_type !== 'Full day' && data.leave_day_type !== 'WFH' && data.from_date !== data.to_date) { D.toast(`${data.leave_day_type} leave must be a single day`, 'warning'); return; }
                 D.setBusy(btn, true, 'Saving…');
                 try {

@@ -6,6 +6,10 @@
  *   opts: id, value, min, max, holidays [{ date, name }], soft (weekends / holidays may be chosen, default false),
  *         clearable (shows "Clear"), foot (text below the days), label (aria), className (extra classes of the button),
  *         onChange(day)
+ *         only [{ date, name }] (item 168: ONLY these days can be chosen, e.g. the optional holidays)
+ *   p.rules({ holidays, soft, only, foot }) changes them later (item 168).
+ * Item 168: an <input type="date"> can carry data-holidays='[{"date","name"}]', data-strict (weekends + holidays cannot be
+ * chosen), data-only='[{"date","name"}]' and data-foot (text below the days); changing them updates the calendar.
  * Every <input type="date"> that appears on a page is turned into this calendar by itself (upgrade). The input stays
  * in the page (hidden): its value, min, max, required and disabled keep working, "input" and "change" events fire as
  * before, and code that sets input.value moves the calendar too. Add data-native to an input to keep the browser box.
@@ -46,6 +50,7 @@
   function picker(o) {
     o = o || {};
     var hol = new Map((o.holidays || []).map(function (x) { return [x.date, x.name]; }));
+    var only = o.only ? new Map(o.only.map(function (x) { return [x.date, x.name]; })) : null;
     var val = DAY_RE.test(o.value || '') ? o.value : '';
     var low = o.min || ''; var high = o.max || '';
     var view = null; var focusDay = null; var onChange = o.onChange || function () {};
@@ -58,10 +63,11 @@
       var w = new Date(d + 'T00:00:00Z').getUTCDay();
       if (low && d < low) return 'Too early';
       if (high && d > high) return 'Too late';
+      if (only) return only.has(d) ? '' : 'Not on the list';
       return w === 0 || w === 6 ? 'Weekend' : hol.has(d) ? 'Holiday: ' + hol.get(d) : '';
     }
     // soft: weekends and holidays can be chosen (shown light); too early / too late never
-    function blocked(d) { var why = off(d); return o.soft && why !== 'Too early' && why !== 'Too late' ? '' : why; }
+    function blocked(d) { var why = off(d); return o.soft && !only && why !== 'Too early' && why !== 'Too late' ? '' : why; }
     function label() { text.textContent = val ? fmt(val) : (o.placeholder || 'Choose a day'); text.classList.toggle('muted', !val); btn.dataset.value = val || ''; }
     function isOpen() { return !pop.classList.contains('hidden'); }
     function outside(e) { if (!wrap.contains(e.target)) close(); }
@@ -104,8 +110,9 @@
       for (var j = 0; j < lead; j += 1) grid.append(el('span'));
       days.forEach(function (d) {
         var why = off(d); var no = blocked(d);
-        grid.append(el('button', { type: 'button', 'data-day': d, class: 'day' + (d === val ? ' on' : '') + (hol.has(d) ? ' hol' : '') + (why && !no ? ' soft' : '') + (d === todayIndia() ? ' today' : ''),
-          tabindex: d === focusDay ? '0' : '-1', 'aria-disabled': no ? 'true' : null, 'aria-label': fmt(d) + (why ? ', ' + why : ''), title: why || null,
+        var tip = only && only.has(d) ? only.get(d) : why;
+        grid.append(el('button', { type: 'button', 'data-day': d, class: 'day' + (d === val ? ' on' : '') + (hol.has(d) && !only ? ' hol' : '') + (only && only.has(d) ? ' opt' : '') + (why && !no ? ' soft' : '') + (d === todayIndia() ? ' today' : ''),
+          tabindex: d === focusDay ? '0' : '-1', 'aria-disabled': no ? 'true' : null, 'aria-label': fmt(d) + (tip ? ', ' + tip : ''), title: tip || null,
           onclick: function () { if (!no) pick(d); } }, [document.createTextNode(String(Number(d.slice(8))))]));
       });
       var t = todayIndia();
@@ -144,6 +151,14 @@
       get min() { return low; }, set min(v) { low = v || ''; },
       get max() { return high; }, set max(v) { high = v || ''; },
       set disabled(v) { btn.disabled = Boolean(v); if (v) close(); },
+      rules: function (r) {
+        r = r || {};
+        if (r.holidays) hol = new Map(r.holidays.map(function (x) { return [x.date, x.name]; }));
+        only = r.only ? new Map(r.only.map(function (x) { return [x.date, x.name]; })) : null;
+        if (r.soft !== undefined) o.soft = Boolean(r.soft);
+        o.foot = r.foot || null;
+        if (isOpen()) paint();
+      },
     };
   }
 
@@ -169,13 +184,17 @@
     Object.defineProperty(input, 'value', { configurable: true, get: function () { return VALUE.get.call(this); }, set: function (v) { VALUE.set.call(this, v); p.value = VALUE.get.call(this); } });
     input.classList.add('day-native'); input.tabIndex = -1; input.setAttribute('aria-hidden', 'true');
     if (input.style.width) p.el.style.width = input.style.width;
+    var json = function (k) { try { return input.dataset[k] ? JSON.parse(input.dataset[k]) : null; } catch (e) { return null; } };
     var sync = function () {
       p.min = input.min; p.max = input.max; p.disabled = input.disabled;
+      if (input.dataset.holidays || input.dataset.only || input.hasAttribute('data-strict') || input.dataset.foot) {
+        p.rules({ holidays: json('holidays') || [], only: json('only'), soft: !input.hasAttribute('data-strict'), foot: input.dataset.foot || null });
+      }
       p.el.classList.toggle('hidden', input.classList.contains('hidden') || input.hidden);
       p.value = VALUE.get.call(input);
     };
     sync();
-    new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ['min', 'max', 'disabled', 'class', 'hidden', 'value'] });
+    new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ['min', 'max', 'disabled', 'class', 'hidden', 'value', 'data-holidays', 'data-only', 'data-strict', 'data-foot'] });
     // a <label for> or a form check that focuses the input lands on the calendar button
     input.addEventListener('focus', function () { p.button.focus(); });
     input.after(p.el);
@@ -231,6 +250,7 @@
     '.day.on,.day.soft.on{background:var(--primary,var(--brand,#5b2be0));color:#fff;font-weight:700}',
     '.day[aria-disabled=true]{color:#b3b0c0;background:var(--surface-3,#f4f3f8);cursor:not-allowed}',
     '.day.hol{text-decoration:line-through}',
+    '.day.opt{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--brand,#5b2be0)}',
     '.day-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px}',
     '.day-foot .muted{color:var(--text-3,#7c8396)}',
     '.day-acts{display:flex;gap:4px;flex:none}',

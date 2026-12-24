@@ -11,62 +11,122 @@
     <script>try{document.documentElement.setAttribute('data-theme',localStorage.getItem('themePreference')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch(e){}</script>
     <script src="../admin/admin-app.js" defer></script>
 <style>
-.dm-hol { display: grid; gap: 16px; max-width: 760px; }
-.dm-hol-add, .dm-hol .dm-card { padding: 16px; }
+.dm-hol { display: grid; gap: 16px; max-width: 980px; }
+.dm-hol .dm-card { padding: 16px; }
 .dm-hol-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-.dm-hol-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; flex: 1 1 180px; }
-.dm-hol-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.dm-hol-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; flex: 1 1 160px; }
+.dm-hol-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.dm-hol-bar .grow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dm-hol-year { width: auto; }
+.dm-hol-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.dm-hol-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.dm-hol-head small { color: var(--text-3); }
 .dm-mini { width: 100%; border-collapse: collapse; font-size: 14px; }
-.dm-mini td { padding: 8px 0; border-bottom: 1px solid var(--dm-border, #e5e7eb); }
-.dm-mini td.num { text-align: right; }
+.dm-mini td { padding: 8px 4px; border-bottom: 1px solid var(--dm-border, #e5e7eb); vertical-align: top; }
+.dm-mini td.num { text-align: right; white-space: nowrap; }
+.dm-mini td.d { white-space: nowrap; width: 1%; }
+.dm-hol-pv h4 { margin: 14px 0 6px; font-size: 14px; }
+.dm-hol-pv ul { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.dm-hol-pv .bad { color: var(--danger, #c0392b); }
+.dm-hol-pv .warn { color: var(--warning, #b7791f); }
 </style>
 </head>
 <body>
 <noscript>The D-Map admin panel needs JavaScript.</noscript>
 <script>
-// item 88: company holidays. Not working days: lead times skip them, a task cannot start on them, reminders do not run.
+// item 88 + item 168: the holiday list of a year (January - December).
+//   Regional: company holidays. Not working days: leaves and lead times do not count them, a task cannot start on them, reminders do not run.
+//   Optional: any 3 a year per person (leave day type "Optional Leave"); a working day for everyone else.
+// Every year the Super Admin uploads the Excel (sheets Regional + Optional): preview first, then save (replaces that year's list).
 document.addEventListener('DOMContentLoaded', function () {
     const D = window.DMap;
-    const body = D.shell({ page: 'holidays', title: 'Holidays', icon: 'calendar-event', subtitle: 'Company holidays: not counted as working days (lead times, start dates, reminders)' });
+    const body = D.shell({ page: 'holidays', title: 'Holidays', icon: 'calendar-event', subtitle: 'Holiday list per year (January to December): regional holidays and optional holidays (any 3 a year)' });
     const APP_API = D.apiBase; // the app API (not datatable/admin)
     const year = new Date().getFullYear();
+    const e = D.esc;
     const wrap = document.createElement('div');
     wrap.className = 'dm-hol';
-    wrap.innerHTML = '<div class="dm-card dm-hol-add"><form class="dm-hol-form" autocomplete="off">'
+    wrap.innerHTML = '<div class="dm-card"><div class="dm-hol-bar"><div class="grow"><b>Year</b><select class="dm-input dm-hol-year" aria-label="Year">'
+        + [year - 1, year, year + 1, year + 2].map(y => '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></div>'
+        + '<div class="grow"><button class="dm-btn dm-btn-ghost" type="button" data-act="format"><i class="bi bi-download"></i> Download Excel format</button>'
+        + '<button class="dm-btn dm-btn-primary" type="button" data-act="upload"><i class="bi bi-cloud-arrow-up"></i> Upload Excel</button>'
+        + '<input type="file" accept=".xlsx" hidden></div></div>'
+        + '<p class="dm-help" style="margin:10px 0 0">Every year upload one Excel with two sheets: <b>Regional</b> and <b>Optional</b> (columns Date and Holiday). It replaces the list of that year; you see the changes before they are saved.</p></div>'
+        + '<div class="dm-hol-two"><div class="dm-card"><div class="dm-hol-head"><b>Regional holidays</b><small>No work: not counted in leaves</small></div><div data-list="regional"></div></div>'
+        + '<div class="dm-card"><div class="dm-hol-head"><b>Optional holidays</b><small>Any 3 a year per person</small></div><div data-list="optional"></div></div></div>'
+        + '<div class="dm-card"><b>Add one day</b><form class="dm-hol-form" autocomplete="off" style="margin-top:10px">'
         + '<label>Date<input class="dm-input" type="date" name="date" required></label>'
         + '<label>Name<input class="dm-input" type="text" name="name" maxlength="120" placeholder="e.g. Diwali" required></label>'
-        + '<button class="dm-btn dm-btn-primary" type="submit"><i class="bi bi-plus-lg"></i> Add holiday</button></form></div>'
-        + '<div class="dm-card"><div class="dm-hol-head"><b>Holidays</b><select class="dm-input dm-hol-year" aria-label="Year">'
-        + [year - 1, year, year + 1].map(y => '<option' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></div><div class="dm-hol-list"></div></div>';
+        + '<label>Kind<select class="dm-select" name="kind"><option value="regional">Regional (no work)</option><option value="optional">Optional (any 3 a year)</option></select></label>'
+        + '<button class="dm-btn dm-btn-primary" type="submit"><i class="bi bi-plus-lg"></i> Add holiday</button></form></div>';
     body.appendChild(wrap);
-    const list = wrap.querySelector('.dm-hol-list'); const yearSel = wrap.querySelector('.dm-hol-year');
-    const dayName = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const yearSel = wrap.querySelector('.dm-hol-year'); const file = wrap.querySelector('input[type=file]');
+    const lists = { regional: wrap.querySelector('[data-list="regional"]'), optional: wrap.querySelector('[data-list="optional"]') };
+    const dayName = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const addYear = y => { if (![...yearSel.options].some(o => o.value === String(y))) { const o = document.createElement('option'); o.textContent = y; yearSel.appendChild(o); } };
     async function load() {
-        list.innerHTML = '<p class="dm-muted">Loading…</p>';
+        Object.values(lists).forEach(l => { l.innerHTML = '<p class="dm-muted">Loading…</p>'; });
         try {
             const r = await D.api(APP_API + 'holidays?year=' + yearSel.value);
-            list.innerHTML = r.items.length ? '<table class="dm-mini"><tbody>' + r.items.map(x => '<tr><td>' + D.esc(dayName(x.date)) + '</td><td>' + D.esc(x.name)
-                + '</td><td class="num"><button class="dm-btn dm-btn-ghost dm-btn-sm" data-id="' + x.id + '" data-label="' + D.esc(x.date + ' ' + x.name) + '" aria-label="Remove ' + D.esc(x.name) + '"><i class="bi bi-trash"></i></button></td></tr>').join('') + '</tbody></table>'
-                : '<p class="dm-muted">No holidays in ' + yearSel.value + ' yet.</p>';
-        } catch (e) { list.innerHTML = '<p class="dm-muted">' + D.esc(e.message) + '</p>'; }
+            for (const k of ['regional', 'optional']) {
+                const items = r.items.filter(x => (x.kind || 'regional') === k);
+                lists[k].innerHTML = items.length ? '<table class="dm-mini"><tbody>' + items.map(x => '<tr><td class="d">' + e(dayName(x.date)) + '</td><td>' + e(x.name)
+                    + '</td><td class="num"><button class="dm-btn dm-btn-ghost dm-btn-sm" data-id="' + x.id + '" data-label="' + e(x.date + ' ' + x.name) + '" aria-label="Remove ' + e(x.name) + '"><i class="bi bi-trash"></i></button></td></tr>').join('') + '</tbody></table>'
+                    : '<p class="dm-muted">None in ' + e(yearSel.value) + ' yet.</p>';
+            }
+        } catch (err) { Object.values(lists).forEach(l => { l.innerHTML = '<p class="dm-muted">' + e(err.message) + '</p>'; }); }
     }
     wrap.querySelector('form').addEventListener('submit', async ev => {
         ev.preventDefault();
         const f = ev.target;
         try {
-            await D.api(APP_API + 'holidays', { method: 'POST', body: { date: f.date.value, name: f.name.value } });
-            // show the year of the added date (add it to the list of years if needed)
-            const y = f.date.value.slice(0, 4);
-            if (![...yearSel.options].some(o => o.value === y)) { const o = document.createElement('option'); o.textContent = y; yearSel.appendChild(o); }
-            yearSel.value = y;
+            await D.api(APP_API + 'holidays', { method: 'POST', body: { date: f.date.value, name: f.name.value, kind: f.kind.value } });
+            const y = f.date.value.slice(0, 4); addYear(y); yearSel.value = y;
             D.toast('Holiday added'); f.reset(); load();
-        } catch (e) { D.toast(e.message, 'danger'); }
+        } catch (err) { D.toast(err.message, 'danger'); }
     });
-    list.addEventListener('click', async ev => {
-        const b = ev.target.closest('button[data-id]'); if (!b) return;
-        if (!(await D.confirm({ title: 'Remove holiday?', message: b.dataset.label, tone: 'danger' }))) return;
-        try { await D.api(APP_API + 'holidays/' + b.dataset.id, { method: 'DELETE' }); D.toast('Holiday removed'); load(); } catch (e) { D.toast(e.message, 'danger'); }
+    wrap.addEventListener('click', async ev => {
+        const b = ev.target.closest('button[data-id]');
+        if (b) {
+            if (!(await D.confirm({ title: 'Remove holiday?', message: b.dataset.label, tone: 'danger' }))) return;
+            try { await D.api(APP_API + 'holidays/' + b.dataset.id, { method: 'DELETE' }); D.toast('Holiday removed'); load(); } catch (err) { D.toast(err.message, 'danger'); }
+            return;
+        }
+        const act = ev.target.closest('[data-act]'); if (!act) return;
+        if (act.dataset.act === 'upload') { file.value = ''; file.click(); }
+        if (act.dataset.act === 'format') {
+            try {
+                const blob = await D.api(APP_API + 'holidays/template?year=' + yearSel.value, { responseType: 'blob' });
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'holiday-list-' + yearSel.value + '.xlsx';
+                document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+            } catch (err) { D.toast(err.message, 'danger'); }
+        }
+    });
+    // upload: preview first (nothing saved), then "Save this list"
+    const send = async (apply) => { const fd = new FormData(); fd.append('file', file.files[0]); return D.api(APP_API + 'holidays/import' + (apply ? '?apply=1' : ''), { method: 'POST', body: fd }); };
+    file.addEventListener('change', async () => {
+        if (!file.files[0]) return;
+        let pv;
+        try { pv = await send(false); } catch (err) { D.toast(err.message, 'danger', 6000); return; }
+        const li = (rows, f) => rows.length ? '<ul>' + rows.map(f).join('') + '</ul>' : '<p class="dm-muted">None</p>';
+        const kind = k => k === 'optional' ? 'optional' : 'regional';
+        const c = pv.changes;
+        const html = '<div class="dm-hol-pv">'
+            + (pv.errors.length ? '<h4 class="bad">Mistakes in the file (nothing can be saved)</h4><ul class="bad">' + pv.errors.map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '')
+            + '<p>Year ' + e(pv.years.join(', ')) + ': <b>' + pv.regional.length + '</b> regional and <b>' + pv.optional.length + '</b> optional holidays.</p>'
+            + '<h4>Added (' + c.added.length + ')</h4>' + li(c.added, x => '<li>' + e(dayName(x.date)) + ' · ' + e(x.name) + ' (' + kind(x.kind) + ')</li>')
+            + '<h4>Changed (' + c.changed.length + ')</h4>' + li(c.changed, x => '<li>' + e(dayName(x.date)) + ': ' + e(x.before.name) + ' (' + kind(x.before.kind) + ') → ' + e(x.name) + ' (' + kind(x.kind) + ')</li>')
+            + '<h4>Removed (' + c.removed.length + ')</h4>' + li(c.removed, x => '<li>' + e(dayName(x.date)) + ' · ' + e(x.name) + ' (' + kind(x.kind) + ')</li>')
+            + (pv.warnings.length ? '<h4 class="warn">Note</h4><ul class="warn">' + pv.warnings.map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '')
+            + '</div>';
+        const nothing = !c.added.length && !c.changed.length && !c.removed.length;
+        D.modal({ title: 'Holiday list from the file', subtitle: file.files[0].name, icon: 'calendar-event', size: 'lg', body: html,
+            actions: [{ label: 'Cancel' }].concat(pv.errors.length || nothing ? [] : [{ label: 'Save this list', icon: 'check2', variant: 'primary', onClick: async (dlg, btn) => {
+                D.setBusy(btn, true, 'Saving…');
+                try { await send(true); dlg.close(); D.toast('Holiday list saved'); addYear(pv.years[0]); yearSel.value = String(pv.years[0]); load(); }
+                catch (err) { D.setBusy(btn, false); D.toast(err.message, 'danger', 6000); }
+            } }]) });
+        if (nothing && !pv.errors.length) D.toast('The list in the file is the same as now', 'info');
     });
     yearSel.addEventListener('change', load);
     load();

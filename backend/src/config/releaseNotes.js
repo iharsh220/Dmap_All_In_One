@@ -15,6 +15,15 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.119.0', date: '2026-12-24', title: 'Leaves: backup, holidays and optional leaves',
+    items: [
+      { for: ['manager', 'artist', 'admin'], title: 'Choose a backup', text: 'When you add a leave (not for Short Hours or WFH), pick who in your team covers your work. Your managers see the name in the leave mail, and your backup is told by bell and email.' },
+      { for: ['manager', 'artist', 'admin'], title: 'Holidays and weekends are greyed out', text: 'In the leave calendar you cannot pick a Saturday, a Sunday or a company holiday, and they are not counted in your leave days.' },
+      { for: ['manager', 'artist', 'admin'], title: 'Optional leaves: any 3 a year', text: 'For an Optional Leave the calendar shows only the optional holidays of the year, and how many of your 3 you have used.' },
+      { for: ['admin'], title: 'Upload the holiday list once a year', text: 'Setup > Holidays > Upload Excel: one file with a Regional and an Optional sheet. You see the changes before you save. Download Excel format gives the right layout.' },
+    ],
+  },
+  {
     version: '0.118.0', date: '2026-12-23', title: 'Finished old projects come over as completed',
     items: [
       { for: ['admin'], title: 'Old projects with all work done are completed', text: 'When the old D-Map data is brought over, a project whose every task and change was completed there is now Completed here too, even if a review was still pending. The completion date is the date of its last task.' },
