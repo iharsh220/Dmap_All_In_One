@@ -109,7 +109,21 @@ export default async function requestNew({ el, params = {}, title }) {
     teamSel.replaceChildren(...(t ? t.divisionIds : []).map((id) => h('option', { value: String(id) }, divName[id] || `#${id}`)));
     teamField.classList.toggle('hidden', !t || t.divisionIds.length < 2 || editing);
   }
-  workSel.onChange(() => { fillProjects(); check(); });
+  // item 171 (user 2026-12-24): content is mostly a part of a video / art / web work. Choosing a "Content ..." type of work asks
+  // if content is really the final output; if not, the request goes to the vertical of the final output and its manager
+  // routes the content part inside Digilabs.
+  const isContent = (id) => { const t = usable.find((x) => String(x.id) === String(id)); return Boolean(t && /^\s*content\b/i.test(t.name)); };
+  async function askContent() {
+    const others = usable.filter((x) => !isContent(x.id)).map((x) => x.name).filter((n) => /video|design|graphic|web|digital/i.test(n));
+    const yes = await confirmBox('Is content the final output you need?',
+      `If the final output is a video, an art / design or a web link, please send the request for that type of work${others.length ? ` (${others.join(', ')})` : ''}. `
+      + 'The Digilabs manager of that vertical will route the content part internally.',
+      { okLabel: 'Yes, I need only the content', cancelLabel: 'No, choose another type of work' });
+    if (yes) return;
+    workSel.set('', true); fillProjects(); check();
+    setTimeout(() => workSel.input.focus(), 50);
+  }
+  workSel.onChange(() => { fillProjects(); check(); if (isContent(workSel.value())) askContent(); });
   projSel.onChange(() => { projHint.textContent = ptDesc(projSel.value()); check(); });
   if (pre && usable.some((x) => Number(x.id) === Number(pre.request_type_id))) {
     workSel.set(pre.request_type_id, true); fillProjects(pre.project_type_id);

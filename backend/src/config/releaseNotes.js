@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.122.0', date: '2026-12-24', title: 'Content or the final output?',
+    items: [
+      { for: ['pmt'], title: 'Ask for the final output', text: 'When you choose Content Writing as the type of work, D-Map asks if content is really what you need at the end. If you need a video, a design or a web link, choose that type of work: the Digilabs team arranges the content part itself.' },
+    ],
+  },
+  {
     version: '0.121.0', date: '2026-12-24', title: 'Working days only, and see who is on leave',
     items: [
       { for: ALL, title: 'Weekends and holidays are greyed out', text: 'Every work date in D-Map (deadline, go live date, start date, the date you want work from a sister vertical) can only be a working day. Saturdays, Sundays and company holidays are grey in the calendar.' },

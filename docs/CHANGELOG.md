@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.122.0 (2026-12-24): "Is content the final output?" on the request form (item 171)
+No patch. Choosing a "Content ..." type of work asks if content is the final output; if it is a video / art / web link the requester picks that type instead and the vertical manager routes the content part internally. "No" clears the type of work. See `docs/progress/PLAN-171-CONTENT-FINAL-OUTPUT.md`.
+
 ## 0.121.1 (2026-12-24): "Remember me" on the sign-in page (item 170)
 No patch. The "Keep me signed in on this device" tick is now a short "Remember me" (hover = what it does), ticked by default for everyone (app and browser). Untick = signed out as before (12 h / 60 min idle).
 
