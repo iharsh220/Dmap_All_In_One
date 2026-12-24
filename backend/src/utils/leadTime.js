@@ -11,6 +11,8 @@ const LABEL = { low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical
 const todayIndia = (now = Date.now()) => new Date(now + 330 * 60000).toISOString().slice(0, 10);
 
 const isWorkingDay = (ymd, hol) => { const w = new Date(`${ymd}T00:00:00Z`).getUTCDay(); return w !== 0 && w !== 6 && !(hol && hol.has(ymd)); };
+// item 169: why a day is not a working day ("a Saturday", "a Sunday", "a company holiday") or null
+const offDay = (ymd, hol) => { const w = new Date(`${ymd}T00:00:00Z`).getUTCDay(); return w === 6 ? 'a Saturday' : w === 0 ? 'a Sunday' : hol && hol.has(ymd) ? 'a company holiday' : null; };
 function addWorkingDays(ymd, n, hol = null) {
   const d = new Date(`${ymd}T00:00:00Z`);
   let left = n;
@@ -41,4 +43,4 @@ const table = (from = todayIndia(), hol = null) => ({
   items: Object.keys(LEAD_DAYS).map((p) => ({ priority: p, label: LABEL[p], days: LEAD_DAYS[p], earliest: earliestDue(p, from, hol) })),
 });
 
-module.exports = { LEAD_DAYS, todayIndia, addWorkingDays, earliestDue, table, isWorkingDay, isDate, addDays };
+module.exports = { LEAD_DAYS, todayIndia, addWorkingDays, earliestDue, table, isWorkingDay, offDay, isDate, addDays };

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.121.0 (2026-12-24): Working days only in every work date; "On leave" shown everywhere (item 169)
+No patch. Details: `docs/progress/PLAN-169-APP-HOLIDAYS-ON-LEAVE.md`.
+- A NEW or CHANGED work date can never be a Saturday, Sunday or regional holiday, for everyone (managers, PMT, Super Admin): task / change deadline, sister vertical wished date, go live date, manager's tentative date, Correct data dates. 400 names the next working day. Dates already saved stay. Old rule C13 (weekend allowed with a warning) replaced.
+- Calendar: `data-work` boxes grey out weekends + regional holidays (`DMapDate.setWorkHolidays`, loaded after sign-in in the app and the Dashboard). Request form go live date is strict now.
+- New `GET /leaves/today`; tags "On leave (Full day / Half day / Optional)", "WFH", "Short hours" next to names: With column, task / change / project pages, My Team, team member, manager lists, assign list (leave within the task dates with its type).
+- Optional Leave counts as on leave (also for the Creative Lead cover rule).
+- Tests: API 1686 passed, DB 52 passed (old tests moved off weekend dates).
+
 ## 0.120.0 (2026-12-24): Keep me signed in on phone and PC (item 170)
 **Run `database/patches/2026-12-24_keep_signed_in.sql` (after the 0.119.0 patch).** Details: `docs/progress/PLAN-170-KEEP-SIGNED-IN.md`.
 - Sign-in page: tick "Keep me signed in on this device" (ON in the installed app, OFF in a browser tab).

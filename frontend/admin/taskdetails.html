@@ -120,7 +120,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fields: ({ record: r }) => [
                 { name: 'task_name', label: 'Task name', value: r.task_name, span: 2, required: true },
                 { name: 'complexity', label: 'Difficulty', type: 'select', value: r.complexity || '', options: [{ value: '', label: 'Not set' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'ultra', label: 'Ultra' }] },
-                { name: 'deadline', label: r.round > 1 ? `Deadline (version ${r.round})` : 'Deadline', type: 'date', value: r.deadline || '', disabled: !r.can_move_deadline, help: r.can_move_deadline ? '' : 'The task is finished.' },
+                { name: 'deadline', label: r.round > 1 ? `Deadline (version ${r.round})` : 'Deadline', type: 'date', work: true, value: r.deadline || '', disabled: !r.can_move_deadline, help: r.can_move_deadline ? '' : 'The task is finished.' },
                 { name: 'description', label: 'Instructions', type: 'textarea', rows: 6, value: r.description },
                 { name: 'reason', label: 'Reason', type: 'textarea', rows: 2, value: '', help: 'Needed when the deadline changes. The manager and the artist see it.' }
             ]

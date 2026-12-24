@@ -182,3 +182,6 @@ No new event. `TASK.ASSIGNED` / reassign / `assign_change` / `accept_change` car
 | `AUTH.TOKEN_INVALID` | refresh with an unknown / signed-out token | auth_method `refresh_token`. No cookie at all = not logged (every app start without a session asks once) |
 | `AUTH.LOGOUT` | sign out with only the cookie (access token had ended) | metadata by `refresh_cookie` |
 The refresh token itself is never logged or stored (only its sha256 in `user_sessions.refresh_token_hash`).
+
+## Item 169 (2026-12-24): working days only, "On leave" tags
+No new event. A refused weekend / holiday date is a 400 (api_request_logs); the saved changes log as before. `GET /leaves/today` is a read (api_request_logs only, like the other lists).

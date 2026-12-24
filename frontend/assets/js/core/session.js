@@ -11,6 +11,8 @@ export async function loadSession() {
   const [me, workflow] = await Promise.all([get('/auth/me'), session.workflow ? session.workflow : get('/workflow')]);
   session.me = me;
   session.workflow = workflow;
+  // item 169: regional holidays for every work date box (deadline, start, go live ...); weekends are blocked by the calendar itself
+  get('/holidays', { kind: 'regional' }).then((r) => { if (window.DMapDate && window.DMapDate.setWorkHolidays) window.DMapDate.setWorkHolidays(r.items || []); }).catch(() => { /* boxes still block weekends */ });
   // keep the legacy admin panel happy: it reads userData.jobRole.id (1 = admin, 2 / 3 = managers)
   try {
     const roles = me.roles.map((r) => r.role);

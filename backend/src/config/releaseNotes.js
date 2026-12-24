@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.121.0', date: '2026-12-24', title: 'Working days only, and see who is on leave',
+    items: [
+      { for: ALL, title: 'Weekends and holidays are greyed out', text: 'Every work date in D-Map (deadline, go live date, start date, the date you want work from a sister vertical) can only be a working day. Saturdays, Sundays and company holidays are grey in the calendar.' },
+      { for: ALL, title: 'See who is on leave', text: 'Next to a name you now see "On leave (Full day)", "On leave (Half day)", "On leave (Optional)", "WFH" or "Short hours" for today: in the lists, on project and task pages and in My Team.' },
+      { for: MGR, title: 'Leave in the assign list', text: 'When you give work to someone, the list shows who is on leave before the deadline and which kind of leave it is.' },
+    ],
+  },
+  {
     version: '0.120.0', date: '2026-12-24', title: 'Stay signed in on your phone and PC',
     items: [
       { for: ALL, title: 'Keep me signed in', text: 'Tick "Keep me signed in on this device" when you sign in. D-Map then stays open until you sign out, or until you do not open it for 90 days. In the app on your home screen the tick is on by default. Do not tick it on a shared computer.' },

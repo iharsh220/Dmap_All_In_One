@@ -853,6 +853,11 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 .ptag.t-before { background: var(--task-bg); color: var(--task); }
 .ptag.t-now { background: var(--primary-bg-2); color: var(--primary-dark); }
 .ptag.t-leave { background: var(--error-bg); color: var(--error); }
+/* item 169: "On leave (Full day)" / "WFH" next to names everywhere */
+.ptag.t-wfh { background: var(--info-bg, #e8f1ff); color: var(--info, #1d5fd1); }
+.ptag .svg-icon { width: 12px; height: 12px; vertical-align: -2px; }
+.nm-leave { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.with-top .ptag, .with-line .ptag, .with-list .ptag { margin-left: 6px; white-space: nowrap; }
 .person.on-leave { opacity: .8; border-style: dashed; }
 .former-box { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--radius);
   background: var(--task-bg); border: 1px solid rgba(47, 111, 222, .25); }

@@ -116,7 +116,7 @@ document.addEventListener('DOMContentLoaded', function () {
             onDone: () => grid.reload(),
             fields: ({ record: r }) => [
                 { name: 'change_no', label: 'Change', type: 'readonly', value: `${r.change_no} (${r.version})` },
-                { name: 'deadline', label: 'Deadline', type: 'date', value: r.deadline || '', disabled: !r.can_move_deadline, help: r.can_move_deadline ? '' : 'This change is finished.' },
+                { name: 'deadline', label: 'Deadline', type: 'date', work: true, value: r.deadline || '', disabled: !r.can_move_deadline, help: r.can_move_deadline ? '' : 'This change is finished.' },
                 { name: 'change_reason', label: 'What has to change', type: 'textarea', rows: 4, value: r.reason, required: true },
                 { name: 'description', label: 'More details', type: 'textarea', rows: 4, value: r.description },
                 { name: 'reason', label: 'Reason', type: 'textarea', rows: 2, value: '', help: 'Needed when the deadline changes. The manager and the artist see it.' }

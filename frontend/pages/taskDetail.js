@@ -26,6 +26,7 @@ import { watchPage } from '../components/live.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editTaskButton } from '../components/editTask.js'; // item 153
 import { reviewWaitBox } from '../components/reviewWait.js'; // item 161
+import { nameWithLeave } from '../components/onLeave.js'; // item 169
 
 const CLOSED = ['COMPLETED', 'CANCELLED'];
 const ORIGIN = { initial: 'First work', original: 'First work', pmt_review: 'Changes from review', post_completion: 'Change after completion', manager_rework: 'Fixed after the check', change_request: 'Change round' };
@@ -115,7 +116,7 @@ export default async function taskDetail({ el, params, title }) {
 
   const details = h('div.card', h('div.card-head', h('h2', 'Details')), h('div.card-body.stack',
     h('dl.kv', kv('Request', t.request_title), kv('Task type', t.task_type), kv('Creative team', t.handling_division),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? active.assignee_name : (doneBy ? `${doneBy.assignee_name} (done)` : stoppedBy ? `${stoppedBy.assignee_name} (stopped)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', active ? nameWithLeave(active.assignee_name, active.assignee_user_id) : (doneBy ? `${doneBy.assignee_name} (done)` : stoppedBy ? `${stoppedBy.assignee_name} (stopped)` : 'Nobody yet')), kv('Deadline', dates && dates.planned.deadline ? fmtDate(dates.planned.deadline) : t.last_deadline ? `${fmtDate(t.last_deadline)} (last set)` : null), // item 119 (C)
       kv('Complexity', complexityText(t.complexity)), kv('Quantity', t.quantity || null), kv('Created', fmtDate(t.created_at))),
     t.description ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Instructions'), h('div.prose', t.description)) : null,
     t.link && !t.submissions.some((s) => s.link === t.link) ? h('div', h('div.label', { style: { marginBottom: '6px' } }, 'Link'), safeLink(t.link)) : null)); // old D-Map: the same link as the delivery is shown once
@@ -245,7 +246,7 @@ export function changeBox(c, total, { link } = {}) {
     c.files.length ? h('div.cb-files', h('div.cb-label', `Reference files (${c.files.length})`), h('div.cb-flist', c.files.map(fileBtn))) : null);
 }
 
-export const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', String(v)))] : null);
+export const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', v instanceof Node ? v : String(v)))] : null);
 
 // item 30 (user 2026-12-08): planned dates next to what really happened (system times, never typed)
 export function datesCard(d, status, name = 'Dates') {

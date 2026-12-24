@@ -6,7 +6,8 @@
  *   - a deadline can be moved; the reason is needed. Late counts from the NEWEST deadline; the first one and the number of
  *     moves stay on the round (first_deadline, deadline_moves), every reason stays in the history (C3)
  *   - expected_deadline = the wish of the project manager for work sent to a sister vertical (C2)
- *   - the manager may pick a weekend / holiday / later date, but is warned (C13)
+ *   - item 169 (user 2026-12-24): a NEW date is never a Saturday, Sunday or regional holiday (was: allowed with a warning, C13);
+ *     a date already there stays (old data)
  * tasks.deadline mirrors round 1 only; a change has its own deadline (task_revisions + change_requests).
  */
 const { one, select, exec, tx } = require('../utils/db');
@@ -33,12 +34,17 @@ const { isDate } = lead;
 // today when it is a working day, else the next one
 const nextWorkingDay = (ymd, hol) => (lead.isWorkingDay(ymd, hol) ? ymd : lead.addWorkingDays(ymd, 1, hol));
 
-async function assertDate(tenantId, v, name = 'deadline') {
+async function assertDate(tenantId, v, name = 'deadline', { working = true } = {}) {
   if (!isDate(v)) throw E.badRequest(`${name}: choose a real date`, [`${name} must be YYYY-MM-DD`]);
   const today = lead.todayIndia();
   if (v < today) {
     const better = nextWorkingDay(today, await holiday.set(tenantId));
     throw E.badRequest(`The deadline ${nice(v)} is in the past. Choose ${nice(better)} or later.`, [`${name} cannot be in the past (today is ${today})`]);
+  }
+  if (working) { // item 169
+    const hol = await holiday.set(tenantId);
+    const off = lead.offDay(v, hol);
+    if (off) throw E.badRequest(`${nice(v)} is ${off}. Choose a working day, for example ${nice(nextWorkingDay(v, hol))}.`, [`${name} must be a working day (Monday to Friday, no company holiday)`]);
   }
   return v;
 }
@@ -77,14 +83,14 @@ async function require_(t, task, body = {}) {
     await write(t, task, rev, { deadline: d, tatDays: n }); return { tat_days: n, deadline: d };
   }
   if (sent) {
-    const v = await assertDate(task.tenant_id, String(body.deadline));
+    const v = await assertDate(task.tenant_id, String(body.deadline), 'deadline', { working: String(body.deadline) !== had }); // item 169: the same old date stays
     if (v === had) return { deadline: v };
     await write(t, task, rev, { deadline: v, ...(had ? { first: rev.first_deadline || had, moves: Number(rev.deadline_moves) + 1 } : {}) });
     return { deadline: v, ...(had ? { previous_deadline: had } : {}) };
   }
   if (!had && rev && rev.tat_days) return { tat_days: Number(rev.tat_days), deadline: null };
   if (!had) throw E.badRequest('Choose a deadline', ['deadline is required']);
-  await assertDate(task.tenant_id, had); // the old date has passed: a new one is needed
+  await assertDate(task.tenant_id, had, 'deadline', { working: false }); // the old date has passed: a new one is needed
   return { deadline: had };
 }
 
@@ -101,10 +107,10 @@ async function warnings(t, { task, wr, deadline, assigneeId = null, expected = n
   const need = wr && !uses && day(wr.due_date);
   if (need && deadline > need) out.push({ code: 'LATER_THAN_NEEDED', message: `The requester needs the project by ${nice(need)}. This is later.` });
   if (assigneeId) {
-    const l = await one(`SELECT u.name, DATE_FORMAT(l.from_date, '%Y-%m-%d') AS f, DATE_FORMAT(l.to_date, '%Y-%m-%d') AS e FROM leaves l JOIN users u ON u.id = l.user_id
-       WHERE l.user_id = ? AND l.deleted_at IS NULL AND l.day_type IN ('Full day','Half day') AND l.from_date <= ? AND l.to_date >= ? ORDER BY l.from_date LIMIT 1`,
+    const l = await one(`SELECT u.name, l.day_type, DATE_FORMAT(l.from_date, '%Y-%m-%d') AS f, DATE_FORMAT(l.to_date, '%Y-%m-%d') AS e FROM leaves l JOIN users u ON u.id = l.user_id
+       WHERE l.user_id = ? AND l.deleted_at IS NULL AND l.day_type IN ('Full day','Half day','Optional Leave') AND l.from_date <= ? AND l.to_date >= ? ORDER BY l.from_date LIMIT 1`,
     [assigneeId, deadline, lead.todayIndia()], t);
-    if (l) out.push({ code: 'ON_LEAVE', message: `${l.name} is on leave ${l.f === l.e ? `on ${nice(l.f)}` : `from ${nice(l.f)} to ${nice(l.e)}`}.` });
+    if (l) out.push({ code: 'ON_LEAVE', dayType: l.day_type, message: `${l.name} is on leave (${l.day_type}) ${l.f === l.e ? `on ${nice(l.f)}` : `from ${nice(l.f)} to ${nice(l.e)}`}.` });
   }
   return out;
 }

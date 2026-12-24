@@ -11,6 +11,7 @@ import { canPreview, openPreview } from './preview.js';
 import { briefQuestion } from './brief.js'; // item 144
 import { personDeadline, searchSelect, todayIndia } from './workForm.js';
 import { complexityPicker } from './complexity.js'; // item 159
+import { leaveTag } from './onLeave.js'; // item 169
 
 // label, style, main = "this is real work for me" (hold / cancel / reassign are side actions)
 const META = {
@@ -318,7 +319,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const pk = await managerPicker(workRequestId);
     const r = reasonBox('Anything the sister vertical should know? (optional)', false);
     const old = row.dates && row.dates.planned; const from = (old && old.expected_deadline) || row.deadline;
-    const dl = h('input.input', { type: 'date', min: todayIndia(), value: from && String(from).slice(0, 10) >= todayIndia() ? String(from).slice(0, 10) : '' });
+    const dl = h('input.input', { type: 'date', 'data-work': true, min: todayIndia(), value: from && String(from).slice(0, 10) >= todayIndia() ? String(from).slice(0, 10) : '' });
     return dlg(h('div.stack', pk.el, field('When do you want it?', dl, { required: true, hint: 'This is your expected deadline. Their manager sets the real one and you are told if it is later.' }), r.el), () => {
       if (!pk.value()) { toast('Choose a manager', 'err'); return false; }
       if (!dl.value) { dl.setAttribute('aria-invalid', 'true'); dl.focus(); toast('Choose when you want it', 'err'); return false; }
@@ -336,7 +337,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     const off = (v) => [0, 6].includes(new Date(`${v}T00:00:00Z`).getUTCDay());
     let soon = today; while (off(soon)) soon = new Date(Date.parse(`${soon}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
     const last = dl > soon ? dl : soon; // a deadline that is over does not block the work (item 105)
-    const sd = h('input.input', { type: 'date', min: today, max: last, value: soon });
+    const sd = h('input.input', { type: 'date', 'data-work': true, min: today, max: last, value: soon });
     return dlg(h('div.stack', dl < today ? h('div.warn-box', icon('alert'), h('div', `The deadline was ${fmtDate(dl)}. Please start as soon as you can.`)) : h('p.muted', h('span', 'Deadline: ', h('b', fmtDate(dl)))),
       field('When will you start?', sd, { required: true, hint: 'Monday to Friday, not later than the deadline.' }), brief ? brief.el : null), () => {
       const v = sd.value;
@@ -488,7 +489,7 @@ export async function managerPicker(workRequestId, { label = 'Send the task to',
       const r = h('input', { type: 'radio', name: 'mgr', value: `${m.id}:${m.division_id}` });
       r.addEventListener('change', () => { chosen = m; });
       return h('label.person', { class: m.on_leave ? 'on-leave' : '' }, r,
-        h('span.nm', m.name, m.on_leave ? h('span.ptag.t-leave', 'On leave today') : null),
+        h('span.nm', m.name, m.leave_today ? leaveTag(m.id, { dayType: m.leave_today }) : null), // item 169
         h('span.load', `${m.open_tasks} open`));
     })]) : [h('p.muted', 'No manager of a sister vertical found. Please ask your admin.')]));
   } catch (e) { box.replaceChildren(h('p.muted', e.message)); }
@@ -503,7 +504,7 @@ export function changeDeadline(row, which = 'actual', onDone) {
   const p = (row.dates && row.dates.planned) || {};
   const exp = which === 'expected';
   const now = exp ? p.expected_deadline : row.deadline;
-  const d = h('input.input', { type: 'date', min: todayIndia(), value: now && String(now).slice(0, 10) >= todayIndia() ? String(now).slice(0, 10) : '' });
+  const d = h('input.input', { type: 'date', 'data-work': true, min: todayIndia(), value: now && String(now).slice(0, 10) >= todayIndia() ? String(now).slice(0, 10) : '' });
   const r = h('textarea.textarea', { rows: '2', maxlength: '500', placeholder: 'For example: the client sends the text two days later' });
   return modal({ title: exp ? 'Change the expected deadline' : 'Change the deadline',
     body: h('div.stack', h('p.muted', now ? `Now: ${fmtDate(now)}.` : 'There is no date yet.', p.deadline_moves && !exp ? ` First deadline: ${fmtDate(p.first_deadline)}. Moved ${p.deadline_moves} time${p.deadline_moves > 1 ? 's' : ''}.` : ''),

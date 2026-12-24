@@ -23,6 +23,7 @@ import { deleteButton } from '../components/deleteButton.js';
 import { complexityPicker, complexityBadge } from '../components/complexity.js';
 import { section, openCloseAll } from '../components/section.js';
 import { templatePicker, deleteTemplate, CX_OPTS } from '../components/templates.js';
+import { nameWithLeave } from '../components/onLeave.js'; // item 169
 
 const CLOSED = ['COMPLETED', 'REJECTED', 'CANCELLED'];
 
@@ -88,7 +89,7 @@ export default async function requestDetail({ el, params, title }) {
         kv('Type of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && BRAND_LIBRARY && can('attachment.view') // item 87 (hidden for now: item 108): the brand's logos, fonts, guidelines
           ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
           : wr.brand),
-        kv('Requested by', wr.requester_name), kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
+        kv('Requested by', nameWithLeave(wr.requester_name, wr.requester_user_id)), kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
         kv('Urgency', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         // item 144: go live date = the requester's day; final deadline = the latest task / change deadline; before that only the tentative date
         kv('Go live date', wr.execution_date ? fmtDate(wr.execution_date) : null),
@@ -339,7 +340,7 @@ function taskRow(t, changes, act, pmt, reload) {
       t.links_total ? (t.links_open ? h('span.mchip.c-change', { title: 'Waits for other tasks of this project' }, `Waiting for linked work (${t.links_total - t.links_open}/${t.links_total} done)`)
         : h('span.mchip.c-green', 'Linked work done')) : null,
       complexityBadge(t.complexity),
-      t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : h('span.light', 'Nobody yet'),
+      t.assignee_name ? h('span', icon('user'), ' ', nameWithLeave(t.assignee_name, t.assignee_user_id)) : h('span.light', 'Nobody yet'), // item 169
       dateOf(t),
       state ? h(`span.mchip.${running ? 'c-change' : 'c-green'}`, state) : null,
       t.status !== 'CANCELLED' && t.status !== 'COMPLETED' ? h('span.light', t.with ? `With: ${t.with}` : waitingOn(t.status, pmt)) : null),
@@ -459,7 +460,7 @@ async function newTask(wr, done) {
 
 async function newTaskOthers(wr, done) {
   const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Landing page' });
-  const dl = h('input.input', { type: 'date', min: todayIndia() });
+  const dl = h('input.input', { type: 'date', 'data-work': true, min: todayIndia() });
   const qty = h('input.input', { type: 'number', min: '1', value: '1' });
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should they do? (optional)' });
   const pk = await managerPicker(wr.id, { label: 'Send the task to', hint: 'Choose a manager of a sister vertical. They choose the person and the real deadline. You can see the task and approve it.' });
@@ -561,7 +562,7 @@ async function newTasksFromTemplate(wr, done) {
       const type = h('select.select', { 'aria-label': 'Task type' }, typeOpts(x.task_type_id));
       const cx = h('select.select', { 'aria-label': 'Complexity' }, h('option', { value: '' }, 'Complexity…'), CX_OPTS.map(([v, l]) => h('option', { value: v, selected: v === x.complexity }, l)));
       const qty = h('input.input', { type: 'number', min: '1', value: String(x.quantity || 1), 'aria-label': 'Quantity' });
-      const dl = h('input.input', { type: 'date', min: todayIndia(), value: x.suggested_deadline || '', 'aria-label': 'Deadline' });
+      const dl = h('input.input', { type: 'date', 'data-work': true, min: todayIndia(), value: x.suggested_deadline || '', 'aria-label': 'Deadline' });
       const who = h('select.select', { 'aria-label': 'Who will do it' }, whoOpts());
       const card = h('div.tpl-row',
         h('label.tpl-on', on, h('span.small', 'Add')),

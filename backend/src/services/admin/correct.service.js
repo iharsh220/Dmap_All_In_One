@@ -60,6 +60,15 @@ function wanted(body, cur, allowed, statuses) {
   if (s && e && s > e) throw E.badRequest('The start date cannot be after the end date');
   return out;
 }
+// item 169 (user 2026-12-24): a corrected date is a working day too (Saturday, Sunday and regional holidays refused)
+async function workingDays(actor, ch) {
+  const hol = await require('../holiday.service').set(actor.tenantId);
+  const lt = require('../../utils/leadTime');
+  for (const k of ['start_date', 'end_date', 'deadline', 'due_date', 'execution_date']) {
+    const v = ch[k] && ch[k].to;
+    if (v && !lt.isWorkingDay(v, hol)) throw E.badRequest(`${LABEL[k]}: ${v} is ${lt.offDay(v, hol)}. Choose a working day`);
+  }
+}
 
 const short = (v) => { const t = String(v); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
 const shown = (x, side) => { const v = x[`${side}Name`] ?? x[side]; return v === null || v === undefined || v === '' ? 'empty' : short(v); };
@@ -223,6 +232,7 @@ async function saveProject(t, actor, id, b, reason) {
   const pm = await projectManagerRow(t, w);
   const cur = { ...w, manager_user_id: pm ? Number(pm.manager_user_id) : null };
   const ch = wanted(b, cur, ['status', 'due_date', 'execution_date', 'title', 'brand', 'description', 'request_type_id', 'project_type_id', 'handling_division_id', 'requester_user_id', 'manager_user_id'], WR_STATUSES);
+  await workingDays(actor, ch); // item 169
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
   const set = []; const args = [];
@@ -272,6 +282,7 @@ async function saveTask(t, actor, id, b, reason) {
     end_date: r1 ? r1.end_date : task.end_date, deadline: r1 ? r1.deadline : task.deadline,
     title: task.title, description: task.description, task_type_id: task.task_type_id, manager_user_id: task.responsible_manager_id, artist_user_id: await artistOf(t, r1 && r1.id) };
   const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'title', 'description', 'task_type_id', 'manager_user_id', 'artist_user_id'], TASK_STATUSES);
+  await workingDays(actor, ch); // item 169
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
   if (ch.artist_user_id) { if (!r1) throw E.unprocessable('This task has no first round', 'NO_ROUND'); await setArtist(t, actor, task, r1, ch.artist_user_id.to, roundState(r1, Number(task.current_revision_id) === Number(r1.id), ch.status ? ch.status.to : task.status)); }
@@ -325,6 +336,7 @@ async function saveChange(t, actor, id, b, reason) {
   const cur = { status: c.status, quantity: Number(c.quantity) || 0, start_date: r.start_date, end_date: r.end_date, deadline: r.deadline || c.deadline,
     reason: c.reason, description: c.description, artist_user_id: await artistOf(t, r.id) };
   const ch = wanted(b, cur, ['status', 'start_date', 'end_date', 'deadline', 'quantity', 'reason', 'description', 'artist_user_id'], CR_STATUSES);
+  await workingDays(actor, ch); // item 169
   if (!Object.keys(ch).length) return { changed: [] };
   await resolve(ch, actor, t);
   if (ch.artist_user_id) await setArtist(t, actor, task, r, ch.artist_user_id.to, roundState(r, Number(task.current_revision_id) === Number(r.id), ch.status ? ch.status.to : c.status));

@@ -3,6 +3,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, showPublicId } from '../assets/js/core/router.js';
 import { initials, dueInfo, prio, ago } from '../assets/js/core/ui.js';
+import { leaveTag } from '../components/onLeave.js'; // item 169
 import { statusBadge, lockedTag, internalTag } from '../components/list.js';
 
 export default async function teamMember({ el, params, title }) {
@@ -19,7 +20,7 @@ export default async function teamMember({ el, params, title }) {
       h('div', { style: { flex: '1', minWidth: '0' } },
         h('h1', m.name), h('div.muted', [m.designation, m.job_role].filter(Boolean).join(' · ') || ''),
         h('div.row', { style: { gap: '6px', marginTop: '8px', flexWrap: 'wrap' } }, roles.map((r) => h('span.badge.plain.b-indigo', r))),
-        m.on_leave ? h('div.small.leave-note', { style: { marginTop: '8px' } }, icon('calendar'), ` On leave today${m.backup ? ` · backup: ${m.backup}` : ''}`) : null),
+        leaveTag(m.id) ? h('div.small.leave-note', { style: { marginTop: '8px' } }, leaveTag(m.id), m.on_leave && m.backup ? ` · backup: ${m.backup}` : '') : null), // item 169
       h('div.contact', h('a', { href: `mailto:${m.email}` }, icon('mail'), m.email), m.phone ? h('a', { href: `tel:${m.phone}` }, icon('phone'), m.phone) : null))),
     h('div.team-stats', { style: { margin: '16px 0' } }, pmtOnly
       ? [stat(m.open_projects, 'Open projects'), stat(m.waiting_projects, 'Waiting for them', 'orange')]

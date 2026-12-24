@@ -4,6 +4,7 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { toast, fmtDate, debounce } from '../assets/js/core/ui.js';
+import { leaveTag } from './onLeave.js'; // item 169
 
 export const todayIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
@@ -72,7 +73,7 @@ export function personDeadline({ workRequestId, taskId = null, code = 'create', 
   const today = todayIndia();
   const isChange = ['assign_change', 'accept_change'].includes(code);
   const start = deadline && String(deadline).slice(0, 10) >= today ? String(deadline).slice(0, 10) : expected && String(expected).slice(0, 10) >= today ? String(expected).slice(0, 10) : '';
-  const date = h('input.input', { type: 'date', min: today, value: start, id: `dl${Math.random().toString(36).slice(2, 8)}` });
+  const date = h('input.input', { type: 'date', 'data-work': true, min: today, value: start, id: `dl${Math.random().toString(36).slice(2, 8)}` });
   const days = h('input.input', { type: 'number', min: '1', max: '365', step: '1', inputmode: 'numeric', placeholder: 'e.g. 3', value: tatDays ? String(tatDays) : '', id: `td${Math.random().toString(36).slice(2, 8)}` });
   const notes = h('div.pd-notes', { role: 'status', 'aria-live': 'polite' });
   const box = h('div.people', { role: 'radiogroup', 'aria-label': 'Who will do it' }, h('div.center', h('div.spinner')));
@@ -102,11 +103,12 @@ export function personDeadline({ workRequestId, taskId = null, code = 'create', 
       const off = p.has_it_now && code === 'reassign';
       const r = h('input', { type: 'radio', name: group, value: String(p.id), disabled: off, checked: Number(chosen) === Number(p.id) });
       r.addEventListener('change', () => { chosen = p.id; touched = true; paintNotes(); });
-      const away = p.leave_from ? (p.leave_from === p.leave_to ? `On leave ${fmtDate(p.leave_from)}` : `On leave ${fmtDate(p.leave_from)} to ${fmtDate(p.leave_to)}`) : null;
+      const lt = p.leave_type && p.leave_type !== 'Full day' ? ` (${p.leave_type === 'Optional Leave' ? 'Optional' : p.leave_type})` : ''; // item 169
+      const away = p.leave_from ? (p.leave_from === p.leave_to ? `On leave${lt} ${fmtDate(p.leave_from)}` : `On leave${lt} ${fmtDate(p.leave_from)} to ${fmtDate(p.leave_to)}`) : null;
       return h('label.person', { class: `${away ? 'on-leave' : ''}${p.has_it_now ? ' has-it' : ''}` }, r,
         h('span.nm', p.name, best.includes(p) ? h('span.ptag.t-best', 'Good choice') : null,
           p.has_it_now ? h('span.ptag.t-now', 'Has it now') : p.said_no ? h('span.ptag.t-leave', 'Said no') : p.worked_on ? h('span.ptag.t-before', p.is_last && isChange ? 'Did it last time' : 'Worked on it before') : null,
-          away ? h('span.ptag.t-leave', away) : null, roleTag(p)),
+          away ? h('span.ptag.t-leave', away) : ['WFH', 'Short Hours'].includes(p.leave_today) ? leaveTag(p.id, { dayType: p.leave_today }) : null, roleTag(p)),
         h('span.load', { class: p.open_tasks >= 6 ? 'high' : p.open_tasks >= 3 ? 'mid' : '' }, load(p.open_tasks)));
     }) : [h('p.muted', people.length ? 'No one with this name.' : 'Nobody in this team can take it. Please ask your admin.')]));
   };

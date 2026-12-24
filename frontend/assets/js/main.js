@@ -14,6 +14,7 @@ import { promptChangeChecks } from '../../components/changeCheck.js'; // item 16
 import { promptReviewBlock } from '../../components/reviewWait.js'; // item 161
 import { autoHelp } from '../../components/helpTips.js'; // item 162
 import { initPwa, resumePush } from '../../components/push.js'; // item 163
+import { loadLeaves } from '../../components/onLeave.js'; // item 169
 
 // item 63 / 145: an approved output or a completed project without feedback opens the form on any page,
 // right after the approval (every action refreshes the summary); feedbackPrompt = without those put on "Later" today
@@ -123,8 +124,10 @@ onRender(async (cur) => {
 });
 
 async function ensureSession() {
-  if (session.me) return session.me;
-  return loadSession();
+  if (session.me) { loadLeaves(); return session.me; } // item 169: refreshed every 5 minutes
+  const me = await loadSession();
+  await loadLeaves(true); // item 169: "On leave" tags ready before the first page draws
+  return me;
 }
 
 // while a page loads its data: the animated loader in the page + a thin bar on top; both go away

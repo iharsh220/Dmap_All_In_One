@@ -10,6 +10,7 @@ const body = (req) => req.body || {};
 
 router.get('/leaves/options', h(() => leaves.options()));
 router.get('/leaves/users', h((req) => leaves.users(req.user, req.query)));
+router.get('/leaves/today', h((req) => leaves.today(req.user))); // item 169: "On leave" tags in the app
 router.get('/leaves/backups', h((req) => leaves.backups(req.user, req.query))); // item 168
 router.get('/leaves/optional-days', h((req) => leaves.optionalDays(req.user, req.query))); // item 168
 router.get('/leaves/kpis', h((req) => leaves.kpis(req.user, req.query)));

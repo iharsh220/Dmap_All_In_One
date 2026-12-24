@@ -503,4 +503,21 @@ async function optionalDays(actor, q = {}) {
 }
 
 // scope: also used by the legacy admin Leaves page (services/legacyAdmin/leaves.service.js)
-module.exports = { list, get, users, create, update, remove, kpis, exportLeaves, options, backups, optionalDays, daysCount, scope, SELECT, shape, DAY_TYPES, LEAVE_TYPES, INFORM, REASONS };
+// item 169 (user 2026-12-24): who is on leave / WFH / short hours TODAY (India date), for the "On leave" tags everywhere in the app.
+// Everyone signed in may read it (name + day type + dates only; the reason and remarks stay private). Full day / Optional Leave
+// win over Half day, then Short Hours, then WFH when a person has more than one row.
+async function today(actor) {
+  const rows = await select(`SELECT l.user_id, u.name, l.day_type, DATE_FORMAT(l.from_date, '%Y-%m-%d') AS from_date, DATE_FORMAT(l.to_date, '%Y-%m-%d') AS to_date
+       FROM leaves l JOIN users u ON u.id = l.user_id AND u.deleted_at IS NULL
+      WHERE l.tenant_id = ? AND l.deleted_at IS NULL AND DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE) BETWEEN l.from_date AND l.to_date
+      ORDER BY FIELD(l.day_type, 'Full day', 'Optional Leave', 'Half day', 'Short Hours', 'WFH'), l.id`, [actor.tenantId]);
+  const seen = new Set(); const items = [];
+  for (const r of rows) {
+    if (seen.has(Number(r.user_id))) continue;
+    seen.add(Number(r.user_id));
+    items.push({ userId: Number(r.user_id), name: r.name, dayType: r.day_type, from: r.from_date, to: r.to_date, away: AWAY.includes(r.day_type) });
+  }
+  return { date: new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), items };
+}
+
+module.exports = { today, list, get, users, create, update, remove, kpis, exportLeaves, options, backups, optionalDays, daysCount, scope, SELECT, shape, DAY_TYPES, LEAVE_TYPES, INFORM, REASONS };

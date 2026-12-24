@@ -63,8 +63,13 @@ function dueCheck(priority, due, errors, hol = null, byManager = false, from = u
   const p = priority || 'medium';
   const earliest = lead.earliestDue(p, from, hol); // item 88: company holidays skipped
   if (!due) return earliest; // not given: set it to the earliest allowed date
-  // item 105 (T1 + C13): a manager may choose a weekend, a holiday or an early day (the form warns), never a day in the past
-  if (byManager) { if (due < lead.todayIndia()) errors.push('dueDate: this day is in the past. Choose today or a later day'); return due; }
+  // item 105 (T1 + C13): a manager may choose an early day (the form warns), never a day in the past;
+  // item 169: nor a Saturday, Sunday or company holiday
+  if (byManager) {
+    if (due < lead.todayIndia()) errors.push('dueDate: this day is in the past. Choose today or a later day');
+    else if (!lead.isWorkingDay(due, hol)) errors.push(`dueDate: ${due} is ${lead.offDay(due, hol)}. Choose a working day`);
+    return due;
+  }
   if (due < earliest) {
     errors.push(`dueDate: a ${({ low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' })[p]} request needs at least `
       + `${lead.LEAD_DAYS[p]} working days (Mon-Fri, holidays skipped). Earliest date: ${earliest}`);
@@ -75,13 +80,15 @@ function dueCheck(priority, due, errors, hol = null, byManager = false, from = u
 
 /*
  * Item 144 (user 2026-12-21): "How urgent is your request?" gives a tentative date (due_date, counted by the server); the requester
- * gives the go live date (execution_date, any day from today). The final deadline = the latest task / change deadline.
+ * gives the go live date (execution_date, any working day from today: item 169). The final deadline = the latest task / change deadline.
  * send_on (optional) = the request is saved as a DRAFT and goes to the creative team on that working day (job scheduled_requests).
  */
-function useDate(v, errors, { required = true, from = lead.todayIndia() } = {}) {
+// hol = regional holidays: a NEW go live date must be a working day (item 169); without hol (a date already saved) it is not checked
+function useDate(v, errors, { required = true, from = lead.todayIndia(), hol = null } = {}) {
   if (v === undefined || v === null || v === '') { if (required) errors.push('executionDate: choose the go live date'); return null; }
   if (!lead.isDate(v)) errors.push('executionDate must be a real date (YYYY-MM-DD)');
   else if (v < from) errors.push(from > lead.todayIndia() ? 'executionDate: the go live date is before the day the request is sent' : 'executionDate: the go live date is in the past. Choose today or a later day');
+  else if (hol && !lead.isWorkingDay(v, hol)) errors.push(`executionDate: the go live date ${v} is ${lead.offDay(v, hol)}. Choose a working day`);
   return v;
 }
 function sendDate(v, errors, hol) {
@@ -117,7 +124,7 @@ function validateCreate(b, hol = null, byManager = false) {
   if (byManager) b.sendOn = null; // a project started by a manager is accepted at once
   b.sendOn = sendDate(b.sendOn, errors, hol);
   if (b.sendOn) b.draft = true;
-  b.executionDate = useDate(b.executionDate, errors, { required: !(b.draft === true && !b.sendOn), from: b.sendOn || undefined });
+  b.executionDate = useDate(b.executionDate, errors, { required: !(b.draft === true && !b.sendOn), from: b.sendOn || undefined, hol });
   if (!errors.length) b.dueDate = dueCheck(b.priority, b.dueDate, errors, hol, byManager, b.sendOn || undefined);
   if (errors.length) throw E.badRequest('Invalid work request', errors);
 }
@@ -527,15 +534,19 @@ async function update(user, id, b = {}, { byAdmin = false, byManager = false } =
     if (b.description !== undefined) { if (!String(b.description).trim()) errors.push('description is required'); else patch.description = String(b.description); }
     if (b.brand !== undefined) { if (String(b.brand || '').length > 100) errors.push('brand is too long (max 100)'); else patch.brand = String(b.brand || '').trim() || null; }
     if (b.priority !== undefined) { if (!PRIORITIES.includes(b.priority)) errors.push(`priority must be one of ${PRIORITIES.join(', ')}`); else patch.priority = b.priority; }
-    if (b.dueDate !== undefined) { if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD'); else patch.due_date = b.dueDate || null; }
     // item 144: the day the work is used; a scheduled request may get another day or lose it (send_on: only before it is sent)
     const hol = await require('./holiday.service').set(wr.tenant_id);
+    if (b.dueDate !== undefined) {
+      if (b.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) errors.push('dueDate must be YYYY-MM-DD');
+      else if (b.dueDate && b.dueDate !== ymd(wr.due_date) && !lead.isWorkingDay(b.dueDate, hol)) errors.push(`dueDate: ${b.dueDate} is ${lead.offDay(b.dueDate, hol)}. Choose a working day`); // item 169
+      else patch.due_date = b.dueDate || null;
+    }
     if (b.sendOn !== undefined) {
       if (wr.status === 'DRAFT') patch.send_on = sendDate(b.sendOn, errors, hol);
       else if (b.sendOn) errors.push('sendOn: this request is already sent');
     }
     const sendOn = 'send_on' in patch ? patch.send_on : ymd(wr.send_on);
-    if (b.executionDate !== undefined && !(b.executionDate && b.executionDate === ymd(wr.execution_date) && !sendOn)) patch.execution_date = useDate(b.executionDate, errors, { from: sendOn || undefined });
+    if (b.executionDate !== undefined && !(b.executionDate && b.executionDate === ymd(wr.execution_date) && !sendOn)) patch.execution_date = useDate(b.executionDate, errors, { from: sendOn || undefined, hol: b.executionDate !== ymd(wr.execution_date) ? hol : null });
     else if (patch.send_on) useDate(ymd(wr.execution_date), errors, { from: patch.send_on });
     if (b.remarks !== undefined) patch.remarks = String(b.remarks || '').trim().slice(0, 1000) || null;
     if (b.brief !== undefined) patch.brief = cleanBrief(b.brief, errors);

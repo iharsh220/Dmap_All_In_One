@@ -150,7 +150,7 @@ export default async function requestNew({ el, params = {}, title }) {
   /*
    * Item 144 (user 2026-12-21): two questions instead of "how much time" + "needed by":
    *   1. How urgent is your request? -> only a tentative timeline (7 / 5 / 3 / 2 working days, no date shown: item 145); the manager decides the final deadline
-   *   2. When do you want to go live? -> the requester's own day (required, any day from the day the request is sent)
+   *   2. When do you want to go live? -> the requester's own day (required, any WORKING day from the day the request is sent: item 169)
    * and the request can be sent on a later working day: the tentative date is then counted from that day.
    */
   const isDraft = editing && wr.status === 'DRAFT'; // a scheduled request, or a draft from before item 107
@@ -179,7 +179,8 @@ export default async function requestNew({ el, params = {}, title }) {
     }));
   const tentative = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
   const oldUse = wr ? day10(wr.execution_date) : '';
-  const use = dayPicker({ id: 'usedate', holidays, soft: true, min: today, value: oldUse, foot: 'Any day can be chosen, also a weekend or a holiday.', onChange: () => { paintDates(); check(); } });
+  const use = dayPicker({ id: 'usedate', holidays, min: today, value: oldUse, foot: 'Choose a working day. Grey days (weekends, holidays) cannot be chosen.', // item 169
+    onChange: () => { paintDates(); check(); } });
   const useHint = h('div.small.muted.due-hint', { 'aria-live': 'polite' });
   // the tentative date now: a request that is already with the manager keeps its own date while the urgency stays the same
   function tentativeDay() {

@@ -46,7 +46,7 @@ async function editDetails(wr, onDone) {
   const audience = checks('target_audience', b0.target_audience || []);
   const picked = (box) => [...box.querySelectorAll('input:checked')].map((x) => x.value);
   const prio = h('select.select', PRIORITIES.map((p) => h('option', { value: p, selected: p === (wr.priority || 'medium') }, PRIO_LABEL[p] || p)));
-  const goLive = h('input.input', { type: 'date', value: day(wr.execution_date) });
+  const goLive = h('input.input', { type: 'date', 'data-work': true, value: day(wr.execution_date) }); // item 169
   const reason = h('textarea.textarea', { rows: '3', maxlength: '500', placeholder: 'For example: the brand name was wrong, the requester asked for a video but needs a leaflet…' });
 
   modal({ title: 'Correct the project details', wide: true,

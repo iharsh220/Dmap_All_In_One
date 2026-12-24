@@ -10,6 +10,8 @@
  *   p.rules({ holidays, soft, only, foot }) changes them later (item 168).
  * Item 168: an <input type="date"> can carry data-holidays='[{"date","name"}]', data-strict (weekends + holidays cannot be
  * chosen), data-only='[{"date","name"}]' and data-foot (text below the days); changing them updates the calendar.
+ * Item 169: data-work = a WORK date (deadline, start, go live ...): Saturdays, Sundays and the regional holidays cannot be
+ * chosen. The app gives the holiday list once with DMapDate.setWorkHolidays([{ date, name }]); every work box follows it.
  * Every <input type="date"> that appears on a page is turned into this calendar by itself (upgrade). The input stays
  * in the page (hidden): its value, min, max, required and disabled keep working, "input" and "change" events fire as
  * before, and code that sets input.value moves the calendar too. Add data-native to an input to keep the browser box.
@@ -164,6 +166,13 @@
 
   // ---------------------------------------------------------------- every <input type="date"> becomes the calendar
   var VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  var WORK_HOL = []; var workSyncs = []; // item 169
+  var WORK_FOOT = 'Saturdays, Sundays and company holidays cannot be chosen.';
+  function setWorkHolidays(list) {
+    WORK_HOL = (list || []).filter(function (x) { return x && DAY_RE.test(x.date || ''); }).map(function (x) { return { date: x.date, name: x.name || 'Holiday' }; });
+    workSyncs = workSyncs.filter(function (w) { return w.input.isConnected; }); // boxes of closed windows go
+    workSyncs.forEach(function (w) { w.sync(); });
+  }
   function upgrade(input) {
     if (input.dataset.dp || input.hasAttribute('data-native') || input.type !== 'date') return;
     input.dataset.dp = '1';
@@ -187,14 +196,17 @@
     var json = function (k) { try { return input.dataset[k] ? JSON.parse(input.dataset[k]) : null; } catch (e) { return null; } };
     var sync = function () {
       p.min = input.min; p.max = input.max; p.disabled = input.disabled;
-      if (input.dataset.holidays || input.dataset.only || input.hasAttribute('data-strict') || input.dataset.foot) {
+      if (input.hasAttribute('data-work')) { // item 169
+        p.rules({ holidays: WORK_HOL, only: null, soft: false, foot: input.dataset.foot || WORK_FOOT });
+      } else if (input.dataset.holidays || input.dataset.only || input.hasAttribute('data-strict') || input.dataset.foot) {
         p.rules({ holidays: json('holidays') || [], only: json('only'), soft: !input.hasAttribute('data-strict'), foot: input.dataset.foot || null });
       }
       p.el.classList.toggle('hidden', input.classList.contains('hidden') || input.hidden);
       p.value = VALUE.get.call(input);
     };
     sync();
-    new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ['min', 'max', 'disabled', 'class', 'hidden', 'value', 'data-holidays', 'data-only', 'data-strict', 'data-foot'] });
+    workSyncs.push({ input: input, sync: sync });
+    new MutationObserver(sync).observe(input, { attributes: true, attributeFilter: ['min', 'max', 'disabled', 'class', 'hidden', 'value', 'data-holidays', 'data-only', 'data-strict', 'data-foot', 'data-work'] });
     // a <label for> or a form check that focuses the input lands on the calendar button
     input.addEventListener('focus', function () { p.button.focus(); });
     input.after(p.el);
@@ -260,7 +272,8 @@
   ].join('\n');
   function addCss() { if (document.getElementById('day-pick-css')) return; var s = el('style', { id: 'day-pick-css' }); s.textContent = CSS; document.head.append(s); }
 
-  window.DMapDate = { picker: picker, upgrade: upgrade, scan: scan, fmt: fmt };
+  window.DMapDate = { picker: picker, upgrade: upgrade, scan: scan, fmt: fmt, setWorkHolidays: setWorkHolidays,
+    workHolidays: function () { return WORK_HOL.slice(); } };
   addCss();
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 }());

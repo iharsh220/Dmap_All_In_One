@@ -68,15 +68,15 @@ async function workload(ids) {
     select(`SELECT requester_user_id AS uid, SUM(status <> 'DRAFT' AND status NOT IN ${CLOSED_WR}) AS open_projects,
                    SUM(status = 'DEFERRED') AS waiting_projects
               FROM work_requests WHERE requester_user_id IN (${inList(ids)}) AND deleted_at IS NULL GROUP BY requester_user_id`, ids),
-    select(`SELECT u.id AS uid FROM users u WHERE u.id IN (${inList(ids)}) AND ${cover.ON_LEAVE('u.id')}`, ids),
+    select(`SELECT u.id AS uid, ${cover.ON_LEAVE('u.id')} AS away, ${cover.LEAVE_TODAY('u.id')} AS day_type FROM users u WHERE u.id IN (${inList(ids)}) HAVING day_type IS NOT NULL`, ids), // item 169
     select(`SELECT c.absent_user_id AS uid, b.name FROM access_covers c JOIN users b ON b.id = c.cover_user_id
              WHERE c.absent_user_id IN (${inList(ids)}) AND c.revoked_at IS NULL AND ${cover.TODAY} BETWEEN c.starts_on AND c.ends_on`, ids),
   ]);
-  const out = Object.fromEntries(ids.map((id) => [id, { open_tasks: 0, tasks_running: 0, changes_running: 0, in_review: 0, changes: 0, overdue: 0, due_today: 0, due_week: 0, open_projects: 0, waiting_projects: 0, on_leave: false, backup: null }]));
+  const out = Object.fromEntries(ids.map((id) => [id, { open_tasks: 0, tasks_running: 0, changes_running: 0, in_review: 0, changes: 0, overdue: 0, due_today: 0, due_week: 0, open_projects: 0, waiting_projects: 0, on_leave: false, leave_today: null, backup: null }]));
   for (const r of tasks) Object.assign(out[r.uid], { open_tasks: Number(r.open_tasks), tasks_running: Number(r.tasks_running), changes_running: Number(r.changes_running), in_review: Number(r.in_review), changes: Number(r.changes), overdue: Number(r.overdue),
     due_today: Number(r.due_today) || 0, due_week: Number(r.due_week) || 0 });
   for (const r of projects) Object.assign(out[r.uid], { open_projects: Number(r.open_projects), waiting_projects: Number(r.waiting_projects) });
-  for (const r of leave) out[r.uid].on_leave = true;
+  for (const r of leave) Object.assign(out[r.uid], { on_leave: Boolean(Number(r.away)), leave_today: r.day_type }); // item 169: WFH / Short Hours shown, not counted as away
   for (const r of backups) out[r.uid].backup = r.name;
   return out;
 }

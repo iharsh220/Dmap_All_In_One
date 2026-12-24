@@ -40,7 +40,7 @@ function control(d, [k, , kind, list]) {
   const v = d.values[k];
   if (kind === 'status') return h('select.input', d.statuses.map((s) => h('option', { value: s, selected: s === v }, nice(s))));
   if (kind === 'number') return h('input.input', { type: 'number', min: '0', step: '1', value: v ?? 0 });
-  if (kind === 'date') return h('input.input', { type: 'date', value: v || '' });
+  if (kind === 'date') return h('input.input', { type: 'date', 'data-work': true, value: v || '' }); // item 169: working days only
   if (kind === 'area') { const a = h('textarea.input', { rows: 3 }); a.value = v || ''; return a; }
   if (kind === 'pick') {
     const opts = (d.options && d.options[list]) || [];

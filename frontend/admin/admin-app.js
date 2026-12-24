@@ -304,8 +304,19 @@
         || (REPORT_PAGES.includes(page) ? D.isDigilabsManager()
             : EDITOR_PAGES.includes(page) ? D.canEditWork() : !ADMIN_ONLY_PAGES.includes(page));
 
+    // item 169: the regional holidays for every work date box (once per page)
+    let workDaysAsked = false;
+    function loadWorkHolidays() {
+        if (workDaysAsked) return; workDaysAsked = true;
+        api(API_BASE + 'holidays?kind=regional').then(r => {
+            const give = () => window.DMapDate && window.DMapDate.setWorkHolidays && window.DMapDate.setWorkHolidays(r.items || []);
+            if (window.DMapDate) give(); else { const s = document.getElementById('day-pick-js'); if (s) s.addEventListener('load', give); }
+        }).catch(() => { workDaysAsked = false; });
+    }
+
     D.shell = function (opts) {
         if (!token()) { toLogin(); throw new Error('Not signed in'); }
+        loadWorkHolidays();
         // [DMAP-NEW 5] PMT: admin dashboard is coming soon (the app shows the page)
         if ((user() || {}).pmt) { window.location.replace(APP + 'admin'); throw new Error('Coming soon'); }
         if (!D.canOpenPage(opts.page)) { window.location.replace(PAGES + 'overview'); throw new Error('Admins only'); }
@@ -851,6 +862,7 @@
             input.name = f.name;
             if (f.readonly || f.type === 'readonly') input.readOnly = true;
             if (f.disabled) input.disabled = true;
+            if (f.work) input.setAttribute('data-work', ''); // item 169: no Saturday, Sunday or company holiday
             if (f.required) input.required = true;
             if (f.value !== undefined && f.value !== null) input.value = String(f.value);
             if (f.type === 'select' && (f.value === undefined || f.value === null || f.value === '') && f.placeholderOption) input.value = '';

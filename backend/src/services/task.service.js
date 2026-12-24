@@ -573,7 +573,7 @@ async function transition(user, id, code, body = {}, opts = {}) {
         // item 105 (C2): the date the project manager wants; the sister vertical's manager sets the real one
         const rev = await dl.roundOf(t, task); const had = dl.current(task, rev);
         const sent = body.expectedDeadline || body.deadline;
-        const expected = sent ? await dl.assertDate(task.tenant_id, String(sent), 'expectedDeadline') : rev.expected_deadline || had;
+        const expected = sent ? await dl.assertDate(task.tenant_id, String(sent), 'expectedDeadline', { working: String(sent) !== String(rev.expected_deadline || had || '') }) : rev.expected_deadline || had; // item 169
         await exec('UPDATE task_revisions SET expected_deadline = ?, deadline = NULL, tat_days = NULL WHERE id = ?', [expected, rev.id], t);
         if (Number(task.current_revision_no) === 1) await exec('UPDATE tasks SET deadline = NULL WHERE id = ?', [task.id], t);
         else await exec('UPDATE change_requests SET deadline = NULL WHERE revision_id = ?', [rev.id], t);
@@ -1188,8 +1188,9 @@ async function assigneeRows(user, { div, taskId = null, deadline = null }, t) {
               WHERE ta.assignee_user_id = u.id AND ta.status IN ('PENDING','ACCEPTED') AND tk.deleted_at IS NULL
                 AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks,
             ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave, (u.id = ?) AS is_me,
-            (SELECT CONCAT(DATE_FORMAT(lv.from_date, '%Y-%m-%d'), '|', DATE_FORMAT(lv.to_date, '%Y-%m-%d')) FROM leaves lv WHERE lv.user_id = u.id AND lv.deleted_at IS NULL
-               AND lv.day_type IN ('Full day','Half day') AND lv.from_date <= ? AND lv.to_date >= ${require('./cover.service').TODAY} ORDER BY lv.from_date LIMIT 1) AS leave_days,
+            ${require('./cover.service').LEAVE_TODAY('u.id')} AS leave_today,
+            (SELECT CONCAT(DATE_FORMAT(lv.from_date, '%Y-%m-%d'), '|', DATE_FORMAT(lv.to_date, '%Y-%m-%d'), '|', lv.day_type) FROM leaves lv WHERE lv.user_id = u.id AND lv.deleted_at IS NULL
+               AND lv.day_type IN ('Full day','Half day','Optional Leave') AND lv.from_date <= ? AND lv.to_date >= ${require('./cover.service').TODAY} ORDER BY lv.from_date LIMIT 1) AS leave_days,
             ${taskId ? "(SELECT de.status = 'DECLINED' FROM task_assignments de WHERE de.task_id = ? AND de.assignee_user_id = u.id ORDER BY de.id DESC LIMIT 1)" : '0'} AS said_no,
             (SELECT r2.code FROM user_role_scopes g2 JOIN roles r2 ON r2.id = g2.role_id
               WHERE g2.user_id = u.id AND g2.revoked_at IS NULL AND r2.code IN ('CREATIVE_HEAD','MANAGER','CREATIVE_LEAD','ARTIST')
@@ -1213,8 +1214,9 @@ async function assigneeRows(user, { div, taskId = null, deadline = null }, t) {
       ORDER BY is_last DESC, worked_on DESC, on_leave, open_tasks, u.name`, [user.id, until, ...(taskId ? [taskId] : []), div, div, ...(taskId ? [taskId, taskId, taskId] : []), user.tenantId, div, div], t);
   // picker: who did this task before comes first, who is on leave today is marked (user 2026-12-08)
   const rows = items.map((x) => {
-    const [from, to] = x.leave_days ? String(x.leave_days).split('|') : [];
-    return { ...x, leave_days: undefined, leave_from: from || null, leave_to: to || null, open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)),
+    const [from, to, type] = x.leave_days ? String(x.leave_days).split('|') : [];
+    return { ...x, leave_days: undefined, leave_from: from || null, leave_to: to || null, leave_type: type || null, leave_today: x.leave_today || null, // item 169
+      open_tasks: Number(x.open_tasks), on_leave: Boolean(Number(x.on_leave)),
       worked_on: Boolean(Number(x.worked_on)), has_it_now: Boolean(Number(x.has_it_now)), is_me: Boolean(Number(x.is_me)), said_no: Boolean(Number(x.said_no)),
       is_last: Boolean(Number(x.is_last)), suggested: false }; // item 92: is_last = who did the last round (task or change) of this task
   });
@@ -1235,7 +1237,7 @@ async function taskManagers(user, wrId) {
     `SELECT DISTINCT u.id, u.name, r.code AS role_code, d.id AS division_id, d.name AS division,
             (SELECT COUNT(*) FROM tasks tk WHERE tk.responsible_manager_id = u.id AND tk.deleted_at IS NULL
                AND tk.status NOT IN ('COMPLETED','CANCELLED')) AS open_tasks,
-            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave
+            ${require('./cover.service').ON_LEAVE('u.id')} AS on_leave, ${require('./cover.service').LEAVE_TODAY('u.id')} AS leave_today
        FROM users u
        JOIN user_role_scopes g ON g.user_id = u.id AND g.revoked_at IS NULL AND g.scope_type = 'division'
         AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))

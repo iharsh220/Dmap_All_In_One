@@ -2850,6 +2850,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('item 61: Others with someone who is not another team\'s manager -> 400', y.status === 400, y.body);
         y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Landing page', delegateManagerId: WM, delegateDivisionId: webDiv.id, assigneeUserId: PA } });
         ok('item 61: Others + an artist -> 400 (their manager picks the artist)', y.status === 400, y.body);
+        { // item 169: the wished date for a sister vertical is a working day too
+          let sat = FAR; while (new Date(`${sat}T00:00:00Z`).getUTCDay() !== 6) sat = new Date(Date.parse(`${sat}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+          y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Landing page', delegateManagerId: WM, delegateDivisionId: webDiv.id, deadline: sat } });
+          ok('169: sister vertical on a Saturday -> 400', y.status === 400 && /Saturday/.test(y.body.error.message), y.body);
+        }
         y = await call('POST', `/work-requests/${dw.id}/tasks`, { token: T.pm, body: { title: 'Landing page', delegateManagerId: WM, delegateDivisionId: webDiv.id, deadline: FAR } });
         const ot = y.body;
         const [o1] = await q('SELECT task_type_id, complexity, handling_division_id, responsible_manager_id, status FROM tasks WHERE id = ?', [ot.id]);
@@ -2969,7 +2974,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     {
       const lead = require('../../backend/src/utils/leadTime');
       const today = lead.todayIndia();
-      const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+      // item 169: a future day that falls on a weekend moves to the Monday (deadlines must be working days)
+      const plus = (n) => { let d = new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5); while (n >= 0 && [0, 6].includes(d.getUTCDay())) d = new Date(+d + 864e5); return d.toISOString().slice(0, 10); };
       let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'V03 flow' } });
       const vw = x.body;
       await call('POST', `/work-requests/${vw.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
@@ -2999,8 +3005,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('U2: an old page -> 409', x.status === 409, x.body);
       const sat = (() => { let d = plus(70); while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 6) d = new Date(Date.parse(`${d}T00:00:00Z`) + 864e5).toISOString().slice(0, 10); return d; })();
       x = await put(T.pm, { deadline: sat, reason: 'Client sends the text late' });
+      ok('169: the manager cannot move it to a Saturday (400, the next working day named)', x.status === 400 && /Saturday/.test(x.body.error.message) && /for example/.test(x.body.error.message), x.body);
+      x = await put(T.pm, { deadline: plus(72), reason: 'Client sends the text late' });
       const codes = (x.body.warnings || []).map((w) => w.code);
-      ok('U2 + C13: the manager moves it to a Saturday -> saved, with warnings (weekend, later than needed)', x.status === 200 && codes.includes('NOT_A_WORKING_DAY') && codes.includes('LATER_THAN_NEEDED') && x.body.previous === FAR, x.body);
+      ok('U2: the manager moves it later -> saved, with a warning (later than needed)', x.status === 200 && codes.includes('LATER_THAN_NEEDED') && x.body.previous === FAR, x.body);
       x = await put(T.pm, { deadline: plus(90), reason: 'One more time' });
       const [rv] = await q("SELECT DATE_FORMAT(deadline, '%Y-%m-%d') AS d, DATE_FORMAT(first_deadline, '%Y-%m-%d') AS f, deadline_moves AS m FROM task_revisions WHERE task_id = ?", [a.id]);
       ok('C3: newest deadline counts; the first one and the number of moves are kept', rv.d === plus(90) && rv.f === FAR && rv.m === 2 && (await st(a.id)).dl === plus(90), rv);
@@ -3309,9 +3317,12 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // --- T1: existing requester
       const sat = (() => { let d = new Date(Date.now() + 864e5); while (d.getUTCDay() !== 6) d = new Date(+d + 864e5); return d.toISOString().slice(0, 10); })();
       x = await post(T.pm, { ...forBody, title: 'Started by the manager', dueDate: sat, requester: { email: 'PMT@alembic.co.in', name: 'whatever', divisionId: reqDiv.id } });
+      ok('169: the manager cannot give a Saturday as the date (400)', x.status === 400 && /Saturday/.test(JSON.stringify(x.body)), x.body);
+      const mon = new Date(Date.parse(`${sat}T00:00:00Z`) + 2 * 864e5).toISOString().slice(0, 10);
+      x = await post(T.pm, { ...forBody, title: 'Started by the manager', dueDate: mon, requester: { email: 'PMT@alembic.co.in', name: 'whatever', divisionId: reqDiv.id } });
       const a1 = x.body;
       const [r1] = await q("SELECT *, DATE_FORMAT(due_date, '%Y-%m-%d') AS dd FROM work_requests WHERE id = ?", [a1.id]);
-      ok('T1: the email is known -> that person is used, no second account; weekend allowed for the manager (C13)', x.status === 201 && a1.requester.isNew === false && a1.requester.id === U.pmt && r1.dd === sat
+      ok('T1: the email is known -> that person is used, no second account', x.status === 201 && a1.requester.isNew === false && a1.requester.id === U.pmt && r1.dd === mon
         && await cnt("SELECT COUNT(*) AS n FROM users WHERE email = 'pmt@alembic.co.in'") === 1, x.body);
       ok('T1: accepted at once; the project belongs to the requester, started by the manager', r1.status === 'MANAGER_ACCEPTED' && a1.status === 'MANAGER_ACCEPTED' && r1.requester_user_id === U.pmt && r1.created_by === PM && r1.accepted_at
         && r1.requester_division_id === reqDiv.id && await cnt('SELECT COUNT(*) AS n FROM work_request_managers WHERE work_request_id = ? AND manager_user_id = ?', [a1.id, PM]) === 1, r1);
@@ -5200,9 +5211,11 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('123: a reason is required', r.status === 400, r.body);
         r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-10', end_date: '2026-03-01', reason: 'wrong dates from old data' } });
         ok('123: start after end is refused', r.status === 400, r.body);
-        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-01', end_date: '2026-03-05', quantity: 9, reason: 'old data had no pages' } });
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-01', end_date: '2026-03-05', reason: 'old data' } });
+        ok('169: Correct data refuses a Sunday (1 Mar 2026)', r.status === 400 && /Sunday/.test(r.body.error.message), r.body);
+        r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { start_date: '2026-03-02', end_date: '2026-03-05', quantity: 9, reason: 'old data had no pages' } });
         const [after] = await q("SELECT t.quantity, t.row_version, DATE_FORMAT(r.start_date, '%Y-%m-%d') AS start_date, DATE_FORMAT(r.end_date, '%Y-%m-%d') AS end_date FROM tasks t JOIN task_revisions r ON r.id = ? WHERE t.id = ?", [tk.rid, tk.id]);
-        ok('123: dates + work pages saved (completed task too)', r.status === 200 && Number(after.quantity) === 9 && String(after.start_date).slice(0, 10) === '2026-03-01' && String(after.end_date).slice(0, 10) === '2026-03-05', [r.body, after]);
+        ok('123: dates + work pages saved (completed task too)', r.status === 200 && Number(after.quantity) === 9 && String(after.start_date).slice(0, 10) === '2026-03-02' && String(after.end_date).slice(0, 10) === '2026-03-05', [r.body, after]);
         const [sh] = await q("SELECT actor_user_id, reason, metadata FROM status_history WHERE transition_code = 'admin_correct' AND entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 1", [tk.id]);
         const [al] = await q("SELECT before_data, after_data, reason, actor_user_id FROM audit_logs WHERE event_code = 'TASK.UPDATED' AND action = 'admin_correct' AND entity_id = ? ORDER BY id DESC LIMIT 1", [tk.id]);
         const js = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -5210,7 +5223,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && al && al.reason === 'old data had no pages' && Number(js(al.after_data).quantity) === 9 && Number(js(al.before_data).quantity) === Number(tk.quantity), [sh, al]);
         r = await call('GET', `${D}taskdetails/data?page=1&limit=-1`, { token: T.admin });
         const row = r.body.data.find((rr) => Number(rr.task_id) === Number(tk.id));
-        ok('123: the Dashboard shows the corrected pages + start date', row && Number(row.task_no_of_work_pages) === 9 && row.task_start_date === '2026-03-01', row && [row.task_no_of_work_pages, row.task_start_date]);
+        ok('123: the Dashboard shows the corrected pages + start date', row && Number(row.task_no_of_work_pages) === 9 && row.task_start_date === '2026-03-02', row && [row.task_no_of_work_pages, row.task_start_date]);
         r = await call('PUT', `/admin/correct/task/${tk.id}`, { token: T.admin, body: { status: 'ON_HOLD', reason: 'checking the status fix' } });
         const [held] = await q('SELECT t.status, r.status AS rs FROM tasks t JOIN task_revisions r ON r.id = t.current_revision_id WHERE t.id = ?', [tk.id]);
         ok('123: status corrected directly, its round follows', r.status === 200 && held.status === 'ON_HOLD' && held.rs === 'open', held);
@@ -5348,7 +5361,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const today = lt.todayIndia(); const dayOf = async (id) => (await q("SELECT status, DATE_FORMAT(due_date, '%Y-%m-%d') AS due, DATE_FORMAT(execution_date, '%Y-%m-%d') AS uses, DATE_FORMAT(send_on, '%Y-%m-%d') AS send_on, requested_at FROM work_requests WHERE id = ?", [id]))[0];
       const hol = await require('../../backend/src/services/holiday.service').set(1);
       let sendDay = lt.addDays(today, 3); while (!lt.isWorkingDay(sendDay, hol)) sendDay = lt.addDays(sendDay, 1);
-      const useDay = lt.addDays(sendDay, 40); const base = { ...wrBody, dueDate: undefined, executionDate: useDay };
+      const useDay = ((d) => { while (!lt.isWorkingDay(d, hol)) d = lt.addDays(d, 1); return d; })(lt.addDays(sendDay, 40)); // item 169: a working day
+      const base = { ...wrBody, dueDate: undefined, executionDate: useDay };
 
       // 1. my own projects, tasks, changes
       let x = await G(T.pmt, '/work-requests?owner=me&limit=200'); const all = await G(T.pmt, '/work-requests?limit=200');
@@ -5470,7 +5484,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Video Framer website' }); const iw = x.body;
       await P(T.pm, `/work-requests/${iw.id}/transitions/accept`, { rowVersion: 1 });
       x = await P(T.pm, `/work-requests/${iw.id}/tasks`, { title: 'Backend Node.js', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far, internal: true });
@@ -5593,7 +5607,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Edit task project' }); const ew = x.body;
       await P(T.pm, `/work-requests/${ew.id}/transitions/accept`, { rowVersion: 1 });
       x = await P(T.pm, `/work-requests/${ew.id}/tasks`, { title: 'Backend APIs', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: far, quantity: 1 });
@@ -5662,7 +5676,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Internal tick project' }); const iw = x.body;
       await P(T.pm, `/work-requests/${iw.id}/transitions/accept`, { rowVersion: 1 });
       const mk = async (title) => (await P(T.pm, `/work-requests/${iw.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
@@ -5703,7 +5717,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Complexity project' }); const cw = x.body;
       await P(T.pm, `/work-requests/${cw.id}/transitions/accept`, { rowVersion: 1 });
       const tk = (await P(T.pm, `/work-requests/${cw.id}/tasks`, { title: 'Old style task', taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;
@@ -5747,7 +5761,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Manager change project' }); const mw = x.body;
       await P(T.pm, `/work-requests/${mw.id}/transitions/accept`, { rowVersion: 1 });
       const rv = async (id) => (await G(T.pm, `/tasks/${id}`)).body.row_version;
@@ -5880,7 +5894,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         && rwS.workingDaysAfter('2026-12-18', '2026-12-21', new Set(['2026-12-21'])) === 0 && rwS.workingDaysAfter('2026-12-21', '2026-12-21', new Set()) === 0);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Answer window project' }); const rwp = x.body;
       await P(T.pm, `/work-requests/${rwp.id}/transitions/accept`, { rowVersion: 1 });
       const rv = async (id) => (await G(T.pm, `/tasks/${id}`)).body.row_version;
@@ -6110,6 +6124,41 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('168: an old leave without a backup can still get a remark', x.status === 200, x.body);
     }
 
+    console.log('\n-- item 169: no weekend / holiday in work dates; "On leave" tags');
+    {
+      const day = (n) => new Date(Date.now() + 330 * 60000 + n * 864e5).toISOString().slice(0, 10);
+      let sat = day(20); while (new Date(`${sat}T00:00:00Z`).getUTCDay() !== 6) sat = day(Math.round((Date.parse(`${sat}T00:00:00Z`) - Date.parse(`${day(0)}T00:00:00Z`)) / 864e5) + 1);
+      const mon = new Date(Date.parse(`${sat}T00:00:00Z`) + 2 * 864e5).toISOString().slice(0, 10);
+      let x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 169 go live', dueDate: undefined, executionDate: sat } });
+      ok('169: a new request with the go live date on a Saturday -> 400', x.status === 400 && /Saturday/.test(JSON.stringify(x.body)), x.body);
+      x = await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 169 go live', dueDate: undefined, executionDate: mon } });
+      const w169 = x.body;
+      ok('169: ... on the Monday it is saved', x.status === 201, x.body);
+      await root.query('UPDATE work_requests SET execution_date = ? WHERE id = ?', [sat, w169.id]); // old data on a weekend
+      const [{ rv }] = await q('SELECT row_version AS rv FROM work_requests WHERE id = ?', [w169.id]);
+      x = await call('PUT', `/work-requests/${w169.id}`, { token: T.pmt, body: { title: 'Item 169 go live (renamed)', executionDate: sat, rowVersion: rv } });
+      ok('169: an old weekend go live date that is not changed does not block other edits', x.status === 200, x.body);
+      x = await call('PUT', `/work-requests/${w169.id}`, { token: T.pmt, body: { executionDate: new Date(Date.parse(`${sat}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) } });
+      ok('169: changing it to a Sunday -> 400', x.status === 400 && /Sunday/.test(JSON.stringify(x.body)), x.body);
+
+      // who is on leave today: optional leave = away, WFH = shown but not away
+      const today = day(0);
+      const art1 = U.art; const art2 = U.art2;
+      const l1 = (await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, leave_reason, days_count) VALUES (1, ?, ?, ?, 'Optional Leave', 'Optional', 1)", [art1, today, today]))[0].insertId;
+      const l2 = (await root.query("INSERT INTO leaves (tenant_id, user_id, from_date, to_date, day_type, leave_reason, days_count) VALUES (1, ?, ?, ?, 'WFH', 'Personal', 1)", [art2, today, today]))[0].insertId;
+      x = await call('GET', '/leaves/today', { token: T.pmt });
+      const i1 = (x.body.items || []).find((i) => i.userId === art1); const i2 = (x.body.items || []).find((i) => i.userId === art2);
+      ok('169: GET /leaves/today (any signed-in person): optional leave = away, WFH = shown, not away', x.status === 200 && x.body.date === today
+        && i1 && i1.dayType === 'Optional Leave' && i1.away === true && i2 && i2.dayType === 'WFH' && i2.away === false, x.body);
+      ok('169: ... no reason or remark in the answer', !JSON.stringify(x.body).includes('leave_reason') && !JSON.stringify(x.body).includes('Personal'), x.body);
+      x = await call('GET', '/team', { token: T.pm });
+      const mem = (x.body.groups || []).flatMap((g) => g.members);
+      const m1 = mem.find((m) => m.id === art1); const m2 = mem.find((m) => m.id === art2);
+      ok('169: My Team: the day type of today; optional leave counts as on leave, WFH does not', m1 && m1.on_leave === true && m1.leave_today === 'Optional Leave'
+        && m2 && m2.on_leave === false && m2.leave_today === 'WFH', [m1 && [m1.on_leave, m1.leave_today], m2 && [m2.on_leave, m2.leave_today]]);
+      await root.query('DELETE FROM leaves WHERE id IN (?, ?)', [l1, l2]);
+    }
+
     console.log('\n-- item 170: "Keep me signed in" (refresh token in an HttpOnly cookie, 90 days without use)');
     {
       const KU = await mk('keep170', 'ARTIST', 'division', handling);
@@ -6241,7 +6290,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const lt = require('../../backend/src/utils/leadTime'); const hol = await require('../../backend/src/services/holiday.service').set(1);
       const [{ id: PA }] = await q("SELECT id FROM users WHERE email = 'pinartist@alembic.co.in'");
       let start = lt.todayIndia(); while (!lt.isWorkingDay(start, hol)) start = lt.addDays(start, 1);
-      const far = lt.addDays(start, 30);
+      let far = lt.addDays(start, 30); while (!lt.isWorkingDay(far, hol)) far = lt.addDays(far, 1); // item 169: a working day
       let x = await P(T.pmt, '/work-requests', { ...wrBody, title: 'Old D-Map closed project' }); const ow = x.body;
       await P(T.pm, `/work-requests/${ow.id}/transitions/accept`, { rowVersion: 1 });
       const mk = async (title) => (await P(T.pm, `/work-requests/${ow.id}/tasks`, { title, taskTypeId: tt.id, complexity: 'low', assigneeUserId: PA, deadline: far })).body;

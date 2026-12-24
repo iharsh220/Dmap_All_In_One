@@ -24,6 +24,7 @@ import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editChangeButton } from '../components/editTask.js'; // item 153
 import { checkBox } from '../components/changeCheck.js'; // item 160
 import { reviewWaitBox } from '../components/reviewWait.js'; // item 161
+import { nameWithLeave } from '../components/onLeave.js'; // item 169
 
 
 export default async function changeDetail({ el, params, title }) {
@@ -94,7 +95,7 @@ export default async function changeDetail({ el, params, title }) {
   const details = h('div.card', h('div.card-head', h('h2', 'This change')), h('div.card-body.stack',
     h('dl.kv',
       kv('Asked by', c.requested_by_name), kv('Asked on', c.requested_at ? fmtDateTime(c.requested_at) : null),
-      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? `${d.artist}${d.artist_done ? ' (done)' : d.artist_stopped ? ' (stopped)' : ''}` : 'Nobody yet'),
+      kv(kind() === 'pmt' ? 'Team' : 'Artist', d.artist ? (d.artist_done || d.artist_stopped ? `${d.artist}${d.artist_done ? ' (done)' : ' (stopped)'}` : nameWithLeave(d.artist)) : 'Nobody yet'), // item 169
       kv('Deadline', c.deadline ? fmtDate(c.deadline) : rev.deadline ? fmtDate(rev.deadline) : null),
       kv('Complexity', c.complexity ? complexityText(c.complexity) : t.complexity ? `${complexityText(t.complexity)} (of the task)` : complexityText(null)), // item 159: the change's own kv('Work pages', c.quantity || null),
       kv('Done', c.resolved_at ? fmtDateTime(c.resolved_at) : null),

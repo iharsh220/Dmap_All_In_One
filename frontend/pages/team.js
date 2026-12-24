@@ -10,6 +10,7 @@ import { debounce, errorBox, empty, initials, skeletonRows, prio, ago } from '..
 import { query, setQuery } from '../assets/js/core/router.js';
 import { projectDue, statusBadge, typeMark, withCell, lockedTag } from '../components/list.js';
 import { tabsBar } from './tasks.js';
+import { leaveTag } from '../components/onLeave.js'; // item 169
 
 const LOAD = { available: ['Available', 'b-green'], balanced: ['Balanced', 'b-blue'], overloaded: ['Overloaded', 'b-orange'] };
 const ROLE = { CREATIVE_HEAD: 'Creative Head', MANAGER: 'Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist', PMT: 'Requester' };
@@ -121,7 +122,7 @@ function memberTable(members, pmt) {
   const name = { label: 'Member', cls: 'c-title', key: (m) => m.name, cell: (m) => h('div',
     h('a', { href: href(`/team/${m.public_id || m.id}`) }, h('b', m.name), m.me ? h('span.small.muted', ' (you)') : null),
     h('div.small.muted', [m.roles.map((r) => ROLE[r] || r).join(' · '), m.designation].filter(Boolean).join(' · ')),
-    m.on_leave ? h('div.small.leave-note', icon('calendar'), ` On leave today${m.backup ? ` · backup: ${m.backup}` : ''}`) : null) };
+    m.leave_today ? h('div.small.leave-note', leaveTag(m.id, { dayType: m.leave_today }), m.on_leave && m.backup ? ` · backup: ${m.backup}` : '') : null) }; // item 169
   const cols = pmt
     ? [name, numCol('Open projects', 'open_projects'), numCol('Waiting', 'waiting_projects', 'orange')]
     : [name, numCol('Tasks', 'tasks_running', 'task'), numCol('Changes', 'changes_running', 'change'), numCol('In review', 'in_review', 'violet'),

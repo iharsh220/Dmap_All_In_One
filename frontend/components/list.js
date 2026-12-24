@@ -7,6 +7,7 @@ import { go, href } from '../assets/js/core/router.js';
 import { skeletonRows, empty, errorBox, toast, toastError, modal, initials, fmtDate, dueInfo, refreshPage } from '../assets/js/core/ui.js';
 import { refreshSummary, stateOf, kind } from '../assets/js/core/session.js';
 import { phaseOf, phaseFromStep, waitingLabel } from '../assets/js/core/phase.js';
+import { leaveTag } from './onLeave.js'; // item 169
 
 // item 107: every status on the screens is one of the 9 (Acceptance pending ... On hold). The step code is mapped;
 // a row from the server carries its phase (with "Upcoming", which needs the start date).
@@ -57,7 +58,7 @@ export function moreWith(row) {
   b.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation(); // the row / card itself opens the project
     modal({ title: `With ${all.length} people now`, body: h('div', row.title ? h('p.small.muted', { style: { margin: '0 0 8px' } }, row.title) : null,
-      h('ul.with-list', all.map((x) => h('li', h('span.avatar', initials(x.name)), h('b', x.name), x.role ? h('span.badge.plain', { class: /on hold/.test(x.role) ? 'b-orange' : 'b-gray' }, x.role) : null)))),
+      h('ul.with-list', all.map((x) => h('li', h('span.avatar', initials(x.name)), h('b', x.name), leaveTag(x.name), x.role ? h('span.badge.plain', { class: /on hold/.test(x.role) ? 'b-orange' : 'b-gray' }, x.role) : null)))),
     actions: [{ label: 'Close' }] });
   });
   return b;
@@ -66,12 +67,12 @@ export const withCell = (row) => {
   if (!row.with || ['completed', 'cancelled'].includes(row.phase)) return h('span.light', '—');
   const [first] = withPeople(row.with);
   return h('div.with-cell', { class: row.with_on_hold ? 'is-hold' : '' },
-    h('div.with-top', h('span.with-name', { title: first.name }, first.name), moreWith(row)), first.role ? h('div.small.muted', first.role) : null);
+    h('div.with-top', h('span.with-name', { title: first.name }, first.name), leaveTag(first.name), moreWith(row)), first.role ? h('div.small.muted', first.role) : null); // item 169: leave tag
 };
 // the same in one line, for cards and the project page: "With: Ravi (Artist)" +3
 export const withPill = (row) => {
   const [first] = withPeople(row.with);
-  return h('span.with-line', h('span.wait-pill', { title: 'Who has it now' }, `With: ${first.name}${first.role ? ` (${first.role})` : ''}`), moreWith(row));
+  return h('span.with-line', h('span.wait-pill', { title: 'Who has it now' }, `With: ${first.name}${first.role ? ` (${first.role})` : ''}`), leaveTag(first.name), moreWith(row)); // item 169
 };
 
 // item 151 / 153 / 154: "Done internally" on every place a task or change is shown (approved by the manager as internal work:

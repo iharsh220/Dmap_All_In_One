@@ -19,7 +19,10 @@ const { E } = require('../utils/errors');
 
 const TODAY = 'DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)'; // India date
 const ON_LEAVE = (userCol) => `EXISTS (SELECT 1 FROM leaves l WHERE l.user_id = ${userCol} AND l.deleted_at IS NULL
-  AND l.day_type IN ('Full day','Half day') AND ${TODAY} BETWEEN l.from_date AND l.to_date)`;
+  AND l.day_type IN ('Full day','Half day','Optional Leave') AND ${TODAY} BETWEEN l.from_date AND l.to_date)`; // item 169: an optional leave is a day off too
+// item 169: today's day type of a person ('Full day', 'Optional Leave', 'Half day', 'Short Hours', 'WFH') or NULL
+const LEAVE_TODAY = (userCol) => `(SELECT l.day_type FROM leaves l WHERE l.user_id = ${userCol} AND l.deleted_at IS NULL AND ${TODAY} BETWEEN l.from_date AND l.to_date
+  ORDER BY FIELD(l.day_type, 'Full day', 'Optional Leave', 'Half day', 'Short Hours', 'WFH') LIMIT 1)`;
 const ACTIVE_GRANT = `g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3) AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`;
 
 // ---- helpers used by rbac / notify / myTurn ----------------------------------------
@@ -318,4 +321,4 @@ async function endAway(user) {
   return away(user); // read after the commit
 }
 
-module.exports = { LEAD_COVER, LEAD_BLOCKED, leadState, away, awaySummary, setAway, endAway, absentsCoveredBy, backupsOf, leadCoverDivisions, leadsCovering, isOnLeaveToday, ON_LEAVE, TODAY, mine, candidates, create, revoke };
+module.exports = { LEAD_COVER, LEAD_BLOCKED, leadState, away, awaySummary, setAway, endAway, absentsCoveredBy, backupsOf, leadCoverDivisions, leadsCovering, isOnLeaveToday, ON_LEAVE, LEAVE_TODAY, TODAY, mine, candidates, create, revoke };
