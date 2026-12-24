@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.124.0 (2026-12-24): Order of "What type of work do you need?" (item 173)
+**Run `database/patches/2026-12-24_request_type_order.sql` (any time after the 0.120.0 patch).** Details: `docs/progress/PLAN-173-REQUEST-TYPE-ORDER.md`.
+- Request types now come as Design & Graphics, Video & Animation, Web & Digital Solutions, Photo, Video & Audio Shoot, Content Writing, Consulting & Advisory (names unchanged; only `request_types.sort_order`). Admin can still change it in Dashboard > Master data > Request types > Sort order.
+- Migration: the master-data seed generator sets the same order, so a fresh build / migration gets it too.
+- Tests: API 1693 passed; patch tested twice on an old build = same as the new build.
+
 ## 0.123.0 (2026-12-24): Task types under each project type; Users page full list, Excel, edit everything, delete (item 172)
 No patch. Details: `docs/progress/PLAN-172-PROJECT-TASK-TYPES-USERS.md`.
 - Request form "What type of project do you need": each project type shows its task types (from `project_type_task_types`) instead of the description.

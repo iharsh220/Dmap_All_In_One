@@ -6159,6 +6159,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await root.query('DELETE FROM leaves WHERE id IN (?, ?)', [l1, l2]);
     }
 
+    console.log('\n-- item 173: order of "What type of work do you need?"');
+    {
+      const x = await call('GET', '/reference/request-types', { token: T.pmt });
+      const want = ['Design & Graphics', 'Video & Animation', 'Web & Digital Solutions', 'Photo, Video & Audio Shoot', 'Content Writing', 'Consulting & Advisory'];
+      const got = (x.body.items || []).map((i) => i.name).filter((n) => want.includes(n));
+      ok('173: request types come as Design, Video, Web, Shoot, Content, Consulting', x.status === 200 && JSON.stringify(got) === JSON.stringify(want), got);
+    }
+
     console.log('\n-- item 172: task types under a project type; Users list: Excel, more fields');
     {
       const [pt1] = await q("SELECT id FROM project_types WHERE tenant_id = 1 AND status = 'active' ORDER BY id LIMIT 1");

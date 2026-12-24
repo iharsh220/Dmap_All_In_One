@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.124.0', date: '2026-12-24', title: 'Type of work in a clear order',
+    items: [
+      { for: ['pmt'], title: 'Type of work in a fixed order', text: 'On the request form, "What type of work do you need?" now lists Design, Video, Web, Shoot, Content, then Consulting.' },
+    ],
+  },
+  {
     version: '0.123.0', date: '2026-12-24', title: 'Task types on the form, full user list',
     items: [
       { for: ['pmt'], title: 'See what each type of project includes', text: 'On the request form, under each type of project you now see its task types, so you can pick the right one.' },

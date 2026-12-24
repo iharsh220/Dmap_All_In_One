@@ -164,8 +164,12 @@ sql += insert('designation_departments', ['tenant_id', 'designation_id', 'depart
 sql += insert('designation_job_roles', ['tenant_id', 'designation_id', 'job_role_id', 'department_id', 'created_at'],
   desJrs.map(r => [TENANT_ID, r.designation_id, r.jobrole_id, r.department_id, r.created_at])) + '\n';
 
-sql += insert('request_types', ['id', 'tenant_id', 'name', 'description', 'created_at', 'updated_at'],
-  requestTypes.map(r => [r.id, TENANT_ID, r.request_type, r.description, r.created_at, r.updated_at])) + '\n';
+// item 173 (user 2026-12-24): order of "What type of work do you need?" = Design, Video, Web, Shoot, Content, Consulting
+// ("Photo, Video & Audio Shoot" is matched as Shoot first). Unknown names go last (99). Admin can change it in Master data.
+const RT_ORDER = [[/shoot/i, 4], [/^\s*design/i, 1], [/^\s*video/i, 2], [/^\s*web/i, 3], [/^\s*content/i, 5], [/^\s*consult/i, 6]];
+const rtOrder = (name) => { const hit = RT_ORDER.find(([re]) => re.test(String(name || ''))); return hit ? hit[1] : 99; };
+sql += insert('request_types', ['id', 'tenant_id', 'name', 'description', 'sort_order', 'created_at', 'updated_at'],
+  requestTypes.map(r => [r.id, TENANT_ID, r.request_type, r.description, rtOrder(r.request_type), r.created_at, r.updated_at])) + '\n';
 
 sql += insert('project_types', ['id', 'tenant_id', 'name', 'description', 'quantification', 'created_at', 'updated_at'],
   projectTypes.map(r => [r.id, TENANT_ID, r.project_type, r.description, r.quantification, r.created_at, r.updated_at])) + '\n';

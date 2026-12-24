@@ -279,13 +279,13 @@ INSERT IGNORE INTO designation_job_roles (tenant_id, designation_id, job_role_id
 (1, 22, 22, 6, '2026-01-09 06:45:01'),
 (1, 23, 7, 7, '2026-04-16 09:14:48');
 
-INSERT IGNORE INTO request_types (id, tenant_id, name, description, created_at, updated_at) VALUES
-(1, 1, 'Design & Graphics', 'VA, LBL, Standees, SNS post, Magazine, etc.', '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
-(2, 1, 'Video & Animation', 'Product Ads, Explainers, MOA, HCP video/animations, etc.', '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
-(3, 1, 'Content Writing', 'Non-medical copywriting, Concept, Storyboarding, etc.', '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
-(4, 1, 'Web & Digital Solutions', 'VA HTMLization, Brand Websites, Brand gamifications, etc.', '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
-(5, 1, 'Photo, Video & Audio Shoot', 'Voice-overs, Product demos, Testimonials, etc.', '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
-(6, 1, 'Consulting & Advisory', 'Preparation/Guidance for outsourced projects', '2025-12-30 08:33:26', '2025-12-30 08:33:26');
+INSERT IGNORE INTO request_types (id, tenant_id, name, description, sort_order, created_at, updated_at) VALUES
+(1, 1, 'Design & Graphics', 'VA, LBL, Standees, SNS post, Magazine, etc.', 1, '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
+(2, 1, 'Video & Animation', 'Product Ads, Explainers, MOA, HCP video/animations, etc.', 2, '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
+(3, 1, 'Content Writing', 'Non-medical copywriting, Concept, Storyboarding, etc.', 5, '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
+(4, 1, 'Web & Digital Solutions', 'VA HTMLization, Brand Websites, Brand gamifications, etc.', 3, '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
+(5, 1, 'Photo, Video & Audio Shoot', 'Voice-overs, Product demos, Testimonials, etc.', 4, '2025-12-30 08:33:26', '2025-12-30 08:33:26'),
+(6, 1, 'Consulting & Advisory', 'Preparation/Guidance for outsourced projects', 6, '2025-12-30 08:33:26', '2025-12-30 08:33:26');
 
 INSERT IGNORE INTO project_types (id, tenant_id, name, description, quantification, created_at, updated_at) VALUES
 (1, 1, 'Pharma/Medical Artwork', 'Pharma-specific assets like VA, LBL, etc', 'No. of graphic collaterals made', '2025-12-30 08:37:52', '2025-12-30 08:37:52'),
