@@ -70,7 +70,7 @@ ${values()};
   const migBody = fs.readFileSync(path.join(ROOT, 'database/migrations/040_turnaround_times.sql'), 'utf8');
   const migSha = crypto.createHash('sha256').update(migBody).digest('hex');
   const create = migBody.slice(migBody.indexOf('CREATE TABLE')).replace('CREATE TABLE IF NOT EXISTS turnaround_times', `CREATE TABLE IF NOT EXISTS ${DB}.turnaround_times`)
-    .replace('REFERENCES tenants (id)', `REFERENCES ${DB}.tenants (id)`).replace('REFERENCES request_types (id)', `REFERENCES ${DB}.request_types (id)`).trim();
+    .replace('REFERENCES tenants (id)', `REFERENCES ${DB}.tenants (id)`).replace('REFERENCES request_types (id)', `REFERENCES ${DB}.request_types (id)`).trim().replace(/;\s*$/, '');
   const patch = `-- =====================================================================
 -- D-Map 0.133.0 (item 186): turnaround times on the request form (docs/Digilabs Turnaround Times.xlsx, file sha256 ${sha}...).
 -- For a database ALREADY IN USE. Run it BEFORE you start the new version. phpMyAdmin > Import (or the SQL tab).

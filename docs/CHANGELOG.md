@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.133.0 (2026-12-24): Turnaround times on the request form (item 186)
-PATCH `database/patches/2026-12-24_turnaround_times.sql` (new table turnaround_times + 18 rows from `docs/Digilabs Turnaround Times.xlsx`). After a project type is chosen, a Show / Hide box with the turnaround times of the type of work (table on a computer, cards on a phone). New `GET /reference/turnaround-times`, generator `scripts/generate-turnaround-seed.js`. Also (item 185): under the go live date only the picked urgency shows. Details: `docs/progress/PLAN-186-TURNAROUND-TIMES.md`. Tests: API 1736 passed, DB 52 passed; patch tested twice.
+PATCH `database/patches/2026-12-24_turnaround_times.sql` (new table turnaround_times + 18 rows from `docs/Digilabs Turnaround Times.xlsx`). After a project type is chosen, an open box (Hide / Show) with the turnaround times of the type of work (table on a computer, cards on a phone). New `GET /reference/turnaround-times`, generator `scripts/generate-turnaround-seed.js`. Also (item 185): under the go live date only the picked urgency shows. Details: `docs/progress/PLAN-186-TURNAROUND-TIMES.md`. Tests: API 1736 passed, DB 52 passed; patch tested twice.
 
 ## 0.132.0 (2026-12-24): Request form, urgency picked from the go live date (item 185)
 No patch. "How urgent is your request?" is not asked: the go live date (from the next working day, weekends + holidays not counted) picks the urgency (7+ working days Visionary, 5-6 Well-timed, 3-4 Rushed, 1-2 Delayed), shown read only under the date. Details: `docs/progress/PLAN-185-URGENCY-FROM-GO-LIVE.md`. Tests: lint OK, frontend only.

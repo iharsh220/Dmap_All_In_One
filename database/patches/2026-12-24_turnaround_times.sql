@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS alembicdigilabs_Digi_dmap_revamp.turnaround_times (
   CONSTRAINT fk_turnaround_times_tenant FOREIGN KEY (tenant_id) REFERENCES alembicdigilabs_Digi_dmap_revamp.tenants (id),
   CONSTRAINT fk_turnaround_times_rt FOREIGN KEY (request_type_id) REFERENCES alembicdigilabs_Digi_dmap_revamp.request_types (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-  COMMENT='Item 186: turnaround times per type of work (Digilabs Turnaround Times.xlsx)';;
+  COMMENT='Item 186: turnaround times per type of work (Digilabs Turnaround Times.xlsx)';
 
 -- 2. rows of the Excel (the ones not in it any more: inactive)
 UPDATE alembicdigilabs_Digi_dmap_revamp.turnaround_times SET status = 'inactive' WHERE tenant_id = 1;

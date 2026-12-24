@@ -12,7 +12,7 @@ Later: "view hide show (open / close) ke hisab se rakhna, bada table hua to prob
   Solutions (4), Content Writing -> Content Writing (3), Shoot -> Photo, Video & Audio Shoot (5). Consulting & Advisory (6): no table.
 - Shown after a project type is chosen. Only the table (the "Please note" points of the Excel are not shown).
 - Data in the database now; a new Excel = run the generator again + patch (no admin screen yet).
-- Open / close box, closed at first.
+- Open / close box, OPEN at first (first build was closed; user 2026-12-24: "by default open rahega, table dikhna chahiye").
 
 ## What changed
 - Migration `040_turnaround_times.sql`: table `turnaround_times` (request_type_id FK -> request_types, sheet_name, sort_order,
@@ -22,7 +22,7 @@ Later: "view hide show (open / close) ke hisab se rakhna, bada table hua to prob
   Artwork 4, Video 3, Web Application 5, Content Writing 2, Shoot 4.
 - API `GET /reference/turnaround-times` (any signed-in user): `{ levels: [Low, Medium, High, Ultra], items: [{ requestTypeId, sheet,
   rows: [{ task, low, medium, high, ultra }] }] }`. A query error (e.g. before the patch) is written to error_logs and an empty list comes back.
-- Request form (`frontend/pages/requestNew.js`): under "What type of project do you need?", a closed box "Typical turnaround times:
+- Request form (`frontend/pages/requestNew.js`): under "What type of project do you need?", an open box "Typical turnaround times:
   <sheet>" with Show / Hide; open = a table on a computer (Task type | Low | Medium | High | Ultra), cards on a phone (<= 768 px).
   It changes when the type of work or project changes; no box for a type without rows.
 - CSS `.tat-*` in `frontend/assets/css/app.css`; icon `chevron-down` in `frontend/assets/js/core/dom.js`.

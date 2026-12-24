@@ -105,14 +105,14 @@ export default async function requestNew({ el, params = {}, title }) {
   const projHint = h('div.small.muted.hint-line');
   // item 186 (user 2026-12-24): after a project type is chosen, the turnaround times of the chosen type of work
   // (Digilabs Turnaround Times.xlsx, table turnaround_times): a table on a computer, cards on a phone (CSS .tat-*)
-  // user 2026-12-24: open / close (closed at first) so a big table does not push the form down, on a phone and on a computer
-  const tatBox = h('details.tat-box.hidden');
+  // user 2026-12-24: open / close so a big table can be hidden, on a phone and on a computer; open at first (user, later the same day)
+  const tatBox = h('details.tat-box.hidden', { open: true });
   const TAT_LEVELS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
   function paintTat() {
     const g = projSel.value() ? (tat.items || []).find((x) => String(x.requestTypeId) === String(workSel.value())) : null;
     tatBox.classList.toggle('hidden', !g);
     if (!g) { tatBox.replaceChildren(); return; }
-    tatBox.open = false;
+    tatBox.open = true;
     tatBox.replaceChildren(
       h('summary.tat-head', icon('clock'), h('div', h('b', `Typical turnaround times: ${g.sheet}`),
         h('div.small.muted', 'The days we need depend on the complexity of your request. Based on our past 5 years of data.')),
