@@ -1712,7 +1712,8 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 /* item 180: My Team > Team calendar (month) */
 .plan-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
 .cal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.cal-nav { display: flex; align-items: center; gap: 8px; }
+.cal-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-nav .select { width: auto; min-width: 0; height: 32px; padding-top: 0; padding-bottom: 0; }
 .cal-nav h2 { margin: 0 4px; font-size: 18px; min-width: 150px; text-align: center; }
 .cal-filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .cal-filters .select { min-width: 170px; }

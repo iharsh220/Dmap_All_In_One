@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.130.1 (2026-12-24): Team calendar: pick any month and year (item 180)
+No patch. Month and Year boxes next to the previous / next buttons (years: 5 back to next year).
+
 ## 0.130.0 (2026-12-24): My Team "Team calendar" (item 180)
 No patch. Details: `docs/progress/PLAN-180-TEAM-CALENDAR.md`.
 - My Team: "Next 2 weeks" is now "Team calendar": a month (Mon-Sun) with previous / next month, division + person filters; per day each person's overdue (red), due (blue), done (green ✓) work and leaves; weekends + holidays grey; click a day for the full list. Phone: one day per row.

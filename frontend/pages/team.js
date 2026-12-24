@@ -172,6 +172,9 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const monthLabel = (m) => `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const shiftMonth = (m, n) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+// years in the Year box: 5 years back to next year (and the shown year if it is outside that)
+const yearsAround = (today, month) => { const y = Number(today.slice(0, 4)); const list = []; for (let i = y - 5; i <= y + 1; i += 1) list.push(i);
+  const shown = Number(month.slice(0, 4)); if (!list.includes(shown)) list.push(shown); return list.sort((a, b) => b - a); };
 const dayLabel = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 // per person on one day: { name, due, overdue, done }
@@ -202,6 +205,9 @@ function teamCalendar(res, cal, reload) {
     h('div.cal-nav',
       h('button.btn.btn-secondary.btn-sm', { type: 'button', 'aria-label': 'Previous month', onclick: () => go({ month: shiftMonth(res.month, -1) }) }, icon('chevronLeft')),
       h('h2', monthLabel(res.month)),
+      // item 180 (user 2026-12-24): jump to any month / year
+      sel('Month', Number(res.month.slice(5, 7)), MONTH_NAMES.map((n, i) => [i + 1, n]), (v) => go({ month: `${res.month.slice(0, 4)}-${String(v).padStart(2, '0')}` })),
+      sel('Year', Number(res.month.slice(0, 4)), yearsAround(res.today, res.month).map((y) => [y, String(y)]), (v) => go({ month: `${v}-${res.month.slice(5, 7)}` })),
       h('button.btn.btn-secondary.btn-sm', { type: 'button', 'aria-label': 'Next month', onclick: () => go({ month: shiftMonth(res.month, 1) }) }, icon('chevronRight')),
       res.today.slice(0, 7) !== res.month ? h('button.btn.btn-ghost.btn-sm', { type: 'button', onclick: () => go({ month: res.today.slice(0, 7) }) }, 'This month') : null),
     h('div.cal-filters',

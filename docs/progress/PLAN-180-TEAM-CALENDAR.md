@@ -30,3 +30,6 @@ Decisions:
 ## Tests
 - API: item 180 block (whole weeks + today + weekends, leave, overdue vs due, open + done per person = database, other
   month + one person, wrong month, manager scope, artist 403, log).
+
+## 0.130.1 (user 2026-12-24: "custom year and month bhi select option do")
+- Month box (January..December) and Year box (5 years back to next year, plus the shown year) next to the arrows; no API change.
