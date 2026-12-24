@@ -3495,12 +3495,26 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('item 80: daily digest -> one mail per manager with the team\'s day (review, overdue ...), none for the artist, no repeat',
         mine.length === 1 && /to review|overdue|new request|due today/.test(mine[0].body) && !dg.some((n) => n.u === PA) && dg1.summary.digest >= 1, { mine, s: dg1.summary });
 
-      // item 33: PMT twice a day
-      await jobs.pmt_review_reminder({ job, now: at(9) });
-      await jobs.pmt_review_reminder({ job, now: at(17) });
-      await jobs.pmt_review_reminder({ job, now: at(17, 5) });
+      // item 33: PMT twice a day (item 182: on a working day; on a Saturday / Sunday / holiday nothing is sent)
+      const ltW = require('../../backend/src/utils/leadTime'); const holW = await require('../../backend/src/services/holiday.service').set(1);
+      let wday = today; while (!ltW.isWorkingDay(wday, holW)) wday = ltW.addDays(wday, 1);
+      const atW = (d, h, m = 0) => new Date(`${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
+      let sat = today; while (new Date(`${sat}T00:00:00Z`).getUTCDay() !== 6) sat = ltW.addDays(sat, 1);
+      const skS = await jobs.pmt_review_reminder({ job, now: atW(sat, 9) }); const skU = await jobs.pmt_review_reminder({ job, now: atW(ltW.addDays(sat, 1), 17) });
+      await root.query("INSERT IGNORE INTO holidays (tenant_id, holiday_date, name, kind) VALUES (1, ?, 'Item 182 test holiday', 'regional')", [ltW.addDays(sat, 2)]);
+      require('../../backend/src/services/holiday.service').clear();
+      const skH = await jobs.pmt_review_reminder({ job, now: atW(ltW.addDays(sat, 2), 9) });
+      await root.query("DELETE FROM holidays WHERE tenant_id = 1 AND name = 'Item 182 test holiday'");
+      require('../../backend/src/services/holiday.service').clear();
+      const skN = await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'PMT.REVIEW_PENDING_REMINDER' AND (dedupe_key LIKE ? OR dedupe_key LIKE ? OR dedupe_key LIKE ?)",
+        [`%v${sat}-%`, `%v${ltW.addDays(sat, 1)}-%`, `%v${ltW.addDays(sat, 2)}-%`]);
+      ok('182: no PMT review reminder on Saturday, Sunday or a regional holiday, the run says why', skN[0].n === 0 && !skS.summary.pmt_reminders && !skU.summary.pmt_reminders && !skH.summary.pmt_reminders
+        && skS.summary.skipped_weekend === 1 && skU.summary.skipped_weekend === 1 && skH.summary.skipped_holiday === 1, { skN, s: skS.summary, u: skU.summary, h: skH.summary });
+      await jobs.pmt_review_reminder({ job, now: atW(wday, 9) });
+      await jobs.pmt_review_reminder({ job, now: atW(wday, 17) });
+      await jobs.pmt_review_reminder({ job, now: atW(wday, 17, 5) });
       const pr = (await q("SELECT title, body, dedupe_key FROM notifications WHERE event_code = 'PMT.REVIEW_PENDING_REMINDER' AND recipient_user_id = ? AND dedupe_key LIKE ?",
-        [U.pmt, `%v${today}-%`]));
+        [U.pmt, `%v${wday}-%`]));
       ok('item 33: PMT reminded at 09:00 and 17:00 (2, not 3), with the task in the list', pr.length === 2 && pr.some((n) => /-am:/.test(n.dedupe_key)) && pr.some((n) => /-pm:/.test(n.dedupe_key))
         && /You have not approved/.test(pr[0].title) && pr[0].body.includes(tB.task_no || 'Alert: waits for PMT'), pr);
 
@@ -5931,7 +5945,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       // the reminder job: day count + warning, the block logged once, the managers told
       const jobs = require('../../backend/src/worker/jobs'); const job = { tenant_id: 1, timezone: 'Asia/Kolkata' };
       const now = new Date(`${lt.todayIndia()}T09:00:00+05:30`);
-      if (!(await require('../../backend/src/services/holiday.service').isHoliday(1, lt.todayIndia()))) {
+      if (lt.isWorkingDay(lt.todayIndia(), await require('../../backend/src/services/holiday.service').set(1))) { // item 182: no reminder on weekends / holidays
         await jobs.pmt_review_reminder({ job, now }); await jobs.pmt_review_reminder({ job, now: new Date(now.getTime() + 60000) });
         const [pa] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'REVIEW.ACCESS_PAUSED' AND task_id = ?", [W1.id]);
         const [pw] = await q('SELECT paused_at FROM review_waits WHERE task_id = ?', [W1.id]);

@@ -69,7 +69,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 | Code | When | What | Tenant-aware |
 |---|---|---|---|
 | `task_auto_start` | 00:01 IST daily | `ARTIST_ACCEPTED` tasks with `start_date <= today (IST)` → `IN_PROGRESS` (system transition `auto_start`, legacy parity) | yes |
-| `pmt_review_reminder` | 09:00 + 17:00 IST Mon–Sat (item 33) | PMT (+ their leave backup): "You have not approved N items: ..." with the list (task, round, project). Stops when nothing waits in PMT_REVIEW | yes |
+| `pmt_review_reminder` | 09:00 + 17:00 IST Mon–Fri; cron Mon–Sat, but the job skips Saturday, Sunday and regional holidays (summary `skipped_weekend` / `skipped_holiday`, items 33, 88, 182) | PMT (+ their leave backup): "You have not approved N items: ..." with the list (task, round, project). Stops when nothing waits in PMT_REVIEW | yes |
 | `deadline_alerts` | 09:30 IST Mon–Sat (item 34) | Task due today / tomorrow / overdue (every day until done) → artist (while the artist holds it) + managers; project due / overdue → PMT + managers. Saturday also covers Monday | yes |
 | `hold_check` | 09:15 IST Mon–Sat (item 45) | Task / project on hold 30+ days → managers: resume, cancel or keep on hold (max 3, then resume or cancel). A task stopped by its project's hold is covered by the project alert | yes |
 | `pending_reminders` | 10:00 IST Mon–Sat (item 35) | Waiting longer than 24 h: task not accepted (artist + managers), submission not reviewed / PMT changes not accepted (managers), new request not accepted (team managers). After 3 days the team's Creative Lead too | yes |

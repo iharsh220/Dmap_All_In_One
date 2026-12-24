@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.130.3', date: '2026-12-24', title: 'No reminders on days off',
+    items: [
+      { for: ['pmt'], title: 'No reminders on weekends and holidays', text: 'The "You have not approved" reminder is no longer sent on Saturdays, Sundays or company holidays.' },
+    ],
+  },
+  {
     version: '0.130.2', date: '2026-12-24', title: 'Clearer web project types',
     items: [
       { for: ['pmt'], title: 'Web project types explained', text: 'When you choose Web & Digital Solutions on a new request, each type of project now shows a short line about what it is.', link: '/work-requests/new' },

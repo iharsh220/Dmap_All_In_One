@@ -1,7 +1,7 @@
 'use strict';
 /*
  * Alerts and reminders (items 33-35 = user list items 25 + 22), in-app + email (notify.toUsers -> outbox -> mail worker).
- *  - pmt_review_reminder  09:00 + 17:00 IST Mon-Sat: "You have not approved X" with the list, until nothing waits.
+ *  - pmt_review_reminder  09:00 + 17:00 IST Mon-Fri, not on regional holidays (item 182): "You have not approved X" with the list, until nothing waits.
  *  - deadline_alerts      09:30 IST Mon-Sat: task / project due today or tomorrow, overdue (every day until done).
  *  - hold_check           09:15 IST Mon-Sat: on hold for 30 days -> managers: resume / cancel / keep on hold (item 45).
  *  - pending_reminders    10:00 IST Mon-Sat: artist has not accepted, manager has not reviewed / accepted a change,
@@ -73,7 +73,9 @@ async function pmtReviewReminder({ job, now }) {
   const st = runner();
   for (const tn of await tenants(job)) {
     if (!on(await settings.get(tn.id, 'notify.pmt_review_reminder_enabled', true))) continue;
-    if (await require('../../services/holiday.service').isHoliday(tn.id, localDate(now, TZ(job)))) { st.counts.skipped_holiday = 1; continue; } // item 88
+    // item 182 (user 2026-12-24): no requester reminder on a Saturday, Sunday or regional holiday (even if the admin changes the cron)
+    const off = require('../../utils/leadTime').offDay(day, await require('../../services/holiday.service').set(tn.id));
+    if (off) { st.counts[off === 'a company holiday' ? 'skipped_holiday' : 'skipped_weekend'] = 1; continue; } // item 88 + 182, in scheduled_job_runs.summary
     const rows = await select(`SELECT wr.requester_user_id AS uid, tk.id, tk.task_no, tk.title, tk.current_revision_no AS rev, wr.request_no, wr.title AS project
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                 WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
