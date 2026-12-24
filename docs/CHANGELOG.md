@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.124.1 (2026-12-24): No word count bar on the request form (item 174)
+No patch. "Tell us about your project": the small coloured progress bar under the description is removed; the message ("N words more needed" / "Looks good · N words left") and "N words written" stay. See `docs/progress/PLAN-174-NO-WORDCOUNT-BAR.md`.
+
 ## 0.124.0 (2026-12-24): Order of "What type of work do you need?" (item 173)
 **Run `database/patches/2026-12-24_request_type_order.sql` (any time after the 0.120.0 patch).** Details: `docs/progress/PLAN-173-REQUEST-TYPE-ORDER.md`.
 - Request types now come as Design & Graphics, Video & Animation, Web & Digital Solutions, Photo, Video & Audio Shoot, Content Writing, Consulting & Advisory (names unchanged; only `request_types.sort_order`). Admin can still change it in Dashboard > Master data > Request types > Sort order.

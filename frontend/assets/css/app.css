@@ -1643,13 +1643,9 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .ss-list li.has-desc.on .ss-name, .ss-list li.has-desc:hover .ss-name { color: var(--primary-dark); }
 .ss-list:has(li.has-desc) { max-height: min(420px, 60vh); }
 .ss.is-off .input { background: var(--surface-2, #f4f5f8); cursor: not-allowed; }
-/* item 152: live word count with a small bar */
+/* item 152: live word count; item 174: the bar is removed, the count sits on the right */
 .wordcount { align-items: center; gap: 10px; }
-.wc-bar { flex: 1; max-width: 160px; height: 6px; border-radius: 99px; background: var(--surface-3, #eef0f6); overflow: hidden; }
-.wc-bar > span { display: block; height: 100%; border-radius: 99px; background: #f59e0b; transition: width .2s ease; }
-.wc-bar > span.ok { background: var(--success, #12805c); }
-.wc-bar > span.over { background: var(--error, #c42b3c); }
-.wc-n { white-space: nowrap; }
+.wc-n { white-space: nowrap; margin-left: auto; }
 
 /* item 162: help tips (spotlight + card) */
 .help-btn .help-q { font-weight: 700; font-size: 15px; line-height: 1; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid currentColor; border-radius: 50%; }

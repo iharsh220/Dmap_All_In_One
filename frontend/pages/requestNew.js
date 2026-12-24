@@ -76,8 +76,8 @@ export default async function requestNew({ el, params = {}, title }) {
     const bad = n < MIN_WORDS || n > MAX_WORDS;
     const say = n === 0 ? `Write at least ${plural(MIN_WORDS)}` : n < MIN_WORDS ? `${plural(MIN_WORDS - n)} more needed`
       : n > MAX_WORDS ? `${plural(n - MAX_WORDS)} too many: at most ${MAX_WORDS}` : `Looks good · ${plural(MAX_WORDS - n)} left`;
-    const bar = h('span.wc-bar', h('span', { style: { width: `${Math.min(100, Math.round((n / MIN_WORDS) * 100))}%` }, class: n >= MIN_WORDS && n <= MAX_WORDS ? 'ok' : n > MAX_WORDS ? 'over' : '' }));
-    wc.replaceChildren(h('span', { class: bad ? 'bad' : 'good', 'aria-live': 'polite' }, say), bar, h('span.wc-n', `${plural(n)} written`));
+    // item 174 (user 2026-12-24): no progress bar ("old type lagta hai"); only the message and the count
+    wc.replaceChildren(h('span', { class: bad ? 'bad' : 'good', 'aria-live': 'polite' }, say), h('span.wc-n', `${plural(n)} written`));
     desc.classList.toggle('invalid', bad && desc.value.length > 0);
   };
   desc.addEventListener('input', () => { paintWords(); check(); });

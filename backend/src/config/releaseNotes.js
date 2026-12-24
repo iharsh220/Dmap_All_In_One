@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.124.1', date: '2026-12-24', title: 'Cleaner request form',
+    items: [
+      { for: ['pmt'], title: 'Simpler word count', text: 'Under "Tell us about your project" you now see only how many words are written and how many are still needed, without the coloured bar.' },
+    ],
+  },
+  {
     version: '0.124.0', date: '2026-12-24', title: 'Type of work in a clear order',
     items: [
       { for: ['pmt'], title: 'Type of work in a fixed order', text: 'On the request form, "What type of work do you need?" now lists Design, Video, Web, Shoot, Content, then Consulting.' },
