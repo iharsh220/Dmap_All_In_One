@@ -185,3 +185,9 @@ The refresh token itself is never logged or stored (only its sha256 in `user_ses
 
 ## Item 169 (2026-12-24): working days only, "On leave" tags
 No new event. A refused weekend / holiday date is a 400 (api_request_logs); the saved changes log as before. `GET /leaves/today` is a read (api_request_logs only, like the other lists).
+
+## Item 172 (2026-12-24): Users list
+| Event | When | Notes |
+|---|---|---|
+| `DATA.LIST_EXPORTED` | Dashboard > Users > Download Excel | resource_type `user`, record_count, filters |
+| `USER.UPDATED` / `USER.DELETED` | Edit (now also department, designation, job role, location) / Delete (reason) | as before (before / after, reason) |

@@ -38,7 +38,8 @@ h4 { margin: 18px 0 8px; font-size: 13px; }
 document.addEventListener('DOMContentLoaded', function () {
     const D = window.DMap; const esc = D.esc; const APP = D.apiBase; const SIZE = 50;
     const body = D.shell({ page: 'users', title: 'Users and roles', icon: 'person-gear', subtitle: 'Who can sign in, their division and what they may do',
-        actions: [{ label: 'Add user', icon: 'person-plus', variant: 'primary', onClick: () => addUser() }] });
+        actions: [{ label: 'Download Excel', icon: 'file-earmark-excel', onClick: (e, b) => downloadExcel(b) }, // item 172
+            { label: 'Add user', icon: 'person-plus', variant: 'primary', onClick: () => addUser() }] });
     const when = v => { if (!v) return 'Never'; const s = String(v).replace(' ', 'T'); const d = new Date(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); return isNaN(d) ? '—' : d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }); };
     const ROLE = { PMT: 'Requester (PMT)', MANAGER: 'Creative Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist', TENANT_ADMIN: 'Super Admin', CREATIVE_HEAD: 'Creative Head' };
     let roles = []; let divisions = []; let departments = []; let offset = 0; let turn = 0;
@@ -66,7 +67,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const r = await D.api(APP + 'admin/users?' + p); if (my !== turn) return;
             if (!r.items.length) { card.innerHTML = '<div class="dm-x-empty">Nobody found. Change the filters.</div>'; return; }
-            card.innerHTML = `<div class="dm-x-wrap"><table class="dm-x"><thead><tr><th>Name</th><th>Role</th><th>Division</th><th>Status</th><th>Last sign-in</th></tr></thead><tbody>${r.items.map(u => `<tr class="is-link" tabindex="0" data-id="${Number(u.id)}"><td>${esc(u.name)}<div class="sub">${esc(u.email)}</div></td><td>${u.roles.length ? esc(u.roles.map(roleName).join(', ')) : '<span class="dm-pill no-dot tone-danger">No role</span>'}</td><td>${esc(u.divisions || '—')}</td><td>${statusPill(u)}</td><td class="nw">${esc(when(u.last_login_at))}</td></tr>`).join('')}</tbody></table></div>`;
+            card.innerHTML = `<div class="dm-x-wrap"><table class="dm-x"><thead><tr><th>Name</th><th>Phone</th><th>Role</th><th>Division</th><th>Department</th><th>Designation</th><th>Job role</th><th>Status</th><th>Last sign-in</th></tr></thead><tbody>${r.items.map(u => `<tr class="is-link" tabindex="0" data-id="${Number(u.id)}"><td>${esc(u.name)}<div class="sub">${esc(u.email)}</div></td><td class="nw">${esc(u.phone || '—')}</td><td>${u.roles.length ? esc(u.roles.map(roleName).join(', ')) : '<span class="dm-pill no-dot tone-danger">No role</span>'}</td><td>${esc(u.divisions || '—')}</td><td>${esc(u.department || '—')}</td><td>${esc(u.designation || '—')}</td><td>${esc(u.job_role || '—')}</td><td>${statusPill(u)}</td><td class="nw">${esc(when(u.last_login_at))}</td></tr>`).join('')}</tbody></table></div>`;
             const foot = document.createElement('div'); foot.className = 'dm-x-foot'; foot.innerHTML = `<span>${offset + 1} to ${offset + r.items.length} of ${D.fmt.num(r.total)}</span>`;
             const nav = document.createElement('span'); const prev = D.button({ label: 'Back', small: true, onClick: () => { offset = Math.max(0, offset - SIZE); load(); } }); const next = D.button({ label: 'Next', small: true, onClick: () => { offset += SIZE; load(); } });
             prev.disabled = offset === 0; next.disabled = offset + r.items.length >= r.total; nav.append(prev, ' ', next); foot.append(nav); card.append(foot);
@@ -113,6 +114,27 @@ document.addEventListener('DOMContentLoaded', function () {
             } });
     }
 
+    // item 172: designations / job roles / locations for the Edit window (loaded once)
+    let refCache = null;
+    async function refs() {
+        if (!refCache) {
+            const get = t => D.api(APP + 'reference/' + t).then(r => r.items || []).catch(() => []);
+            const [designations, jobRoles, locations] = await Promise.all([get('designations'), get('job-roles'), get('locations')]);
+            refCache = { designations, jobRoles, locations };
+        }
+        return refCache;
+    }
+    // item 172: the list as Excel with the filters on screen
+    async function downloadExcel(b) {
+        const p = new URLSearchParams(); Object.entries(st).forEach(([k, v]) => v && p.set(k, v));
+        if (b) D.setBusy(b, true, 'Preparing…');
+        try {
+            const blob = await D.api(APP + 'admin/users/export?' + p, { responseType: 'blob' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'dmap-users-' + new Date().toISOString().slice(0, 10) + '.xlsx';
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        } catch (e) { D.toast(e.message, 'danger'); } finally { if (b) D.setBusy(b, false); }
+    }
+
     async function openUser(id) {
         const box = document.createElement('div'); box.textContent = 'Loading…';
         const dr = D.drawer({ title: 'User', icon: 'person', body: box });
@@ -134,13 +156,27 @@ document.addEventListener('DOMContentLoaded', function () {
             box.querySelector('[data-div-btn]').append(D.button({ label: 'Add a division', icon: 'plus-lg', small: true, onClick: () => ask({ title: `Add ${u.name} to a division`, icon: 'diagram-3', ok: 'Add', fields: [{ name: 'divisionId', label: 'Division', type: 'select', required: true, options: divisions.filter(d => !u.divisions.some(x => Number(x.division_id) === Number(d.id))).map(d => ({ value: d.id, label: d.name })) }, { name: 'isPrimary', label: 'Main division', type: 'select', value: 'no', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }] }],
                 save: async v => { await send(`admin/users/${id}/divisions`, 'POST', { divisionId: Number(v.divisionId), isPrimary: v.isPrimary === 'yes' }); again(); return 'Added to the division'; } }) }));
             const acc = box.querySelector('[data-acc]'); const btn = (label, icon, fn, variant) => acc.append(D.button({ label, icon, small: true, variant, onClick: fn }));
-            btn('Edit', 'pencil', () => ask({ title: 'Edit user', icon: 'pencil', ok: 'Save', fields: [{ name: 'name', label: 'Name', value: u.name, required: true }, { name: 'email', label: 'Work email', type: 'email', value: u.email, required: true }, { name: 'phone', label: 'Phone', value: u.phone }], save: async v => { await send('admin/users/' + id, 'PATCH', { name: v.name, email: v.email, phone: v.phone || null }); again(); return 'Saved'; } }));
+            btn('Edit', 'pencil', async () => { // item 172: also department, designation, job role, location
+                const ref = await refs();
+                const pick = (list, val, none) => [{ value: '', label: none }, ...list.map(x => ({ value: String(x.id), label: x.name }))].map(o => Object.assign(o, { selected: String(o.value) === String(val || '') }));
+                ask({ title: 'Edit user', icon: 'pencil', ok: 'Save', fields: [{ name: 'name', label: 'Name', value: u.name, required: true }, { name: 'email', label: 'Work email', type: 'email', value: u.email, required: true }, { name: 'phone', label: 'Phone', value: u.phone },
+                    { name: 'departmentId', label: 'Department', type: 'select', value: u.department_id ? String(u.department_id) : '', options: pick(departments, u.department_id, 'Not set') },
+                    { name: 'designationId', label: 'Designation', type: 'select', value: u.designation_id ? String(u.designation_id) : '', options: pick(ref.designations, u.designation_id, 'Not set') },
+                    { name: 'jobRoleId', label: 'Job role', type: 'select', value: u.job_role_id ? String(u.job_role_id) : '', options: pick(ref.jobRoles, u.job_role_id, 'Not set') },
+                    { name: 'locationId', label: 'Location', type: 'select', value: u.location_id ? String(u.location_id) : '', options: pick(ref.locations, u.location_id, 'Not set') }],
+                    save: async v => { await send('admin/users/' + id, 'PATCH', { name: v.name, email: v.email, phone: v.phone || null, departmentId: v.departmentId || null, designationId: v.designationId || null, jobRoleId: v.jobRoleId || null, locationId: v.locationId || null }); again(); return 'Saved'; } });
+            });
             if (u.status === 'active' && !self) btn('Send password link', 'envelope', async (e, b) => { if (!(await D.confirm({ title: 'Send a password link?', message: `${u.name} gets an email with a link to choose a password. The old password works until then.`, confirmLabel: 'Send' }))) return; D.setBusy(b, true, 'Sending…'); try { const r = await send(`admin/users/${id}/send-password-link`, 'POST', {}); D.toast(r.sent === false ? 'The email could not be sent.' : 'The email is on its way', r.sent === false ? 'danger' : undefined); } catch (x) { D.toast(x.message, 'danger'); } finally { D.setBusy(b, false); } });
             if (u.locked_until) btn('Unlock', 'unlock', async () => { try { await send(`admin/users/${id}/unlock`, 'POST', {}); D.toast('Unlocked'); again(); load(); } catch (x) { D.toast(x.message, 'danger'); } });
             if (Number(u.activeSessions) && !self) btn('Sign out everywhere', 'box-arrow-right', async () => { if (!(await D.confirm({ title: 'Sign out everywhere?', message: `${u.name} has to sign in again on every device.`, confirmLabel: 'Sign out' }))) return; try { await send(`admin/users/${id}/revoke-sessions`, 'POST', {}); D.toast('Signed out everywhere'); again(); } catch (x) { D.toast(x.message, 'danger'); } });
             if (self) return;
             if (u.status === 'active') btn('Deactivate', 'person-slash', () => ask({ title: `Deactivate ${u.name}?`, icon: 'person-slash', tone: 'danger', ok: 'Deactivate', note: 'The person cannot sign in any more. Their work stays. The managers of their open tasks are told at once.', fields: [{ name: 'reason', label: 'Reason', required: true, span: 2 }], save: async v => { const r = await send(`admin/users/${id}/deactivate`, 'POST', v); again(); left(u, r); return 'Deactivated'; } }), 'danger');
-            else btn('Activate', 'person-check', async () => { try { await send(`admin/users/${id}/activate`, 'POST', {}); D.toast('Active again'); again(); load(); } catch (x) { D.toast(x.message, 'danger'); } }, 'primary');
+            // item 172: delete (soft: cannot sign in, gone from the lists; work and history stay); reason required, logged USER.DELETED
+            btn('Delete', 'trash', () => ask({ title: `Delete ${u.name}?`, icon: 'trash', tone: 'danger', ok: 'Delete user',
+                note: 'The person cannot sign in any more and is removed from the user list, roles and divisions. Their projects, tasks and history stay as they are. The managers of their open tasks are told at once.',
+                fields: [{ name: 'reason', label: 'Reason', type: 'textarea', rows: 2, required: true }],
+                save: async v => { const r = await send('admin/users/' + id, 'DELETE', { reason: v.reason }); dr.close && dr.close(); left(u, r || {}); return 'User deleted'; } }), 'danger');
+            if (u.status !== 'active') btn('Activate', 'person-check', async () => { try { await send(`admin/users/${id}/activate`, 'POST', {}); D.toast('Active again'); again(); load(); } catch (x) { D.toast(x.message, 'danger'); } }, 'primary');
         }
         show();
     }

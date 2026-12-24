@@ -218,6 +218,13 @@ async function reference(actor, type) {
       it.projectTypeIds = pt.filter((x) => x.request_type_id === it.id).map((x) => x.project_type_id);
     }
   }
+  // item 172 (user 2026-12-24): the request form shows, under each project type, its task types (Master data > Project types > Task types)
+  if (type === 'project-types' && items.length) {
+    const tt = await select(`SELECT ptt.project_type_id, t.name FROM project_type_task_types ptt
+                               JOIN task_types t ON t.id = ptt.task_type_id AND t.status = 'active' AND t.tenant_id = ?
+                              ORDER BY t.name`, [actor.tenantId]);
+    for (const it of items) it.taskTypes = tt.filter((x) => Number(x.project_type_id) === Number(it.id)).map((x) => x.name);
+  }
   return { items };
 }
 

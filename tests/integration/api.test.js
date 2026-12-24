@@ -6159,6 +6159,37 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await root.query('DELETE FROM leaves WHERE id IN (?, ?)', [l1, l2]);
     }
 
+    console.log('\n-- item 172: task types under a project type; Users list: Excel, more fields');
+    {
+      const [pt1] = await q("SELECT id FROM project_types WHERE tenant_id = 1 AND status = 'active' ORDER BY id LIMIT 1");
+      const tts = await q("SELECT id, name FROM task_types WHERE tenant_id = 1 AND status = 'active' ORDER BY name LIMIT 2");
+      for (const t of tts) await root.query('INSERT IGNORE INTO project_type_task_types (tenant_id, project_type_id, task_type_id) VALUES (1, ?, ?)', [pt1.id, t.id]);
+      let x = await call('GET', '/reference/project-types', { token: T.pmt });
+      const it = (x.body.items || []).find((i) => i.id === pt1.id);
+      ok('172: each project type lists its task types (request form shows them instead of the description)', x.status === 200 && it && Array.isArray(it.taskTypes)
+        && tts.every((t) => it.taskTypes.includes(t.name)), it);
+
+      x = await fetch(`${base}/admin/users/export?status=active`, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const buf = Buffer.from(await x.arrayBuffer());
+      ok('172: Users list as Excel (xlsx file)', x.status === 200 && /spreadsheetml/.test(x.headers.get('content-type') || '') && buf.slice(0, 2).toString() === 'PK', x.status);
+      const [ex] = await q("SELECT COUNT(*) n FROM data_access_logs WHERE event_code = 'DATA.LIST_EXPORTED' AND resource_type = 'user'");
+      ok('172: ... logged DATA.LIST_EXPORTED', ex.n >= 1, ex);
+      x = await fetch(`${base}/admin/users/export`, { headers: { Authorization: `Bearer ${T.pmt}` } });
+      ok('172: a requester cannot download the users (403)', x.status === 403, x.status);
+
+      const [ds] = await q("SELECT id FROM designations WHERE tenant_id = 1 AND status = 'active' LIMIT 1");
+      const [jr] = await q("SELECT id FROM job_roles WHERE tenant_id = 1 AND status = 'active' LIMIT 1");
+      const KU = await mk('edit172', 'ARTIST', 'division', handling);
+      x = await call('PATCH', `/admin/users/${KU}`, { token: T.admin, body: { designationId: ds ? ds.id : null, jobRoleId: jr ? jr.id : null, phone: '9000000172' } });
+      const [after] = await q('SELECT designation_id, job_role_id, phone FROM users WHERE id = ?', [KU]);
+      ok('172: the admin edits designation, job role and phone of a user (logged USER.UPDATED)', x.status === 200 && after.phone === '9000000172'
+        && (!ds || after.designation_id === ds.id) && (!jr || after.job_role_id === jr.id)
+        && (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'USER.UPDATED' AND entity_id = ?", [KU]))[0].n >= 1, [x.body, after]);
+      x = await call('GET', '/admin/users?q=edit172', { token: T.admin });
+      const row = (x.body.items || [])[0];
+      ok('172: the list gives phone, department, designation, job role', row && row.phone === '9000000172' && 'designation' in row && 'job_role' in row && 'department' in row, row);
+    }
+
     console.log('\n-- item 170: "Keep me signed in" (refresh token in an HttpOnly cookie, 90 days without use)');
     {
       const KU = await mk('keep170', 'ARTIST', 'division', handling);

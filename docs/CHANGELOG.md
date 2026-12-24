@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.123.0 (2026-12-24): Task types under each project type; Users page full list, Excel, edit everything, delete (item 172)
+No patch. Details: `docs/progress/PLAN-172-PROJECT-TASK-TYPES-USERS.md`.
+- Request form "What type of project do you need": each project type shows its task types (from `project_type_task_types`) instead of the description.
+- Dashboard → Users: more columns (Phone, Department, Designation, Job role), "Download Excel" (`GET /admin/users/export`, logged DATA.LIST_EXPORTED), Edit can change Division, Department, Designation, Job role, Location and the rest, Delete button with a reason, Activate for any non-active user.
+- Tests: API 1692 passed.
+
 ## 0.122.0 (2026-12-24): "Is content the final output?" on the request form (item 171)
 No patch. Choosing a "Content ..." type of work asks if content is the final output; if it is a video / art / web link the requester picks that type instead and the vertical manager routes the content part internally. "No" clears the type of work. See `docs/progress/PLAN-171-CONTENT-FINAL-OUTPUT.md`.
 

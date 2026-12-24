@@ -20,6 +20,7 @@ for (const name of ['id', 'grantId', 'divisionId']) {
 
 // --- users ----------------------------------------------------------------
 router.get('/admin/users', h((req) => users.list(req.user, req.query)));
+router.get('/admin/users/export', h((req, res) => users.exportList(req.user, req.query, res))); // item 172: Excel
 router.post('/admin/users', created((req) => users.create(req.user, body(req))));
 router.get('/admin/users/:id', h((req) => users.get(req.user, Number(req.params.id))));
 router.patch('/admin/users/:id', h((req) => users.update(req.user, Number(req.params.id), body(req))));

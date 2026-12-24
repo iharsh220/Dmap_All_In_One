@@ -335,3 +335,7 @@ File lists (`GET /tasks/:id/attachments`, `/work-requests/:id/attachments`) add 
 - Leaves: `backupUserId` in `POST /leaves` / `PATCH /leaves/:id`; `GET /leaves/backups`, `GET /leaves/optional-days`. Details: **docs/LEAVES.md**.
 - Item 169: `GET /leaves/today` (anyone signed in) → `{ date, items: [{ userId, name, dayType, from, to, away }] }`: who is on leave / WFH / short hours today (India date); `away` false for WFH and Short Hours. No reason or remark.
 - Item 169: every NEW or CHANGED work date must be a working day (not Saturday, Sunday or a regional holiday): task / change `deadline` (create, assign, accept change, `PUT /tasks/:id/deadline`, templates), `expectedDeadline` (sister vertical), `executionDate` (go live) and the manager's `dueDate` on `/work-requests`, and the dates of `/admin/correct/*`. Else 400 with the day named ("6 Mar 2027 is a Saturday. Choose a working day, for example 8 Mar 2027."). A date already saved and sent again unchanged is accepted. The assign list (`/work-requests/:id/people`-style lists) also gives `leave_type` and `leave_today`; `/team` members give `leave_today`.
+
+## Item 172
+- `GET /reference/project-types` items have `taskTypes: [name]` (Master data link project type → task types).
+- `GET /admin/users/export?q=&role=&divisionId=&status=` → xlsx of the Users list (same filters, max 5000), logged `DATA.LIST_EXPORTED`.

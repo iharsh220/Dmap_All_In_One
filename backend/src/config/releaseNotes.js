@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.123.0', date: '2026-12-24', title: 'Task types on the form, full user list',
+    items: [
+      { for: ['pmt'], title: 'See what each type of project includes', text: 'On the request form, under each type of project you now see its task types, so you can pick the right one.' },
+      { for: ['admin'], title: 'Users: full list, edit and delete', text: 'Dashboard > Users and roles shows phone, department, designation and job role, and downloads as Excel. Edit changes all of them; Delete removes a user with a reason (their work stays).' },
+    ],
+  },
+  {
     version: '0.122.0', date: '2026-12-24', title: 'Content or the final output?',
     items: [
       { for: ['pmt'], title: 'Ask for the final output', text: 'When you choose Content Writing as the type of work, D-Map asks if content is really what you need at the end. If you need a video, a design or a web link, choose that type of work: the Digilabs team arranges the content part itself.' },

@@ -89,8 +89,9 @@ export default async function requestNew({ el, params = {}, title }) {
   const workSel = searchSelect(usable.map((t) => ({ value: t.id, label: t.name, desc: t.description || '' })),
     { id: 'worktype', placeholder: 'Choose or type the type of work', label: 'Type of work' });
   const workHint = h('div.small.muted.hint-line');
-  // the grey line under a project type = its description (Dashboard > Master data > Project types), user 2026-12-22
-  const ptDesc = (id) => (pt[id] && pt[id].description) || '';
+  // item 172: the grey line under a project type = its task types (was its description, user 2026-12-22)
+  // item 172 (user 2026-12-24): under a project type its task types (Master data), not its description
+  const ptDesc = (id) => (pt[id] && Array.isArray(pt[id].taskTypes) ? pt[id].taskTypes.join(', ') : '');
   const projSel = searchSelect([], { id: 'projtype', placeholder: 'Choose the type of work first', label: 'Type of project' });
   projSel.setDisabled(true);
   const projHint = h('div.small.muted.hint-line');

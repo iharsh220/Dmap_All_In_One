@@ -66,9 +66,9 @@ async function revokeSessions(t, userId, reason) {
 const actorFields = (g) => ({ roleCode: g.role_code, scopeType: g.scope_type, scopeId: g.scope_id });
 
 // ------------------------------------------------------------------ read
-async function list(actor, q = {}) {
+// filters of the Users list (also used by the Excel download, item 172); null = nothing visible
+async function listWhere(actor, q) {
   const divs = await rbac.visibleDivisions(actor, 'user.view');
-  const { limit, offset } = paging(q);
   const where = ['u.tenant_id = ?', 'u.deleted_at IS NULL']; const p = [actor.tenantId];
   if (q.status) { where.push('u.status = ?'); p.push(String(q.status)); }
   if (q.q) { where.push('(u.name LIKE ? OR u.email LIKE ?)'); const s = `%${String(q.q).trim().slice(0, 100)}%`; p.push(s, s); }
@@ -82,15 +82,14 @@ async function list(actor, q = {}) {
   }
   if (divs) {
     // division-scoped viewers (managers) see members of their divisions only
-    if (!divs.length) return { items: [], total: 0, limit, offset };
+    if (!divs.length) return null;
     where.push(`EXISTS (SELECT 1 FROM division_members dm WHERE dm.user_id = u.id AND dm.valid_to IS NULL
                         AND dm.division_id IN (${divs.map(() => '?').join(',')}))`);
     p.push(...divs);
   }
-  const w = where.join(' AND ');
-  const [{ total }] = await select(`SELECT COUNT(*) AS total FROM users u WHERE ${w}`, p);
-  const items = await select(
-    `SELECT u.id, u.public_id, u.name, u.email, u.phone, u.user_type, u.status, u.department_id, d.name AS department,
+  return { w: where.join(' AND '), p };
+}
+const LIST_SELECT = `SELECT u.id, u.public_id, u.name, u.email, u.phone, u.user_type, u.status, u.department_id, d.name AS department,
             u.job_role_id, jr.title AS job_role, u.designation_id, ds.name AS designation, u.location_id, l.name AS location,
             u.last_login_at, u.locked_until, u.must_change_password, u.created_at,
             (SELECT GROUP_CONCAT(DISTINCT r.code ORDER BY r.priority) FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
@@ -99,10 +98,42 @@ async function list(actor, q = {}) {
                JOIN divisions dv ON dv.id = dm.division_id WHERE dm.user_id = u.id AND dm.valid_to IS NULL) AS divisions
        FROM users u
        LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN job_roles jr ON jr.id = u.job_role_id
-       LEFT JOIN designations ds ON ds.id = u.designation_id LEFT JOIN locations l ON l.id = u.location_id
-      WHERE ${w} ORDER BY u.name, u.id LIMIT ? OFFSET ?`, [...p, limit, offset]);
+       LEFT JOIN designations ds ON ds.id = u.designation_id LEFT JOIN locations l ON l.id = u.location_id`;
+
+async function list(actor, q = {}) {
+  const { limit, offset } = paging(q);
+  const f = await listWhere(actor, q);
+  if (!f) return { items: [], total: 0, limit, offset };
+  const [{ total }] = await select(`SELECT COUNT(*) AS total FROM users u WHERE ${f.w}`, f.p);
+  const items = await select(`${LIST_SELECT} WHERE ${f.w} ORDER BY u.name, u.id LIMIT ? OFFSET ?`, [...f.p, limit, offset]);
   for (const it of items) it.roles = it.roles ? it.roles.split(',') : [];
   return { items, total: Number(total), limit, offset };
+}
+
+// item 172 (user 2026-12-24): the Users list as Excel, with the same filters (max 5000 rows); logged DATA.LIST_EXPORTED
+const ROLE_LABEL = { PMT: 'Requester (PMT)', MANAGER: 'Creative Manager', CREATIVE_LEAD: 'Creative Lead', ARTIST: 'Artist',
+  TENANT_ADMIN: 'Super Admin', CREATIVE_HEAD: 'Creative Head', PLATFORM_ADMIN: 'Platform Admin' };
+async function exportList(actor, q, res) {
+  const f = await listWhere(actor, q);
+  const rows = f ? await select(`${LIST_SELECT} WHERE ${f.w} ORDER BY u.name, u.id LIMIT 5000`, f.p) : [];
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Users');
+  ws.columns = [['Name', 'name', 26], ['Email', 'email', 32], ['Phone', 'phone', 16], ['Role', 'roles', 28], ['Division', 'divisions', 28],
+    ['Department', 'department', 18], ['Designation', 'designation', 22], ['Job role', 'job_role', 20], ['Location', 'location', 16],
+    ['Status', 'status', 12], ['Last sign-in', 'last_login_at', 18], ['Added on', 'created_at', 14]].map(([header, key, width]) => ({ header, key, width }));
+  const day = (v) => (v ? new Date(new Date(v).getTime() + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') : '');
+  for (const r of rows) {
+    ws.addRow({ ...r, roles: r.roles ? r.roles.split(',').map((c) => ROLE_LABEL[c] || c).join(', ') : 'No role',
+      status: r.status === 'active' ? 'Active' : r.status === 'inactive' ? 'Not active' : r.status, last_login_at: day(r.last_login_at) || 'Never', created_at: day(r.created_at).slice(0, 10) });
+  }
+  ws.getRow(1).font = { bold: true }; ws.views = [{ state: 'frozen', ySplit: 1 }];
+  ws.autoFilter = { from: 'A1', to: 'L1' };
+  await audit.logEvent('DATA.LIST_EXPORTED', { accessType: 'export', resourceType: 'user', recordCount: rows.length, exportFormat: 'xlsx',
+    filters: { q: q.q || null, role: q.role || null, divisionId: q.divisionId || null, status: q.status || null } });
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.set('Content-Disposition', `attachment; filename="dmap-users-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+  return undefined;
 }
 
 async function get(actor, id) {
@@ -391,4 +422,4 @@ async function removeDivision(actor, userId, divisionId, b = {}) {
   });
 }
 
-module.exports = { list, get, create, update, setStatus, remove, unlock, resetPassword, sendPasswordLink, revokeAllSessions, addDivision, removeDivision, tempPassword };
+module.exports = { exportList, list, get, create, update, setStatus, remove, unlock, resetPassword, sendPasswordLink, revokeAllSessions, addDivision, removeDivision, tempPassword };
