@@ -23,6 +23,19 @@ const IMAGES = [
   { cid: 'dmap-banner@alembicdigilabs', filename: 'mail-banner.jpg', path: path.join(DIR, 'images', 'mail-banner.jpg'), contentDisposition: 'inline' },
 ];
 const attachmentsFor = (html) => IMAGES.filter((i) => html && html.includes(`cid:${i.cid}`) && fs.existsSync(i.path));
+// item 183 (user 2026-12-24): a browser cannot show cid: images, so the admin's email preview gets the same images inline (data:).
+// Only for the preview; the real mail keeps cid: + attachments.
+const dataUri = new Map();
+function inlineImages(html) {
+  if (!html) return html;
+  let out = html;
+  for (const i of IMAGES) {
+    if (!out.includes(`cid:${i.cid}`) || !fs.existsSync(i.path)) continue;
+    if (!dataUri.has(i.cid)) dataUri.set(i.cid, `data:image/jpeg;base64,${fs.readFileSync(i.path).toString('base64')}`);
+    out = out.split(`cid:${i.cid}`).join(dataUri.get(i.cid));
+  }
+  return out;
+}
 
 // ---- blocks ----------------------------------------------------------------------------------
 const TONES = {
@@ -156,4 +169,4 @@ function linkEmail({ kind, name, link, minutes, frontendUrl }) {
   return { subject: k.subject, html, text, topic: k.topic };
 }
 
-module.exports = { notification, linkEmail, attachmentsFor, metaFor, IMAGES, esc };
+module.exports = { notification, linkEmail, attachmentsFor, inlineImages, metaFor, IMAGES, esc };

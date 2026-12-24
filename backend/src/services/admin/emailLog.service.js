@@ -98,7 +98,7 @@ async function get(actor, id) {
   let content = null;
   try {
     const msg = await require('../mail.service').render(r, { name: r.to_name }, vars || {});
-    content = msg ? { subject: msg.subject, html: msg.html, text: msg.text } : null;
+    content = msg ? { subject: msg.subject, html: require('../../email-templates').inlineImages(msg.html), text: msg.text } : null; // item 183: images shown
   } catch (_) { content = null; }
   let cc = [];
   try { const pl = r.payload ? (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload) : {}; cc = Array.isArray(pl.cc) ? pl.cc : []; } catch (_) { cc = []; }

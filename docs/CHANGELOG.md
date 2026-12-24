@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.130.4 (2026-12-24): Dashboard > Emails preview shows the images (item 183)
+No patch. The opened email shows the logo + banner (the `cid:` images are sent inline as `data:` for the preview only; the real mail is unchanged). Details: `docs/progress/PLAN-183-EMAIL-PREVIEW-IMAGES.md`. Tests: API 1734 passed.
+
 ## 0.130.3 (2026-12-24): No requester review reminder on Saturday, Sunday or a holiday (item 182)
 No patch. `pmt_review_reminder` skips Saturday, Sunday and regional holidays (Sunday + holidays were already skipped; Saturday was sent). Run summary `skipped_weekend` / `skipped_holiday`. Details: `docs/progress/PLAN-182-NO-REMINDER-WEEKEND.md`. Tests: API 1733 passed.
 

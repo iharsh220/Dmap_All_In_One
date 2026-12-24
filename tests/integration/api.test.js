@@ -903,6 +903,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       r = await G(`/admin/email-log/${fx.n.id}`);
       ok('158: one email: status Failed, its tries, content (subject + html), can send again', r.status === 200 && r.body.status === 'FAILED' && r.body.attempts.length === 1
         && r.body.attempts[0].smtp_code === '421' && r.body.content && r.body.content.subject && /<html|<table/i.test(r.body.content.html) && r.body.can_resend === true, r.body && { s: r.body.status, a: r.body.attempts });
+      ok('183: email preview shows the logo + banner (data: images, no cid: left); the real mail keeps cid:', r.body.content && /src="data:image\/jpeg;base64,/.test(r.body.content.html)
+        && !/cid:dmap-/.test(r.body.content.html) && require('../../backend/src/email-templates').attachmentsFor('<img src="cid:dmap-logo@alembicdigilabs">').length === 1,
+        r.body.content && (r.body.content.html.match(/src="[^"]{0,40}/g) || []).slice(0, 4));
       r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.admin, body: {} });
       ok('158: send again without a reason -> 400', r.status === 400, r.status);
       r = await call('POST', `/admin/email-log/${fx.n.id}/resend`, { token: T.pmt2, body: { reason: 'x' } });

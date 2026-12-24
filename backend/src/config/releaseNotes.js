@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.130.4', date: '2026-12-24', title: 'Email preview with pictures',
+    items: [
+      { for: ['admin'], title: 'Emails show their pictures', text: 'In Dashboard > Emails, an opened email now shows the logo and the banner, just like in the mailbox.' },
+    ],
+  },
+  {
     version: '0.130.3', date: '2026-12-24', title: 'No reminders on days off',
     items: [
       { for: ['pmt'], title: 'No reminders on weekends and holidays', text: 'The "You have not approved" reminder is no longer sent on Saturdays, Sundays or company holidays.' },
