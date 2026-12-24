@@ -92,7 +92,13 @@ export default async function requestNew({ el, params = {}, title }) {
   const workHint = h('div.small.muted.hint-line');
   // item 172: the grey line under a project type = its task types (was its description, user 2026-12-22)
   // item 172 (user 2026-12-24): under a project type its task types (Master data), not its description
-  const ptDesc = (id) => (pt[id] && Array.isArray(pt[id].taskTypes) ? pt[id].taskTypes.join(', ') : '');
+  // item 181 (user 2026-12-24): for Web & Digital Solutions show the project type's description (Master data) instead
+  const isWeb = () => { const t = usable.find((x) => String(x.id) === String(workSel.value())); return Boolean(t && /^\s*web\b/i.test(t.name)); };
+  const ptDesc = (id) => {
+    if (!pt[id]) return '';
+    if (isWeb()) return pt[id].description || '';
+    return Array.isArray(pt[id].taskTypes) ? pt[id].taskTypes.join(', ') : '';
+  };
   const projSel = searchSelect([], { id: 'projtype', placeholder: 'Choose the type of work first', label: 'Type of project' });
   projSel.setDisabled(true);
   const projHint = h('div.small.muted.hint-line');

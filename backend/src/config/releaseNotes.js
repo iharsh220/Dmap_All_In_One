@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.130.2', date: '2026-12-24', title: 'Clearer web project types',
+    items: [
+      { for: ['pmt'], title: 'Web project types explained', text: 'When you choose Web & Digital Solutions on a new request, each type of project now shows a short line about what it is.', link: '/work-requests/new' },
+    ],
+  },
+  {
     version: '0.130.0', date: '2026-12-24', title: 'Team calendar',
     items: [
       { for: MGR, title: 'Your team on a calendar', text: 'My Team > Team calendar shows the whole month: who has work due, what is overdue, what was done and who is on leave, day by day. Move to any month, pick a person, and click a day for its list.', link: '/team?view=plan' },

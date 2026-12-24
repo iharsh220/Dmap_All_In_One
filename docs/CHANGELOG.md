@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.130.2 (2026-12-24): Web project types show their description (item 181)
+No patch. Request form: under Web & Digital Solutions the project types show their Master data description instead of the task types; other types unchanged. Details: `docs/progress/PLAN-181-WEB-PROJECT-DESCRIPTION.md`. Tests: lint OK, API 1732 (not rerun, frontend only).
+
 ## 0.130.1 (2026-12-24): Team calendar: pick any month and year (item 180)
 No patch. Month and Year boxes next to the previous / next buttons (years: 5 back to next year).
 
