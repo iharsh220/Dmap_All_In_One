@@ -30,7 +30,7 @@ npm run db:build
 | about_project | brief_options | |
 | work_medium | work_mediums | empty |
 | master_card / master_card_history | rate_cards / data_imports(import_type=rate_card) | name copies dropped |
-| users | users (`user_type=staff`) | bcrypt hash kept → same passwords work; `latest_verification_token` **not** migrated |
+| users | users (`user_type=staff`) | bcrypt hash kept → same passwords work; `latest_verification_token` **not** migrated; a user already in the new DB gets name, phone, department, job role, designation, location, status overwritten from legacy on every run (item 184, `migration_issues.profile_updated`) |
 | sales | users (`user_type=field`) + field_profiles | email collision with a staff user → `migration_issues(duplicate)` |
 | user_divisions | division_members + user_role_scopes | grant derived from job_role → role (1 TENANT_ADMIN, 2 MANAGER, 3 CREATIVE_LEAD, 4 ARTIST, 5-22 PMT) on each division |
 | work_requests | work_requests | `project_id` → `project_type_id`; `handling_division_id` from request_type_divisions; `requester_division_id` from requester's division (several → first + issue); `request_no` = `WR-LEG-<legacy id>` |

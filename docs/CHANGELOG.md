@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.131.0 (2026-12-24): Migration updates users already in the new D-Map (item 184)
+No patch, run the migration again. Part 01: a user already in the new DB gets name, phone, department, job role, designation, location and status from the old D-Map on every run (logged in migration_issues `profile_updated`); missing divisions + roles added as before. Details: `docs/progress/PLAN-184-MIGRATE-USER-DETAILS.md`. Tests: local migration test (2 Dec dump, parts 01-09 + part 01 twice more) all PASS; API not affected (SQL only).
+
 ## 0.130.4 (2026-12-24): Dashboard > Emails preview shows the images (item 183)
 No patch. The opened email shows the logo + banner (the `cid:` images are sent inline as `data:` for the preview only; the real mail is unchanged). Details: `docs/progress/PLAN-183-EMAIL-PREVIEW-IMAGES.md`. Tests: API 1734 passed.
 

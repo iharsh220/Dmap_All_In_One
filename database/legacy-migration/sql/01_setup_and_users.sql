@@ -99,6 +99,66 @@ INSERT IGNORE INTO legacy_id_mappings (tenant_id, legacy_table, legacy_id, targe
 SELECT 1, 'users', lu.id, 'users', nu.id, @run
   FROM alembicdigilabs_Digi_dmap.users lu JOIN users nu ON nu.tenant_id = 1 AND nu.email = LOWER(TRIM(lu.email));
 
+-- ---------------------------------------------------------------- users that were already in the new DB (item 184, user 2026-12-24)
+-- "users ki sari details nai aayi jaise ki department, job role": the insert above skips a user whose email is already here
+-- (earlier run, bootstrap admin, made in the new app), so their details stayed old / empty. Decision: the old D-Map value
+-- OVERWRITES on every run: name, phone, department, job role, designation, location, account status.
+-- Kept as it is: an empty legacy name; a legacy department / job role / designation / location id that the new master data does
+-- not have (reported below). Division + role: the parts further down add the missing ones (nothing is taken away).
+-- Logged: one migration_issues row per changed user and run (field_name profile_updated, legacy_value = the changed fields).
+DROP TEMPORARY TABLE IF EXISTS mig_user_upd;
+CREATE TEMPORARY TABLE mig_user_upd (user_id INT UNSIGNED PRIMARY KEY, legacy_id INT NOT NULL, name VARCHAR(150) NULL, phone VARCHAR(20) NULL,
+  department_id INT UNSIGNED NULL, job_role_id INT UNSIGNED NULL, designation_id INT UNSIGNED NULL, location_id INT UNSIGNED NULL,
+  status VARCHAR(16) NOT NULL, changed VARCHAR(500) NOT NULL) ENGINE=MEMORY;
+INSERT INTO mig_user_upd (user_id, legacy_id, name, phone, department_id, job_role_id, designation_id, location_id, status, changed)
+SELECT x.user_id, x.legacy_id, x.name, x.phone, x.department_id, x.job_role_id, x.designation_id, x.location_id, x.status,
+       CONCAT_WS(', ', IF(x.name <=> nu.name, NULL, 'name'), IF(x.phone <=> nu.phone, NULL, 'phone'),
+                 IF(x.department_id <=> nu.department_id, NULL, 'department'), IF(x.job_role_id <=> nu.job_role_id, NULL, 'job role'),
+                 IF(x.designation_id <=> nu.designation_id, NULL, 'designation'), IF(x.location_id <=> nu.location_id, NULL, 'location'),
+                 IF(x.status <=> nu.status, NULL, CONCAT('status ', nu.status, ' -> ', x.status)))
+  FROM (SELECT nu.id AS user_id, lu.id AS legacy_id,
+               COALESCE(NULLIF(LEFT(TRIM(lu.name), 150), ''), nu.name) AS name,
+               LEFT(NULLIF(TRIM(lu.phone), ''), 20) AS phone,
+               IF(lu.department_id IS NULL, NULL, COALESCE(dp.id, nu.department_id)) AS department_id,
+               IF(lu.job_role_id IS NULL, NULL, COALESCE(jr.id, nu.job_role_id)) AS job_role_id,
+               IF(lu.designation_id IS NULL, NULL, COALESCE(dg.id, nu.designation_id)) AS designation_id,
+               IF(lu.location_id IS NULL, NULL, COALESCE(lc.id, nu.location_id)) AS location_id,
+               COALESCE(lu.account_status, nu.status) AS status
+          FROM alembicdigilabs_Digi_dmap.users lu
+          JOIN legacy_id_mappings m ON m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = lu.id AND m.target_table = 'users'
+          JOIN users nu ON nu.id = m.target_id AND nu.tenant_id = 1 AND nu.user_type = 'staff' AND nu.deleted_at IS NULL
+          LEFT JOIN departments dp ON dp.id = lu.department_id
+          LEFT JOIN job_roles jr ON jr.id = lu.job_role_id
+          LEFT JOIN designations dg ON dg.id = lu.designation_id
+          LEFT JOIN locations lc ON lc.id = lu.location_id
+          LEFT JOIN mig_skip_user sk ON sk.id = lu.id
+         WHERE sk.id IS NULL) x
+  JOIN users nu ON nu.id = x.user_id;
+DELETE FROM mig_user_upd WHERE changed = '';
+
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'users', u.legacy_id, 'info', 'info', 'profile_updated', LEFT(u.changed, 500),
+       'User already in the new D-Map: details overwritten from the old D-Map (item 184)', 'mapped_manually'
+  FROM mig_user_upd u;
+
+UPDATE users nu JOIN mig_user_upd u ON u.user_id = nu.id
+   SET nu.name = u.name, nu.phone = u.phone, nu.department_id = u.department_id, nu.job_role_id = u.job_role_id,
+       nu.designation_id = u.designation_id, nu.location_id = u.location_id, nu.status = u.status, nu.updated_at = UTC_TIMESTAMP(3);
+
+-- a legacy id the new master data does not have: the user keeps the current value (reported once per user + field)
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'users', lu.id, 'unmappable', 'warning', f.fld, CAST(f.val AS CHAR),
+       CONCAT('Legacy ', REPLACE(f.fld, '_id', ''), ' ', f.val, ' is not in the new master data: the user keeps the current value'), 'pending'
+  FROM (SELECT lu2.id, 'department_id' AS fld, lu2.department_id AS val FROM alembicdigilabs_Digi_dmap.users lu2 LEFT JOIN departments d ON d.id = lu2.department_id WHERE lu2.department_id IS NOT NULL AND d.id IS NULL
+        UNION ALL SELECT lu2.id, 'job_role_id', lu2.job_role_id FROM alembicdigilabs_Digi_dmap.users lu2 LEFT JOIN job_roles d ON d.id = lu2.job_role_id WHERE lu2.job_role_id IS NOT NULL AND d.id IS NULL
+        UNION ALL SELECT lu2.id, 'designation_id', lu2.designation_id FROM alembicdigilabs_Digi_dmap.users lu2 LEFT JOIN designations d ON d.id = lu2.designation_id WHERE lu2.designation_id IS NOT NULL AND d.id IS NULL
+        UNION ALL SELECT lu2.id, 'location_id', lu2.location_id FROM alembicdigilabs_Digi_dmap.users lu2 LEFT JOIN locations d ON d.id = lu2.location_id WHERE lu2.location_id IS NOT NULL AND d.id IS NULL) f
+  JOIN alembicdigilabs_Digi_dmap.users lu ON lu.id = f.id
+  JOIN legacy_id_mappings m ON m.tenant_id = 1 AND m.legacy_table = 'users' AND m.legacy_id = lu.id AND m.target_table = 'users'
+  LEFT JOIN migration_issues mi ON mi.legacy_table = 'users' AND mi.legacy_id = lu.id AND mi.field_name = f.fld
+ WHERE mi.id IS NULL;
+DROP TEMPORARY TABLE IF EXISTS mig_user_upd;
+
 INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
 SELECT @run, 'users', lu.id, 'invalid_value', 'warning', 'email', LEFT(lu.email, 500),
        'Email outside the allowed domain (alembic.co.in): the user is migrated but cannot sign in until the email is changed', 'pending'

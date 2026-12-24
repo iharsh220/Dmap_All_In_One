@@ -19,6 +19,7 @@ Naya kya hai (part 09 apne aap karta hai, details `docs/progress/PLAN-122-MIGRAT
 - **Old / New**: Dashboard me "Data source" column, app me "Old D-Map" tag.
 - **v0.90.0 (item 127)**: purani history ke steps (accepted, submitted, approved, change asked...) naye step codes ke saath save hote hain, to Dashboard me old rows ke times / TAT / counters dikhte hain. Report me part 07 ka `work_steps` (2 Dec dump: 21649). Details `docs/progress/PLAN-127-OLD-STEPS.md`.
 - Cancelled task / round jaise hai waise rehte hai.
+- **v0.131.0 (item 184)**: jo user naye DB me pehle se hai, uski details har run par old D-Map se overwrite hoti hai: name, phone, department, job role, designation, location, status (active / inactive). Missing division + role add hote hai. Report me `migration_issues` field `profile_updated` = kaun se users badle aur kya. Password / email nahi badalte. Details `docs/progress/PLAN-184-MIGRATE-USER-DETAILS.md`.
 - **v0.98.0 (item 138)**: purane D-Map ke `pending` users nahi aate (2 Dec dump: 15). Report me users ka difference = `skipped` count hona chahiye. Trial run me aayi unki copy soft delete hoti hai.
 
 Steps:
