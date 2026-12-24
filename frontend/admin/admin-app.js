@@ -124,7 +124,19 @@
     // ------------------------------------------------------------------
     // API
     // ------------------------------------------------------------------
-    async function api(path, opts = {}) {
+    // item 170 "Keep me signed in": a new access token from the HttpOnly refresh cookie (one call at a time)
+    let refreshing = null;
+    D.refresh = () => {
+        if (!refreshing) {
+            refreshing = fetch(API_BASE + 'auth/refresh', { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+                .then(r => (r.ok ? r.json() : null)).then(j => { if (j && j.token) { localStorage.setItem('accessToken', j.token); return true; } return false; })
+                .catch(() => false);
+            refreshing.finally(() => { refreshing = null; });
+        }
+        return refreshing;
+    };
+
+    async function api(path, opts = {}, again) {
         const headers = Object.assign({}, opts.headers || {});
         const t = token();
         if (t) headers.Authorization = 'Bearer ' + t;
@@ -140,6 +152,7 @@
         try { data = await res.json(); } catch (e) { /* not JSON */ }
         // [DMAP-NEW 3] the new API answers { error: { code, message } }
         const error = data && (data.error && typeof data.error === 'object' ? data.error.message : (data.error || data.message));
+        if (res.status === 401 && !again && await D.refresh()) return api(path, opts, true); // item 170
         if (res.status === 401 || (res.status === 403 && error === 'Invalid or expired token')) {
             clearSession();
             toLogin();

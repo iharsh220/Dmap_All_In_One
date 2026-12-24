@@ -2,7 +2,7 @@
 // A page module exports default async ({ el, params, title }) and fills `el`.
 import { BRAND_LIBRARY } from './core/features.js';
 import { h, clear } from './core/dom.js';
-import { token, setAuthHandlers } from './core/api.js';
+import { token, setAuthHandlers, tryRefresh } from './core/api.js';
 import { route, onRender, start, go, appPath } from './core/router.js';
 import { session, loadSession, refreshSummary } from './core/session.js';
 import { errorBox, setTitle, pageLoader, toast } from './core/ui.js';
@@ -83,7 +83,11 @@ onRender(async (cur) => {
 
   // public pages (sign in, set password)
   if (r && r.public) {
-    if (r.pattern === '/login' && token.get()) { try { await ensureSession(); return go('/', { replace: true }); } catch (_) { /* show login */ } }
+    // item 170: "Keep me signed in": no token (or an ended one) but the refresh cookie is there -> straight in
+    if (r.pattern === '/login' && (token.get() || (await tryRefresh()) === true)) {
+      try { await ensureSession(); if (my !== renderSeq) return undefined; const n = new URLSearchParams(location.search).get('next'); return go(n && n.startsWith('/') && !n.startsWith('//') ? n : '/', { replace: true }); } catch (_) { /* show login */ }
+      if (my !== renderSeq) return undefined;
+    }
     resetShell();
     clear(app);
     const el = h('div.page-enter');
@@ -92,7 +96,11 @@ onRender(async (cur) => {
   }
 
   // everything else needs a session
-  if (!token.get()) return go(`/login?next=${encodeURIComponent(cur.path + location.search)}`, { replace: true });
+  if (!token.get() && (await tryRefresh()) !== true) { // item 170: a kept session gets a new token first
+    if (my !== renderSeq) return undefined;
+    return go(`/login?next=${encodeURIComponent(cur.path + location.search)}`, { replace: true });
+  }
+  if (my !== renderSeq) return undefined;
   try { await ensureSession(); } catch (e) {
     if (e.status === 401) return undefined; // handler already sent us to login
     clear(app).append(h('div.content', errorBox(e, () => location.reload())));

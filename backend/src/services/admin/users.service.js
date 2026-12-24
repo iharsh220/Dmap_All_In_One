@@ -123,7 +123,7 @@ async function get(actor, id) {
   }
   const grants = (await access.listGrants(actor, id).catch(() => ({ items: [] }))).items;
   const [sess] = await select(`SELECT COUNT(*) AS n FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL
-                                  AND expires_at > UTC_TIMESTAMP(3)`, [id]);
+                                  AND (expires_at > UTC_TIMESTAMP(3) OR refresh_expires_at > UTC_TIMESTAMP(3))`, [id]);
   await audit.logSafe('DATA.USER_VIEWED', { resourceType: 'user', resourceId: String(id) });
   return { ...u, divisions, grants, activeSessions: Number(sess.n) };
 }

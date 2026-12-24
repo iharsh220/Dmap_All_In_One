@@ -69,7 +69,8 @@ export default async function profile({ el, title }) {
         const phone = /iPhone|Android|iPad/.test(s.device);
         devBox.append(h('div.device', { class: s.current ? 'current' : '' }, h('div.ico', icon(phone ? 'phone' : 'laptop')),
           h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', s.device, s.current ? h('span.small', { style: { color: 'var(--success)', marginLeft: '8px' } }, 'This device') : null),
-            h('div.small.muted', `Signed in ${ago(s.signedInAt)} · last active ${ago(s.lastSeenAt)}${s.ip ? ` · ${String(s.ip).replace(/^::ffff:/, '')}` : ''}`)),
+            h('div.small.muted', `Signed in ${ago(s.signedInAt)} · last active ${ago(s.lastSeenAt)}${s.ip ? ` · ${String(s.ip).replace(/^::ffff:/, '')}` : ''}`),
+            s.remembered ? h('div.small', { style: { color: 'var(--success)' } }, icon('lock'), ' Kept signed in (ends after 90 days without use)') : null), // item 170
           s.current ? null : h('button.btn.btn-sm.btn-danger', { type: 'button', onclick: async (e) => {
             const stop = busy(e.currentTarget);
             try { await del(`/auth/sessions/${s.id}`); toast('Device signed out'); await loadDevices(); } catch (x) { toastError(x); stop(); }

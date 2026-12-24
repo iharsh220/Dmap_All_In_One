@@ -4,6 +4,10 @@
  * password change with history. Tokens are random 256-bit values; only
  * their sha256 is stored (user_sessions.session_key_hash).
  * Every outcome is written to auth_events via the audit service.
+ * Item 170 "Keep me signed in": a remembered session also gets a refresh token ('dmr_', HttpOnly cookie, only its
+ * sha256 is stored in refresh_token_hash). When the access token ends (12 h / idle) the app swaps the refresh token for a
+ * new pair (rotation); the session ends after auth.refresh_token_days (90) WITHOUT use. An old refresh token used again
+ * later than REUSE_GRACE_MS = stolen -> the session is closed (AUTH.REFRESH_REUSE_DETECTED).
  */
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
@@ -19,6 +23,9 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // used when the email is unknown, so timing does not reveal which emails exist
 const DUMMY_HASH = bcrypt.hashSync('dmap-timing-equaliser', 10);
 const GENERIC = 'Invalid email or password';
+const REUSE_GRACE_MS = 60000; // two tabs / a lost answer on a weak phone network may send the previous refresh token again
+const rememberDays = async (tenantId) => Math.max(1, Number(await settings.get(tenantId, 'auth.refresh_token_days', 90)) || 90);
+const kept = (r, now = new Date()) => Boolean(r.refresh_expires_at && parse(r.refresh_expires_at) > now);
 
 async function findTenant(code) {
   const t = await one("SELECT id, code, status FROM tenants WHERE code = ? AND deleted_at IS NULL", [code]);
@@ -53,19 +60,22 @@ function deviceLabel(ua) {
 const sessionView = (r, currentId) => ({
   id: Number(r.id), device: r.device_label || deviceLabel(r.user_agent), ip: r.ip_address || null,
   signedInAt: r.created_at, lastSeenAt: r.last_seen_at || r.created_at, current: Number(r.id) === Number(currentId),
+  remembered: kept(r), keptUntil: kept(r) ? r.refresh_expires_at : null, // item 170
 });
 
-// sessions that ended by time (expired / idle) are closed so they do not count against auth.max_sessions
+// sessions that ended by time (expired / idle) are closed so they do not count against auth.max_sessions;
+// item 170: a remembered session stays until its refresh_expires_at (the app renews the access token)
 async function closeDeadSessions(tenantId, userId, now) {
   const idleMin = Number(await settings.get(tenantId, 'auth.session_idle_minutes', 60));
   await exec(`UPDATE user_sessions SET revoked_at = ?, revoke_reason = 'expired'
-               WHERE user_id = ? AND revoked_at IS NULL AND (expires_at <= ? OR COALESCE(last_seen_at, created_at) <= ?)`,
-  [now, userId, now, addMinutes(now, -idleMin)]);
+               WHERE user_id = ? AND revoked_at IS NULL AND (expires_at <= ? OR COALESCE(last_seen_at, created_at) <= ?)
+                 AND (refresh_expires_at IS NULL OR refresh_expires_at <= ?)`,
+  [now, userId, now, addMinutes(now, -idleMin), now]);
 }
-const ACTIVE_SESSIONS = `SELECT id, ip_address, user_agent, device_label, created_at, last_seen_at FROM user_sessions
+const ACTIVE_SESSIONS = `SELECT id, ip_address, user_agent, device_label, created_at, last_seen_at, refresh_expires_at FROM user_sessions
                           WHERE user_id = ? AND revoked_at IS NULL ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC`;
 
-async function login({ tenantCode, email, password, logoutSessionId }) {
+async function login({ tenantCode, email, password, logoutSessionId, remember }) {
   if (!email || !password) throw E.badRequest('email and password are required');
   const tenant = await findTenant(tenantCode || env.defaultTenantCode);
   const c = ctx.get(); c.tenantId = tenant.id;
@@ -134,6 +144,10 @@ async function login({ tenantCode, email, password, logoutSessionId }) {
   const maxSessions = Number(await settings.get(tenant.id, 'auth.max_sessions', 5));
   const token = 'dms_' + crypto.randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + env.auth.sessionTtlHours * 3600000);
+  // item 170: "Keep me signed in on this device"
+  const keep = remember === true || remember === 1 || remember === 'true' || remember === '1';
+  const days = keep ? await rememberDays(tenant.id) : 0;
+  const refresh = keep ? 'dmr_' + crypto.randomBytes(32).toString('base64url') : null;
   // count + insert under a lock on the user row, so two logins at the same moment cannot both pass
   const made = await tx(async (t) => {
     await one('SELECT id FROM users WHERE id = ? FOR UPDATE', [user.id], t);
@@ -143,6 +157,7 @@ async function login({ tenantCode, email, password, logoutSessionId }) {
       tenant_id: tenant.id, user_id: user.id, session_key_hash: sha256(token), ip_address: c.ip || null,
       user_agent: c.userAgent ? String(c.userAgent).slice(0, 500) : null, device_label: deviceLabel(c.userAgent),
       last_seen_at: now, expires_at: expiresAt,
+      ...(keep ? { refresh_token_hash: sha256(refresh), refresh_family: crypto.randomUUID(), refresh_expires_at: addDays(now, days) } : {}),
     }, t) };
   });
   if (made.blocked) {
@@ -158,11 +173,12 @@ async function login({ tenantCode, email, password, logoutSessionId }) {
 
   const force = await forcePasswordChange(tenant.id);
   const expired = force && parse(user.password_expires_at) && parse(user.password_expires_at) < now;
-  await audit.logSafe('AUTH.LOGIN_SUCCEEDED', { userId: user.id, email: emailLc, sessionId, authMethod: 'password' });
+  await audit.logSafe('AUTH.LOGIN_SUCCEEDED', { userId: user.id, email: emailLc, sessionId, authMethod: 'password',
+    metadata: { remember: keep, ...(keep ? { remember_days: days } : {}) } });
   if (expired) await audit.logSafe('AUTH.PASSWORD_EXPIRED', { outcome: 'denied', userId: user.id, sessionId, failureReason: 'expired_password' });
 
   return {
-    token, expiresAt: expiresAt.toISOString(),
+    token, expiresAt: expiresAt.toISOString(), remembered: keep, refreshToken: refresh, // the route moves refreshToken into the cookie
     mustChangePassword: force && (Boolean(user.must_change_password) || Boolean(expired)),
     user: { id: user.id, name: user.name, email: user.email },
   };
@@ -182,7 +198,7 @@ async function authenticate(token, { touch = true } = {}) {
     throw E.unauthorized();
   }
   const s = await one(
-    `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, s.created_at, s.revoked_at,
+    `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, s.created_at, s.revoked_at, s.refresh_expires_at,
             u.id, u.tenant_id, u.public_id, u.name, u.email, u.status, u.deleted_at,
             u.must_change_password, u.password_expires_at, t.status AS tenant_status
        FROM user_sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = s.tenant_id
@@ -198,6 +214,8 @@ async function authenticate(token, { touch = true } = {}) {
   let why = null;
   if (parse(s.expires_at) <= now || addMinutes(lastSeen, idleMin) <= now) why = 'expired';
   else if (s.status !== 'active' || s.deleted_at || !['active', 'trial'].includes(s.tenant_status)) why = 'user_disabled';
+  // item 170: a remembered session is not closed, only its access token ended: the app gets a new one (POST /auth/refresh)
+  if (why === 'expired' && kept(s, now)) throw E.unauthorized('Access token ended. Renew it.', 'ACCESS_EXPIRED');
   if (why) {
     await exec('UPDATE user_sessions SET revoked_at = ?, revoke_reason = ? WHERE id = ? AND revoked_at IS NULL', [now, why, s.session_id]);
     await audit.logSafe(why === 'expired' ? 'AUTH.SESSION_EXPIRED' : 'AUTH.SESSION_REVOKED',
@@ -239,6 +257,82 @@ async function logout(user) {
   await audit.logSafe('AUTH.LOGOUT', { userId: user.id, sessionId: user.sessionId });
 }
 
+// item 170: sign out with only the refresh cookie (the access token had already ended)
+async function logoutByRefresh(rt) {
+  if (!rt || !String(rt).startsWith('dmr_')) return false;
+  const h = sha256(rt);
+  const s = await one(`SELECT id, user_id, tenant_id FROM user_sessions WHERE revoked_at IS NULL AND (refresh_token_hash = ? OR refresh_prev_hash = ?)`, [h, h]);
+  if (!s) return false;
+  ctx.get().tenantId = s.tenant_id;
+  await exec("UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(3), revoke_reason = 'logout' WHERE id = ? AND revoked_at IS NULL", [s.id]);
+  await audit.logSafe('AUTH.LOGOUT', { tenantId: s.tenant_id, userId: s.user_id, sessionId: s.id, metadata: { by: 'refresh_cookie' } });
+  return true;
+}
+
+// item 170: swap the refresh token (cookie) for a new access token + a new refresh token.
+// Returns { token, expiresAt, refreshToken }. Every outcome is logged (auth_events).
+async function refresh(rt) {
+  if (!rt) throw E.unauthorized('Not kept signed in on this device', 'NO_REFRESH'); // no cookie: nothing to log
+  if (!String(rt).startsWith('dmr_')) {
+    await audit.logSafe('AUTH.TOKEN_INVALID', { outcome: 'failure', failureReason: 'token_invalid', authMethod: 'refresh_token' });
+    throw E.unauthorized('Sign in again.', 'REFRESH_INVALID');
+  }
+  const h = sha256(rt);
+  const now = new Date();
+  const token = 'dms_' + crypto.randomBytes(32).toString('base64url');
+  const next = 'dmr_' + crypto.randomBytes(32).toString('base64url');
+  const out = await tx(async (t) => {
+    const s = await one(
+      `SELECT s.id, s.user_id, s.tenant_id, s.revoked_at, s.refresh_token_hash, s.refresh_prev_hash, s.refresh_rotated_at,
+              s.refresh_expires_at, s.refresh_family, u.status, u.deleted_at, t.status AS tenant_status
+         FROM user_sessions s JOIN users u ON u.id = s.user_id JOIN tenants t ON t.id = s.tenant_id
+        WHERE s.refresh_token_hash = ? OR s.refresh_prev_hash = ? ORDER BY s.id DESC LIMIT 1 FOR UPDATE`, [h, h], t);
+    if (!s) return { fail: 'unknown' };
+    const base = { tenantId: s.tenant_id, userId: s.user_id, sessionId: s.id, authMethod: 'refresh_token' };
+    if (s.revoked_at) return { fail: 'revoked', base };
+    const current = s.refresh_token_hash === h;
+    const rotated = parse(s.refresh_rotated_at);
+    if (!current && !(rotated && now - rotated <= REUSE_GRACE_MS)) {
+      // an old refresh token came back after the grace time: someone else has a copy -> close the session
+      await exec("UPDATE user_sessions SET revoked_at = ?, revoke_reason = 'refresh_reuse' WHERE id = ?", [now, s.id], t);
+      return { fail: 'reuse', base, family: s.refresh_family };
+    }
+    if (!kept(s, now)) {
+      await exec("UPDATE user_sessions SET revoked_at = ?, revoke_reason = 'expired' WHERE id = ?", [now, s.id], t);
+      return { fail: 'expired', base };
+    }
+    if (s.status !== 'active' || s.deleted_at || !['active', 'trial'].includes(s.tenant_status)) {
+      await exec("UPDATE user_sessions SET revoked_at = ?, revoke_reason = 'user_disabled' WHERE id = ?", [now, s.id], t);
+      return { fail: 'user_disabled', base, status: s.status };
+    }
+    const days = await rememberDays(s.tenant_id);
+    const expiresAt = new Date(now.getTime() + env.auth.sessionTtlHours * 3600000);
+    // within the grace time the previous token keeps its place as "previous" (a third copy later = reuse)
+    await exec(`UPDATE user_sessions SET session_key_hash = ?, expires_at = ?, last_seen_at = ?, refresh_token_hash = ?,
+                       refresh_prev_hash = ?, refresh_rotated_at = ?, refresh_expires_at = ? WHERE id = ?`,
+    [sha256(token), expiresAt, now, sha256(next), current ? h : s.refresh_prev_hash, now, addDays(now, days), s.id], t);
+    return { ok: true, base, expiresAt, days, grace: !current };
+  });
+  const c = ctx.get();
+  if (out.base) { c.tenantId = out.base.tenantId; c.userId = out.base.userId; c.sessionId = out.base.sessionId; }
+  if (!out.ok) {
+    if (out.fail === 'reuse') {
+      await audit.logSafe('AUTH.REFRESH_REUSE_DETECTED', { ...out.base, outcome: 'denied', failureReason: 'token_reused',
+        metadata: { family: out.family, grace_seconds: REUSE_GRACE_MS / 1000 } });
+    } else if (out.fail === 'expired') {
+      await audit.logSafe('AUTH.SESSION_EXPIRED', { ...out.base, outcome: 'failure', metadata: { reason: 'remember_days_passed' } });
+    } else if (out.fail === 'user_disabled') {
+      await audit.logSafe('AUTH.SESSION_REVOKED', { ...out.base, outcome: 'failure', metadata: { reason: 'user_disabled', status: out.status } });
+    } else {
+      await audit.logSafe('AUTH.TOKEN_INVALID', { ...(out.base || {}), outcome: 'failure', authMethod: 'refresh_token',
+        failureReason: out.fail === 'revoked' ? 'token_expired' : 'token_invalid' });
+    }
+    throw E.unauthorized('Session ended. Sign in again.', 'REFRESH_INVALID');
+  }
+  await audit.logSafe('AUTH.TOKEN_REFRESHED', { ...out.base, metadata: { remember_days: out.days, ...(out.grace ? { repeat_within_grace: true } : {}) } });
+  return { token, expiresAt: out.expiresAt.toISOString(), refreshToken: next };
+}
+
 function checkPolicy(pw) {
   const s = String(pw || '');
   if (s.length < 10 || !/[A-Za-z]/.test(s) || !/\d/.test(s)) {
@@ -276,4 +370,4 @@ async function changePassword(user, { currentPassword, newPassword }) {
   });
 }
 
-module.exports = { login, authenticate, logout, listSessions, revokeSessions, deviceLabel, changePassword, hashPassword, checkPolicy, sha256, isEmailAllowed, assertEmailAllowed };
+module.exports = { login, authenticate, logout, logoutByRefresh, refresh, listSessions, revokeSessions, deviceLabel, changePassword, hashPassword, checkPolicy, sha256, isEmailAllowed, assertEmailAllowed };

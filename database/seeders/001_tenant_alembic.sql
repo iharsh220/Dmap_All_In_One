@@ -17,7 +17,7 @@ INSERT INTO tenant_settings (tenant_id, setting_key, setting_value, description)
  (1, 'auth.password_history_count','5',     'Last N passwords cannot be reused'),
  (1, 'auth.session_idle_minutes',  '60',    'Idle timeout'),
  (1, 'auth.max_sessions',          '5',     'Max devices signed in at once; the next login is blocked until one is logged out (D-030)'),
- (1, 'auth.refresh_token_days',    '7',     'Refresh token lifetime'),
+ (1, 'auth.refresh_token_days',    '90',    'Item 170: "Keep me signed in": signed out after this many days without opening D-Map (renewed at every use)'),
  (1, 'auth.allowed_email_domains', '["alembic.co.in"]', 'Only these email domains may sign in / be registered (legacy rule); [] = any'),
  (1, 'upload.max_file_mb',         '100',   'Max single upload size in MB (item 111: 100 for everyone)'),
  (1, 'files.expire_days',         '60',    'Project files are deleted this many days after the project ended (item 60)'),

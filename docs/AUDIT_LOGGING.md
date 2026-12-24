@@ -170,3 +170,15 @@ No new event. `TASK.ASSIGNED` / reassign / `assign_change` / `accept_change` car
 | `PUSH.SENT` / `PUSH.FAILED` / `PUSH.EXPIRED` | item 163: worker sent a bell row as push alert / a device failed / the push service says the device is gone (removed) | metadata: event_code, devices, sent / failed list; every attempt also in `notification_deliveries` (channel `push`) |
 | `PUSH.TEST_SENT` | item 163: Profile "Send a test alert" | after: devices, sent, failed |
 | `HELP.TIPS_SEEN` | the person finishes or skips a page's tips; action `reset` for "Show all tips again" | after: page, how (finished / skipped); no bell, no email |
+
+## Item 170 (2026-12-24): keep me signed in
+| Event | When | Notes |
+|---|---|---|
+| `AUTH.LOGIN_SUCCEEDED` | sign in | metadata `remember` (true / false), `remember_days` |
+| `AUTH.TOKEN_REFRESHED` | `POST /auth/refresh` gave a new access token | auth_method `refresh_token`; metadata `remember_days`, `repeat_within_grace` (the previous token again within 60 s) |
+| `AUTH.REFRESH_REUSE_DETECTED` | an old refresh token used again after 60 s (copy = theft) | outcome denied, failure_reason `token_reused`; session closed (`refresh_reuse`); metadata family |
+| `AUTH.SESSION_EXPIRED` | refresh after 90 days without use | metadata reason `remember_days_passed`; session closed (`expired`) |
+| `AUTH.SESSION_REVOKED` | refresh by an inactive user | metadata reason `user_disabled` |
+| `AUTH.TOKEN_INVALID` | refresh with an unknown / signed-out token | auth_method `refresh_token`. No cookie at all = not logged (every app start without a session asks once) |
+| `AUTH.LOGOUT` | sign out with only the cookie (access token had ended) | metadata by `refresh_cookie` |
+The refresh token itself is never logged or stored (only its sha256 in `user_sessions.refresh_token_hash`).

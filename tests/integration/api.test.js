@@ -6110,6 +6110,131 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('168: an old leave without a backup can still get a remark', x.status === 200, x.body);
     }
 
+    console.log('\n-- item 170: "Keep me signed in" (refresh token in an HttpOnly cookie, 90 days without use)');
+    {
+      const KU = await mk('keep170', 'ARTIST', 'division', handling);
+      const hsh = (s) => crypto.createHash('sha256').update(s).digest('hex');
+      const cookies = (res) => (res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get('set-cookie')]).filter(Boolean);
+      const rtOf = (res) => { const c = cookies(res).find((x) => x.startsWith('dmap_rt=')); return c ? decodeURIComponent(c.split(';')[0].slice(8)) : null; };
+      const kLogin = (extra = {}) => call('POST', '/auth/login', { body: { email: 'keep170@alembic.co.in', password: PW, ...extra } });
+      const refresh = (rt) => call('POST', '/auth/refresh', { headers: rt === undefined ? {} : { Cookie: `dmap_rt=${encodeURIComponent(rt)}` } });
+      const sess = async (id) => (await q('SELECT * FROM user_sessions WHERE id = ?', [id]))[0];
+      const sidOf = async (tok) => (await q('SELECT id FROM user_sessions WHERE session_key_hash = ?', [hsh(tok)]))[0].id;
+      const ev = async (code) => (await q('SELECT COUNT(*) n FROM auth_events WHERE event_code = ? AND user_id = ?', [code, KU]))[0].n;
+
+      let x = await kLogin();
+      ok('170: sign in without the tick: no cookie, not remembered', x.status === 200 && !rtOf(x) && x.body.remembered === false, cookies(x));
+      const plainSid = await sidOf(x.body.token);
+      ok('170: ... and the session has no refresh token', (await sess(plainSid)).refresh_expires_at === null);
+      await root.query('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE WHERE id = ?', [plainSid]);
+      const plainTok = x.body.token;
+      x = await call('GET', '/auth/me', { token: plainTok });
+      ok('170: without the tick an ended session still closes as before (401 SESSION_EXPIRED)', x.status === 401 && x.body.error.code === 'SESSION_EXPIRED' && (await sess(plainSid)).revoke_reason === 'expired', x.body);
+
+      x = await kLogin({ remember: true });
+      const c1 = cookies(x).find((c) => c.startsWith('dmap_rt=')) || '';
+      const rt1 = rtOf(x);
+      ok('170: sign in with the tick: HttpOnly + SameSite=Strict cookie, 90 days, no Path (stays with <app>/api/auth)',
+        x.status === 200 && x.body.remembered === true && /^dmr_/.test(rt1 || '') && /HttpOnly/.test(c1) && /SameSite=Strict/.test(c1)
+        && /Max-Age=7776000/.test(c1) && !/Path=/i.test(c1), c1);
+      ok('170: the refresh token is never in the JSON answer', !JSON.stringify(x.body).includes('dmr_') && x.body.refreshToken === undefined, x.body);
+      const tok1 = x.body.token;
+      const sid = await sidOf(tok1);
+      let s = await sess(sid);
+      ok('170: only the sha256 of the refresh token is stored, ends in 90 days', s.refresh_token_hash === hsh(rt1) && s.refresh_family
+        && Math.abs(new Date(s.refresh_expires_at) - new Date(s.created_at) - 90 * 86400000) < 5000, s);
+      const [lg] = await q("SELECT metadata FROM auth_events WHERE event_code = 'AUTH.LOGIN_SUCCEEDED' AND session_id = ?", [sid]);
+      const lgm = typeof lg.metadata === 'string' ? JSON.parse(lg.metadata) : lg.metadata;
+      ok('170: AUTH.LOGIN_SUCCEEDED says remember + 90 days', lgm && lgm.remember === true && lgm.remember_days === 90, lgm);
+
+      // the access token ends (12 h or idle): the session is NOT closed
+      await root.query('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE, last_seen_at = UTC_TIMESTAMP(3) - INTERVAL 5 HOUR WHERE id = ?', [sid]);
+      x = await call('GET', '/auth/me', { token: tok1 });
+      ok('170: ended access token of a kept session: 401 ACCESS_EXPIRED, session stays open', x.status === 401 && x.body.error.code === 'ACCESS_EXPIRED'
+        && (await sess(sid)).revoked_at === null, x.body);
+      x = await call('GET', '/auth/sessions', { token: (await kLogin()).body.token });
+      const kept = (x.body.items || []).find((i) => i.id === Number(sid));
+      ok('170: the kept device stays in "My devices" (counted, marked remembered)', x.status === 200 && kept && kept.remembered === true && kept.keptUntil, x.body);
+
+      x = await refresh();
+      const nEv = await q('SELECT COUNT(*) n FROM auth_events');
+      x = await refresh();
+      ok('170: no cookie -> 401 NO_REFRESH (nothing to log)', x.status === 401 && x.body.error.code === 'NO_REFRESH'
+        && (await q('SELECT COUNT(*) n FROM auth_events'))[0].n === nEv[0].n, x.body);
+
+      x = await refresh(rt1);
+      const rt2 = rtOf(x); const tok2 = x.body.token;
+      ok('170: POST /auth/refresh: new access token + new refresh cookie', x.status === 200 && /^dms_/.test(tok2 || '') && tok2 !== tok1 && rt2 && rt2 !== rt1
+        && !JSON.stringify(x.body).includes('dmr_'), x.body);
+      s = await sess(sid);
+      ok('170: rotation stored (new hash, previous hash kept, 90 days from now again)', s.refresh_token_hash === hsh(rt2) && s.refresh_prev_hash === hsh(rt1)
+        && s.refresh_rotated_at && s.session_key_hash === hsh(tok2) && new Date(s.expires_at) > new Date(), s);
+      ok('170: AUTH.TOKEN_REFRESHED logged (refresh_token)', (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.TOKEN_REFRESHED' AND session_id = ? AND auth_method = 'refresh_token'", [sid]))[0].n === 1);
+      x = await call('GET', '/auth/me', { token: tok2 });
+      ok('170: the new access token works', x.status === 200 && x.body.id === KU, x.body);
+      x = await call('GET', '/auth/me', { token: tok1 });
+      ok('170: the old access token does not', x.status === 401, x.body);
+
+      x = await refresh(rt1);
+      const rt3 = rtOf(x);
+      ok('170: the previous refresh token again within 60 s (two tabs / lost answer): served, not theft', x.status === 200 && rt3 && (await sess(sid)).revoked_at === null, x.body);
+      ok('170: ... logged as a repeat', (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.TOKEN_REFRESHED' AND session_id = ? AND JSON_EXTRACT(metadata, '$.repeat_within_grace') = true", [sid]))[0].n === 1);
+      x = await refresh(rt2);
+      ok('170: a token that was never current-or-previous is refused', x.status === 401 && x.body.error.code === 'REFRESH_INVALID', x.body);
+      ok('170: ... logged as AUTH.TOKEN_INVALID', (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.TOKEN_INVALID' AND auth_method = 'refresh_token'"))[0].n >= 1);
+      x = await refresh(rt3);
+      const rt4 = rtOf(x);
+      await root.query('UPDATE user_sessions SET refresh_rotated_at = UTC_TIMESTAMP(3) - INTERVAL 2 MINUTE WHERE id = ?', [sid]);
+      x = await refresh(rt3);
+      s = await sess(sid);
+      ok('170: an old refresh token used later = stolen: 401, session closed (refresh_reuse), cookie cleared', x.status === 401 && s.revoke_reason === 'refresh_reuse'
+        && cookies(x).some((c) => /^dmap_rt=;/.test(c) && /Max-Age=0/.test(c)), [x.body, s.revoke_reason, cookies(x)]);
+      ok('170: AUTH.REFRESH_REUSE_DETECTED logged (token_reused)', (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.REFRESH_REUSE_DETECTED' AND session_id = ? AND failure_reason = 'token_reused' AND outcome = 'denied'", [sid]))[0].n === 1);
+      x = await refresh(rt4);
+      ok('170: ... and the newest token of that session is dead too', x.status === 401, x.body);
+
+      // 90 days without use
+      x = await kLogin({ remember: true });
+      let rt = rtOf(x); let sid2 = await sidOf(x.body.token);
+      await root.query('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 DAY, refresh_expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE WHERE id = ?', [sid2]);
+      x = await refresh(rt);
+      ok('170: 90 days without opening D-Map: refresh refused, session closed (expired) + AUTH.SESSION_EXPIRED',
+        x.status === 401 && (await sess(sid2)).revoke_reason === 'expired'
+        && (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.SESSION_EXPIRED' AND session_id = ?", [sid2]))[0].n === 1, x.body);
+
+      // an inactive user
+      x = await kLogin({ remember: true });
+      rt = rtOf(x); sid2 = await sidOf(x.body.token);
+      await root.query("UPDATE users SET status = 'inactive' WHERE id = ?", [KU]);
+      x = await refresh(rt);
+      await root.query("UPDATE users SET status = 'active' WHERE id = ?", [KU]);
+      ok('170: a deactivated user cannot renew (user_disabled, logged)', x.status === 401 && (await sess(sid2)).revoke_reason === 'user_disabled', x.body);
+
+      // sign out with only the cookie (the access token had ended)
+      x = await kLogin({ remember: true });
+      rt = rtOf(x); sid2 = await sidOf(x.body.token); const endTok = x.body.token;
+      await root.query('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 MINUTE WHERE id = ?', [sid2]);
+      x = await call('POST', '/auth/logout', { token: endTok, headers: { Cookie: `dmap_rt=${encodeURIComponent(rt)}` } });
+      ok('170: sign out works with an ended access token (cookie) and clears the cookie', x.status === 200 && (await sess(sid2)).revoke_reason === 'logout'
+        && cookies(x).some((c) => /^dmap_rt=;/.test(c)), x.body);
+      ok('170: ... AUTH.LOGOUT logged (by refresh cookie)', (await q("SELECT COUNT(*) n FROM auth_events WHERE event_code = 'AUTH.LOGOUT' AND session_id = ? AND JSON_EXTRACT(metadata, '$.by') = 'refresh_cookie'", [sid2]))[0].n === 1);
+      x = await refresh(rt);
+      ok('170: after sign out the cookie cannot renew', x.status === 401, x.body);
+      x = await call('POST', '/auth/logout', {});
+      ok('170: sign out with neither token nor cookie -> 401', x.status === 401, x.body);
+
+      // a password change signs the other kept devices out
+      x = await kLogin({ remember: true });
+      const phoneRt = rtOf(x); const phoneSid = await sidOf(x.body.token);
+      x = await kLogin();
+      const pcTok = x.body.token;
+      x = await call('POST', '/auth/change-password', { token: pcTok, body: { currentPassword: PW, newPassword: 'Keep170-New-Pass-9' } });
+      const pwOk = x.status === 200;
+      x = await refresh(phoneRt);
+      ok('170: password change: the other kept device cannot renew', pwOk && x.status === 401 && (await sess(phoneSid)).revoke_reason === 'password_changed', x.body);
+      ok('170: ev counts sane', (await ev('AUTH.TOKEN_REFRESHED')) >= 3);
+    }
+
     console.log('\n-- item 164: old D-Map work never shared with the requester ("Closed in old D-Map")');
     {
       const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 }); const U1 = (tok, p, b1) => call('PUT', p, { token: tok, body: b1 }); const G = (tok, p) => call('GET', p, { token: tok });

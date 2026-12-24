@@ -124,7 +124,9 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     const quiet = payload => D.api('reports/action/project' + qs(), { method: 'POST', body: payload }).then(r => { data = r.data; }).catch(e => D.toast(e.message, 'danger', 6000));
     async function fetchBlob(path) {
-        const res = await fetch(D.adminBase + 'reports/' + path, { headers: { Authorization: 'Bearer ' + D.store.raw('accessToken') } });
+        const go = () => fetch(D.adminBase + 'reports/' + path, { headers: { Authorization: 'Bearer ' + D.store.raw('accessToken') } });
+        let res = await go();
+        if (res.status === 401 && await D.refresh()) res = await go(); // item 170
         if (!res.ok) throw new Error(res.status === 404 ? 'File not found' : 'Download failed');
         return res.blob();
     }

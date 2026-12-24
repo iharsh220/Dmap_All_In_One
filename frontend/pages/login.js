@@ -30,6 +30,9 @@ export default async function login({ el }) {
     const show = pw.type === 'password'; pw.type = show ? 'text' : 'password';
     eye.replaceChildren(icon(show ? 'eyeOff' : 'eye')); eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
   });
+  // item 170: "Keep me signed in on this device": on by default in the installed app (home screen), off in a browser
+  const installed = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  const keep = h('input', { type: 'checkbox', id: 'remember', checked: installed });
   const msg = h('div.error-box.hidden', { role: 'alert' });
   const submit = h('button.btn.btn-primary.btn-lg.btn-block', { type: 'submit' }, 'Sign in');
   const form = h('form.auth-box', { novalidate: true },
@@ -38,6 +41,9 @@ export default async function login({ el }) {
     msg,
     h('div.field', h('label', { for: 'email' }, 'Email'), h('div.input-icon', icon('mail'), email)),
     h('div.field', h('label', { for: 'password' }, 'Password'), h('div.input-icon', icon('lock'), pw, eye)),
+    h('label.check', { for: 'remember', style: { display: 'flex', gap: '8px', alignItems: 'flex-start', cursor: 'pointer' } }, keep,
+      h('span', h('span', 'Keep me signed in on this device'),
+        h('span.small.muted', { style: { display: 'block' } }, 'You stay signed in until you sign out, or 90 days without opening D-Map. Do not tick this on a shared computer.'))),
     submit,
     h('p.small.muted', { style: { textAlign: 'center' } }, h('a', { href: document.baseURI + 'forgot-password' }, 'Forgot password?')),
     h('p.small.muted', { style: { textAlign: 'center', marginTop: '-6px' } }, 'New here? ', h('a', { href: document.baseURI + 'signup' }, 'Create your account')));
@@ -45,7 +51,7 @@ export default async function login({ el }) {
   const showError = (text) => { msg.replaceChildren(icon('alert'), h('div', text)); msg.classList.remove('hidden'); };
 
   async function send(extra = {}) {
-    const res = await post('/auth/login', { email: email.value.trim(), password: pw.value, ...extra });
+    const res = await post('/auth/login', { email: email.value.trim(), password: pw.value, remember: keep.checked, ...extra });
     token.set(res.token);
     session.me = null;
     const next = query().get('next');

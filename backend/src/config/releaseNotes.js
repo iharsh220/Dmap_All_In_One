@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.120.0', date: '2026-12-24', title: 'Stay signed in on your phone and PC',
+    items: [
+      { for: ALL, title: 'Keep me signed in', text: 'Tick "Keep me signed in on this device" when you sign in. D-Map then stays open until you sign out, or until you do not open it for 90 days. In the app on your home screen the tick is on by default. Do not tick it on a shared computer.' },
+      { for: ALL, title: 'See your kept devices', text: 'Profile > My devices shows which devices are kept signed in. Sign out a device there if you lost it; changing your password also signs out your other devices.', link: '/profile' },
+    ],
+  },
+  {
     version: '0.119.0', date: '2026-12-24', title: 'Leaves: backup, holidays and optional leaves',
     items: [
       { for: ['manager', 'artist', 'admin'], title: 'Choose a backup', text: 'When you add a leave (not for Short Hours or WFH), pick who in your team covers your work. Your managers see the name in the leave mail, and your backup is told by bell and email.' },

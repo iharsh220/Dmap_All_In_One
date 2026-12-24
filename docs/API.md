@@ -27,15 +27,16 @@ Every response carries `X-Request-Id` and `X-Correlation-Id`.
 ## Auth
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| POST | /auth/login | `{ email, password, tenant?, logoutSessionId? }` | → `{ token, expiresAt, mustChangePassword, user }`. Tenant defaults to `DEFAULT_TENANT_CODE` (alembic). Max 5 devices (D-030): the next login answers **409 `SESSION_LIMIT`** with `details: { maxSessions, sessions: [{ id, device, ip, signedInAt, lastSeenAt }] }` (only after a correct password). Repeat the login with `logoutSessionId` = one of those ids to sign that device out and get in. |
+| POST | /auth/login | `{ email, password, tenant?, logoutSessionId?, remember? }` | → `{ token, expiresAt, remembered, mustChangePassword, user }`. Item 170: `remember: true` ("Keep me signed in") also sets the HttpOnly cookie `dmap_rt` (refresh token, never in the JSON; SameSite=Strict, Secure on https, Max-Age = `auth.refresh_token_days` (90) days, no Path). Tenant defaults to `DEFAULT_TENANT_CODE` (alembic). Max 5 devices (D-030): the next login answers **409 `SESSION_LIMIT`** with `details: { maxSessions, sessions: [{ id, device, ip, signedInAt, lastSeenAt }] }` (only after a correct password). Repeat the login with `logoutSessionId` = one of those ids to sign that device out and get in. |
 | GET | /auth/signup/options | (public, item 37) | → `{ departments, divisions: [{ id, department_id, name }], designations: [{ id, name, department_id }], locations }` for the sign-up form |
 | POST | /auth/signup/start | `{ email }` (public) | Allowed domain only; 409 `ACCOUNT_EXISTS` when an account exists. Creates a `pending` user and emails a one-time link `/signup?token=` (24 h, only its sha256 stored) → `{ sent, email (masked), expiresAt }`; 422 `MAIL_NOT_SENT` if the email could not go |
 | POST | /auth/signup/check | `{ token }` (public) | → `{ valid, email }`; bad / used / expired → 400 + `AUTH.TOKEN_INVALID` |
 | POST | /auth/signup/complete | `{ token, firstName, lastName, phone, password, departmentId, divisionIds[], designationId, locationId }` | Account **active at once** (legacy), email verified, division member(s), role from designation → job role → `default_role_code` on each division. Admin roles are never given by sign-up (`needsAdmin: true`). → `{ ok, email, granted: [{ role, division }], needsAdmin }` |
 | POST | /auth/forgot-password | `{ email }` (public) | Always `{ ok, message }` (no account leak). An active user gets the set-password link (24 h, `/set-password?token=`, then `/auth/password-link/use`). Logged `AUTH.PASSWORD_RESET_REQUESTED` |
-| GET | /auth/sessions | | my signed-in devices `{ maxSessions, items: [{ id, device, ip, signedInAt, lastSeenAt, current }] }` |
+| POST | /auth/refresh | cookie `dmap_rt` | item 170 → `{ token, expiresAt }` + a new `dmap_rt` cookie (rotation, 90 days counted again). 401 `NO_REFRESH` (no cookie, not logged), 401 `REFRESH_INVALID` (unknown / ended / signed out / inactive user / old token reused after 60 s = session closed); the cookie is then cleared. A kept session whose access token ended answers 401 `ACCESS_EXPIRED` on any call: refresh, then repeat the call. |
+| GET | /auth/sessions | | my signed-in devices `{ maxSessions, items: [{ id, device, ip, signedInAt, lastSeenAt, current, remembered, keptUntil }] }` |
 | DELETE | /auth/sessions/:id | | sign out one of my devices; `/auth/sessions/others` = every device except this one → `{ signedOut, current }` |
-| POST | /auth/logout | | revokes the session |
+| POST | /auth/logout | bearer and / or cookie `dmap_rt` | revokes the session; item 170: works with an ended access token when the cookie is there; clears the cookie. 401 when neither is valid. |
 | GET | /auth/me | | user, active roles + scopes, effective permission codes |
 | POST | /auth/change-password | `{ currentPassword, newPassword }` | at least 10 characters, letters + digits, not one of the last 5; other sessions are signed out |
 

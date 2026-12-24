@@ -77,8 +77,10 @@ async function roleGrantExpiry() {
 }
 
 async function sessionCleanup() {
-  const r = await exec(`UPDATE user_sessions SET revoked_at = expires_at, revoke_reason = 'expired'
-                         WHERE revoked_at IS NULL AND expires_at <= UTC_TIMESTAMP(3)`);
+  // item 170: a remembered session ends at refresh_expires_at (its access token is renewed by the app)
+  const r = await exec(`UPDATE user_sessions SET revoked_at = GREATEST(expires_at, COALESCE(refresh_expires_at, expires_at)), revoke_reason = 'expired'
+                         WHERE revoked_at IS NULL AND expires_at <= UTC_TIMESTAMP(3)
+                           AND (refresh_expires_at IS NULL OR refresh_expires_at <= UTC_TIMESTAMP(3))`);
   return { processed: r.affectedRows || 0, failed: 0, summary: {} };
 }
 

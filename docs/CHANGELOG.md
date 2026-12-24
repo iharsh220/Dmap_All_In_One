@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.120.0 (2026-12-24): Keep me signed in on phone and PC (item 170)
+**Run `database/patches/2026-12-24_keep_signed_in.sql` (after the 0.119.0 patch).** Details: `docs/progress/PLAN-170-KEEP-SIGNED-IN.md`.
+- Sign-in page: tick "Keep me signed in on this device" (ON in the installed app, OFF in a browser tab).
+- Kept sessions: refresh token only in an HttpOnly cookie `dmap_rt` (SameSite=Strict, Secure on https), rotated at every use; signed out after 90 days without opening D-Map (`auth.refresh_token_days`, was 7 and unused, now 90).
+- The access token still ends after 12 h / 60 min idle; the app renews it by itself (`POST /auth/refresh`) and repeats the request. Admin panel pages too.
+- An old refresh token used again after 60 s = session closed + `AUTH.REFRESH_REUSE_DETECTED`. Sign out, password change, inactive user, "Sign out device" end it at once.
+- Sign out works with an ended access token (cookie). "My devices" shows "Kept signed in".
+- New columns `user_sessions.refresh_prev_hash`, `refresh_rotated_at`, `refresh_expires_at` (migration 039).
+- Tests: API 1675 passed, DB 52 passed.
+
 ## 0.119.0 (2026-12-24): Leaves: backup, yearly holiday list (regional + optional), 3 optional leaves a year (item 168)
 **Run `database/patches/2026-12-24_holiday_kind_leave_backup.sql` (after the 0.117.0 patch).** Details: `docs/progress/PLAN-168-HOLIDAYS-OPTIONAL-BACKUP.md`.
 - Holidays have a kind: regional (no work, as before) or optional (any 3 a year per person). Only regional ones are days off.
