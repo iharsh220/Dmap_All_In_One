@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.140.2 (2026-12-28): "What's new" window switched off for now (item 200)
+- New switch `WHATS_NEW_POPUP = false` in `frontend/assets/js/core/features.js`: the window no longer opens by itself after an update. The What's new page in the account menu still lists every release. true = back to once per release.
+- Frontend only. No DB change, no patch. Release notes are still written for each version.
+
 ## 0.140.1 (2026-12-28): Add task: the task name starts as the project name (item 199)
 - "New task for my team" and "New task for a sister vertical": the Task name box is filled with the project name; the manager can change it. Templates keep their own task names.
 - Frontend only. No DB change, no patch. Tests not changed (last run: API 1754 passed).

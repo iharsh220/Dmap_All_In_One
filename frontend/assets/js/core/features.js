@@ -11,3 +11,7 @@ export const UPLOAD_MAX_MB = 100;
 // earlier versions folded, and Approve / Ask for changes on the card. The process behind it is the same.
 // false = the screens as before (for everyone).
 export const PMT_SIMPLE = true;
+
+// item 200 (user 2026-12-28 "whats new bar bar mat dikhao ... for now bandh karo"): the "What's new" window does not open
+// by itself. The list stays in the account menu (What's new page). true = the window opens once per new release again.
+export const WHATS_NEW_POPUP = false;

@@ -4,6 +4,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
 import { href, go } from '../assets/js/core/router.js';
 import { modal, fmtDate } from '../assets/js/core/ui.js';
+import { WHATS_NEW_POPUP } from '../assets/js/core/features.js';
 
 // one release: version + date, its title, and the items (title, text, optional "Show me")
 export function releaseCard(r, { latest = false, onLink } = {}) {
@@ -19,7 +20,7 @@ export function releaseCard(r, { latest = false, onLink } = {}) {
 let asked = false;
 // called once per page load after the app frame is shown; waits while another window (e.g. the feedback form) is open
 export async function promptWhatsNew() {
-  if (asked) return;
+  if (asked || !WHATS_NEW_POPUP) return; // item 200: switched off for now
   asked = true;
   let d;
   try { d = await get('/me/whats-new'); } catch (_) { return; }
