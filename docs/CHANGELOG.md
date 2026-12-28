@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.134.0 (2026-12-28): PMT sees only their own projects first (item 187)
+No patch. For a PMT, My requests and Projects (Projects, Tasks, Changes tabs) open on "Only my projects"; a dropdown switches to "Everyone's projects" (the whole division, as before; kept in the URL as ?owner=all). Pinned is not filtered. Other roles unchanged. Details: `docs/progress/PLAN-187-ONLY-MY-PROJECTS-DEFAULT.md`. Tests: lint OK, frontend only (backend filter from item 144).
+
 ## 0.133.0 (2026-12-24): Turnaround times on the request form (item 186)
 PATCH `database/patches/2026-12-24_turnaround_times.sql` (new table turnaround_times + 18 rows from `docs/Digilabs Turnaround Times.xlsx`). After a project type is chosen, an open box (Hide / Show) with the turnaround times of the type of work (table on a computer, cards on a phone). New `GET /reference/turnaround-times`, generator `scripts/generate-turnaround-seed.js`. Also (item 185): under the go live date only the picked urgency shows. Details: `docs/progress/PLAN-186-TURNAROUND-TIMES.md`. Tests: API 1736 passed, DB 52 passed; patch tested twice.
 

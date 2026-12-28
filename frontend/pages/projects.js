@@ -4,6 +4,7 @@ import { h } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
 import { itemList } from '../components/list.js';
+import { kind } from '../assets/js/core/session.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass, toolbar, typedTabs } from './tasks.js';
@@ -21,12 +22,15 @@ export default async function projects({ el, title }) {
   title('Projects');
   const q = query();
   const state = { tab: TABS.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
-    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '', owner: q.get('owner') === 'me' ? 'me' : '' };
+    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '',
+    // item 187: a requester sees only their own projects at first (?owner=all = everyone's)
+    owner: q.get('owner') === 'all' ? 'all' : q.get('owner') === 'me' || kind() === 'pmt' ? 'me' : '' };
   const tabs = typedTabs(TABS, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
   const { setCount } = tabs;
 
   const bar = h('div'); const box = h('div'); const hint = h('p.small.muted', { style: { margin: '4px 0 0' } });
   const params = () => ({ ...filterParams(state), q: state.q || undefined, turn: state.second === 'turn' ? 'mine' : undefined });
+  const pinParams = () => ({ ...params(), owner: undefined }); // item 187: Pinned = every pin, whoever's project
   // item 134: the open list brings only its own count; the other tab(s) get theirs here, with the same search + filters
   let seq = 0;
   function otherCounts() {
@@ -37,7 +41,7 @@ export default async function projects({ el, title }) {
     if (state.tab !== 'pinned') { // item 149: pinned projects + pinned tasks / changes
       let n = 0; let left = 2;
       const add = (r) => { n += Number(r.total) || 0; left -= 1; if (!left) setCount('pinned', n); };
-      ask('/work-requests', add, { pinned: 'true' }); ask('/tasks', add, { pinned: 'true' });
+      ask('/work-requests', add, { pinned: 'true', owner: undefined }); ask('/tasks', add, { pinned: 'true', owner: undefined });
     }
   }
   // item 149 (user 2026-12-22): the Pinned tab = my pinned projects, then my pinned tasks and changes
@@ -47,19 +51,20 @@ export default async function projects({ el, title }) {
     const pHead = head('Projects'); const tHead = head('Tasks and changes');
     const pl = itemList({ pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns({ withCol: true }), card: requestCard,
       link: (r) => `/work-requests/${r.public_id || r.id}`, onLoad: (res) => { got.p = Number(res.total) || 0; pHead.firstChild.textContent = `Projects (${got.p})`; sum(); },
-      load: (p) => get('/work-requests', { ...p, ...params(), pinned: 'true' }),
+      load: (p) => get('/work-requests', { ...p, ...pinParams(), pinned: 'true' }),
       empty: { icon: 'folder', title: 'No pinned project', text: 'Tap the pin on a project to keep it here.' } });
     const tl = itemList({ pinType: 'tasks', columns: taskColumns({ withCol: true }), card: taskCard, link: taskLink, rowClass: kindClass,
       onLoad: (res) => { got.t = Number(res.total) || 0; tHead.firstChild.textContent = `Tasks and changes (${got.t})`; sum(); },
-      load: (p) => get('/tasks', { ...p, ...params(), pinned: 'true' }),
+      load: (p) => get('/tasks', { ...p, ...pinParams(), pinned: 'true' }),
       empty: { icon: 'tasks', title: 'No pinned task or change', text: 'Tap the pin on a task or change to keep it here.' } });
     return h('div.stack', pHead, pl.el, tHead, tl.el);
   }
   function paint() {
     setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner });
     const tab = TABS.find((t) => t.id === state.tab);
+    state.noOwner = state.tab === 'pinned';
     hint.textContent = tab.sub || '';
-    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ ...state }); if (state.tab === 'pinned') box.replaceChildren(pinnedLists()); else list.reload(); otherCounts(); },
+    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner }); if (state.tab === 'pinned') box.replaceChildren(pinnedLists()); else list.reload(); otherCounts(); },
       placeholder: state.tab === 'project' ? 'Search project, brand, description…' : 'Search task, task no., project no. or name…' }));
     if (state.tab === 'pinned') { box.replaceChildren(pinnedLists()); otherCounts(); return; }
     const list = state.tab === 'project'

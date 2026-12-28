@@ -52,10 +52,14 @@ export default async function requests({ el, title }) {
   ];
   const old = { turn: 'pending', mine: 'all' }[q.get('view')] || q.get('view');
   const state = { view: tabs.some((t) => t.id === old) ? old : 'pending', phase: q.get('phase') || '', second: q.get('second') || '', q: q.get('q') || '',
-    divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '' };
+    divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '',
+    // item 187 (user 2026-12-28): a requester sees only the requests they raised at first; "Everyone's projects" = the division
+    owner: pmt ? (q.get('owner') === 'all' ? 'all' : 'me') : undefined };
+  if (!pmt) delete state.owner;
 
   const params = () => {
-    const base = { q: state.q, divisionId: state.divisionId || undefined, managerId: state.managerId || undefined };
+    const base = { q: state.q, divisionId: state.divisionId || undefined, managerId: state.managerId || undefined,
+      owner: state.owner === 'me' && state.view !== 'pinned' ? 'me' : undefined };
     if (state.view === 'pending') return { ...base, phase: PENDING };
     if (state.view === 'accepted') return { ...base, phase: ACCEPTED };
     if (state.view === 'scheduled') return { ...base, phase: 'scheduled' };
@@ -75,15 +79,15 @@ export default async function requests({ el, title }) {
     }),
   });
   const bar = h('div');
-  const paintBar = () => bar.replaceChildren(toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload, filters: state.view === 'all' }));
+  const paintBar = () => { state.noOwner = state.view === 'pinned'; bar.replaceChildren(toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload, filters: state.view === 'all' })); };
   const reload = () => {
-    setQuery({ view: state.view, phase: state.view === 'all' ? state.phase : '', second: state.view === 'all' ? state.second : '', q: state.q });
+    setQuery({ view: state.view, phase: state.view === 'all' ? state.phase : '', second: state.view === 'all' ? state.second : '', q: state.q, owner: state.owner === 'all' ? 'all' : '' });
     list.reload();
   };
 
   el.append(
     h('div.page-head', h('div.grow', h('h1', pmt ? 'My requests' : 'Requests'),
-      h('p', pmt ? 'Projects you asked for. Acceptance pending = a manager still has to take it on.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
+      h('p', pmt ? 'Projects you asked for (choose "Everyone\'s projects" to see your division). Acceptance pending = a manager still has to take it on.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
     canStartProject() ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null),
     tabsBar(tabs, state.view, (id) => { state.view = id; paintBar(); reload(); }),
     bar, list.el);

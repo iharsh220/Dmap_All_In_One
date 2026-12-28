@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.134.0', date: '2026-12-28', title: 'Your own projects first',
+    items: [
+      { for: ['pmt'], title: 'Only my projects', text: 'My requests and Projects (also the Tasks and Changes tabs) now show only the projects you asked for. Choose "Everyone\'s projects" in the list bar to see your whole division.', link: '/work-requests' },
+    ],
+  },
+  {
     version: '0.133.0', date: '2026-12-24', title: 'Turnaround times',
     items: [
       { for: ['pmt', 'manager'], title: 'See how long work takes', text: 'On a new request, after you choose the type of project, open "Typical turnaround times" to see how many days the team needs for each complexity.', link: '/work-requests/new' },

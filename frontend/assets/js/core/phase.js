@@ -31,7 +31,7 @@ export const filterParams = (state) => ({
   phase: state.phase || undefined,
   overdue: state.second === 'overdue' ? 'true' : undefined,
   waiting: /^wait_/.test(state.second || '') ? state.second.slice(5) : undefined,
-  owner: state.owner || undefined, // item 144: "Only mine"
+  owner: state.owner === 'me' ? 'me' : undefined, // item 144: "Only mine"; item 187: 'all' = everyone's (the requester's default is 'me')
   divisionId: state.divisionId || undefined, managerId: state.managerId || undefined, // item 119 (D3)
 });
 export const secondOptions = () => (kind() === 'admin'
