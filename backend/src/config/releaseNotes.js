@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.139.0', date: '2026-12-28', title: 'Requester contact on the project',
+    items: [
+      { for: ALL, title: 'Email and phone of the requester', text: 'Project details now show the requester\'s email and phone under "Requested by". Press the copy button next to it to copy, or tap it to write a mail or call.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.138.1', date: '2026-12-28', title: 'Help tips only once',
     items: [
       { for: ALL, title: 'Help tips show once', text: 'The help tips of a page open only the first time, even if you close the page in the middle. Press ? at the top to see them again.' },

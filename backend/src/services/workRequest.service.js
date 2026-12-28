@@ -720,7 +720,8 @@ async function get(user, id) {
                    JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.raised_for.name')) AS raised_for, JSON_UNQUOTE(JSON_EXTRACT(sh.metadata, '$.send_on')) AS send_on
               FROM status_history sh LEFT JOIN users u ON u.id = sh.actor_user_id
              WHERE sh.entity_type = 'work_request' AND sh.entity_id = ? ORDER BY sh.id`, [wr.id]),
-    select(`SELECT ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
+    // item 197 (user 2026-12-28): the requester's email + phone in the project details, for everyone who may open the project
+    select(`SELECT ru.name AS requester_name, ru.email AS requester_email, ru.phone AS requester_phone, rd.name AS requester_division, hd.name AS handling_division,
                    rt.name AS request_type, pt.name AS project_type
               FROM work_requests w LEFT JOIN users ru ON ru.id = w.requester_user_id
               LEFT JOIN divisions rd ON rd.id = w.requester_division_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id

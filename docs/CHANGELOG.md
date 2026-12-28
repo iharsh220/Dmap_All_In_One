@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.139.0 (2026-12-28): Requester email + phone with copy button in the project details (item 197)
+- `GET /work-requests/:id` returns `requester_email` and `requester_phone` (from the user record, always current; the phone comes from the old D-Map through the migration).
+- Project page, Details card, "Requested by": the name, then the email and the phone, each with a copy button (works also without browser clipboard access) and a mail / call link. Empty values are not shown.
+- Everyone who may open the project sees them (user decision): PMT, manager, creative lead, artist, admin. Opening the project is logged as before (DATA.WORK_REQUEST_VIEWED); copying happens only in the browser.
+- No DB change, no patch. Tests: API 1754 passed, 0 failed.
+
 ## 0.138.1 (2026-12-28): Help tips open only once per page (item 196)
 - The tips of a page are saved as seen the moment they open (`how: 'shown'`), not only on Skip / Got it. A reload, a server restart, browser Back or closing the tab in the middle no longer brings them back.
 - A copy of the seen pages is also kept in the browser (per user), so a failed save does not repeat them on that browser. "Show the tips again" (Profile) clears both.

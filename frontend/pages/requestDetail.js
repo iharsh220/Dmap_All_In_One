@@ -90,7 +90,8 @@ export default async function requestDetail({ el, params, title }) {
         kv('Type of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && BRAND_LIBRARY && can('attachment.view') // item 87 (hidden for now: item 108): the brand's logos, fonts, guidelines
           ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
           : wr.brand),
-        kv('Requested by', nameWithLeave(wr.requester_name, wr.requester_user_id)), kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
+        kv('Requested by', wr.requester_name ? h('div.req-who', nameWithLeave(wr.requester_name, wr.requester_user_id),
+          contactLine('mail', wr.requester_email, 'Email'), contactLine('phone', wr.requester_phone, 'Phone')) : null), // item 197 kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
         kv('Urgency', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         // item 144: go live date = the requester's day; final deadline = the latest task / change deadline; before that only the tentative date
         kv('Go live date', wr.execution_date ? fmtDate(wr.execution_date) : null),
@@ -546,6 +547,25 @@ function outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount }) {
     }
   }).catch((e) => { onCount(0); clear(body).append(errorBox(e)); });
   return body;
+}
+
+// item 197: the requester's email / phone with a copy button (also works where the browser has no clipboard access)
+async function copyValue(text, what) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
+    const ta = h('textarea', { readonly: '', style: { position: 'fixed', top: '-1000px', opacity: '0' } }); ta.value = text;
+    document.body.append(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch (__) { ok = false; }
+    ta.remove();
+  }
+  toast(ok ? `${what} copied` : `The ${what.toLowerCase()} could not be copied`, ok ? undefined : 'err');
+}
+function contactLine(ic, value, what) {
+  const v = String(value || '').trim();
+  if (!v) return null;
+  return h('div.req-contact', icon(ic),
+    h('a.req-val', { href: ic === 'phone' ? `tel:${v.replace(/[^\d+]/g, '')}` : `mailto:${v}` }, v),
+    h('button.icon-btn.req-copy', { type: 'button', title: `Copy ${what.toLowerCase()}`, 'aria-label': `Copy ${what.toLowerCase()} ${v}`, onclick: () => copyValue(v, what) }, icon('copy')));
 }
 
 const chips = (label, list) => (list && list.length

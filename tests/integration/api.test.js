@@ -289,6 +289,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         pv.body.submissions.length === 1 && pv.body.submissions[0].version_label === 'R1.S2', pv.body.submissions);
     }
     {
+      // item 197: the requester's email + phone in the project details, for everyone who may open the project
+      const [[rq]] = await root.query('SELECT u.email, u.phone FROM work_requests w JOIN users u ON u.id = w.requester_user_id WHERE w.id = ?', [wr.id]);
+      const seen197 = [];
+      for (const k of ['pmt', 'mgr', 'art']) {
+        const g = await call('GET', `/work-requests/${wr.id}`, { token: T[k] });
+        seen197.push([k, g.status, g.body.requester_email === rq.email && (g.body.requester_phone || null) === (rq.phone || null)]);
+      }
+      ok('197: requester email + phone in the project details for PMT, manager and artist', seen197.every((x) => x[1] === 200 && x[2]), seen197);
+    }
+    {
       // PMT never sees which artist works on the project (user 2026-12-08): not in the task, the list, the request or the files
       const [[an]] = await root.query('SELECT name FROM users WHERE id = ?', [U.art]);
       const pt = await call('GET', `/tasks/${task.id}`, { token: T.pmt });
