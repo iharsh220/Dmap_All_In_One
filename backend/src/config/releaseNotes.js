@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.137.0', date: '2026-12-28', title: 'Your files in your place',
+    items: [
+      { for: ['pmt'], title: 'Where you add files', text: 'Add your files on the project page, or with a change you ask for (also later, in "Reference files for this change"). Files on a task are added by the creative team. On a change, its deliveries come first.' },
+      { for: ['manager', 'artist'], title: 'Where you add files', text: 'Add your work files on the task or change. The project files belong to the requester. On a change, you first see the reference files the requester sent.' },
+    ],
+  },
+  {
     version: '0.136.1', date: '2026-12-28', title: 'Change files, clearly apart',
     items: [
       { for: ALL, title: 'Reference files of a change', text: 'On a change, the files sent when the change was asked now have their own card, "Reference files for this change", right under its deliveries.' },

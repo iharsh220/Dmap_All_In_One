@@ -9,7 +9,7 @@ import { can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
 import { statusBadge, secondPills, typeMark, oldTag, internalTag, closedOldTag } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
-import { filesPanel, fileRow } from '../components/files.js';
+import { filesPanel, fileRow, fileDrop, uploadFiles } from '../components/files.js';
 import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
@@ -112,18 +112,25 @@ export default async function changeDetail({ el, params, title }) {
   let cSec = null; let fSec = null;
   const comments = commentsPanel(`/changes/${c.public_id}`, { peek: !toComment, // its own thread
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only && d.is_current, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && d.is_current, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
   // item 192 (user 2026-12-28 "change wale me artist ka and pmt ka alag se files, confusion hoga"): the files given WITH this
   // change (reference files, linked to it) get their own card next to its deliveries; "Files of the task" still lists every file
   const refBody = h('div.files', h('div.center', h('div.spinner')));
   const refCard = h('div.card', { id: 'change-files' }, h('div.card-head', h('h2', 'Reference files for this change')),
     h('div.card-body', h('p.small.muted', { style: { marginTop: '0' } }, `Files sent when Change ${c.number} was asked (for example by the requester). The work done for it is under Deliveries.`), refBody));
   const refSec = section(refCard, { key: 'change.refs' });
-  get(`/tasks/${t.id}/attachments`).then(({ items }) => {
+  const loadRefs = () => get(`/tasks/${t.id}/attachments`).then(({ items }) => {
     const mine = items.filter((f) => Number(f.change_request_id) === Number(c.id) && f.purpose !== 'submission');
     refSec.setHint(mine.length ? String(mine.length) : 'none');
     refBody.replaceChildren(...(mine.length ? mine.map((f) => fileRow(f)) : [h('p.small.muted', 'No files were sent with this change.')]));
   }).catch(() => { refSec.setHint('–'); refBody.replaceChildren(h('p.small.muted', 'The files could not be loaded. Open "Files of the task".')); });
+  loadRefs();
+  // item 193: only the person who asked for this change (the requester, or the manager who raised it) adds its reference files
+  if (Number(c.requested_by) === Number(session.me && session.me.id) && d.is_current && !t.view_only && can('attachment.upload')) {
+    refCard.querySelector('.card-body').append(fileDrop(async (picked) => {
+      await uploadFiles(`/tasks/${t.id}/attachments`, picked, { purpose: 'change_reference', changeRequestId: c.id }); loadRefs(); files.reload && files.reload();
+    }, { label: 'Add more reference files: drop here or tap to choose' }));
+  }
   section(details, { key: 'change.details', hint: c.deadline ? `deadline ${fmtDate(c.deadline)}` : '' });
   const commentsCard = h('div.card', { id: 'comments' }, h('div.card-head', h('h2', 'Comments on this change')), h('div.card-body', comments.el));
   cSec = section(commentsCard, { key: 'change.comments', open: toComment, onOpen: () => comments.markRead() });
@@ -131,6 +138,10 @@ export default async function changeDetail({ el, params, title }) {
   fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files of the task')), h('div.card-body', files.el)), { key: 'change.files' });
   const steps = section(h('div.card', h('div.card-head', h('h2', 'Steps of this change')), h('div.card-body', d.history.length ? timeline('task', d.history) : h('p.small.muted', 'No steps yet.'))),
     { key: 'change.steps', hint: d.history.length ? String(d.history.length) : '' }).el;
-  const grid = h('div.grid-2.sec-grid', h('div.stack', deliveries, refSec.el, details, commentsCard), h('div.stack', fSec.el, steps));
+  // item 193 (user 2026-12-28): the requester mainly wants the output -> deliveries first; the artist first needs what was asked
+  // -> reference files first; the manager: what was asked until the creative team sends work, then the work first
+  const workFirst = kind() === 'pmt' || (kind() !== 'artist' && (d.submissions || []).length > 0);
+  const firstTwo = workFirst ? [deliveries, refSec.el] : [refSec.el, deliveries];
+  const grid = h('div.grid-2.sec-grid', h('div.stack', ...firstTwo, details, commentsCard), h('div.stack', fSec.el, steps));
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
 }

@@ -5052,6 +5052,36 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && r2.status === 206 && Buffer.concat([b1, b2]).equals(BIG) && n1 === n0 + 1 && n2 === n1 && r3.status === 416
           && r1.headers.get('x-checksum-sha256') === att.checksum_sha256, { s: [r1.status, r2.status, r3.status], cr: r1.headers.get('content-range'), n0, n1, n2 });
       }
+
+      // item 193: each side uploads only in its own places
+      {
+        const PNG1 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(64)]);
+        const blk = async (reason) => (await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOAD_FAILED' AND metadata LIKE ?", [`%${reason}%`]))[0].n;
+        const b0 = await blk('wrong_side_area');
+        const p1 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'mine.png', PNG1, {});
+        const p2 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'mine.png', PNG1, { purpose: 'pmt_upload' });
+        const a1 = await upload(`/work-requests/${ow.id}/attachments`, T.pa, 'art.png', PNG1, {});
+        const m1 = await upload(`/work-requests/${ow.id}/attachments`, T.pm, 'mgr.png', PNG1, { purpose: 'other' });
+        const okP = await upload(`/work-requests/${ow.id}/attachments`, T.pmt, 'brief2.png', PNG1, { purpose: 'pmt_upload' });
+        const okA = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'work.png', PNG1, { purpose: 'other' });
+        const b1 = await blk('wrong_side_area');
+        ok('193: PMT cannot add files on the task, artist / manager not on the project (403, logged); each in their own place works',
+          p1.status === 403 && p2.status === 403 && a1.status === 403 && m1.status === 403 && okP.status === 201 && okA.status === 201 && b1 === b0 + 4,
+          [p1.status, p2.status, a1.status, m1.status, okP.status, okA.status, b0, b1]);
+        // reference files: only the person who asked the change
+        const [cr] = await root.query(`INSERT INTO change_requests (tenant_id, public_id, change_no, task_id, work_request_id, revision_id, origin, requested_by, reason, status)
+          SELECT 1, UUID(), 'CR-TEST-193', ?, ?, (SELECT id FROM task_revisions WHERE task_id = ? ORDER BY revision_no DESC LIMIT 1), 'pmt_review', ?, 'test change 193', 'OPEN'`, [ot.id, ow.id, ot.id, U.pmt]).catch((e) => [{ err: e.message }]);
+        if (cr.err) ok('193: test change row', false, cr.err);
+        else {
+          const r1 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'ref.png', PNG1, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
+          const r2 = await upload(`/tasks/${ot.id}/attachments`, T.pm, 'ref.png', PNG1, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
+          const r3 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'ref.png', PNG1, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
+          const r4 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'ref.png', PNG1, { purpose: 'change_reference' });
+          ok('193: reference files of a change: the person who asked it 201; manager / artist 403; without the change 400',
+            r1.status === 201 && r2.status === 403 && r3.status === 403 && r4.status === 400 && (await blk('not_change_requester')) >= 2, [r1.status, r2.status, r3.status, r4.status]);
+          await root.query('UPDATE change_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [cr.insertId]).catch(() => {});
+        }
+      }
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);
     }
@@ -5585,7 +5615,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
 
       // 8. links stay when the files of a finished project expire
       await root.query("UPDATE work_requests SET status = 'COMPLETED', completed_at = UTC_TIMESTAMP(3) - INTERVAL 70 DAY WHERE id = ?", [a.id]);
-      await upload(`/work-requests/${a.id}/attachments`, T.pm, 'old.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(80)]));
+      await upload(`/tasks/${k1.id}/attachments`, T.pm, 'old.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(80)])); // item 193: the manager's files go on the task
       await require('../../backend/src/services/fileExpiry.service').run({ workRequestId: a.id, now: new Date(Date.now() + 90 * 86400000), mode: 'on' });
       const [fx1] = await q('SELECT COUNT(*) AS n, SUM(expired_at IS NOT NULL) AS gone FROM attachments WHERE work_request_id = ?', [a.id]); x = (await G(T.pm, `/tasks/${k1.id}`)).body;
       ok('144: files expired, the link of the output is still there', Number(fx1.n) >= 1 && Number(fx1.gone) === Number(fx1.n) && x.submissions.some((s1) => s1.link === 'https://example.com/film'), { fx1, l: (x.submissions || []).map((s1) => s1.link) });

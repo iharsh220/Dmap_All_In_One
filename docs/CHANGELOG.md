@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.137.0 (2026-12-28): Each side uploads only in its own places; change page order by role (item 193)
+No patch. Project files (brief, Files, change reference files) only by the requester (the manager who started the project for / as the requester adds its brief; a manager who raised a change adds its reference files); task files (work, raw files, deliveries, "Files of the task") only by the creative team; comments: everyone in their own. Enforced in the API (403 UPLOAD_BLOCKED, logged) and the drop zones hidden. Change page: PMT sees Deliveries first, artist the reference files first, manager the reference files until work arrives. "Add more reference files" for the person who asked the change. Details: `docs/progress/PLAN-193-UPLOAD-AREAS-BY-SIDE.md`. Tests: API 1751 passed, 0 failed; lint OK.
+
 ## 0.136.1 (2026-12-28): Change page: reference files in their own card (item 192)
 No patch. On a change page, the files sent when the change was asked (e.g. by the requester) are in a new card "Reference files for this change" under "Deliveries of this change" (the work sent back), so they are no longer mixed with every file of the task. "Files of the task" is unchanged. Details: `docs/progress/PLAN-192-CHANGE-REFERENCE-FILES.md`. Tests: lint OK, frontend only.
 

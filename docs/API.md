@@ -312,6 +312,13 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 | POST | /attachments/:publicId/reupload | multipart `file`. Only for a migrated file whose bytes are missing (`missing: true` in the file list). Anyone with `attachment.upload` on that project / task who sees the file: PMT (own project), manager / lead / admin and (item 188) the artist (own tasks + project files). Same file type as the record (400), same checks (413 / 422), 409 when the file is there. Same record gets the bytes. |
 `GET /attachments/:publicId/download` of a missing old file: 410 `FILE_MISSING`. File lists add `missing` per file and `canReupload`.
 
+## Who uploads where (item 193, v0.137.0)
+`POST /work-requests/:id/attachments` and `POST /tasks/:id/attachments`:
+- PMT on a task: only `purpose` `change_reference` (with `changeRequestId` of a change they asked) or `comment`; else 403 `UPLOAD_BLOCKED` (reason `wrong_side_area`).
+- Artist / manager / lead on the project (no task): only `comment`, or `request_brief` by the manager who started the project for / as the requester; else 403 (`wrong_side_area`).
+- `change_reference`: `changeRequestId` required (400), a change of this task (400), uploader = the person who asked the change (`requested_by`), else 403 (`not_change_requester`).
+- Admin: no limit. Every refusal: ATTACHMENT.UPLOAD_FAILED + SECURITY.UPLOAD_BLOCKED.
+
 ## Big files in parts (item 191, v0.136.0)
 Upload: start -> parts in order -> save through the NORMAL upload route with header `X-Upload-Id` (no multipart body; the form fields as JSON).
 | Method | Path | Notes |

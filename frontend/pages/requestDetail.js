@@ -4,7 +4,7 @@ import { BRAND_LIBRARY } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
-import { canStartProject, can, kind } from '../assets/js/core/session.js';
+import { canStartProject, can, kind, session } from '../assets/js/core/session.js';
 import { fmtDate, prio, PRIO_LABEL, modal, field, toast, toastError, refreshPage, confirmBox, busy, errorBox } from '../assets/js/core/ui.js';
 import { statusBadge, projectDue, secondPills, pinButton, typeMark, oldTag, lockedTag, withPill, internalTag, closedOldTag } from '../components/list.js';
 import { correctButton } from '../components/adminCorrect.js'; // item 123
@@ -128,7 +128,12 @@ export default async function requestDetail({ el, params, title }) {
 
   // right column
   let fSec = null;
-  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : undefined,
+  // item 193 (user 2026-12-28): the project's files are the requester's: only the PMT adds them (and the manager who started
+  // the project for / as the requester adds its brief; admin for corrections). The creative team adds its files on the task.
+  const meId = Number(session.me && session.me.id);
+  const mgrOwn = kind() === 'manager' && [wr.created_by, wr.requester_user_id].some((x) => Number(x) === meId);
+  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only && (pmt || mgrOwn || kind() === 'admin'),
+    purpose: pmt ? 'pmt_upload' : mgrOwn ? 'request_brief' : undefined,
     onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
   // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
   // item 146: old D-Map project -> admin / manager "Ask for feedback"

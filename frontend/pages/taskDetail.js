@@ -130,7 +130,8 @@ export default async function taskDetail({ el, params, title }) {
   let cSec = null; let fSec = null;
   const comments = commentsPanel(`/tasks/${t.id}`, { peek: !toComment,
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && !t.view_only && !old, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  // item 193: the task's files are the creative team's (the requester adds files on the project, with a change or in a comment)
+  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
   section(details, { key: 'task.details', hint: [t.task_type, dates && dates.planned.deadline ? `deadline ${fmtDate(dates.planned.deadline)}` : ''].filter(Boolean).join(' · ') });
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body',
     (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el));

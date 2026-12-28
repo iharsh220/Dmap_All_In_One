@@ -130,12 +130,27 @@ async function upload(user, target, file, b = {}) {
       if (side === 'pmt') await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr);
       // item 105 (T1): the manager who started this project for the requester adds its brief files; the requester sees them
       const briefForOther = side === 'manager' && b.purpose === 'request_brief' && !a.task && Number(a.wr.created_by) === Number(user.id) && Number(a.wr.requester_user_id) !== Number(user.id);
-      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt : briefForOther ? ['request_brief'] : PURPOSES.creative;
+      // item 193 (user 2026-12-28): each side uploads only in its own places.
+      //   requester side (PMT): the project's files (brief / files) + reference files of a change they asked + their comments
+      //   creative side (artist, manager, lead): the task's files (work, raw files, deliveries) + reference files of a change
+      //   the manager raised + their comments. The manager who started the project for (or as) the requester adds its brief.
+      // Admin: everywhere (corrections). A refusal is logged like any refused upload (ATTACHMENT.UPLOAD_FAILED + SECURITY.UPLOAD_BLOCKED).
+      const wanted = b.purpose || null;
+      const ownsProject = [a.wr.created_by, a.wr.requester_user_id].some((x) => Number(x) === Number(user.id));
+      if (side === 'pmt' && a.task && !['change_reference', 'comment'].includes(wanted)) {
+        throw await blocked(403, 'Files on the task are added by the creative team. Add your files on the project, with a change, or in a comment.', 'wrong_side_area', file, ids);
+      }
+      if ((side === 'artist' || side === 'manager') && !a.task && wanted !== 'comment' && !(wanted === 'request_brief' && side === 'manager' && ownsProject)) {
+        throw await blocked(403, 'The project files are the requester\'s. Add your files on the task.', 'wrong_side_area', file, ids);
+      }
+      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt
+        : briefForOther || (side === 'manager' && !a.task && ownsProject && wanted === 'request_brief') ? ['request_brief'] : PURPOSES.creative; // item 193: a manager's own project
       const purpose = b.purpose || list[0];
       const v = checker('upload');
       v.oneOf(purpose, 'purpose', list);
       for (const k of ['submissionId', 'changeRequestId', 'commentId']) v.int(b[k], k);
       v.done();
+      if (purpose === 'change_reference' && !b.changeRequestId) throw E.badRequest('Invalid upload', ['purpose change_reference needs changeRequestId']); // item 193
       if (purpose === 'raw_file') { // item 49: only on a task, once the requester asked
         if (!a.task) throw E.badRequest('Invalid upload', ['purpose raw_file: upload it on the task']);
         await require('./rawFile.service').assertUploadOpen(a.task.id, t);
@@ -147,8 +162,13 @@ async function upload(user, target, file, b = {}) {
         link.submission_id = s.id; link.revision_id = s.revision_id;
       }
       if (b.changeRequestId) {
-        const c = await one('SELECT id FROM change_requests WHERE id = ? AND work_request_id = ?', [b.changeRequestId, a.wr.id], t);
+        const c = await one('SELECT id, task_id, requested_by FROM change_requests WHERE id = ? AND work_request_id = ?', [b.changeRequestId, a.wr.id], t);
         if (!c) throw E.badRequest('Invalid upload', ['changeRequestId: not a change request of this work request']);
+        if (a.task && Number(c.task_id) !== Number(a.task.id)) throw E.badRequest('Invalid upload', ['changeRequestId: not a change of this task']);
+        // item 193: a change's reference files come from the person who asked it (the requester, or the manager who raised it)
+        if (purpose === 'change_reference' && side !== 'admin' && Number(c.requested_by) !== Number(user.id)) {
+          throw await blocked(403, 'Only the person who asked for this change can add its reference files.', 'not_change_requester', file, ids);
+        }
         link.change_request_id = c.id;
       }
       if (b.commentId) {
