@@ -102,6 +102,8 @@ router.get('/auth/me', authenticate, h(async (req) => {
   let permissions = perms.map((p) => p.permission_code);
   // item 146: a Creative Lead has the manager decisions only while covering an away manager (same rule as the checks)
   if (roles.some((r) => r.role === 'CREATIVE_LEAD')) permissions = await require('../services/rbac.service').effectivePermissions(req.user, permissions);
+  // item 194: someone of another role with a task to do (e.g. a sister-vertical manager) gets the work buttons on that task
+  if (!roles.some((r) => r.role === 'ARTIST')) permissions = await require('../services/rbac.service').assignmentPermissions(req.user, permissions);
   return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions };
 }));
 

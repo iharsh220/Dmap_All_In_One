@@ -5082,6 +5082,25 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           await root.query('UPDATE change_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [cr.insertId]).catch(() => {});
         }
       }
+
+      // item 194: a manager of another team who works on a task (sister vertical, e.g. a Content manager doing a Graphic task)
+      {
+        const before = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        const [rv] = await q('SELECT id FROM task_revisions WHERE task_id = ? ORDER BY revision_no DESC LIMIT 1', [ot.id]);
+        await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by, assigned_at)
+                          VALUES (1, ?, ?, ?, 'artist', 'COMPLETED', ?, UTC_TIMESTAMP(3))`, [ot.id, rv.id, U.other, U.other]);
+        const tk = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        const pj = await call('GET', `/work-requests/${ow.id}`, { token: T.other });
+        const tl = await call('GET', '/tasks', { token: T.other, headers: {} });
+        const pl = await call('GET', '/work-requests', { token: T.other });
+        const me = await call('GET', '/auth/me', { token: T.other });
+        const hold = await call('POST', `/tasks/${ot.id}/transitions/hold`, { token: T.other, body: { rowVersion: tk.body && tk.body.row_version, reason: 'test' } });
+        ok('194: a manager of another team assigned to a task sees the task + its project (page + lists) and gets the work buttons, not the manager decisions',
+          before.status !== 200 && tk.status === 200 && pj.status === 200 && (tl.body.items || []).some((x) => Number(x.id) === Number(ot.id))
+          && (pl.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && me.body.permissions.includes('task.submit') && hold.status === 403,
+          { before: before.status, tk: tk.status, pj: pj.status, tl: (tl.body.items || []).length, pl: (pl.body.items || []).length, hold: hold.status, holdB: hold.body });
+        await root.query('DELETE FROM task_assignments WHERE task_id = ? AND assignee_user_id = ?', [ot.id, U.other]).catch(() => {});
+      }
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);
     }

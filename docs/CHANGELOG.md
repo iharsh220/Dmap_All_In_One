@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.137.1 (2026-12-28): Whoever works on a task sees it, whatever their role (item 194)
+No patch. A manager (or lead) assigned to a task of another team, e.g. a sister-vertical task from the old D-Map (WR 3134: a Content manager doing a Graphic task), now sees that task and its project (pages + lists) with the artist rights there (accept, start, submit, comment, files), never the manager decisions on another team's task. Details: `docs/progress/PLAN-194-ASSIGNEE-OF-ANY-ROLE.md`. Tests: API 1752 passed, 0 failed; lint OK.
+
 ## 0.137.0 (2026-12-28): Each side uploads only in its own places; change page order by role (item 193)
 No patch. Project files (brief, Files, change reference files) only by the requester (the manager who started the project for / as the requester adds its brief; a manager who raised a change adds its reference files); task files (work, raw files, deliveries, "Files of the task") only by the creative team; comments: everyone in their own. Enforced in the API (403 UPLOAD_BLOCKED, logged) and the drop zones hidden. Change page: PMT sees Deliveries first, artist the reference files first, manager the reference files until work arrives. "Add more reference files" for the person who asked the change. Details: `docs/progress/PLAN-193-UPLOAD-AREAS-BY-SIDE.md`. Tests: API 1751 passed, 0 failed; lint OK.
 

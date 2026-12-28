@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.137.1', date: '2026-12-28', title: 'Your work from other teams',
+    items: [
+      { for: MGR, title: 'Tasks you do for another team', text: 'If you were given a task of another team\'s project (also from the old D-Map), you now see that task and its project, and can accept, start and send the work.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.137.0', date: '2026-12-28', title: 'Your files in your place',
     items: [
       { for: ['pmt'], title: 'Where you add files', text: 'Add your files on the project page, or with a change you ask for (also later, in "Reference files for this change"). Files on a task are added by the creative team. On a change, its deliveries come first.' },

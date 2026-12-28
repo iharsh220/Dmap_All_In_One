@@ -8,6 +8,8 @@
  *   project scope            -> record.project_id
  *   requester scope          -> record.requester_user_id (leave backup of that PMT, D-038)
  *   artist + assignment      -> a task the artist is / was assigned to, in any division (item 57)
+ *   anyone + assignment      -> item 194: a person of ANY role who is / was assigned to a task (e.g. a manager of a
+ *                               sister vertical doing the work) gets the ARTIST rights on that task and its project only
  * Leave cover (D-038) adds grants that are not in user_role_scopes:
  *   - backup of a PMT on leave: that PMT's PMT rights, only on the requests the PMT raised;
  *   - Creative Lead covering an away manager (item 146): the LEAD_COVER part of the MANAGER rights in that vertical.
@@ -66,6 +68,40 @@ async function coverGrants(user, permissionCode, t) {
   return out;
 }
 
+// ------------------------------------------------------------------ item 194
+// user 2026-12-28 ("project koi bhi manager ka ho, kaam jo karega unko project details and task access dikhna chahiye"):
+// whoever works on a task sees that task and its project, whatever their role (a Content manager doing a Graphic task).
+// They get the ARTIST rights there only (see, accept, start, submit, comment, files), never the manager decisions.
+let artistSet = null; let artistAt = 0;
+async function artistPermissions(t) {
+  if (!artistSet || Date.now() - artistAt > 300000) {
+    const rows = await select(`SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
+                                WHERE r.code = 'ARTIST' AND r.status = 'active'`, [], t);
+    artistSet = new Set(rows.map((x) => x.code)); artistAt = Date.now();
+  }
+  return artistSet;
+}
+async function assignedAnywhere(user, t) {
+  if (user._assigned === undefined) {
+    const [row] = await select('SELECT 1 AS ok FROM task_assignments WHERE assignee_user_id = ? LIMIT 1', [user.id], t);
+    user._assigned = Boolean(row);
+  }
+  return user._assigned;
+}
+// the list of grants plus "ARTIST through an assignment" when the person has no ARTIST grant for this right
+async function withAssignment(user, permissionCode, list, t) {
+  if (list.some((g) => g.role_code === 'ARTIST' || g.scope_type === 'tenant' || g.scope_type === 'platform')) return list;
+  if (!(await artistPermissions(t)).has(permissionCode) || !(await assignedAnywhere(user, t))) return list;
+  return list.concat({ role_code: 'ARTIST', priority: 999, scope_type: 'assignment', scope_id: null, via: 'assignment' });
+}
+// /auth/me: the work buttons (accept / start / submit) for a person of another role who has a task to do
+async function assignmentPermissions(user, codes) {
+  if (!(await assignedAnywhere(user))) return codes;
+  const art = await artistPermissions();
+  const add = ['task.accept', 'task.decline', 'task.start', 'task.submit'].filter((c) => art.has(c) && !codes.includes(c));
+  return add.length ? codes.concat(add) : codes;
+}
+
 async function divisionDepartments(ids, t) {
   const list = [...new Set(ids.filter(Boolean))];
   if (!list.length) return {};
@@ -112,7 +148,7 @@ async function effectivePermissions(user, codes) {
 }
 
 async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {
-  const list = await grants(user, permissionCode, t);
+  const list = await withAssignment(user, permissionCode, await grants(user, permissionCode, t), t); // item 194
   const deny = (code) => E.forbidden(`You do not have permission: ${permissionCode}`, {
     code, permissionCode, resourceType, resourceId, details: { scopes: list.map((g) => `${g.role_code}@${g.scope_type}:${g.scope_id}`) },
   });
@@ -168,7 +204,7 @@ async function coveredRequesters(user) {
 //   and, unless taskOnly, also for the project's division. wrDelegated: work_requests alias; a project also
 //   counts for a division that handles one of its tasks (the task manager sees the project).
 async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignoreRoles, taskAlias, taskOnly = false, wrDelegated, noCover = false } = {}) {
-  let list = await grants(user, permissionCode);
+  let list = await withAssignment(user, permissionCode, await grants(user, permissionCode)); // item 194
   if (ignoreRoles) list = list.filter((g) => !ignoreRoles.includes(g.role_code));
   if (noCover) list = list.filter((g) => !g.cover); // item 146: only the person's own roles
   if (!list.length) return { sql: '1 = 0', params: [] };
@@ -252,4 +288,4 @@ async function managersAmong(ids, t) {
   return new Set(rows.map((r) => Number(r.user_id)));
 }
 
-module.exports = { effectivePermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+module.exports = { effectivePermissions, assignmentPermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
