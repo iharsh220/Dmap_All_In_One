@@ -40,15 +40,21 @@ function memberSql(g, taskCol) {
                   JOIN roles tmr ON tmr.id = tmg.role_id AND tmr.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
                  WHERE tma.task_id = ${taskCol} AND ${div})`, params: [g.scope_id] };
 }
-const projectMemberSql = (g, wrCol) => {
-  const m = memberSql(g, 'tmt.id');
+const isManager = (g) => g.role_code === 'MANAGER' && g.scope_type === 'division' && !g.cover;
+function visibleTaskSql(g, alias, userId) {
+  const m = memberSql(g, alias + '.id');
+  if (!userId || !isManager(g)) return m;
+  return { sql: `((${alias}.task_no LIKE 'TSK-LEG-%' AND ${alias}.responsible_manager_id = ?) OR ${m.sql})`, params: [userId, ...m.params] };
+}
+const projectMemberSql = (g, wrCol, userId) => {
+  const m = visibleTaskSql(g, 'tmt', userId);
   return { sql: `EXISTS (SELECT 1 FROM tasks tmt WHERE tmt.work_request_id = ${wrCol} AND tmt.deleted_at IS NULL AND ${m.sql})`, params: m.params };
 };
 // the grant through which the person sees this task / project as their team's work (null = not their team's)
 async function teamWork(user, permissionCode, rec, list, t) {
   if (!TEAM_VIEW.has(permissionCode) || !rec || !(rec.task_id || rec.work_request_id)) return null;
   for (const g of list.filter(teamGrant)) {
-    const m = rec.task_id ? memberSql(g, '?') : projectMemberSql(g, '?');
+    const m = rec.task_id ? memberSql(g, '?') : projectMemberSql(g, '?', user.id);
     const [row] = await select(`SELECT ${m.sql} AS ok`, [rec.task_id || rec.work_request_id, ...m.params], t);
     if (row && Number(row.ok)) return { ...g, via: 'team_member' };
   }
@@ -60,7 +66,7 @@ async function openTaskIds(user, taskIds, t) {
   const own = await select(`SELECT DISTINCT task_id FROM task_assignments WHERE assignee_user_id = ? AND task_id IN (${taskIds.map(() => '?').join(',')})`, [user.id, ...taskIds], t);
   const out = new Set(own.map((r) => Number(r.task_id)));
   for (const g of (await grants(user, 'task.view', t)).filter(teamGrant)) {
-    const m = memberSql(g, 'tk.id');
+    const m = visibleTaskSql(g, 'tk', user.id);
     const rows = await select(`SELECT tk.id FROM tasks tk WHERE tk.id IN (${taskIds.map(() => '?').join(',')}) AND ${m.sql}`, [...taskIds, ...m.params], t);
     for (const r of rows) out.add(Number(r.id));
   }
@@ -190,6 +196,35 @@ async function effectivePermissions(user, codes) {
   return out;
 }
 
+// Imported tasks inherited the project division. Use the latest artist's single
+// active vertical until a real delegation replaces that historical information.
+async function legacyDivision(rec, t, actingManager = 0) {
+  if (!rec.legacyTask || !rec.task_id) return null;
+  const rows = await select(`SELECT DISTINCT g.scope_id FROM task_assignments a
+    JOIN user_role_scopes g ON g.user_id = a.assignee_user_id AND g.tenant_id = a.tenant_id
+    JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+    WHERE a.id = (SELECT x.id FROM task_assignments x WHERE x.task_id = ? AND x.assignment_role = 'artist'
+                  ORDER BY x.assigned_at DESC, x.id DESC LIMIT 1)
+      AND a.status IN ('PENDING','ACCEPTED','COMPLETED') AND a.assignee_user_id <> ?
+      AND g.scope_type = 'division' AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3)
+      AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
+      AND NOT EXISTS (SELECT 1 FROM status_history h WHERE h.entity_type = 'task' AND h.entity_id = a.task_id
+                      AND h.transition_code IN ('delegate','give_back'))`, [rec.task_id, actingManager], t);
+  return rows.length === 1 ? Number(rows[0].scope_id) : null;
+}
+
+async function matchingGrant(user, list, rec, depts, t) {
+  const direct = list.find((g) => covers(g, rec, depts));
+  if (!rec.legacyTask || !rec.task_id || (direct && direct.role_code !== 'ARTIST')) return direct;
+  const managers = list.filter((g) => g.role_code === 'MANAGER' && g.scope_type === 'division');
+  if (!managers.length) return direct;
+  const named = managers.find(isManager);
+  if (named && Number(rec.responsible_manager_id) === Number(user.id)) return named;
+  // Working as the artist does not by itself confer manager rights.
+  const division = await legacyDivision(rec, t, user.id);
+  return managers.find((g) => Number(g.scope_id) === division) || direct;
+}
+
 async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {
   const list = await withAssignment(user, permissionCode, await grants(user, permissionCode, t), t); // item 194
   const deny = (code) => E.forbidden(`You do not have permission: ${permissionCode}`, {
@@ -199,7 +234,7 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
   if (!rec) { remember(user, list[0]); return list[0]; }
   const depts = list.some((g) => g.scope_type === 'department')
     ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
-  const g = list.find((x) => covers(x, rec, depts));
+  const g = await matchingGrant(user, list, rec, depts, t);
   if (g) { remember(user, g); return g; }
   // item 57: an artist reaches a task they are / were assigned to even when it belongs to a division
   // where they hold no ARTIST grant (legacy assignments across divisions, or the artist moved division).
@@ -233,7 +268,7 @@ async function allows(user, permissionCode, rec, t) {
   if (!rec) return true;
   const depts = list.some((g) => g.scope_type === 'department')
     ? await divisionDepartments([...(rec.handling_division_ids || [rec.handling_division_id]), rec.requester_division_id], t) : {};
-  return list.some((x) => covers(x, rec, depts));
+  return Boolean(await matchingGrant(user, list, rec, depts, t));
 }
 
 // requesters whose DRAFT / DEFERRED requests are also "mine" today (PMT backup)
@@ -282,7 +317,7 @@ async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignor
     // item 202: + my team members' work in other divisions (tasks they are / were assigned to, and those projects)
     if (teamGrant(g) && TEAM_VIEW.has(permissionCode)) {
       const tcol = artistTaskAlias || taskAlias;
-      const m = tcol ? memberSql(g, `${tcol}.id`) : permissionCode === 'work_request.view' ? projectMemberSql(g, `${alias}.id`) : null;
+      const m = tcol ? visibleTaskSql(g, tcol, user.id) : permissionCode === 'work_request.view' ? projectMemberSql(g, `${alias}.id`, user.id) : null;
       if (m) { parts.push(m.sql); params.push(...m.params); }
     }
     else if (g.scope_type === 'requester') { parts.push(`${alias}.requester_user_id = ?`); params.push(g.scope_id); }
@@ -340,4 +375,4 @@ async function managersAmong(ids, t) {
   return new Set(rows.map((r) => Number(r.user_id)));
 }
 
-module.exports = { openTaskIds, teamGrant, memberSql, projectMemberSql, effectivePermissions, assignmentPermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+module.exports = { legacyDivision, openTaskIds, teamGrant, memberSql, projectMemberSql, effectivePermissions, assignmentPermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

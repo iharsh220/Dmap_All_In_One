@@ -5156,8 +5156,23 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         if (!xt) throw new Error('202 test: no task of another team found');
         const ot = { id: xt.id }; const ow = { id: xt.work_request_id }; const rv = { id: xt.current_revision_id };
         const b0 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        const [original] = await q('SELECT task_no, responsible_manager_id FROM tasks WHERE id = ?', [ot.id]);
+        await q('UPDATE tasks SET responsible_manager_id = ? WHERE id = ?', [U.other, ot.id]);
+        const modern = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        ok('new task keeps its original division checks', modern.status === 403, modern.status);
+        await q("UPDATE tasks SET task_no = CONCAT('TSK-LEG-', id) WHERE id = ?", [ot.id]);
+        const named = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        const project = await call('GET', `/work-requests/${ow.id}`, { token: T.other });
+        ok('recorded task manager can manage and open the task from its project', named.body.can_assign && !named.body.can_delegate
+          && project.body.tasks?.some((x) => Number(x.id) === Number(ot.id) && x.can_open), [named.status, project.status]);
+        await q('UPDATE tasks SET responsible_manager_id = ? WHERE id = ?', [original.responsible_manager_id, ot.id]);
         await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by, assigned_at)
                           VALUES (1, ?, ?, ?, 'artist', 'COMPLETED', ?, UTC_TIMESTAMP(3))`, [ot.id, rv.id, tm, U.other]);
+        const legacy = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        ok('legacy task: the manager of the latest artist can manage the task', legacy.status === 200 && legacy.body.can_assign && !legacy.body.view_only && !legacy.body.can_delegate, legacy.body.can_assign);
+        const update = await call('PUT', `/tasks/${ot.id}/complexity`, { token: T.other, body: { complexity: legacy.body.complexity === 'low' ? 'medium' : 'low' } });
+        ok('legacy task manager can save a task update', update.status === 200 && update.body.changed, update.body);
+        await q('UPDATE tasks SET task_no = ? WHERE id = ?', [original.task_no, ot.id]);
         const t2 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
         const p2 = await call('GET', `/work-requests/${ow.id}`, { token: T.other });
         const l2 = await call('GET', '/tasks?limit=200', { token: T.other });
