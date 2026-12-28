@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.136.1 (2026-12-28): Change page: reference files in their own card (item 192)
+No patch. On a change page, the files sent when the change was asked (e.g. by the requester) are in a new card "Reference files for this change" under "Deliveries of this change" (the work sent back), so they are no longer mixed with every file of the task. "Files of the task" is unchanged. Details: `docs/progress/PLAN-192-CHANGE-REFERENCE-FILES.md`. Tests: lint OK, frontend only.
+
 ## 0.136.0 (2026-12-28): Big files in parts, progress window for downloads (item 191)
 PATCH `database/patches/2026-12-28_chunk_upload.sql` (new table upload_sessions, 2 event codes, job upload_cleanup). Downloads show the same window as uploads (MB, %, Cancel); project and brand files come in parts of 5 MB (Range), a broken line goes on from where it stopped (5 tries), the file is checked (size + sha256), a second click does nothing. Files over 5 MB go up in parts: a failed part is sent again, the same file chosen again within 24 hours goes on; the last step is the normal upload route (`X-Upload-Id`) with every check and log. New `POST/GET/DELETE /uploads`, `PUT /uploads/:id/chunk`. Details: `docs/progress/PLAN-191-CHUNKED-UPLOAD-DOWNLOAD.md`. Tests: API 1749 passed, DB 52 passed; patch tested twice.
 

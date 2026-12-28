@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.136.1', date: '2026-12-28', title: 'Change files, clearly apart',
+    items: [
+      { for: ALL, title: 'Reference files of a change', text: 'On a change, the files sent when the change was asked now have their own card, "Reference files for this change", right under its deliveries.' },
+    ],
+  },
+  {
     version: '0.136.0', date: '2026-12-28', title: 'Downloads you can see',
     items: [
       { for: ALL, title: 'See your download', text: 'When you download a file, a small window shows how much has arrived, with Cancel. On a slow connection it keeps trying and goes on from where it stopped.' },
