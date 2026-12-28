@@ -103,8 +103,8 @@ function expiredRow(f) {
     h('button.icon-btn', { type: 'button', disabled: true, 'aria-label': `${f.original_name}: file expired, download not possible`, title: 'File expired' }, icon('download')), ask);
 }
 
-// an old file from the legacy D-Map whose bytes were not brought over (user 2026-12-15): the PMT / manager uploads it again
-// into the same record; artists see who to ask
+// an old file from the legacy D-Map whose bytes were not brought over (user 2026-12-15): anyone with the upload right
+// (PMT, manager, lead, admin and, item 188, the artist) uploads it again into the same record; without it, the row says who to ask
 function missingRow(f, { canReupload, onDone } = {}) {
   const ext = String(f.original_name || '').split('.').pop().toLowerCase();
   const input = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', accept: ext ? `.${ext}` : undefined });

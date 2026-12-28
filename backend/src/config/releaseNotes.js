@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.134.1', date: '2026-12-28', title: 'Upload old files again',
+    items: [
+      { for: ['artist'], title: 'Upload again', text: 'An old file from the old D-Map shows "File not available"? If you have it, press "Upload again" next to it. It goes back in the same place for everyone.' },
+    ],
+  },
+  {
     version: '0.134.0', date: '2026-12-28', title: 'Your own projects first',
     items: [
       { for: ['pmt'], title: 'Only my projects', text: 'My requests and Projects (also the Tasks and Changes tabs) now show only the projects you asked for. Choose "Everyone\'s projects" in the list bar to see your whole division.', link: '/work-requests' },

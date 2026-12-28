@@ -251,7 +251,8 @@ async function list(user, target, q = {}) {
   // old files from the legacy app whose bytes were not brought over: "File not available" + "Upload again" (user 2026-12-15)
   const missing = new Set();
   await Promise.all(items.filter((r) => r.source === 'migration' && !r.expired_at).map(async (r) => { if (!(await onDisk(r.storage_key))) missing.add(Number(r.id)); }));
-  const canReupload = a.side !== 'artist';
+  // item 188 (user 2026-12-28 "upload again feature sab ko dena hai"): the artist too, with the same upload right as a new file
+  const canReupload = a.side !== 'artist' || await rbac.allows(user, 'attachment.upload', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr));
   const canShare = a.creative && await rbac.allows(user, 'attachment.share_with_pmt', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr)); // B-37
   return { canReupload, canShare, links: await submittedLinks(user, a, q), items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
     missing: missing.has(Number(r.id)),
@@ -322,7 +323,7 @@ function storedPath(key, resourceType, id) {
 
 // ------------------------------------------------------------------ write
 // POST /attachments/:publicId/reupload (multipart "file"): an old file that was not brought over from the old D-Map
-// (user 2026-12-15 "file nai mila to reupload de denge"). The PMT (files they can see) or the manager / lead / admin
+// (user 2026-12-15 "file nai mila to reupload de denge"). The PMT (files they can see), the manager / lead / admin or (item 188) the artist
 // puts the file in again: the SAME file record (name, version, links) gets the new bytes. Same upload checks;
 // the file type must stay the same. Only while the file is missing. Logged ATTACHMENT.UPLOADED (reupload: true).
 async function reupload(user, publicId, file) {
@@ -335,7 +336,7 @@ async function reupload(user, publicId, file) {
     const { ext, checksum } = await checkFile(user, file, ids);
     return await tx(async (t) => {
       const { att, a } = await load(user, publicId, 'attachment.upload', t);
-      if (a.side === 'artist') throw E.forbidden('Ask the manager to upload this file again', { code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'attachment.upload', resourceType: 'attachment', resourceId: att.id });
+      // item 188: artists may upload it again too (load() above already checked attachment.upload on this project / task)
       if (a.side === 'pmt') await require('./workflow.service').ownProjectOnly(user, false, a.grant, a.wr); // same rule as a new upload
       if (att.expired_at || (await onDisk(att.storage_key))) throw E.conflict('This file is not missing', 'NOT_MISSING');
       const oldExt = path.extname(att.original_name).slice(1).toLowerCase();

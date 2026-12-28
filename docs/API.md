@@ -309,7 +309,7 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 ## Old files not brought over (v0.74.1)
 | Method | Path | Notes |
 |---|---|---|
-| POST | /attachments/:publicId/reupload | multipart `file`. Only for a migrated file whose bytes are missing (`missing: true` in the file list). PMT (own project, files they see) or manager / lead / admin; artist 403. Same file type as the record (400), same checks (413 / 422), 409 when the file is there. Same record gets the bytes. |
+| POST | /attachments/:publicId/reupload | multipart `file`. Only for a migrated file whose bytes are missing (`missing: true` in the file list). Anyone with `attachment.upload` on that project / task who sees the file: PMT (own project), manager / lead / admin and (item 188) the artist (own tasks + project files). Same file type as the record (400), same checks (413 / 422), 409 when the file is there. Same record gets the bytes. |
 `GET /attachments/:publicId/download` of a missing old file: 410 `FILE_MISSING`. File lists add `missing` per file and `canReupload`.
 
 ## Pins on images (item 84)
