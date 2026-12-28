@@ -99,7 +99,7 @@ export function toolbar({ entity, state, placeholder, search, onChange, filters 
     secondOptions().map((o) => h('option', { value: o.value, selected: o.value === state.second }, o.label)));
   sec.addEventListener('change', () => { state.second = sec.value; onChange(); });
   // item 144 (user 2026-12-21): the requester narrows the Projects page to the projects they asked for
-  // item 187 (user 2026-12-28): "Only my projects" is the requester's default (My requests + Projects: projects, tasks, changes);
+  // item 187 (user 2026-12-28): "Only my projects" is the requester's default (Request status, was My requests + Projects: projects, tasks, changes);
   // "Everyone's projects" = the whole division, as before. Not on Pinned (pins are already your own choice).
   const own = 'owner' in state && kind() === 'pmt' && !state.noOwner ? h('select.select', { 'aria-label': 'Whose projects' },
     h('option', { value: 'me', selected: state.owner === 'me' }, 'Only my projects'), h('option', { value: 'all', selected: state.owner !== 'me' }, 'Everyone\'s projects')) : null;

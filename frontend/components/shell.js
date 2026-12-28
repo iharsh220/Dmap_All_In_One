@@ -35,7 +35,7 @@ const brands = { path: '/brands', area: 'brands', icon: 'folder', label: 'Brand 
 const SECTIONS = ['Workspace', 'Insights', 'Account'];
 const ROLE_LABEL = { pmt: 'Requester', manager: 'Manager', artist: 'Creative team', admin: 'Admin' };
 const NAV = {
-  pmt: [home, requests('My requests'), projects, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
+  pmt: [home, requests('Request status') /* item 189: was "My requests" */, projects, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
   artist: [home, myWork, projects, brands, team, profile, adminDash],
   manager: [home, myWork, requests(), projects, templates, brands, team, reports, profile, adminDash],
   admin: [home, requests(), projects, templates, brands, team, reports, profile, adminDash],

@@ -1,4 +1,4 @@
-// Requests ("My requests" for the requester). Item 120: tabs Acceptance pending / Accepted / All / Pinned; filters only on All.
+// Requests ("Request status" for the requester; item 189, was "My requests"). Item 120: tabs Acceptance pending / Accepted / All / Pinned; filters only on All.
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
@@ -40,7 +40,7 @@ const PENDING = 'acceptance_pending,details_needed';
 const ACCEPTED = 'accepted,upcoming,in_progress,under_review,on_hold';
 export default async function requests({ el, title }) {
   const pmt = kind() === 'pmt';
-  title(pmt ? 'My requests' : 'Requests');
+  title(pmt ? 'Request status' : 'Requests');
   const q = query();
   const s = session.summary || { myTurn: {}, pinned: 0 };
   const tabs = [
@@ -86,8 +86,8 @@ export default async function requests({ el, title }) {
   };
 
   el.append(
-    h('div.page-head', h('div.grow', h('h1', pmt ? 'My requests' : 'Requests'),
-      h('p', pmt ? 'Projects you asked for (choose "Everyone\'s projects" to see your division). Acceptance pending = a manager still has to take it on.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
+    h('div.page-head', h('div.grow', h('h1', pmt ? 'Request status' : 'Requests'),
+      h('p', pmt ? 'Where your requests are: Acceptance pending = a manager still has to take it on; Accepted = the team has it. Choose "Everyone\'s projects" to see your division.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
     canStartProject() ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null),
     tabsBar(tabs, state.view, (id) => { state.view = id; paintBar(); reload(); }),
     bar, list.el);

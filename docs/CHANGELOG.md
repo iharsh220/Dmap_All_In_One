@@ -1,7 +1,10 @@
 # Changelog
 
+## 0.134.2 (2026-12-28): "My requests" renamed "Request status" (item 189)
+No patch. For the PMT the menu, title and heading of `/work-requests` say "Request status" (same page, tabs and data); page text explains Acceptance pending / Accepted. Managers keep "Requests"; the admin master-data "My requests" is not changed. Details: `docs/progress/PLAN-189-REQUEST-STATUS-NAME.md`. Tests: lint OK, label only (API 1737 passed on 0.134.1).
+
 ## 0.134.1 (2026-12-28): "Upload again" for artists too (item 188)
-No patch. Old files from the old D-Map that were not brought over ("File not available"): the artist now gets "Upload again" too (files of their own tasks + the project's files), same rules as the PMT / manager (same file type, upload checks, only while missing, logged ATTACHMENT.UPLOADED reupload with role ARTIST). Details: `docs/progress/PLAN-188-ARTIST-UPLOAD-AGAIN.md`. Tests: API TESTCOUNT.
+No patch. Old files from the old D-Map that were not brought over ("File not available"): the artist now gets "Upload again" too (files of their own tasks + the project's files), same rules as the PMT / manager (same file type, upload checks, only while missing, logged ATTACHMENT.UPLOADED reupload with role ARTIST). Details: `docs/progress/PLAN-188-ARTIST-UPLOAD-AGAIN.md`. Tests: API 1737 passed, 0 failed.
 
 ## 0.134.0 (2026-12-28): PMT sees only their own projects first (item 187)
 No patch. For a PMT, My requests and Projects (Projects, Tasks, Changes tabs) open on "Only my projects"; a dropdown switches to "Everyone's projects" (the whole division, as before; kept in the URL as ?owner=all). Pinned is not filtered. Other roles unchanged. Details: `docs/progress/PLAN-187-ONLY-MY-PROJECTS-DEFAULT.md`. Tests: lint OK, frontend only (backend filter from item 144).

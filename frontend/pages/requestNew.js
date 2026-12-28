@@ -418,7 +418,7 @@ function scheduled(res) {
     h('div.done-ico', icon('calendar')),
     h('h1', 'Your request is scheduled'),
     h('p.muted', `Request ${res.requestNo} goes to the creative manager on ${fmtDate(res.sendOn)}. D-Map tells you when it is sent.`),
-    h('p.small.muted', 'You find it in My requests under "Scheduled". Until then you can edit it, cancel it or send it now.'),
+    h('p.small.muted', 'You find it in Request status under "Scheduled". Until then you can edit it, cancel it or send it now.'),
     laterFiles(),
     h('div.row', { style: { justifyContent: 'center' } },
       h('a.btn.btn-secondary', { href: href(`/work-requests/${res.publicId}`) }, 'Open the request'),
