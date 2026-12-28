@@ -100,8 +100,11 @@ export default async function taskDetail({ el, params, title }) {
   const rwBox = old ? null : reviewWaitBox(t, () => refreshPage()); // item 161
   if (rwBox) el.append(rwBox);
   if (old) { /* the buttons are on the latest version */ } else if (t.view_only) {
-    el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
-      h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
+    el.append(t.team_view // item 202: my team member's task in another team's project
+      ? h('div.view-only', icon('eye'), h('div', h('b', 'View only · your team member\'s work'),
+        h('div.small', `This task belongs to ${t.handling_division || 'another team'}'s project. You can see it and write a comment; its manager assigns, checks and approves it.`)))
+      : h('div.view-only', icon('eye'), h('div', h('b', 'View only · a colleague\'s project'),
+        h('div.small', 'You can see everything and write a comment. To approve or ask for changes, the owner has to hand the project over to you.'))));
   } else el.append(actionBar({ entity: 'task', row: t, isAssignee, workRequestId: t.request_id, onDone: () => refreshPage() }));
   if (out) el.append(...notes);
   const brief = old ? null : briefBox(t, { workRequestId: t.request_id, onDone: () => refreshPage() });

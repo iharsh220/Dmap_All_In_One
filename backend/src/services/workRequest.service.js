@@ -677,6 +677,7 @@ async function authorizeView(user, wr) {
   let g = null; let denied = null;
   try { g = await rbac.authorize(user, 'work_request.view', await viewScope(wr), meta); } catch (e) { denied = e; }
   const artistOnly = (x) => x && x.role_code === 'ARTIST' && !['tenant', 'platform'].includes(x.scope_type);
+  if (g && g.via === 'team_member') return { ...g, artistOnly: true }; // item 202: my team's work: open my team's tasks (+ mine) only
   if (g && !artistOnly(g)) return g;
   const artist = g || (await rbac.grants(user, 'work_request.view')).find(artistOnly);
   if (artist) {
@@ -783,8 +784,8 @@ async function get(user, id) {
   }
   for (const x of tasks) { x.delegated = Boolean(Number(x.delegated)); x.links_total = Number(x.links_total); x.links_open = Number(x.links_open); }
   // user 2026-12-15: an artist sees every task of the project but opens only their own (is / was assigned)
-  const myTaskIds = g.artistOnly && tasks.length ? new Set((await select(`SELECT DISTINCT task_id FROM task_assignments
-      WHERE assignee_user_id = ? AND task_id IN (${tasks.map(() => '?').join(',')})`, [user.id, ...tasks.map((x) => x.id)])).map((r) => Number(r.task_id))) : null;
+  // item 202: + the tasks of my team members (a manager / lead whose team works on another division's project)
+  const myTaskIds = g.artistOnly && tasks.length ? await rbac.openTaskIds(user, tasks.map((x) => Number(x.id))) : null;
   for (const x of tasks) x.can_open = !myTaskIds || myTaskIds.has(Number(x.id));
   for (const c of changes) c.can_open = !myTaskIds || myTaskIds.has(Number(c.task_id));
   const mine = await mayEdit(user, wr);

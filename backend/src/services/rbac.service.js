@@ -10,6 +10,9 @@
  *   artist + assignment      -> a task the artist is / was assigned to, in any division (item 57)
  *   anyone + assignment      -> item 194: a person of ANY role who is / was assigned to a task (e.g. a manager of a
  *                               sister vertical doing the work) gets the ARTIST rights on that task and its project only
+ *   team member's work       -> item 202: a MANAGER / CREATIVE_LEAD / CREATIVE_HEAD (division or department scope) SEES
+ *                               (TEAM_VIEW rights only: see + comment) a task that a member of their team is / was assigned to, in any
+ *                               division, and that task's project (there they open their team's tasks + their own only)
  * Leave cover (D-038) adds grants that are not in user_role_scopes:
  *   - backup of a PMT on leave: that PMT's PMT rights, only on the requests the PMT raised;
  *   - Creative Lead covering an away manager (item 146): the LEAD_COVER part of the MANAGER rights in that vertical.
@@ -23,6 +26,46 @@ const { E } = require('../utils/errors');
 const cover = require('./cover.service');
 
 const REQUESTER_SIDE_ROLES = new Set(['PMT']);
+
+// item 202 (user 2026-12-28 "task ke manager ko dikhna chahiye ... sister vertical se bhi kaam aaya to bhi dikhna chahiye"):
+// the people who lead a team see the work of their team members wherever it is. Only seeing: no assign / review / approve.
+const TEAM_ROLES = new Set(['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD']);
+const TEAM_VIEW = new Set(['task.view', 'work_request.view', 'attachment.view', 'comment.view', 'comment.view_internal', 'comment.create']); // + comment on it
+const teamGrant = (g) => TEAM_ROLES.has(g.role_code) && (g.scope_type === 'division' || g.scope_type === 'department');
+// SQL: task `taskCol` has / had an assignee who is a creative member of the grant's division (or of its department)
+function memberSql(g, taskCol) {
+  const div = g.scope_type === 'division' ? 'tmg.scope_id = ?' : 'tmg.scope_id IN (SELECT tmd.id FROM divisions tmd WHERE tmd.department_id = ?)';
+  return { sql: `EXISTS (SELECT 1 FROM task_assignments tma JOIN user_role_scopes tmg ON tmg.user_id = tma.assignee_user_id AND tmg.scope_type = 'division'
+                   AND tmg.revoked_at IS NULL AND tmg.valid_from <= UTC_TIMESTAMP(3) AND (tmg.valid_to IS NULL OR tmg.valid_to > UTC_TIMESTAMP(3))
+                  JOIN roles tmr ON tmr.id = tmg.role_id AND tmr.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+                 WHERE tma.task_id = ${taskCol} AND ${div})`, params: [g.scope_id] };
+}
+const projectMemberSql = (g, wrCol) => {
+  const m = memberSql(g, 'tmt.id');
+  return { sql: `EXISTS (SELECT 1 FROM tasks tmt WHERE tmt.work_request_id = ${wrCol} AND tmt.deleted_at IS NULL AND ${m.sql})`, params: m.params };
+};
+// the grant through which the person sees this task / project as their team's work (null = not their team's)
+async function teamWork(user, permissionCode, rec, list, t) {
+  if (!TEAM_VIEW.has(permissionCode) || !rec || !(rec.task_id || rec.work_request_id)) return null;
+  for (const g of list.filter(teamGrant)) {
+    const m = rec.task_id ? memberSql(g, '?') : projectMemberSql(g, '?');
+    const [row] = await select(`SELECT ${m.sql} AS ok`, [rec.task_id || rec.work_request_id, ...m.params], t);
+    if (row && Number(row.ok)) return { ...g, via: 'team_member' };
+  }
+  return null;
+}
+// of these tasks, the ones I may open on a project I see only partly: mine (assigned) + my team's (item 202)
+async function openTaskIds(user, taskIds, t) {
+  if (!taskIds.length) return new Set();
+  const own = await select(`SELECT DISTINCT task_id FROM task_assignments WHERE assignee_user_id = ? AND task_id IN (${taskIds.map(() => '?').join(',')})`, [user.id, ...taskIds], t);
+  const out = new Set(own.map((r) => Number(r.task_id)));
+  for (const g of (await grants(user, 'task.view', t)).filter(teamGrant)) {
+    const m = memberSql(g, 'tk.id');
+    const rows = await select(`SELECT tk.id FROM tasks tk WHERE tk.id IN (${taskIds.map(() => '?').join(',')}) AND ${m.sql}`, [...taskIds, ...m.params], t);
+    for (const r of rows) out.add(Number(r.id));
+  }
+  return out;
+}
 
 async function grants(user, permissionCode, t) {
   user._grants = user._grants || {};
@@ -177,6 +220,9 @@ async function authorize(user, permissionCode, rec, { resourceType, resourceId, 
       if (row) return { ...a, via: 'assignment' };
     }
   }
+  // item 202: my team member's work in another division (after "my own assignment", which may act)
+  const tw = await teamWork(user, permissionCode, rec, list, t);
+  if (tw) { remember(user, tw); return tw; }
   throw deny('SECURITY.SCOPE_VIOLATION');
 }
 
@@ -233,6 +279,12 @@ async function scopeFilter(user, permissionCode, alias, { artistTaskAlias, ignor
       parts.push(any((c) => `${c} IN (SELECT d.id FROM divisions d WHERE d.department_id = ?)`)); for (let i = 0; i < nCols; i += 1) params.push(g.scope_id);
     }
     else if (g.scope_type === 'project') { parts.push(`${alias}.project_id = ?`); params.push(g.scope_id); }
+    // item 202: + my team members' work in other divisions (tasks they are / were assigned to, and those projects)
+    if (teamGrant(g) && TEAM_VIEW.has(permissionCode)) {
+      const tcol = artistTaskAlias || taskAlias;
+      const m = tcol ? memberSql(g, `${tcol}.id`) : permissionCode === 'work_request.view' ? projectMemberSql(g, `${alias}.id`) : null;
+      if (m) { parts.push(m.sql); params.push(...m.params); }
+    }
     else if (g.scope_type === 'requester') { parts.push(`${alias}.requester_user_id = ?`); params.push(g.scope_id); }
   }
   return parts.length ? { sql: `(${parts.join(' OR ')})`, params } : { sql: '1 = 0', params: [] };
@@ -288,4 +340,4 @@ async function managersAmong(ids, t) {
   return new Set(rows.map((r) => Number(r.user_id)));
 }
 
-module.exports = { effectivePermissions, assignmentPermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };
+module.exports = { openTaskIds, teamGrant, memberSql, projectMemberSql, effectivePermissions, assignmentPermissions, onBehalfOf, managersAmong, authorize, allows, grants, scopeFilter, requireTenantScope, visibleDivisions, coveredRequesters, hidesArtists, CREATIVE_TEAM };

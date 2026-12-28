@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.142.0', date: '2026-12-28', title: 'Your team\'s work in other teams',
+    items: [
+      { for: MGR, title: 'See your team\'s work everywhere', text: 'When someone of your team works on a task of another team\'s project, you can now open that task and its project (view and comment). My Team lists those projects and tasks too.', link: '/team' },
+    ],
+  },
+  {
     version: '0.141.0', date: '2026-12-28', title: 'Assets everywhere, output by version, project details on tasks',
     items: [
       { for: ALL, title: 'Assets on every page', text: 'The project\'s assets now show on the project, task and change pages, tagged Project or Change. Anyone working on the project can add assets at any time.', link: '/projects' },

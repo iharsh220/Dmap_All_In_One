@@ -52,6 +52,7 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       }
       return r.insertId;
     };
+    const mkUser = mk; // item 202: makes a person later in the run (inner blocks have their own "mk")
     const U = {
       pmt: await mk('pmt', 'PMT', 'division', reqDiv.id),
       mgr: await mk('mgr', 'MANAGER', 'division', handling),
@@ -1690,7 +1691,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('cross-division artist: another task of that division stays closed', r3.status === 403, r3.status);
       }
       r3 = await call('GET', `/tasks/${lt.id}`, { token: T.other });
-      ok('a manager of another division still cannot open it', r3.status === 403, r3.status);
+      // item 202 (user 2026-12-28): the manager of that artist's team now SEES it (view only); before, 403
+      ok('the manager of the artist\'s team sees it, view only (item 202)', r3.status === 200 && r3.body.view_only === true && r3.body.team_view === true, [r3.status, r3.body.view_only]);
 
       // user 2026-12-15: artists see the projects of their tasks (any division); every task shows, only their own opens
       r3 = await call('GET', '/work-requests?limit=200', { token: tx });
@@ -1872,7 +1874,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ok('pinned=true filter', r.body.total === 1 && r.body.items[0].id === wr.id, r.body);
     r = await call('GET', '/work-requests', { token: T.pm });
     ok('pins are personal (the manager does not see the PMT pin)', find(r, wr.id).pinned === false, find(r, wr.id));
-    r = await call('PUT', `/pins/work-requests/${wr.id}`, { token: T.other });
+    // item 202: othermgr now sees this project (an artist of their team works on it), so a person with no link to it tries
+    await mkUser('pinnobody', 'ARTIST', 'division', handling);
+    r = await call('PUT', `/pins/work-requests/${wr.id}`, { token: (await login('pinnobody')).body.token });
     ok('cannot pin what you cannot see -> 404', r.status === 404, r.body);
     r = await call('PUT', '/pins/projects/1', { token: T.pmt });
     ok('unknown pin type -> 400', r.status === 400, r.body);
@@ -5135,6 +5139,43 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           && (pl.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && me.body.permissions.includes('task.submit') && hold.status === 403,
           { before: before.status, tk: tk.status, pj: pj.status, tl: (tl.body.items || []).length, pl: (pl.body.items || []).length, hold: hold.status, holdB: hold.body });
         await root.query('DELETE FROM task_assignments WHERE task_id = ? AND assignee_user_id = ?', [ot.id, U.other]).catch(() => {});
+
+        // item 202: the manager of a team member who works on another team's task SEES that task + project (view + comment),
+        // on My Team too; no decisions
+        {
+        const [{ scope_id: oDiv }] = await q("SELECT scope_id FROM user_role_scopes WHERE user_id = ? AND scope_type = 'division' LIMIT 1", [U.other]);
+        const tm = await mkUser('teamart202', 'ARTIST', 'division', oDiv);
+        // a task of another team's project where nobody of othermgr's team works yet (and not othermgr)
+        const [xt] = await q(`SELECT t.id, t.current_revision_id, t.work_request_id FROM tasks t JOIN work_requests w ON w.id = t.work_request_id
+            WHERE w.handling_division_id <> ? AND t.deleted_at IS NULL AND w.deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM tasks t4 WHERE t4.work_request_id = w.id AND t4.handling_division_id = ?)
+              AND NOT EXISTS (SELECT 1 FROM tasks t2 JOIN task_assignments a ON a.task_id = t2.id JOIN user_role_scopes g ON g.user_id = a.assignee_user_id
+                               AND g.scope_type = 'division' AND g.scope_id = ? WHERE t2.work_request_id = w.id)
+              AND NOT EXISTS (SELECT 1 FROM tasks t3 JOIN task_assignments a3 ON a3.task_id = t3.id WHERE t3.work_request_id = w.id AND a3.assignee_user_id = ?)
+            ORDER BY t.id DESC LIMIT 1`, [oDiv, oDiv, oDiv, U.other]);
+        if (!xt) throw new Error('202 test: no task of another team found');
+        const ot = { id: xt.id }; const ow = { id: xt.work_request_id }; const rv = { id: xt.current_revision_id };
+        const b0 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by, assigned_at)
+                          VALUES (1, ?, ?, ?, 'artist', 'COMPLETED', ?, UTC_TIMESTAMP(3))`, [ot.id, rv.id, tm, U.other]);
+        const t2 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        const p2 = await call('GET', `/work-requests/${ow.id}`, { token: T.other });
+        const l2 = await call('GET', '/tasks?limit=200', { token: T.other });
+        const w2 = await call('GET', '/work-requests?limit=200', { token: T.other });
+        const tp = await call('GET', '/team/projects?status=all&limit=200', { token: T.other });
+        const h2 = await call('POST', `/tasks/${ot.id}/transitions/hold`, { token: T.other, body: { rowVersion: t2.body && t2.body.row_version, reason: 'test' } });
+        const c2 = await call('POST', `/tasks/${ot.id}/comments`, { token: T.other, body: { body: 'Looks fine from our side', visibility: 'internal' } });
+        const pt = (p2.body.tasks || []).find((x) => Number(x.id) === Number(ot.id));
+        ok('202: a manager sees a team member\'s task in another team (view only + comment), its project (task openable), lists and My Team; no hold',
+          b0.status === 403 && t2.status === 200 && t2.body.view_only === true && t2.body.team_view === true && p2.status === 200 && pt && pt.can_open === true
+          && (l2.body.items || []).some((x) => Number(x.id) === Number(ot.id)) && (w2.body.items || []).some((x) => Number(x.id) === Number(ow.id))
+          && (tp.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && h2.status === 403 && c2.status === 201,
+          { b0: b0.status, t2: t2.status, vo: t2.body.view_only, p2: p2.status, pt, h2: h2.status, c2: c2.status, c2b: c2.body, tp: (tp.body.items || []).length });
+        // the person leaves the team (role revoked): their old work is no longer the team's
+        await root.query('UPDATE user_role_scopes SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = ?', [tm]);
+        const t3 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        ok('202: once that person is no longer in the team, the task is closed again (403)', t3.status === 403, t3.status);
+        }
       }
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);

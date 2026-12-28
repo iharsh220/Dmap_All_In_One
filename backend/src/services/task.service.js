@@ -1102,8 +1102,9 @@ async function get(user, id) {
   const myPart = !mineRows.length ? null : mineRows.some((a) => ['PENDING', 'ACCEPTED'].includes(a.status)) ? 'current' : 'former';
   const nowWithName = myPart === 'former' && nowWith ? nowWith.assignee_name : null;
   // user 2026-12-08: a teammate's project not handed over to me = view + comment only
-  const viewOnly = g.role_code === 'PMT' && !g.cover && Number(wr.requester_user_id) !== Number(user.id)
-    && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id));
+  // item 202: a manager / lead seeing a team member's task in another division = view (and comment) only
+  const viewOnly = g.via === 'team_member' || (g.role_code === 'PMT' && !g.cover && Number(wr.requester_user_id) !== Number(user.id)
+    && !(await rbac.coveredRequesters(user)).includes(Number(wr.requester_user_id)));
   const hideNames = await rbac.hidesArtists(user);
   const rawFile = await require('./rawFile.service').forTask(task, { creative: !hideNames, hideNames }); // item 49
   const lk = require('./links.service'); // item 73: linked work
@@ -1139,7 +1140,7 @@ async function get(user, id) {
     phase: lastCr.phase, phase_label: lastCr.phase_label, current: lastCr.current, cancel_reason: lastCr.cancel_reason || null } : null;
   return { ...task, ...extra, ...names, raw_file: rawFile, waits_for: waitsFor, unlocks: unlocksTasks, waiting: waitsFor.some((l) => !l.done), kind: Number(task.current_revision_no) > 1 ? 'change' : 'task', request_no: wr.request_no, request_title: wr.title, request_id: wr.id, request_public_id: wr.public_id, request_due_date: wr.due_date ? String(wr.due_date).slice(0, 10) : null, request_execution_date: wr.execution_date ? String(wr.execution_date).slice(0, 10) : null,
     brief_receipts: await require('./brief.service').forProject(user, wr, { hideNames }), // item 144
-    pinned: Boolean(pinned), view_only: viewOnly,
+    pinned: Boolean(pinned), view_only: viewOnly, team_view: g.via === 'team_member',
     is_internal: Boolean(Number(task.is_internal)), // item 151
     review_wait: await require('./reviewWait.service').forTask(task), // item 161: days the requester has to answer
     can_complete_internal: task.status === 'MANAGER_REVIEW' && !hideNames && !(await sentToRequester(task.id)),

@@ -160,8 +160,8 @@ async function member(user, memberId) {
   const [tasks, projects, w, roles] = await Promise.all([
     select(`SELECT (${mayT.sql}) AS can_open, t.id, t.task_no, t.title, t.status, ${ROUND} AS deadline, t.current_revision_no, t.is_internal, t.legacy_closed, wr.id AS request_id, wr.title AS request_title, wr.priority -- item 153: is_internal
               FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id AND t.deleted_at IS NULL JOIN work_requests wr ON wr.id = t.work_request_id
-             WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK}${divF('t.handling_division_id')}
-             ORDER BY ${ROUND} IS NULL, ${ROUND}, t.id DESC LIMIT 100`, [...mayT.params, id, ...dp]),
+             WHERE ta.assignee_user_id = ? AND ta.status IN ('PENDING','ACCEPTED') AND t.status NOT IN ${CLOSED_TASK} -- item 202: all their work, also for other teams
+             ORDER BY ${ROUND} IS NULL, ${ROUND}, t.id DESC LIMIT 100`, [...mayT.params, id]),
     select(`SELECT (${mayW.sql}) AS can_open, wr.id, wr.request_no, wr.title, wr.status, wr.priority, wr.brand, wr.updated_at
               FROM work_requests wr WHERE wr.requester_user_id = ? AND wr.deleted_at IS NULL AND ${notSent('wr')} AND wr.status NOT IN ${CLOSED_WR}${divF('wr.requester_division_id')}
              ORDER BY wr.updated_at DESC LIMIT 100`, [...mayW.params, id, ...dp]),
@@ -211,7 +211,16 @@ async function projects(user, q = {}) {
   const scope = [];
   const params = [];
   if (req.length) { scope.push(`w.requester_division_id IN (${inList(req)})`); params.push(...req); }
-  if (cre.length) { scope.push(`w.handling_division_id IN (${inList(cre)})`); params.push(...cre); }
+  if (cre.length) {
+    scope.push(`w.handling_division_id IN (${inList(cre)})`); params.push(...cre);
+    // item 202 (user 2026-12-28 "meri team ke sare project ... sister vertical se bhi kaam aaya to bhi"): + projects of other
+    // divisions where a member of my team is / was assigned to a task
+    scope.push(`EXISTS (SELECT 1 FROM tasks tmt JOIN task_assignments tma ON tma.task_id = tmt.id
+                         JOIN user_role_scopes tmg ON tmg.user_id = tma.assignee_user_id AND tmg.scope_type = 'division' AND ${ACTIVE.replace(/g\./g, 'tmg.')}
+                         JOIN roles tmr ON tmr.id = tmg.role_id AND tmr.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+                        WHERE tmt.work_request_id = w.id AND tmt.deleted_at IS NULL AND tmg.scope_id IN (${inList(cre)}))`);
+    params.push(...cre);
+  }
   const where = ['w.tenant_id = ?', 'w.deleted_at IS NULL', `(w.status <> 'DRAFT' OR w.requester_user_id = ${Number(user.id)})`, // item 144
     `(${scope.join(' OR ')})`];
   params.unshift(user.tenantId);

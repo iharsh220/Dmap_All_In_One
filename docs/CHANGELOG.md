@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.142.0 (2026-12-28): Managers see their team members' work in other teams (item 202)
+- Problem (live, WR 3198): TSK-LEG-3998 was done by a creative user of a manager whose own task TSK-LEG-4001 is in the same project of another team; the manager saw 3998 as "Not your task". My Team did not list projects of other teams where the team worked (sister vertical).
+- RBAC: a MANAGER / CREATIVE_LEAD / CREATIVE_HEAD sees (view + comment only) a task a member of their team is / was assigned to, in any division, and its project. On that project they open their team's tasks + their own. The task page says "View only · your team member's work"; hold / assign / review / approve: 403 (the task's own manager decides). Checked after "my own assignment" (item 194), so own tasks keep the work buttons.
+- Lists: Projects / Tasks include that work. My Team: team projects include other teams' projects where a team member is / was assigned; a member's page lists all their open tasks (any division).
+- Every access is logged as before (the grant used is named; via `team_member`).
+- No DB change, no patch. Works with the migration data (old assignments in `task_assignments`). Tests: API 1758 passed, 0 failed (item 57 and pin tests updated: othermgr now sees its artist's work).
+
 ## 0.141.0 (2026-12-28): Assets on project / task / change pages, project details on the task page, Output by version (item 201)
 - **Assets** = a PROJECT asset (no task: pmt_upload, request_brief, or `other` from the creative team) or a CHANGE asset (change_reference). Shown with a tag "Project" or "Change N".
   - Project page: project + every change's assets. Task page: the project's assets (`GET /tasks/:id/attachments?with=project_assets`). Change page: project + this change's assets.
