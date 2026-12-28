@@ -901,7 +901,7 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 
 /* item 25: manager picks the outputs the requester gets */
 .out-picks { display: grid; gap: 6px; }
-.out-pick { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--border, #e3e6ee); border-radius: 10px; cursor: pointer; background: var(--surface, #fff); }
+.out-pick { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--border, #e3e6ee); border-radius: 10px; cursor: pointer; background: var(--surface); }
 .out-pick:has(input:checked) { border-color: var(--success, #16a34a); background: color-mix(in srgb, var(--success, #16a34a) 7%, transparent); }
 .out-pick input { margin-top: 3px; accent-color: var(--success, #16a34a); }
 .out-pick .op-txt { display: flex; flex-direction: column; min-width: 0; }
@@ -1653,7 +1653,7 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .away-card { border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: var(--radius); background: var(--surface); padding: 12px 16px; margin-bottom: 16px; display: grid; gap: 8px; }
 .away-card > .row { gap: 10px; align-items: center; flex-wrap: wrap; }
 .away-card .grow { flex: 1 1 220px; min-width: 0; }
-.away-done summary { cursor: pointer; font-size: 13px; color: var(--muted, #64748b); }
+.away-done summary { cursor: pointer; font-size: 13px; color: var(--text-gray); }
 .away-done .dc-list { margin-top: 8px; }
 .away-when { gap: 8px; flex-wrap: wrap; }
 .away-when .select, .away-when .input { flex: 1 1 180px; min-width: 0; }
@@ -1785,3 +1785,35 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
   .cal-nav h2 { min-width: 0; font-size: 16px; }
   .cal-filters, .cal-filters .select { width: 100%; }
 }
+
+/* item 195: the requester's simple project page: one card per piece of work.
+   Grid items get minmax(0, 1fr): a long file name must not push the card wider than a phone screen. */
+.pmt-out { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pmt-empty { text-align: center; padding: 16px; }
+.pmt-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  background: var(--surface); min-width: 0; }
+.pmt-card > * { min-width: 0; }
+.pmt-card.is-waiting { border-color: var(--success); box-shadow: inset 4px 0 0 var(--success); }
+.pmt-card.is-off { opacity: .65; }
+.pmt-card-head { display: flex; align-items: flex-start; gap: 8px 10px; flex-wrap: wrap; }
+.pmt-card-head .grow { flex: 1 1 180px; min-width: 0; }
+.pmt-card-head b { overflow-wrap: anywhere; }
+.pmt-card-head .badge { flex: none; }
+.pmt-asked, .pmt-old-ver .small { overflow-wrap: anywhere; }
+.pmt-wait { margin: 0; }
+.pmt-act { gap: 8px; flex-wrap: wrap; }
+.pmt-old summary { cursor: pointer; font-size: 13px; color: var(--text-gray); padding: 6px 0; }
+.pmt-old-ver { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.pmt-more { justify-self: start; display: inline-flex; align-items: center; gap: 2px; padding: 4px 0; }
+.pmt-card .file .small { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .pj-card > .card-body { padding: 12px; }
+  .pmt-card { padding: 10px; gap: 8px; }
+  .pmt-card .file { padding: 8px; gap: 8px; flex-wrap: wrap; }
+  .pmt-card .file .ico { width: 30px; height: 30px; }
+  .pmt-card .f-main { flex: 1 1 calc(100% - 40px); }
+  .pmt-card .file .icon-btn { flex: 1 1 0; height: 40px; border: 1px solid var(--border); }
+  .pmt-act .btn { flex: 1 1 0; justify-content: center; min-height: 44px; }
+  .pmt-old-ver { padding-left: 8px; }
+}
+@media (max-width: 380px) { .pmt-act .btn { flex-basis: 100%; } }

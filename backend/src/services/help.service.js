@@ -21,14 +21,20 @@ async function get(user) {
   return { seen: parse(me && me.help_seen), autoShow: auto !== false && auto !== 'false' };
 }
 
-// POST /me/help/seen { page, how: 'finished' | 'skipped' }
+// POST /me/help/seen { page, how: 'shown' | 'finished' | 'skipped' }
+// item 196 (user 2026-12-28 "ek baar if kar liya khatam"): the app saves the page as seen the moment its tips OPEN
+// ('shown'), so a reload, a server restart or leaving the page in the middle does not bring them back. The end
+// (finished / skipped) is still logged, without a second change of the user.
 async function seen(user, b = {}) {
   const page = String(b.page || '');
   if (!KEY.test(page)) throw E.badRequest('Invalid request', ['page must be a short key like "project"']);
-  const how = b.how === 'skipped' ? 'skipped' : 'finished';
+  const how = ['shown', 'skipped'].includes(b.how) ? b.how : 'finished';
   const me = await one('SELECT help_seen FROM users WHERE id = ?', [user.id]);
   const list = parse(me && me.help_seen);
-  if (list.includes(page)) return { seen: list, changed: false };
+  if (list.includes(page)) {
+    if (how !== 'shown') await audit.logEvent('HELP.TIPS_SEEN', { entityType: 'user', entityId: user.id, before: { seen: list.length }, after: { page, how, seen: list.length } });
+    return { seen: list, changed: false };
+  }
   const next = [...list, page].slice(-MAX);
   await exec('UPDATE users SET help_seen = ? WHERE id = ?', [JSON.stringify(next), user.id]);
   await audit.logEvent('HELP.TIPS_SEEN', { entityType: 'user', entityId: user.id, before: { seen: list.length }, after: { page, how, seen: next.length } });

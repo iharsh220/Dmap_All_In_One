@@ -1,6 +1,6 @@
 // One work request: what is needed, whose turn it is (one-tap actions), its tasks,
 // files, comments and the timeline.
-import { BRAND_LIBRARY } from '../assets/js/core/features.js';
+import { BRAND_LIBRARY, PMT_SIMPLE } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, del } from '../assets/js/core/api.js';
 import { href, go, showPublicId } from '../assets/js/core/router.js';
@@ -31,6 +31,7 @@ export default async function requestDetail({ el, params, title }) {
   const wr = await get(`/work-requests/${encodeURIComponent(params.id)}`);
   showPublicId('/work-requests', params.id, wr.public_id); // the URL shows the UUID
   const pmt = kind() === 'pmt';
+  const simple = PMT_SIMPLE && pmt; // item 195: the requester sees the project and its output only
   title(wr.request_no || 'Request');
   watchPage(wr.id, wr.last_step);
   const reload = () => refreshPage();
@@ -71,7 +72,7 @@ export default async function requestDetail({ el, params, title }) {
   } else el.append(actionBar({ entity: 'work_request', row: wr, workRequestId: wr.id, onDone: reload }));
   // items 64 + 71 (user 2026-12-10): the PMT reopens a completed project from here: pick the work, say what to change
   const doneWork = wr.tasks.filter((t) => t.status === 'COMPLETED');
-  if (kind() === 'pmt' && !wr.view_only && can('change_request.create') && doneWork.length) {
+  if (kind() === 'pmt' && !simple && !wr.view_only && can('change_request.create') && doneWork.length) { // item 195: simple = on each card
     const b = h('button.btn.btn-warn', { type: 'button' }, icon('undo'), 'Ask for changes');
     b.addEventListener('click', () => askChanges({ tasks: doneWork, dueDate: wr.execution_date || wr.due_date, onDone: reload }));
     el.append(h('div.action-bar.calm.reopen-bar', h('div.msg', icon('info'),
@@ -124,7 +125,7 @@ export default async function requestDetail({ el, params, title }) {
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body', comments.el));
   cSec = section(commentsCard, { key: 'project.comments', open: toComment, onOpen: () => comments.markRead() });
   if (toComment) cSec.open();
-  const left = h('div.stack', trk, workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, commentsCard);
+  const left = h('div.stack', trk, simple ? pmtWorkArea(wr, { act, reload }) : workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, commentsCard);
 
   // right column
   let fSec = null;
@@ -145,7 +146,7 @@ export default async function requestDetail({ el, params, title }) {
   const lastStep = (wr.history || [])[wr.history.length - 1];
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
     { key: 'project.timeline', hint: lastStep ? (lastStep.occurred_at ? fmtDate(lastStep.occurred_at) : '') : '' }).el;
-  const right = h('div.stack', fbCard, fSec.el, tl);
+  const right = h('div.stack', fbCard, fSec.el, simple ? null : tl); // item 195: simple = the Updates tab tells the story
 
   const grid = h('div.grid-2.sec-grid', left, right);
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
@@ -284,6 +285,101 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   show();
   return h('div.card.pj-card', h('div.card-body',
     h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Project work' }, btns), head, body));
+}
+
+/*
+ * item 195 (user 2026-12-28 "pmt ke liye mainly project and output hota hai bass ... directly page par aao output dekho
+ * aprove karo ya change request karo"): the requester's project page has only two tabs, Output and Updates.
+ * Output = one card per piece of work: the latest version, earlier versions folded, Approve / Ask for changes on the card.
+ * Same transitions as before (pmt_approve, pmt_request_changes, post_completion_change). PMT_SIMPLE = false -> old page.
+ */
+const SIMPLE_STATE = {
+  PMT_REVIEW: ['Ready for your check', 'b-green'], COMPLETED: ['Approved', 'b-blue'], CANCELLED: ['Cancelled', 'b-gray'],
+  ON_HOLD: ['On hold', 'b-amber'],
+};
+const simpleState = (t) => SIMPLE_STATE[t.status] || ['Being made', 'b-violet'];
+const SIMPLE_ORDER = { PMT_REVIEW: 0, ON_HOLD: 2, COMPLETED: 3, CANCELLED: 4 };
+
+function pmtWorkArea(wr, { act, reload }) {
+  const live = wr.tasks.filter((t) => t.status !== 'CANCELLED');
+  const ready = act ? wr.tasks.filter((t) => t.status === 'PMT_REVIEW').length : 0;
+  const tabs = [
+    { id: 'out', label: 'Output', sub: ready ? `${ready} ready for your check` : 'The work for you', n: live.length, dot: ready > 0 },
+    { id: 'upd', label: 'Updates', sub: 'Every step, newest first', n: '…', dot: false },
+  ];
+  let active = 'out';
+  const body = h('div.pj-body');
+  const btns = tabs.map((t) => {
+    const n = h('b.wt-n', String(t.n));
+    const b = h('button.work-tab', { type: 'button', role: 'tab', class: 'wt-req', 'aria-selected': String(t.id === active) },
+      n, h('span.wt-l', t.label, t.dot ? h('span.pj-dot', { title: 'Waiting for you' }) : null), h('span.wt-s', t.sub));
+    b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
+    b._n = n;
+    return b;
+  });
+  const out = pmtOutput(wr, { act, reload });
+  const upd = h('div.pj-upd', h('div.center', h('div.spinner')));
+  get(`/work-requests/${wr.id}/activity`).then((r) => { btns[1]._n.textContent = String(r.total); upd.replaceChildren(activityFeed(r.items)); })
+    .catch((e) => { btns[1]._n.textContent = '–'; upd.replaceChildren(h('p.muted', e.message)); });
+  const show = () => body.replaceChildren(active === 'out' ? out : upd);
+  show();
+  return h('div.card.pj-card', h('div.card-body',
+    h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Project work', style: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }, btns), body));
+}
+
+function pmtOutput(wr, { act, reload }) {
+  const changes = wr.changes || [];
+  const body = h('div.pmt-out', h('div.center', h('div.spinner')));
+  if (!wr.tasks.length) {
+    body.replaceChildren(h('p.small.muted.pmt-empty', wr.status === 'REQUESTED' ? 'Your request is with the creative manager. The work shows here once the team makes it.'
+      : 'The team has not started the work yet. It shows here as soon as it is made.'));
+    return body;
+  }
+  const roundNo = new Map(changes.map((c) => [c.revision_id, c]));
+  get(`/work-requests/${wr.id}/attachments`).then(({ items, links = [] }) => {
+    const files = [...links.map((l) => ({ ...l, isLink: true })), ...items.filter((f) => f.task_id && f.shared_with_pmt)];
+    const tasks = [...wr.tasks].sort((a, b) => (SIMPLE_ORDER[a.status] ?? 1) - (SIMPLE_ORDER[b.status] ?? 1));
+    body.replaceChildren(...tasks.map((t) => pmtCard(t, files.filter((f) => f.task_id === t.id), changes.filter((c) => c.task_id === t.id), roundNo, { act, reload, wr })));
+  }).catch((e) => body.replaceChildren(errorBox(e)));
+  return body;
+}
+
+function pmtCard(t, files, changes, roundNo, { act, reload, wr }) {
+  const [label, tone] = simpleState(t);
+  const now = Number(t.current_revision_no) || 1;
+  const byVer = new Map(); // version number -> files
+  for (const f of files) {
+    const c = roundNo.get(f.revision_id);
+    const v = c ? Number(c.revision_no) : 1;
+    if (!byVer.has(v)) byVer.set(v, []);
+    byVer.get(v).push(f);
+  }
+  const nowChange = changes.find((c) => Number(c.revision_no) === now);
+  const showNow = ['PMT_REVIEW', 'COMPLETED'].includes(t.status) && byVer.has(now);
+  const earlier = [...byVer.keys()].filter((v) => v < now || (v === now && !showNow)).sort((a, b) => b - a);
+  const list = (fs) => h('div.files', fs.map((f) => (f.isLink ? linkRow(f) : fileRow(f))));
+  const waitText = t.status === 'CANCELLED' ? 'This work was cancelled.'
+    : t.status === 'PMT_REVIEW' ? 'Ready for your check. No file was shared for this version: open "Full history" to see the work.'
+      : t.status === 'ON_HOLD' ? 'This work is on hold for now.'
+      : t.status === 'COMPLETED' ? 'Approved. No files were shared for this version.'
+        : now > 1 ? `The team is making version ${now} with your changes.` : 'The team is making this work.';
+  const open = t.can_open !== false;
+  const waits = act && t.status === 'PMT_REVIEW' && open;
+  const mayChange = act && open && can('change_request.create') && ['PMT_REVIEW', 'COMPLETED'].includes(t.status);
+  const ask = () => askChanges({ tasks: [t], dueDate: wr.execution_date || wr.due_date, onDone: reload });
+  return h(`div.pmt-card${waits ? '.is-waiting' : ''}${t.status === 'CANCELLED' ? '.is-off' : ''}`,
+    h('div.pmt-card-head',
+      h('div.grow', h('b', t.title), h('div.small.light', `Version ${now}${t.deadline && !['COMPLETED', 'CANCELLED'].includes(t.status) ? ` · expected by ${fmtDate(t.deadline)}` : ''}`)),
+      h(`span.badge.${tone}`, label)),
+    nowChange ? h('div.small.pmt-asked', h('span.muted', 'You asked: '), `“${nowChange.reason}”`) : null,
+    showNow ? list(byVer.get(now)) : h('p.small.muted.pmt-wait', waitText),
+    waits || mayChange ? h('div.row.pmt-act',
+      waits ? h('button.btn.btn-success', { type: 'button', onclick: (e) => approve(e.currentTarget, t, reload) }, icon('check'), 'Approve') : null,
+      mayChange ? h('button.btn.btn-warn', { type: 'button', onclick: () => ask() }, icon('undo'), 'Ask for changes') : null) : null,
+    earlier.length ? h('details.pmt-old', h('summary', `Earlier versions (${earlier.length})`),
+      earlier.map((v) => { const c = changes.find((x) => Number(x.revision_no) === v);
+        return h('div.pmt-old-ver', h('div.small', h('b', `Version ${v}`), c ? h('span.muted', ` · you asked: “${c.reason}”`) : null), list(byVer.get(v))); })) : null,
+    open ? h('a.small.pmt-more', { href: href(`/tasks/${t.public_id || t.id}`) }, 'Full history', icon('chevronRight')) : null);
 }
 
 // item 25b (user 2026-12-08): approve several tasks / changes at once, each with its own outputs for the requester

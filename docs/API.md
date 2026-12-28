@@ -60,7 +60,7 @@ While `mustChangePassword` is true, only `me`, `change-password` and `logout` wo
 | POST | /admin/email-log/:id/resend | item 158: `{ reason }`, failed emails only (422 `NOT_FAILED`, 422 `MAIL_OFF`, 409 `STILL_TRYING`), `job.retry`, logged `JOB.RETRIED_MANUALLY` |
 | PUT | /tasks/:id/details | item 153: "Edit task" (task.update on the task: CM, Creative Head, admin, CL in scope) `{ title?, taskTypeId? (team's types), quantity?, complexity?, description?, internal?, reason (required, max 500), rowVersion }`. Item 156: `internal` before approval = mark (approve panel comes ticked); false on a task approved internally = runs `send_to_requester` (response `sentToRequester: true`); true on work that went to the requester = 422 `NOT_INTERNAL`. Logs `TASK.UPDATED` (before / after), timeline `task_edited` (hidden from the requester), bell to artist + managers |
 | GET | /me/help | item 162: `{ seen: [page keys], autoShow }` (help tips) |
-| POST | /me/help/seen | item 162: `{ page, how: finished \| skipped }`; logs `HELP.TIPS_SEEN` |
+| POST | /me/help/seen | item 162 + 196: `{ page, how: shown \| finished \| skipped }`; the app sends `shown` when the tips open (saved once); logs `HELP.TIPS_SEEN` (a second `shown` is not logged) |
 | POST | /me/help/reset | item 162: Profile "Show all tips again" (logged, action reset) |
 | GET | /me/push | item 163: `{ available, publicKey, devices }` (push alerts) |
 | POST | /me/push/subscribe | item 163: `{ subscription: { endpoint, keys: { p256dh, auth } }, label }`; browser push services only (400), 422 `PUSH_NOT_AVAILABLE`; logs `PUSH.SUBSCRIBED` |

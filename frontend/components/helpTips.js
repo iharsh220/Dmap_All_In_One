@@ -6,7 +6,7 @@
 // To change a text: edit TIPS below (simple words, 1-2 sentences, no API / database words).
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, post } from '../assets/js/core/api.js';
-import { kind } from '../assets/js/core/session.js';
+import { kind, session } from '../assets/js/core/session.js';
 import { appPath } from '../assets/js/core/router.js';
 
 const MGR = ['manager', 'admin'];
@@ -43,7 +43,7 @@ const TIPS = {
     { sel: '.detail-head', title: 'The project', text: 'Number, name and status of the project. The status follows its tasks.' },
     { sel: '.action-bar', title: 'What you can do now', text: '"Your turn" shows the buttons for the next step. When nothing waits for you, it says who it waits for.' },
     { sel: '.trk-card', for: ['pmt'], title: 'Where it is', text: 'The tracker shows the steps of your project and where it is now.' },
-    { sel: '.pj-head', for: ['pmt'], title: 'Tasks and outputs', text: 'Each task of your project with its output. Open an output to approve it or ask for changes.' },
+    { sel: '.pmt-out, .pj-head', for: ['pmt'], title: 'Your output', text: 'Each piece of work of your project with its latest version. Approve it or ask for changes right here.' }, // item 195
     { sel: '.pj-head', for: [...MGR, 'artist'], title: 'Tasks and changes', text: 'All tasks and changes of the project. Managers add tasks, give them to people and check the work here.' },
     { sel: '.sec-bar', title: 'Details, files, comments, timeline', text: 'Below: the project details, files, comments and every step that happened, with who did it and when.' },
   ] },
@@ -90,6 +90,15 @@ const target = (sel) => (sel ? [...document.querySelectorAll(sel)].find(visible)
 let state = null; // { seen:Set, autoShow }
 let running = null;
 
+// item 196: a copy of the seen pages in this browser too, so a failed save never shows the same tips again here
+const localKey = () => `dmap.helpSeen.${(session.me && session.me.id) || 'x'}`;
+const localSeen = () => { try { return JSON.parse(localStorage.getItem(localKey()) || '[]'); } catch (_) { return []; } };
+function markSeen(key, how) {
+  if (state) state.seen.add(key);
+  try { const l = localSeen(); if (!l.includes(key)) localStorage.setItem(localKey(), JSON.stringify([...l, key].slice(-60))); } catch (_) { /* private mode */ }
+  post('/me/help/seen', { page: key, how }).catch(() => {});
+}
+
 async function load() {
   if (state) return state;
   try { const r = await get('/me/help'); state = { seen: new Set(r.seen || []), autoShow: r.autoShow !== false }; } catch (_) { state = { seen: new Set(), autoShow: false }; }
@@ -101,11 +110,11 @@ export async function autoHelp(path) {
   const key = pageKey(path);
   if (!key || running) return;
   const s = await load();
-  if (!s.autoShow || s.seen.has(key)) return;
+  if (!s.autoShow || s.seen.has(key) || localSeen().includes(key)) return;
   for (let i = 0; i < 20 && document.querySelector('.modal-backdrop'); i += 1) await new Promise((r) => setTimeout(r, 1500));
   if (document.querySelector('.modal-backdrop') || running) return;
   await new Promise((r) => setTimeout(r, 700)); // the page settles (lists load)
-  if (pageKey(appPath()) !== key) return; // the person moved on meanwhile
+  if (pageKey(appPath()) !== key || s.seen.has(key)) return; // the person moved on meanwhile
   startTips(key);
 }
 
@@ -118,6 +127,8 @@ export function helpButton(getPath) {
 export function startTips(key) {
   const steps = stepsFor(key);
   if (!steps.length || running) return;
+  // item 196: seen as soon as the tips open (once means once: reload / restart / leaving in the middle do not repeat them)
+  if (!(state && state.seen.has(key))) markSeen(key, 'shown');
   let i = 0;
   const back = h('div.ht-back');
   const spot = h('div.ht-spot');
@@ -126,8 +137,7 @@ export function startTips(key) {
   const finish = (how) => {
     back.remove(); spot.remove(); card.remove(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); document.removeEventListener('keydown', onKey, true);
     running = null;
-    if (state) state.seen.add(key);
-    post('/me/help/seen', { page: key, how }).catch(() => {});
+    markSeen(key, how);
   };
   const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish('skipped'); } else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
   function place() {
@@ -170,4 +180,5 @@ export function startTips(key) {
 export async function resetTips() {
   await post('/me/help/reset', {});
   if (state) state.seen.clear();
+  try { localStorage.removeItem(localKey()); } catch (_) { /* private mode */ }
 }

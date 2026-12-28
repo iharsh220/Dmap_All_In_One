@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.138.1 (2026-12-28): Help tips open only once per page (item 196)
+- The tips of a page are saved as seen the moment they open (`how: 'shown'`), not only on Skip / Got it. A reload, a server restart, browser Back or closing the tab in the middle no longer brings them back.
+- A copy of the seen pages is also kept in the browser (per user), so a failed save does not repeat them on that browser. "Show the tips again" (Profile) clears both.
+- `POST /me/help/seen` accepts `how: shown | finished | skipped`. The end (finished / skipped) is still logged (HELP.TIPS_SEEN) when the page was already saved; `shown` again is not logged twice.
+- PMT project tip points at the new output cards (item 195).
+- No DB change, no patch. Tests: API 1753 passed, 0 failed.
+
+## 0.138.0 (2026-12-28): Simple requester (PMT) screens, demo behind a switch (item 195)
+- New switch `PMT_SIMPLE` in `frontend/assets/js/core/features.js` (true now). false = the screens as before.
+- PMT Projects page: only Projects + Pinned tabs (no Tasks / Changes).
+- PMT project page: only Output + Updates. Output = one card per task: simple status (Ready for your check, Being made, Approved, On hold, Cancelled), latest version files, earlier versions folded, Approve + Ask for changes on the card, "Full history" link. The project "Ask for changes" bar and the Timeline card are hidden (Updates tab has the steps).
+- PMT Home: "Waiting for your check" lists projects (grouped from the same my-turn task list) instead of Tasks / Changes tabs.
+- Phone view: the output cards stay inside the screen (long file names no longer push the card wider); file buttons, Approve and Ask for changes are big and full width on a phone.
+- Frontend only: same transitions (pmt_approve, pmt_request_changes, post_completion_change), same logs. No DB change, no patch. Tests not changed: API 1752 passed (0.137.1).
+
 ## 0.137.1 (2026-12-28): Whoever works on a task sees it, whatever their role (item 194)
 No patch. A manager (or lead) assigned to a task of another team, e.g. a sister-vertical task from the old D-Map (WR 3134: a Content manager doing a Graphic task), now sees that task and its project (pages + lists) with the artist rights there (accept, start, submit, comment, files), never the manager decisions on another team's task. Details: `docs/progress/PLAN-194-ASSIGNEE-OF-ANY-ROLE.md`. Tests: API 1752 passed, 0 failed; lint OK.
 

@@ -5,6 +5,7 @@ import { get } from '../assets/js/core/api.js';
 import { query, setQuery } from '../assets/js/core/router.js';
 import { itemList } from '../components/list.js';
 import { kind } from '../assets/js/core/session.js';
+import { PMT_SIMPLE } from '../assets/js/core/features.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { requestColumns, requestCard, repeatAction } from './requests.js';
 import { taskColumns, taskCard, kindClass, toolbar, typedTabs } from './tasks.js';
@@ -21,11 +22,14 @@ const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id
 export default async function projects({ el, title }) {
   title('Projects');
   const q = query();
-  const state = { tab: TABS.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
+  // item 195: the requester works with projects and their output; tasks and changes stay inside the project
+  const simple = PMT_SIMPLE && kind() === 'pmt';
+  const tabList = simple ? TABS.filter((t) => t.id === 'project' || t.id === 'pinned') : TABS;
+  const state = { tab: tabList.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
     q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '',
     // item 187: a requester sees only their own projects at first (?owner=all = everyone's)
     owner: q.get('owner') === 'all' ? 'all' : q.get('owner') === 'me' || kind() === 'pmt' ? 'me' : '' };
-  const tabs = typedTabs(TABS, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
+  const tabs = typedTabs(tabList, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
   const { setCount } = tabs;
 
   const bar = h('div'); const box = h('div'); const hint = h('p.small.muted', { style: { margin: '4px 0 0' } });
@@ -37,7 +41,7 @@ export default async function projects({ el, title }) {
     const my = ++seq;
     const ask = (path, use, extra) => get(path, { limit: 1, ...params(), ...extra }).then((r) => { if (my === seq) use(r); }).catch(() => { if (my === seq) use({}); });
     if (state.tab !== 'project') ask('/work-requests', (r) => setCount('project', r.total));
-    if (state.tab === 'project' || state.tab === 'pinned') ask('/tasks', (r) => { setCount('task', r.kinds && r.kinds.task); setCount('change', r.kinds && r.kinds.change); });
+    if (!simple && (state.tab === 'project' || state.tab === 'pinned')) ask('/tasks', (r) => { setCount('task', r.kinds && r.kinds.task); setCount('change', r.kinds && r.kinds.change); });
     if (state.tab !== 'pinned') { // item 149: pinned projects + pinned tasks / changes
       let n = 0; let left = 2;
       const add = (r) => { n += Number(r.total) || 0; left -= 1; if (!left) setCount('pinned', n); };
@@ -81,7 +85,7 @@ export default async function projects({ el, title }) {
   }
 
   el.append(
-    h('div.page-head', h('div.grow', h('h1', 'Projects'), h('p', 'Find any project, task or change. "With" shows who has it now.'))),
+    h('div.page-head', h('div.grow', h('h1', 'Projects'), h('p', simple ? 'Your projects. Open one to see its output, approve it or ask for changes.' : 'Find any project, task or change. "With" shows who has it now.'))),
     tabs.el,
     hint, bar, box);
   paint();

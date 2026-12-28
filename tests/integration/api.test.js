@@ -6141,9 +6141,17 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await P(T.pmt, '/me/help/seen', { page: 'Bad Key!' });
       ok('162: unknown page key -> 400', x.status === 400, x.status);
       x = await P(T.pmt, '/me/help/seen', { page: 'project', how: 'skipped' });
-      const x2 = await P(T.pmt, '/me/help/seen', { page: 'project' });
+      const x2 = await P(T.pmt, '/me/help/seen', { page: 'project', how: 'shown' });
       const [al] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.page')) AS p, JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.how')) AS how FROM audit_logs WHERE event_code = 'HELP.TIPS_SEEN' AND actor_user_id = ? ORDER BY id DESC LIMIT 1", [U.pmt]);
       ok('162: seen saved once (second time no change), logged with page + skipped', x.status === 200 && x.body.seen.includes('project') && x2.body.changed === false && al && al.p === 'project' && al.how === 'skipped', { b: x.body, al });
+      // item 196: the app saves 'shown' when the tips open; the end is still logged, the list does not change again
+      const s1 = await P(T.pmt, '/me/help/seen', { page: 'task', how: 'shown' });
+      const s2 = await P(T.pmt, '/me/help/seen', { page: 'task', how: 'shown' });
+      const s3 = await P(T.pmt, '/me/help/seen', { page: 'task', how: 'skipped' });
+      const hl = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.how')) AS how FROM audit_logs WHERE event_code = 'HELP.TIPS_SEEN' AND actor_user_id = ? AND JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.page')) = 'task' ORDER BY id", [U.pmt]);
+      ok('196: tips seen the moment they open (shown saves once; skipped later is logged, no second change)',
+        s1.body.changed === true && s1.body.seen.includes('task') && s2.body.changed === false && s3.body.changed === false
+        && hl.map((r) => r.how).join(',') === 'shown,skipped', { s1: s1.body, hl });
       ok('162: kept for the person (every device)', (await G(T.pmt, '/me/help')).body.seen.includes('project') && !(await G(T.pm, '/me/help')).body.seen.includes('project'));
       x = await P(T.pmt, '/me/help/reset', {});
       const [ar] = await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'HELP.TIPS_SEEN' AND action = 'reset' AND actor_user_id = ?", [U.pmt]);

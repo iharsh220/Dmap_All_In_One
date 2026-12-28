@@ -169,7 +169,7 @@ No new event. `TASK.ASSIGNED` / reassign / `assign_change` / `accept_change` car
 | `PUSH.SUBSCRIBED` / `PUSH.UNSUBSCRIBED` | item 163: alerts turned on / off for a device (turned_off, signed_out, removed, moved_to_other_user) | after: device name, push host (never the push address) |
 | `PUSH.SENT` / `PUSH.FAILED` / `PUSH.EXPIRED` | item 163: worker sent a bell row as push alert / a device failed / the push service says the device is gone (removed) | metadata: event_code, devices, sent / failed list; every attempt also in `notification_deliveries` (channel `push`) |
 | `PUSH.TEST_SENT` | item 163: Profile "Send a test alert" | after: devices, sent, failed |
-| `HELP.TIPS_SEEN` | the person finishes or skips a page's tips; action `reset` for "Show all tips again" | after: page, how (finished / skipped); no bell, no email |
+| `HELP.TIPS_SEEN` | the tips of a page open (how `shown`, item 196), or the person finishes or skips them; action `reset` for "Show all tips again" | after: page, how (shown / finished / skipped); no bell, no email |
 
 ## Item 170 (2026-12-24): keep me signed in
 | Event | When | Notes |

@@ -12,6 +12,7 @@ import { awayCard } from '../components/away.js';
 import { pinnedSection } from '../components/pinned.js';
 import { giveAgain } from '../components/actions.js';
 import { modal, toastError, ago, fmtDate, refreshPage } from '../assets/js/core/ui.js';
+import { PMT_SIMPLE } from '../assets/js/core/features.js';
 // item 96: a task in a change round opens that change's own page
 const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 
@@ -58,8 +59,10 @@ export default async function home({ el, title }) {
   const turn = await get('/tasks', { turn: 'mine', limit: 1 }).catch(() => ({ kinds: { taskTurn: s.myTurn.tasks, changeTurn: 0 } }));
   const kc = turn.kinds || { taskTurn: s.myTurn.tasks, changeTurn: 0 };
   const tabs = [];
-  if (k !== 'artist' && k !== 'pmt') tabs.push({ id: 'requests', tone: 'req', label: 'Requests', sub: 'waiting for you', n: s.myTurn.workRequests });
-  if (showTasks) {
+  // item 195: the requester sees projects, not tasks / changes: one row per project with work ready for their check
+  if (PMT_SIMPLE && k === 'pmt') el.append(await pmtWaitingBox());
+  else if (k !== 'artist' && k !== 'pmt') tabs.push({ id: 'requests', tone: 'req', label: 'Requests', sub: 'waiting for you', n: s.myTurn.workRequests });
+  if (showTasks && !(PMT_SIMPLE && k === 'pmt')) {
     tabs.push({ id: 'task', tone: 'task', label: 'Tasks', sub: k === 'pmt' ? 'to approve' : k === 'artist' ? 'to do' : 'waiting for you', n: kc.taskTurn });
     tabs.push({ id: 'change', tone: 'change', label: 'Changes', sub: k === 'pmt' ? 'to approve' : k === 'artist' ? 'to do' : 'waiting for you', n: kc.changeTurn });
   }
@@ -99,6 +102,23 @@ export default async function home({ el, title }) {
 
   // pins (item 149: the same box as My work and Projects)
   el.append(pinnedSection().el);
+}
+
+// item 195: projects with work waiting for the requester's check (from the same "my turn" task list, grouped by project)
+async function pmtWaitingBox() {
+  const items = await get('/tasks', { turn: 'mine', limit: 200 }).then((x) => x.items).catch(() => []);
+  const byWr = new Map();
+  for (const t of items) {
+    if (!byWr.has(t.work_request_id)) byWr.set(t.work_request_id, { id: t.work_request_id, no: t.request_no, title: t.request_title, n: 0 });
+    byWr.get(t.work_request_id).n++;
+  }
+  const rows = [...byWr.values()];
+  return h('section.pmt-wait-box', h('div.section-title', h('h2', 'Waiting for your check'), h('div.grow'),
+    h('a.btn.btn-sm.btn-ghost', { href: href('/projects') }, 'All projects', icon('chevronRight'))),
+  rows.length ? h('div.dc-list', rows.map((r) => h('div.dc-row', typeMark('project'),
+    h('div.grow', h('b', r.title || r.no), h('div.small.muted', `${r.no || ''} · ${r.n} ${r.n === 1 ? 'piece of work is' : 'pieces of work are'} ready`)),
+    h('a.btn.btn-sm.btn-primary', { href: href(`/work-requests/${r.id}`) }, 'See output'))))
+    : h('div.empty', { style: { padding: '20px' } }, h('p', 'All clear 🎉 Nothing waits for your check.')));
 }
 
 // item 105 (U9): work a person said no to. Red box on My work + one window per new "no" (once per browser session).
