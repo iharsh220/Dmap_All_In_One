@@ -135,29 +135,36 @@ async function upload(user, target, file, b = {}) {
       //   creative side (artist, manager, lead): the task's files (work, raw files, deliveries) + reference files of a change
       //   the manager raised + their comments. The manager who started the project for (or as) the requester adds its brief.
       // Admin: everywhere (corrections). A refusal is logged like any refused upload (ATTACHMENT.UPLOAD_FAILED + SECURITY.UPLOAD_BLOCKED).
+      // item 201 (user 2026-12-28): ASSETS = the project's files (task_id NULL) or a change's files (change_reference). The requester,
+      // the creative manager and the creative team add assets any time: on the project, from a task page (assetOf = 'project'
+      // keeps it a project asset) or on a change. Output (work files, deliveries, raw files) stays the creative team's, on the task.
+      // A creative-side asset reaches the requester only when the manager shares it (as every team file).
+      const projectAsset = Boolean(a.task) && b.assetOf === 'project';
+      if (b.assetOf !== undefined && b.assetOf !== null && b.assetOf !== '' && b.assetOf !== 'project') throw E.badRequest('Invalid upload', ['assetOf must be "project"']);
+      const onTask = a.task && !projectAsset; // where the file is stored
       const wanted = b.purpose || null;
       const ownsProject = [a.wr.created_by, a.wr.requester_user_id].some((x) => Number(x) === Number(user.id));
-      if (side === 'pmt' && a.task && !['change_reference', 'comment'].includes(wanted)) {
-        throw await blocked(403, 'Files on the task are added by the creative team. Add your files on the project, with a change, or in a comment.', 'wrong_side_area', file, ids);
+      if (side === 'pmt' && onTask && !['change_reference', 'comment'].includes(wanted)) {
+        throw await blocked(403, 'Files on the task are added by the creative team. Add your assets on the project, with a change, or in a comment.', 'wrong_side_area', file, ids);
       }
-      if ((side === 'artist' || side === 'manager') && !a.task && wanted !== 'comment' && !(wanted === 'request_brief' && side === 'manager' && ownsProject)) {
-        throw await blocked(403, 'The project files are the requester\'s. Add your files on the task.', 'wrong_side_area', file, ids);
-      }
-      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])] : side === 'pmt' ? PURPOSES.pmt
-        : briefForOther || (side === 'manager' && !a.task && ownsProject && wanted === 'request_brief') ? ['request_brief'] : PURPOSES.creative; // item 193: a manager's own project
-      const purpose = b.purpose || list[0];
+      const creativeProject = ['other', 'comment', ...(side === 'manager' && ownsProject ? ['request_brief'] : [])];
+      const list = side === 'admin' ? [...new Set([...PURPOSES.pmt, ...PURPOSES.creative])]
+        : side === 'pmt' ? (onTask ? ['change_reference', 'comment'] : PURPOSES.pmt)
+          : briefForOther ? ['request_brief'] : onTask ? PURPOSES.creative : creativeProject; // item 201: the team adds project assets as 'other'
+      const purpose = b.purpose || (projectAsset ? (side === 'pmt' ? 'pmt_upload' : 'other') : list[0]);
+      if (projectAsset && !['pmt_upload', 'request_brief', 'other'].includes(purpose)) throw E.badRequest('Invalid upload', ['assetOf project: purpose must be an asset']);
       const v = checker('upload');
       v.oneOf(purpose, 'purpose', list);
       for (const k of ['submissionId', 'changeRequestId', 'commentId']) v.int(b[k], k);
       v.done();
       if (purpose === 'change_reference' && !b.changeRequestId) throw E.badRequest('Invalid upload', ['purpose change_reference needs changeRequestId']); // item 193
       if (purpose === 'raw_file') { // item 49: only on a task, once the requester asked
-        if (!a.task) throw E.badRequest('Invalid upload', ['purpose raw_file: upload it on the task']);
+        if (!onTask) throw E.badRequest('Invalid upload', ['purpose raw_file: upload it on the task']);
         await require('./rawFile.service').assertUploadOpen(a.task.id, t);
       }
       const link = {};
       if (b.submissionId) {
-        const s = await one('SELECT id, task_id, revision_id FROM submissions WHERE id = ? AND task_id = ?', [b.submissionId, a.task ? a.task.id : 0], t);
+        const s = await one('SELECT id, task_id, revision_id FROM submissions WHERE id = ? AND task_id = ?', [b.submissionId, onTask ? a.task.id : 0], t);
         if (!s) throw E.badRequest('Invalid upload', ['submissionId: not a submission of this task']);
         link.submission_id = s.id; link.revision_id = s.revision_id;
       }
@@ -165,10 +172,8 @@ async function upload(user, target, file, b = {}) {
         const c = await one('SELECT id, task_id, requested_by FROM change_requests WHERE id = ? AND work_request_id = ?', [b.changeRequestId, a.wr.id], t);
         if (!c) throw E.badRequest('Invalid upload', ['changeRequestId: not a change request of this work request']);
         if (a.task && Number(c.task_id) !== Number(a.task.id)) throw E.badRequest('Invalid upload', ['changeRequestId: not a change of this task']);
-        // item 193: a change's reference files come from the person who asked it (the requester, or the manager who raised it)
-        if (purpose === 'change_reference' && side !== 'admin' && Number(c.requested_by) !== Number(user.id)) {
-          throw await blocked(403, 'Only the person who asked for this change can add its assets.', 'not_change_requester', file, ids);
-        }
+        // item 201: anybody of the project adds a change's assets (was: only the person who asked it, item 193)
+        if (projectAsset) throw E.badRequest('Invalid upload', ['assetOf project: a project asset has no changeRequestId']);
         link.change_request_id = c.id;
       }
       if (b.commentId) {
@@ -179,7 +184,7 @@ async function upload(user, target, file, b = {}) {
         link.comment_id = c.id;
       }
       const withComment = Boolean(link.comment_public); delete link.comment_public;
-      if (a.task && !link.revision_id) {
+      if (onTask && !link.revision_id) {
         const rev = await one('SELECT id FROM task_revisions WHERE task_id = ? AND revision_no = ?', [a.task.id, a.task.current_revision_no], t);
         link.revision_id = rev ? rev.id : null;
       }
@@ -191,7 +196,7 @@ async function upload(user, target, file, b = {}) {
       await fsp.mkdir(path.dirname(finalPath), { recursive: true });
       await fsp.rename(file.path, finalPath).catch(async () => { await fsp.copyFile(file.path, finalPath); await unlinkQuiet(file.path); });
       const row = {
-        tenant_id: user.tenantId, public_id: publicId, work_request_id: a.wr.id, task_id: a.task ? a.task.id : null, ...link,
+        tenant_id: user.tenantId, public_id: publicId, work_request_id: a.wr.id, task_id: onTask ? a.task.id : null, ...link,
         purpose, original_name: safeName(file.originalname), storage_driver: 'local', storage_key: key, mime_type: MIME[ext] || 'application/octet-stream',
         size_bytes: file.size, checksum_sha256: checksum, upload_status: 'UPLOADED', uploaded_by: user.id, uploader_side: side,
         shared_with_pmt: side === 'pmt' || briefForOther || withComment ? 1 : 0,
@@ -200,15 +205,16 @@ async function upload(user, target, file, b = {}) {
       await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
         entityType: 'attachment', entityId: id, entityPublicId: publicId, entityLabel: row.original_name, workRequestId: a.wr.id,
         taskId: row.task_id, divisionId: a.wr.handling_division_id,
-        after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null, ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
+        after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null,
+          ...(projectAsset ? { asset_of: 'project', from_task_id: a.task.id } : {}), ...(row.change_request_id ? { change_request_id: row.change_request_id } : {}), ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
       // item 105 (T4): a file added on its own rings the bell; files of a delivery, a comment, a change or a new request are told with that step.
       // Several files in 10 minutes = one notice
       if (a.wr.status !== 'DRAFT' && (purpose === 'pmt_upload' || purpose === 'other')) { // item 144: not sent yet = nobody is told
         const to = side === 'artist' ? ['manager'] : side === 'pmt' ? ['manager', 'artist'] : ['artist'];
-        await require('./notify.service').tell(t, { user, workRequest: a.wr, task: a.task || null, to: a.task ? to : to.filter((x) => x !== 'artist'), eventCode: 'ATTACHMENT.UPLOADED',
-          version: `f${user.id}-${Math.floor(Date.now() / 600000)}`, title: `New file from ${side === 'pmt' ? 'the requester' : user.name}: ${row.original_name.slice(0, 80)} (${a.task ? a.task.title : a.wr.title})` });
+        await require('./notify.service').tell(t, { user, workRequest: a.wr, task: onTask ? a.task : null, to: onTask ? to : to.filter((x) => x !== 'artist'), eventCode: 'ATTACHMENT.UPLOADED',
+          version: `f${user.id}-${Math.floor(Date.now() / 600000)}`, title: `New ${row.task_id ? 'file' : 'asset'} from ${side === 'pmt' ? 'the requester' : user.name}: ${row.original_name.slice(0, 80)} (${onTask ? a.task.title : a.wr.title})` });
       }
-      return { id, publicId, name: row.original_name, size: row.size_bytes, mimeType: row.mime_type, purpose, sharedWithPmt: Boolean(row.shared_with_pmt),
+      return { id, publicId, name: row.original_name, size: row.size_bytes, mimeType: row.mime_type, purpose, taskId: row.task_id, changeRequestId: row.change_request_id || null, sharedWithPmt: Boolean(row.shared_with_pmt),
         downloadPath: `/attachments/${publicId}/download` };
     });
   } catch (e) {
@@ -253,7 +259,9 @@ async function submittedLinks(user, a, q) {
 async function list(user, target, q = {}) {
   const a = await accessOf.resolve(user, 'attachment.view', target);
   const where = ['a.work_request_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'"]; const p = [a.wr.id];
-  if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
+  // item 201: a task page also lists the project's assets (?with=project_assets); its changes' assets are on the task already
+  if (a.task && q.with === 'project_assets') { where.push("(a.task_id = ? OR (a.task_id IS NULL AND a.purpose IN ('pmt_upload','request_brief','other')))"); p.push(a.task.id); }
+  else if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
   // user 2026-12-15: on the project, an artist gets the project's own files + files of their own tasks (others' tasks do not open for them)
   if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
     where.push('(a.task_id IS NULL OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))'); p.push(user.id);

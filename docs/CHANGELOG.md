@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.141.0 (2026-12-28): Assets on project / task / change pages, project details on the task page, Output by version (item 201)
+- **Assets** = a PROJECT asset (no task: pmt_upload, request_brief, or `other` from the creative team) or a CHANGE asset (change_reference). Shown with a tag "Project" or "Change N".
+  - Project page: project + every change's assets. Task page: the project's assets (`GET /tasks/:id/attachments?with=project_assets`). Change page: project + this change's assets.
+  - The requester, the creative manager and the creative team add assets any time: project page (project asset), task page (`assetOf: 'project'` = project asset), change page (change asset). Replaces the item 193 limits "artist / manager not on the project" and "only the change's requester adds its files". The PMT still adds no output on a task.
+  - A creative-side asset reaches the requester only when the manager shares it (same rule as every team file).
+- **Project details on the task page**: a "Project details" card (project link, requester with email / phone copy, type of work, project type, brand, creative team, urgency, go live date, final / tentative date, about, where used, who it is for, remarks). Loading it is logged as a project view.
+- **Output** (below Assets) on the project, task and change pages: per task, the latest version open (version, sent date, by, files / links, status), earlier versions in a list that opens on click. The requester's simple project page keeps its Output tab (no second Output card).
+- Change page: one Assets card (was "Assets for this change" + "Assets of the task") and the Output card; the deliveries stay first on the left.
+- Upload log: `after.asset_of = 'project'` + `from_task_id` for a project asset added on a task page; `change_request_id` for a change asset.
+- No DB change, no patch (the migration data fits: old briefs = project assets, old PMT change files = change assets). Tests: API 1756 passed, 0 failed.
+
 ## 0.140.2 (2026-12-28): "What's new" window switched off for now (item 200)
 - New switch `WHATS_NEW_POPUP = false` in `frontend/assets/js/core/features.js`: the window no longer opens by itself after an update. The What's new page in the account menu still lists every release. true = back to once per release.
 - Frontend only. No DB change, no patch. Release notes are still written for each version.

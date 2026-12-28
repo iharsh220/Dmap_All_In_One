@@ -5075,8 +5075,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         const okP = await upload(`/work-requests/${ow.id}/attachments`, T.pmt, 'brief2.png', PNG1, { purpose: 'pmt_upload' });
         const okA = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'work.png', PNG1, { purpose: 'other' });
         const b1 = await blk('wrong_side_area');
-        ok('193: PMT cannot add files on the task, artist / manager not on the project (403, logged); each in their own place works',
-          p1.status === 403 && p2.status === 403 && a1.status === 403 && m1.status === 403 && okP.status === 201 && okA.status === 201 && b1 === b0 + 4,
+        // item 201: the creative team now adds project ASSETS too ('other' with no task); the PMT still adds no output on a task
+        ok('193/201: PMT cannot add files on the task (403, logged); artist / manager add project assets; each in their own place works',
+          p1.status === 403 && p2.status === 403 && a1.status === 201 && m1.status === 201 && okP.status === 201 && okA.status === 201 && b1 === b0 + 2,
           [p1.status, p2.status, a1.status, m1.status, okP.status, okA.status, b0, b1]);
         // reference files: only the person who asked the change
         const [cr] = await root.query(`INSERT INTO change_requests (tenant_id, public_id, change_no, task_id, work_request_id, revision_id, origin, requested_by, reason, status)
@@ -5087,10 +5088,34 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           const r2 = await upload(`/tasks/${ot.id}/attachments`, T.pm, 'ref.png', PNG1, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
           const r3 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'ref.png', PNG1, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
           const r4 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'ref.png', PNG1, { purpose: 'change_reference' });
-          ok('193: reference files of a change: the person who asked it 201; manager / artist 403; without the change 400',
-            r1.status === 201 && r2.status === 403 && r3.status === 403 && r4.status === 400 && (await blk('not_change_requester')) >= 2, [r1.status, r2.status, r3.status, r4.status]);
+          ok('201: change assets: the requester, the manager and the artist add them (201); without the change 400',
+            r1.status === 201 && r2.status === 201 && r3.status === 201 && r4.status === 400, [r1.status, r2.status, r3.status, r4.status]);
           await root.query('UPDATE change_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [cr.insertId]).catch(() => {});
         }
+      }
+
+      // item 201: assets from a task page stay PROJECT assets; the task page lists them (?with=project_assets); the requester sees
+      // a team asset only after the manager shares it
+      {
+        const PNG2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(64)]);
+        const x1 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'asset-art.png', PNG2, { assetOf: 'project' });
+        const x2 = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'asset-pmt.png', PNG2, { assetOf: 'project' });
+        const x3 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'asset-bad.png', PNG2, { assetOf: 'task' });
+        const x4 = await upload(`/tasks/${ot.id}/attachments`, T.pa, 'asset-bad.png', PNG2, { assetOf: 'project', purpose: 'submission' });
+        const rows = await q('SELECT original_name, task_id, purpose, uploader_side, shared_with_pmt FROM attachments WHERE original_name IN (?, ?) AND work_request_id = ? ORDER BY id', ['asset-art.png', 'asset-pmt.png', ow.id]);
+        const [lg] = await q("SELECT JSON_UNQUOTE(JSON_EXTRACT(after_data, '$.asset_of')) AS a FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOADED' AND entity_label = 'asset-art.png' ORDER BY id DESC LIMIT 1");
+        ok('201: a task page adds PROJECT assets (no task, artist = other not shared, requester = pmt_upload shared), logged asset_of; wrong assetOf / purpose 400',
+          x1.status === 201 && x2.status === 201 && x3.status === 400 && x4.status === 400 && rows.length === 2
+          && rows.every((r) => r.task_id === null) && rows[0].purpose === 'other' && Number(rows[0].shared_with_pmt) === 0
+          && rows[1].purpose === 'pmt_upload' && Number(rows[1].shared_with_pmt) === 1 && lg && lg.a === 'project', { s: [x1.status, x2.status, x3.status, x4.status], rows, lg });
+        const la = await call('GET', `/tasks/${ot.id}/attachments?with=project_assets`, { token: T.pa });
+        const lp = await call('GET', `/tasks/${ot.id}/attachments?with=project_assets`, { token: T.pmt });
+        const ln = await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pa });
+        const names = (r) => (r.body.items || []).map((f) => f.original_name);
+        ok('201: task page lists the project assets (artist: both; requester: only its own until shared); without ?with only the task files',
+          la.status === 200 && names(la).includes('asset-art.png') && names(la).includes('asset-pmt.png')
+          && lp.status === 200 && names(lp).includes('asset-pmt.png') && !names(lp).includes('asset-art.png') && !names(ln).includes('asset-pmt.png'),
+          { a: names(la), p: names(lp), n: names(ln) });
       }
 
       // item 194: a manager of another team who works on a task (sister vertical, e.g. a Content manager doing a Graphic task)

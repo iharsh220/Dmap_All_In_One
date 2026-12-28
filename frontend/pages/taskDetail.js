@@ -9,7 +9,9 @@ import { statusBadge, secondPills, pinButton, typeMark, oldTag, closedOldTag } f
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
-import { filesCards, fileRow, safeLink } from '../components/files.js';
+import { fileRow, safeLink } from '../components/files.js';
+import { assetsOutput } from '../components/assetsOutput.js'; // item 201
+import { projectInfoCard } from '../components/projectInfo.js'; // item 201
 import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
@@ -130,9 +132,14 @@ export default async function taskDetail({ el, params, title }) {
   let cSec = null;
   const comments = commentsPanel(`/tasks/${t.id}`, { peek: !toComment,
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
-  // item 193: the task's files are the creative team's (the requester adds files on the project, with a change or in a comment)
-  // item 198: Assets (from the requester) and Output (the team's files; uploads go here)
-  const files = filesCards(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old, uploadTo: 'output', key: 'task', open: location.hash === '#files' });
+  // item 201: Assets = the project's assets (anyone of the project adds them, any time); Output = this task's versions
+  // (the creative team adds work files here, as before)
+  const files = assetsOutput({ page: 'task', task: t, upload: { assets: can('attachment.upload') && !t.view_only,
+    output: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old }, open: location.hash === '#files' });
+  // item 201 (user 2026-12-28 point 10): the project's details on the task page; loading the project is logged as a view
+  const projBox = h('div');
+  get(`/work-requests/${t.work_request_id}`).then((wr) => { const s2 = section(projectInfoCard(wr), { key: 'task.project', hint: [wr.brand, wr.request_type].filter(Boolean).join(' · ') }); projBox.replaceWith(s2.el); })
+    .catch(() => projBox.remove());
   section(details, { key: 'task.details', hint: [t.task_type, dates && dates.planned.deadline ? `deadline ${fmtDate(dates.planned.deadline)}` : ''].filter(Boolean).join(' · ') });
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body',
     (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el));
@@ -143,7 +150,7 @@ export default async function taskDetail({ el, params, title }) {
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))),
     { key: 'task.timeline', hint: (t.history || []).length ? fmtDate(t.history[t.history.length - 1].occurred_at) : '' }).el;
   const grid = h('div.grid-2.sec-grid',
-    h('div.stack', deliveries, changesList ? changesList.el : null, details, commentsCard),
+    h('div.stack', deliveries, changesList ? changesList.el : null, details, projBox, commentsCard),
     h('div.stack', links, files.assets.el, files.output.el, tl));
   const dc = el.querySelector('.dates-card');
   const bar = h('div.sec-bar', openCloseAll(el));

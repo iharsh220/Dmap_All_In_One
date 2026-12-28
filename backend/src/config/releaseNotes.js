@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.141.0', date: '2026-12-28', title: 'Assets everywhere, output by version, project details on tasks',
+    items: [
+      { for: ALL, title: 'Assets on every page', text: 'The project\'s assets now show on the project, task and change pages, tagged Project or Change. Anyone working on the project can add assets at any time.', link: '/projects' },
+      { for: ['manager', 'artist', 'admin'], title: 'Project details on the task', text: 'A task page now shows the project details: brand, type of work, go live date, what it is about and the requester\'s contact.' },
+      { for: ALL, title: 'Output by version', text: 'The Output card shows each task\'s latest version first, with the date, who sent it and where it stands. Earlier versions open with one click.' },
+    ],
+  },
+  {
     version: '0.140.1', date: '2026-12-28', title: 'Task name filled in',
     items: [
       { for: MGR, title: 'Task name filled in', text: 'When you add a task (for your team or a sister vertical), the task name starts as the project name. Change it if you want.', link: '/projects' },

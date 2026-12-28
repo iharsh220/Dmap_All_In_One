@@ -13,7 +13,9 @@ import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
-import { filesCards, fileRow, linkRow } from '../components/files.js';
+import { fileRow, linkRow } from '../components/files.js';
+import { assetsOutput } from '../components/assetsOutput.js'; // item 201
+import { requesterBox } from '../components/projectInfo.js'; // item 197 / 201
 import { commentsPanel } from '../components/comments.js';
 import { feedbackDialog, feedbackView, askFeedbackDialog } from '../components/feedback.js';
 import { waitsForPicker } from '../components/links.js';
@@ -133,9 +135,10 @@ export default async function requestDetail({ el, params, title }) {
   // the project for / as the requester adds its brief; admin for corrections). The creative team adds its files on the task.
   const meId = Number(session.me && session.me.id);
   const mgrOwn = kind() === 'manager' && [wr.created_by, wr.requester_user_id].some((x) => Number(x) === meId);
-  // item 198: two cards, Assets (requester; uploads go here) and Output (creative team)
-  const files = filesCards(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only && (pmt || mgrOwn || kind() === 'admin'),
-    purpose: pmt ? 'pmt_upload' : mgrOwn ? 'request_brief' : undefined, uploadTo: 'asset', key: 'project', open: location.hash === '#files' });
+  // item 198 + 201: Assets (project + change assets; the requester, the manager and the team add them any time) and
+  // Output (per task, latest version first). The requester's simple page has its output in the Output tab already.
+  const files = assetsOutput({ page: 'project', wr, upload: { assets: can('attachment.upload') && !wr.view_only, purpose: pmt ? 'pmt_upload' : mgrOwn ? 'request_brief' : 'other' },
+    showOutput: !simple, open: location.hash === '#files' });
   // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
   // item 146: old D-Map project -> admin / manager "Ask for feedback"
   const askBtn = wr.can_ask_feedback ? h('button.btn.btn-sm.btn-secondary', { type: 'button', onclick: () => askFeedbackDialog(wr, reload).catch(toastError) }, icon('star'), 'Ask for feedback') : null;
@@ -145,7 +148,7 @@ export default async function requestDetail({ el, params, title }) {
   const lastStep = (wr.history || [])[wr.history.length - 1];
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
     { key: 'project.timeline', hint: lastStep ? (lastStep.occurred_at ? fmtDate(lastStep.occurred_at) : '') : '' }).el;
-  const right = h('div.stack', fbCard, files.assets.el, files.output.el, simple ? null : tl); // item 195: simple = the Updates tab tells the story
+  const right = h('div.stack', fbCard, files.assets.el, files.output ? files.output.el : null, simple ? null : tl); // item 195: simple = the Updates tab tells the story
 
   const grid = h('div.grid-2.sec-grid', left, right);
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
@@ -545,37 +548,6 @@ function outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount }) {
     }
   }).catch((e) => { onCount(0); clear(body).append(errorBox(e)); });
   return body;
-}
-
-// item 197: the requester's email / phone with a copy button (also works where the browser has no clipboard access)
-async function copyValue(text, what) {
-  let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
-    const ta = h('textarea', { readonly: '', style: { position: 'fixed', top: '-1000px', opacity: '0' } }); ta.value = text;
-    document.body.append(ta); ta.select();
-    try { ok = document.execCommand('copy'); } catch (__) { ok = false; }
-    ta.remove();
-  }
-  toast(ok ? `${what} copied` : `The ${what.toLowerCase()} could not be copied`, ok ? undefined : 'err');
-}
-function contactLine(ic, value, what) {
-  const v = String(value || '').trim();
-  if (!v) return null;
-  return h('div.req-pill', icon(ic),
-    h('a.req-val', { href: ic === 'phone' ? `tel:${v.replace(/[^\d+]/g, '')}` : `mailto:${v}`, title: v }, v),
-    h('button.req-copy', { type: 'button', title: `Copy ${what.toLowerCase()}`, 'aria-label': `Copy ${what.toLowerCase()} ${v}`, onclick: () => copyValue(v, what) }, icon('copy')));
-}
-// item 197 (user 2026-12-28 "ui thoda thik karna"): the requester as one full-width row of the details: initials, name + division,
-// then the email and phone as pills with a copy button
-function requesterBox(wr) {
-  if (!wr.requester_name) return null;
-  const ini = String(wr.requester_name).trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
-  const links = [contactLine('mail', wr.requester_email, 'Email'), contactLine('phone', wr.requester_phone, 'Phone')].filter(Boolean);
-  return h('div.kv-wide', h('dt', 'Requested by'), h('dd', h('div.req-box',
-    h('span.req-ini', { 'aria-hidden': 'true' }, ini),
-    h('div.req-main', h('div.req-name', nameWithLeave(wr.requester_name, wr.requester_user_id)),
-      wr.requester_division ? h('div.small.muted.req-div', wr.requester_division) : null),
-    links.length ? h('div.req-links', links) : h('div.small.muted', 'No email or phone saved')))); 
 }
 
 const chips = (label, list) => (list && list.length

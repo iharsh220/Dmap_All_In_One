@@ -1842,3 +1842,20 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
   .req-val { flex: 1; }
   .req-copy { width: 34px; height: 34px; }
 }
+/* item 201: Assets tags and Output per task / version */
+.ao-tag { margin-right: 2px; }
+.ao-out { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ao-task { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.ao-task + .ao-task { padding-top: 12px; border-top: 1px solid var(--border); }
+.ao-task-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ao-task-head b { overflow-wrap: anywhere; }
+.ao-ver { border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.ao-ver.is-latest { box-shadow: inset 4px 0 0 var(--task); }
+.ao-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.ao-info .small { overflow-wrap: anywhere; }
+.ao-old > summary, details.ao-ver > summary { cursor: pointer; list-style: none; }
+.ao-old > summary { font-size: 13px; color: var(--text-gray); padding: 4px 0; display: inline-flex; align-items: center; gap: 4px; }
+.ao-old > summary::-webkit-details-marker, details.ao-ver > summary::-webkit-details-marker { display: none; }
+.ao-old-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
+details.ao-ver:not([open]) { background: var(--surface-2); }
+@media (max-width: 600px) { .ao-ver { padding: 8px; } .ao-ver .file { flex-wrap: wrap; } .ao-ver .f-main { flex: 1 1 calc(100% - 40px); } }
