@@ -601,7 +601,7 @@ async function newTask(wr, done) {
 }
 
 async function newTaskOthers(wr, done) {
-  const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Landing page' });
+  const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Landing page', value: String(wr.title || '').slice(0, 255) }); // item 199: the project name by default, the manager may change it
   const dl = h('input.input', { type: 'date', 'data-work': true, min: todayIndia() });
   const qty = h('input.input', { type: 'number', min: '1', value: '1' });
   const desc = h('textarea.textarea', { rows: '3', placeholder: 'What should they do? (optional)' });
@@ -627,7 +627,7 @@ async function newTaskOthers(wr, done) {
 
 async function newTaskSelf(wr, done) {
   const types = (await get(`/work-requests/${wr.id}/task-types`)).items; // item 61: my team's task types
-  const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Banner 1080×1080' });
+  const titleIn = h('input.input', { maxlength: '255', placeholder: 'e.g. Banner 1080×1080', value: String(wr.title || '').slice(0, 255) }); // item 199: the project name by default, the manager may change it
   const typeSel = searchSelect(types.map((t) => ({ value: t.id, label: t.name })), { placeholder: 'Search a task type…', label: 'Task type' }); // item 105 (U10)
   const qty = h('input.input', { type: 'number', min: '1', value: '1' });
   const cx = complexityPicker(); // item 46: required

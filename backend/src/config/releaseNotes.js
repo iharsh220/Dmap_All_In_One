@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.140.1', date: '2026-12-28', title: 'Task name filled in',
+    items: [
+      { for: MGR, title: 'Task name filled in', text: 'When you add a task (for your team or a sister vertical), the task name starts as the project name. Change it if you want.', link: '/projects' },
+    ],
+  },
+  {
     version: '0.140.0', date: '2026-12-28', title: 'Assets and Output',
     items: [
       { for: ALL, title: 'Assets and Output', text: 'Files are now named by who gave them: Assets are the requester\'s files (brief, references, files sent with a change); Output is what the creative team made. Project, task and change pages show them in two cards.', link: '/projects' },

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.140.1 (2026-12-28): Add task: the task name starts as the project name (item 199)
+- "New task for my team" and "New task for a sister vertical": the Task name box is filled with the project name; the manager can change it. Templates keep their own task names.
+- Frontend only. No DB change, no patch. Tests not changed (last run: API 1754 passed).
+
 ## 0.140.0 (2026-12-28): Assets (requester files) and Output (creative team files); requester contact block (item 198, item 197 fix)
 - Naming: requester files = **Assets**, creative team files = **Output**. File tags: Asset, Asset (brief), Change asset, Output, Raw file, Comment.
 - Project, task and change pages: the one "Files" card is now two cards, **Assets** and **Output** (same list call, same visibility rules). Upload goes to Assets on the project (requester / manager brief / admin) and to Output on a task or change (creative team).
