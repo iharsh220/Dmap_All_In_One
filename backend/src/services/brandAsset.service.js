@@ -113,7 +113,7 @@ async function upload(user, file, b = {}) {
       };
       const id = await insert('brand_assets', row, t);
       await audit.logEvent('BRAND_ASSET.UPLOADED', { entityType: 'brand_asset', entityId: id, entityPublicId: publicId, entityLabel: `${row.brand}: ${row.title}`.slice(0, 255),
-        after: { brand: row.brand, category: row.category, title: row.title, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum } }, t);
+        after: { brand: row.brand, category: row.category, title: row.title, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
       return { publicId, brand: row.brand, category: row.category, title: row.title, name: row.original_name, downloadPath: `/brand-assets/${publicId}/download` };
     });
   } catch (e) {

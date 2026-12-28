@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.136.0 (2026-12-28): Big files in parts, progress window for downloads (item 191)
+PATCH `database/patches/2026-12-28_chunk_upload.sql` (new table upload_sessions, 2 event codes, job upload_cleanup). Downloads show the same window as uploads (MB, %, Cancel); project and brand files come in parts of 5 MB (Range), a broken line goes on from where it stopped (5 tries), the file is checked (size + sha256), a second click does nothing. Files over 5 MB go up in parts: a failed part is sent again, the same file chosen again within 24 hours goes on; the last step is the normal upload route (`X-Upload-Id`) with every check and log. New `POST/GET/DELETE /uploads`, `PUT /uploads/:id/chunk`. Details: `docs/progress/PLAN-191-CHUNKED-UPLOAD-DOWNLOAD.md`. Tests: API 1749 passed, DB 52 passed; patch tested twice.
+
 ## 0.135.0 (2026-12-28): Output is the first tab of a project for PMT + manager (item 190)
 No patch. Project page tabs for PMT and manager: Output, Tasks, Changes, Updates; it opens on Output when there is output, otherwise on Tasks (or Changes when a change waits). Artists and admin unchanged. Details: `docs/progress/PLAN-190-OUTPUT-TAB-FIRST.md`. Tests: lint OK, frontend only.
 

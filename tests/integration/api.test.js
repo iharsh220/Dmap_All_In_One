@@ -4976,6 +4976,82 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const [lg2] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOADED' AND entity_id = ? AND actor_role_code = 'ARTIST' AND after_data LIKE '%reupload%'", [ins2.insertId]);
       const al2 = ((await call('GET', `/tasks/${ot.id}/attachments`, { token: T.pa })).body.items || []).find((f) => f.public_id === OP2) || {};
       ok('188: the artist uploads an old file again: 200, no longer missing, logged as ARTIST', x.status === 200 && x.body.reuploaded === true && al2.missing === false && lg2.n === 1, { b: x.body, lg2, al2 });
+
+      // item 191: big files in parts (upload) and Range (download)
+      {
+        const PART = 5 * 1024 * 1024;
+        const BIG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(PART + 4096 - 8)]);
+        const putPart = async (id, offset, bytes, tok = T.pm) => {
+          const res = await fetch(`${base}/uploads/${id}/chunk?offset=${offset}`, { method: 'PUT', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/octet-stream' }, body: bytes });
+          let json = null; try { json = await res.json(); } catch (_) { /* empty */ }
+          return { status: res.status, body: json };
+        };
+        let s1 = await call('POST', '/uploads', { token: T.pm, body: { name: 'big.png', size: BIG.length, fingerprint: 'big.png|1|2' } });
+        const U = s1.body.uploadId;
+        const [st] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOAD_STARTED' AND entity_public_id = ?", [U]);
+        ok('191: start an upload in parts: 201, part size 5 MB, nothing received yet, logged', s1.status === 201 && s1.body.chunkBytes === PART && s1.body.receivedBytes === 0 && st.n === 1, s1.body);
+        const bad1 = await call('POST', '/uploads', { token: T.pm, body: { name: 'evil.exe', size: 10 } });
+        const bad2 = await call('POST', '/uploads', { token: T.pm, body: { name: 'huge.png', size: 101 * 1024 * 1024 } });
+        ok('191: refused before any byte: wrong type 422, over 100 MB 413', bad1.status === 422 && bad2.status === 413, [bad1.status, bad2.status]);
+        let x1 = await putPart(U, 0, BIG.subarray(0, PART));
+        const dup = await putPart(U, 0, BIG.subarray(0, PART));
+        const gap = await putPart(U, PART + 100, BIG.subarray(PART + 100));
+        ok('191: part 1 saved; the same part again is fine; a part at the wrong place -> 409 with the bytes the server has',
+          x1.status === 200 && x1.body.receivedBytes === PART && dup.status === 200 && dup.body.receivedBytes === PART
+          && gap.status === 409 && gap.body.error.code === 'CHUNK_OFFSET' && gap.body.error.details.receivedBytes === PART, [x1.body, dup.body, gap.body]);
+        const other = await putPart(U, PART, BIG.subarray(PART), T.pmt);
+        const st2 = await call('GET', `/uploads/${U}`, { token: T.pm });
+        ok('191: someone else cannot add to the upload (404); the owner sees how far it is', other.status === 404 && st2.status === 200 && st2.body.receivedBytes === PART, [other.status, st2.body]);
+        const again = await call('POST', '/uploads', { token: T.pm, body: { name: 'big.png', size: BIG.length, fingerprint: 'big.png|1|2' } });
+        ok('191: the same file chosen again goes on from the last part', again.status === 201 && again.body.uploadId === U && again.body.receivedBytes === PART, again.body);
+        const early = await call('POST', `/tasks/${ot.id}/attachments`, { token: T.pm, body: {}, headers: { 'X-Upload-Id': U } });
+        ok('191: saving before all parts came -> 409 UPLOAD_INCOMPLETE', early.status === 409 && early.body.error.code === 'UPLOAD_INCOMPLETE', early.body);
+        x1 = await putPart(U, PART, BIG.subarray(PART));
+        const steal = await call('POST', `/tasks/${ot.id}/attachments`, { token: T.pmt, body: {}, headers: { 'X-Upload-Id': U } });
+        const fin = await call('POST', `/tasks/${ot.id}/attachments`, { token: T.pm, body: {}, headers: { 'X-Upload-Id': U } });
+        const [att] = fin.body && fin.body.publicId ? await q('SELECT id, size_bytes, checksum_sha256 FROM attachments WHERE public_id = ?', [fin.body.publicId]) : [{}];
+        const [lgU] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOADED' AND entity_id = ? AND after_data LIKE '%in_parts%'", [att.id || 0]);
+        const [ses] = await q('SELECT status FROM upload_sessions WHERE public_id = ?', [U]);
+        ok('191: last part -> complete; another person cannot use it; the owner saves it through the normal route (checks + log), used once',
+          x1.status === 200 && x1.body.status === 'COMPLETE' && steal.status !== 201 && fin.status === 201 && Number(att.size_bytes) === BIG.length
+          && att.checksum_sha256 === crypto.createHash('sha256').update(BIG).digest('hex') && lgU.n === 1 && ses.status === 'USED', { steal: steal.status, fin: fin.body, att, lgU, ses });
+        const twice = await call('POST', `/tasks/${ot.id}/attachments`, { token: T.pm, body: {}, headers: { 'X-Upload-Id': U } });
+        ok('191: the same upload cannot be saved twice (409)', twice.status === 409 && twice.body.error.code === 'UPLOAD_USED', twice.body);
+        // the content check still runs on a file sent in parts
+        const fk = await call('POST', '/uploads', { token: T.pm, body: { name: 'fake.png', size: 9 } });
+        await putPart(fk.body.uploadId, 0, Buffer.from('not a png'));
+        const fkS = await call('POST', `/tasks/${ot.id}/attachments`, { token: T.pm, body: {}, headers: { 'X-Upload-Id': fk.body.uploadId } });
+        ok('191: a fake file sent in parts is refused like any upload (422)', fkS.status === 422, fkS.body);
+        // cancel + clean-up job
+        const c1 = await call('POST', '/uploads', { token: T.pm, body: { name: 'stop.png', size: 20 } });
+        await putPart(c1.body.uploadId, 0, BIG.subarray(0, 10));
+        const cx = await call('DELETE', `/uploads/${c1.body.uploadId}`, { token: T.pm });
+        const [lgC] = await q("SELECT COUNT(*) n FROM audit_logs WHERE event_code = 'ATTACHMENT.UPLOAD_CANCELLED' AND entity_public_id = ?", [c1.body.uploadId]);
+        ok('191: cancel: parts deleted, logged', cx.status === 200 && cx.body.status === 'CANCELLED' && lgC.n === 1
+          && !fs.existsSync(path.join(UPLOAD_DIR, '.tmp', `${c1.body.uploadId}.chunks`)), { cx: cx.body, lgC });
+        const e1 = await call('POST', '/uploads', { token: T.pm, body: { name: 'old.png', size: 20 } });
+        await putPart(e1.body.uploadId, 0, BIG.subarray(0, 10));
+        await root.query('UPDATE upload_sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE public_id = ?', [e1.body.uploadId]);
+        const late = await putPart(e1.body.uploadId, 10, BIG.subarray(10, 20));
+        const jr = await require('../../backend/src/worker/jobs').upload_cleanup();
+        const [es] = await q('SELECT status FROM upload_sessions WHERE public_id = ?', [e1.body.uploadId]);
+        ok('191: an upload older than a day takes no more parts; job upload_cleanup deletes its parts (EXPIRED)',
+          late.status === 409 && jr.summary.expired >= 1 && es.status === 'EXPIRED' && !fs.existsSync(path.join(UPLOAD_DIR, '.tmp', `${e1.body.uploadId}.chunks`)), { late: late.body, jr, es });
+        // download in parts (Range): 206 + Content-Range, logged once (first part only)
+        const dlog = async () => (await q("SELECT COUNT(*) n FROM data_access_logs WHERE resource_type = 'attachment' AND resource_id = ?", [att.id || 0]))[0].n;
+        const n0 = await dlog();
+        const r1 = await fetch(`${base}/attachments/${fin.body.publicId}/download`, { headers: { Authorization: `Bearer ${T.pm}`, Range: `bytes=0-${PART - 1}` } });
+        const b1 = Buffer.from(await r1.arrayBuffer());
+        const n1 = await dlog();
+        const r2 = await fetch(`${base}/attachments/${fin.body.publicId}/download`, { headers: { Authorization: `Bearer ${T.pm}`, Range: `bytes=${PART}-${PART * 2 - 1}` } });
+        const b2 = Buffer.from(await r2.arrayBuffer());
+        const n2 = await dlog();
+        const r3 = await fetch(`${base}/attachments/${fin.body.publicId}/download`, { headers: { Authorization: `Bearer ${T.pm}`, Range: `bytes=${BIG.length}-` } });
+        ok('191: download in parts: 206 with Content-Range, the parts join to the file, logged once, a part past the end 416',
+          r1.status === 206 && r1.headers.get('content-range') === `bytes 0-${PART - 1}/${BIG.length}` && r1.headers.get('accept-ranges') === 'bytes'
+          && r2.status === 206 && Buffer.concat([b1, b2]).equals(BIG) && n1 === n0 + 1 && n2 === n1 && r3.status === 416
+          && r1.headers.get('x-checksum-sha256') === att.checksum_sha256, { s: [r1.status, r2.status, r3.status], cr: r1.headers.get('content-range'), n0, n1, n2 });
+      }
       await root.query('UPDATE work_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [ow.id]);
       await root.query('UPDATE tasks SET deleted_at = UTC_TIMESTAMP(3) WHERE work_request_id = ?', [ow.id]);
     }

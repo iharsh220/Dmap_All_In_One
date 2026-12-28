@@ -126,6 +126,7 @@ module.exports = {
   role_grant_expiry: roleGrantExpiry,
   session_cleanup: sessionCleanup,
   idempotency_cleanup: idempotencyCleanup,
+  upload_cleanup: () => require('../../services/chunkUpload.service').cleanup(), // item 191
   outbox_dispatch_sweep: outboxSweep,
   log_retention_purge: logRetentionPurge,
 };

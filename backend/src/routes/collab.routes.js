@@ -2,13 +2,15 @@
 // Comments + attachments (docs/COLLABORATION.md).
 const fs = require('fs');
 const crypto = require('crypto');
-const router = require('express').Router();
+const express = require('express');
+const router = express.Router();
 const multer = require('multer');
 const h = require('../utils/handler');
 const { E } = require('../utils/errors');
 const comments = require('../services/comment.service');
 const files = require('../services/attachment.service');
 const accessOf = require('../services/collabAccess.service');
+const chunks = require('../services/chunkUpload.service');
 
 const body = (req) => req.body || {};
 const created = (fn) => h(async (req, res) => { res.status(201); return fn(req); });
@@ -28,6 +30,9 @@ const receive = (targetOf) => receiveIf((req) => accessOf.resolve(req.user, 'att
 const receiveIf = (check) => async (req, res, next) => {
   try {
     await check(req);
+    // item 191: a big file came in parts (/uploads): the joined file is used here exactly like a multipart file
+    const uploadId = req.get('X-Upload-Id');
+    if (uploadId) { req.file = await chunks.take(req.user, uploadId); return next(); }
     const { maxBytes, mb } = await files.uploadLimits(req.user.tenantId);
     fs.mkdirSync(files.tmpDir(), { recursive: true });
     const storage = multer.diskStorage({ destination: files.tmpDir(), filename: (r, f, cb) => cb(null, `${crypto.randomUUID()}.part`) });
@@ -68,6 +73,13 @@ router.post('/attachments/:publicId/reupload', receiveIf((req) => files.load(req
 router.post('/attachments/:publicId/share', h((req) => files.share(req.user, req.params.publicId, true)));
 router.post('/attachments/:publicId/unshare', h((req) => files.share(req.user, req.params.publicId, false)));
 router.delete('/attachments/:publicId', h((req) => files.remove(req.user, req.params.publicId, body(req))));
+
+// --- item 191: big files in parts (the last step is the normal upload route with header X-Upload-Id) ----
+const rawPart = express.raw({ type: 'application/octet-stream', limit: chunks.CHUNK_BYTES + 1024 });
+router.post('/uploads', created((req) => chunks.start(req.user, body(req))));
+router.get('/uploads/:uploadId', h((req) => chunks.status(req.user, req.params.uploadId)));
+router.put('/uploads/:uploadId/chunk', rawPart, h((req) => chunks.chunk(req.user, req.params.uploadId, req.query.offset, req.body)));
+router.delete('/uploads/:uploadId', h((req) => chunks.cancel(req.user, req.params.uploadId)));
 
 // --- item 84: comments pinned on an image -----------------------------------
 const pins = require('../services/annotation.service');

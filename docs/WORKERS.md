@@ -79,6 +79,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 | `role_grant_expiry` | every 15 min | Grants past `valid_to` → closed (`revoked_at = valid_to`) + `ACCESS.GRANT_EXPIRED` | no |
 | `session_cleanup` | 03:00 UTC | Expired sessions → `revoke_reason = expired` | no |
 | `idempotency_cleanup` | 03:15 UTC | Delete expired idempotency keys | no |
+| `upload_cleanup` | every hour at :45 UTC | Item 191: parts of uploads nobody finished are deleted after 24 hours (status EXPIRED); rows of closed uploads forgotten after 30 days | no |
 | `log_retention_purge` | 02:30 UTC | `CALL sp_purge_logs` for each retention policy | yes |
 
 Alerts (items 33-35, `worker/jobs/alerts.js`):

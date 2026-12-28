@@ -26,7 +26,7 @@ export function rawFileCard(t, { onDone } = {}) {
         pick ? h('input', { type: 'checkbox', checked: !f.shared_with_pmt, value: String(f.id), 'aria-label': `Send ${f.original_name}` }) : icon('file'),
         h('span.grow', h('span.raw-nm', f.original_name), h('span.small.muted', ` · ${size(Number(f.size_bytes || 0))}${f.shared_with_pmt ? ' · sent' : ''}`)),
         f.expired ? h('span.mchip.c-grey', 'File expired') // item 60
-          : h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: async () => { try { await download(f.downloadPath, f.original_name); if (f.shared_with_pmt) seen(); } catch (e) { toastError(e); } } }, icon('download'), ' Download'))));
+          : h('button.btn.btn-secondary.btn-sm', { type: 'button', onclick: async () => { try { const got = await download(f.downloadPath, f.original_name); if (got && f.shared_with_pmt) seen(); } catch (e) { toastError(e); } } }, icon('download'), ' Download'))));
       if (!raw.length && !pick) filesBox.replaceChildren();
       return raw;
     } catch (e) { filesBox.replaceChildren(h('p.small.muted', e.message)); return []; }

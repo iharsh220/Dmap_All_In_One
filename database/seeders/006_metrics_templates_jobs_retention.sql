@@ -74,6 +74,7 @@ INSERT INTO scheduled_jobs (tenant_id, code, description, cron_expression, timez
  (NULL,'role_grant_expiry',       'Log ACCESS.GRANT_EXPIRED for grants past valid_to',                                   '*/15 * * * *','UTC', 1),
  (NULL,'session_cleanup',         'Mark expired sessions',                                                               '0 3 * * *',   'UTC', 1),
  (NULL,'idempotency_cleanup',     'Delete expired idempotency keys',                                                     '15 3 * * *',  'UTC', 1),
+ (NULL,'upload_cleanup',          'Delete unfinished upload parts after 24 hours, forget upload rows after 30 days (item 191)', '45 * * * *', 'UTC', 1),
  (NULL,'log_retention_purge',     'CALL sp_purge_logs for every policy',                                                 '30 2 * * *',  'UTC', 1)
 ON DUPLICATE KEY UPDATE description = VALUES(description), cron_expression = VALUES(cron_expression);
 

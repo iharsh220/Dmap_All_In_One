@@ -2,7 +2,8 @@
 import { canPreview, openPreview } from './preview.js';
 import { kind } from '../assets/js/core/session.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
-import { api, get, post, download, uploadWithProgress } from '../assets/js/core/api.js';
+import { get, post, download, uploadWithProgress, uploadInParts, PART_BYTES } from '../assets/js/core/api.js';
+import { progressPanel, leaveGuard, mbOf } from '../assets/js/core/transferPanel.js';
 import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
 import { UPLOAD_MAX_MB } from '../assets/js/core/features.js';
 
@@ -26,40 +27,12 @@ export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', 
   return zone;
 }
 
-// item 105 (U17): a small window says which file is loading and how far it is
-// item 111: with the size of each file, how many MB are sent, and Cancel (one file, or all)
-let panel = null;
-const mbOf = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-function progressPanel(files, { onCancel, onCancelAll }) {
-  if (!panel) { panel = h('div.up-panel', { role: 'status', 'aria-live': 'polite', 'aria-label': 'Files are loading' }); document.body.append(panel); }
-  const total = files.reduce((s, f) => s + f.size, 0);
-  const all = files.length > 1 ? h('button.btn.btn-ghost.btn-sm.up-cancel-all', { type: 'button', onclick: () => onCancelAll() }, 'Cancel all') : null;
-  const head = h('div.up-head', h('span.spinner'), h('b', files.length > 1 ? `Uploading ${files.length} files (${mbOf(total)})…` : 'Uploading…'), all,
-    h('span.small.muted.up-keep', 'Please keep this page open'));
-  const rows = files.map((f, i) => {
-    const bar = h('i'); const pct = h('span.up-pct', 'Waiting');
-    const x = h('button.btn.btn-secondary.btn-sm.up-x', { type: 'button', 'aria-label': `Cancel ${f.name}`, title: 'Stop uploading this file', onclick: () => onCancel(i) }, icon('x'), 'Cancel');
-    return { bar, pct, x, el: h('div.up-row', h('span.up-nm', { title: f.name }, f.name, h('span.up-size', ` · ${mbOf(f.size)}`)), h('span.up-right', pct, x), h('div.up-bar', bar)) };
-  });
-  const box = h('div.up-box', head, rows.map((r) => r.el));
-  panel.append(box);
-  const stop = (i, text, cls) => { rows[i].pct.textContent = text; rows[i].el.classList.add(cls); rows[i].x.remove(); };
-  return {
-    set: (i, n, sent, of) => { rows[i].bar.style.width = `${n}%`; rows[i].pct.textContent = n >= 100 ? 'Saving…' : sent ? `${mbOf(sent)} of ${mbOf(of)} · ${n}%` : `${n}%`; },
-    ok: (i) => { rows[i].bar.style.width = '100%'; stop(i, 'Done', 'ok'); },
-    bad: (i, msg) => { stop(i, 'Not uploaded', 'bad'); rows[i].el.title = msg; },
-    big: (i) => stop(i, `Too big: more than ${UPLOAD_MAX_MB} MB`, 'bad'),
-    cancelled: (i) => stop(i, 'Cancelled', 'cancelled'),
-    end: () => { box.remove(); if (panel && !panel.childNodes.length) { panel.remove(); panel = null; } },
-  };
-}
-const leaveGuard = (e) => { e.preventDefault(); e.returnValue = ''; }; // closing the page now would lose the file
-
+// item 105 / 111: the window with each file's progress; item 191: the same window for downloads (core/transferPanel.js)
 // uploads one by one; returns the created rows. Failed files are reported, the rest continue.
 // each(file, row) = called for every file that arrived; quiet = no "n files uploaded" message
 export async function uploadFiles(path, files, fields = {}, { each, quiet = false } = {}) {
   const done = []; const skip = new Set(); let now = null; let current = -1; let stopped = 0;
-  const p = progressPanel(files, {
+  const p = progressPanel(files, { verb: 'Uploading', maxMb: UPLOAD_MAX_MB,
     onCancel: (i) => { skip.add(i); if (i === current && now) now.abort(); else p.cancelled(i); },
     onCancelAll: () => { files.forEach((_, i) => { if (!skip.has(i) && i >= current) { skip.add(i); if (i !== current) p.cancelled(i); } }); if (now) now.abort(); },
   });
@@ -69,12 +42,18 @@ export async function uploadFiles(path, files, fields = {}, { each, quiet = fals
     for (const [i, f] of files.entries()) {
       if (skip.has(i)) { stopped += 1; continue; }
       if (f.size > max) { p.big(i); toast(`${f.name} is ${mbOf(f.size)}. A file can be at most ${UPLOAD_MAX_MB} MB.`, 'err'); continue; }
-      const fd = new FormData();
-      for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
-      fd.append('file', f, f.name);
       p.set(i, 0); current = i;
       try {
-        const row = await uploadWithProgress(path, fd, (n, sent, of) => p.set(i, n, sent, of), { onStart: (x) => { now = x; } });
+        const prog = (n, sent, of) => p.set(i, n, sent, of);
+        let row;
+        if (f.size > PART_BYTES) { // item 191: a big file goes in parts of 5 MB; a failed part is sent again, not the whole file
+          row = await uploadInParts(path, f, fields, prog, { onStart: (x) => { now = x; }, onNote: (t) => p.note(i, t) });
+        } else {
+          const fd = new FormData();
+          for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null) fd.append(k, String(v));
+          fd.append('file', f, f.name);
+          row = await uploadWithProgress(path, fd, prog, { onStart: (x) => { now = x; } });
+        }
         done.push(row); p.ok(i); if (each) each(f, row);
       } catch (e) {
         if (e.cancelled) { p.cancelled(i); stopped += 1; } else { p.bad(i, e.message); toast(`${f.name}: ${e.message}`, 'err'); }
@@ -112,10 +91,9 @@ function missingRow(f, { canReupload, onDone } = {}) {
   input.addEventListener('change', async () => {
     const file = input.files[0]; input.value = '';
     if (!file) return;
-    const fd = new FormData(); fd.append('file', file, file.name);
-    btn.disabled = true;
-    try { await api(`/attachments/${f.public_id}/reupload`, { method: 'POST', body: fd }); toast(`${f.original_name} is back`); if (onDone) onDone(); }
-    catch (e) { toastError(e); btn.disabled = false; }
+    btn.disabled = true; // item 191: with the progress window (and in parts when big), like every other upload
+    const done = await uploadFiles(`/attachments/${f.public_id}/reupload`, [file], {}, { quiet: true });
+    if (done.length) { toast(`${f.original_name} is back`); if (onDone) onDone(); } else btn.disabled = false;
   });
   return h('div.file.file-expired', h('div.ico', icon('file')),
     h('div', { style: { flex: '1', minWidth: '0' } }, h('div.nm', f.original_name),

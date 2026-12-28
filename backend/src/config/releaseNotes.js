@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.136.0', date: '2026-12-28', title: 'Downloads you can see',
+    items: [
+      { for: ALL, title: 'See your download', text: 'When you download a file, a small window shows how much has arrived, with Cancel. On a slow connection it keeps trying and goes on from where it stopped.' },
+      { for: ALL, title: 'Big files upload safely', text: 'Files over 5 MB go up in small parts. If the connection drops, only the missing part is sent again. Choose the same file again within a day and it goes on from where it stopped.' },
+    ],
+  },
+  {
     version: '0.135.0', date: '2026-12-28', title: 'Output first',
     items: [
       { for: ['pmt', 'manager'], title: 'Open a project, see the output', text: 'On a project, Output is now the first tab and opens straight away when work has been delivered. Tasks, Changes and Updates are next to it.' },

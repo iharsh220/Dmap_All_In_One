@@ -180,7 +180,7 @@ async function upload(user, target, file, b = {}) {
       await audit.logEvent('ATTACHMENT.UPLOADED', { roleCode: a.grant.role_code, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id,
         entityType: 'attachment', entityId: id, entityPublicId: publicId, entityLabel: row.original_name, workRequestId: a.wr.id,
         taskId: row.task_id, divisionId: a.wr.handling_division_id,
-        after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null } }, t);
+        after: { purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null, ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
       // item 105 (T4): a file added on its own rings the bell; files of a delivery, a comment, a change or a new request are told with that step.
       // Several files in 10 minutes = one notice
       if (a.wr.status !== 'DRAFT' && (purpose === 'pmt_upload' || purpose === 'other')) { // item 144: not sent yet = nobody is told
@@ -285,7 +285,20 @@ async function download(user, publicId, res, { inline = false } = {}) {
     roleCode: a.grant.role_code, divisionId: a.wr.handling_division_id, workRequestId: att.work_request_id, taskId: att.task_id } });
 }
 
+// item 191: "Range: bytes=a-b" (one part) -> { start, end }; null = the whole file; 'bad' = a part outside the file
+function partOf(header, total) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null; // no range, or several ranges: the whole file
+  let start; let end;
+  if (m[1] === '') { start = Math.max(0, total - Number(m[2])); end = total - 1; } // the last N bytes
+  else { start = Number(m[1]); end = m[2] === '' ? total - 1 : Math.min(Number(m[2]), total - 1); }
+  if (!total || start >= total || end < start) return 'bad';
+  return { start, end };
+}
+
 // streams one stored file (row: original_name, mime_type, checksum_sha256, id); also used by the brand library (item 87)
+// item 191: the browser fetches big files in parts of 5 MB (Range) so a slow line shows progress and only a failed part is
+// fetched again; the download is logged once (the whole file, or its first part)
 async function sendFile(res, { file, row, inline, resourceType, log }) {
   let stat;
   try { stat = await fsp.stat(file); } catch (_) {
@@ -295,16 +308,20 @@ async function sendFile(res, { file, row, inline, resourceType, log }) {
   const ext = path.extname(row.original_name).slice(1).toLowerCase();
   const preview = inline && Boolean(PREVIEW[ext]);
   if (inline && !preview) throw new AppError(415, 'NO_PREVIEW', 'This type of file cannot be previewed. Download it instead.');
-  await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType, resourceId: String(row.id), accessType: preview ? 'view' : 'download', ...log }); // preview = 'view' (no new enum value)
-  res.status(200);
+  const part = partOf(res.req && res.req.headers.range, stat.size);
+  if (part === 'bad') { res.setHeader('Content-Range', `bytes */${stat.size}`); throw new AppError(416, 'BAD_RANGE', 'Wrong part of the file'); }
+  if (!part || part.start === 0) await audit.logSafe('DATA.ATTACHMENT_DOWNLOADED', { resourceType, resourceId: String(row.id), accessType: preview ? 'view' : 'download', ...log }); // preview = 'view' (no new enum value)
+  res.status(part ? 206 : 200);
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (part) res.setHeader('Content-Range', `bytes ${part.start}-${part.end}/${stat.size}`);
   res.setHeader('Content-Type', preview ? PREVIEW[ext] : NEVER_INLINE.has(ext) ? 'application/octet-stream' : (row.mime_type || 'application/octet-stream'));
-  res.setHeader('Content-Length', String(stat.size));
+  res.setHeader('Content-Length', String(part ? part.end - part.start + 1 : stat.size));
   res.setHeader('Content-Disposition', `${preview ? 'inline' : 'attachment'}; filename="${row.original_name.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(row.original_name)}`);
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (row.checksum_sha256) res.setHeader('X-Checksum-SHA256', row.checksum_sha256);
   await new Promise((resolve, reject) => {
-    const s = fs.createReadStream(file);
+    const s = fs.createReadStream(file, part || undefined);
     s.on('error', reject); res.on('finish', resolve); res.on('close', resolve);
     s.pipe(res);
   });
@@ -354,7 +371,7 @@ async function reupload(user, publicId, file) {
         entityType: 'attachment', entityId: att.id, entityPublicId: att.public_id, entityLabel: att.original_name, workRequestId: att.work_request_id,
         taskId: att.task_id, divisionId: a.wr.handling_division_id, changedFields: ['size_bytes'],
         before: { size: att.size_bytes, missing: true },
-        after: { reupload: true, name: att.original_name, uploaded_name: safeName(file.originalname), size: file.size, sha256: checksum } }, t);
+        after: { reupload: true, name: att.original_name, uploaded_name: safeName(file.originalname), size: file.size, sha256: checksum, ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
       return { id: att.id, publicId: att.public_id, name: att.original_name, size: file.size, reuploaded: true };
     });
   } catch (e) {
