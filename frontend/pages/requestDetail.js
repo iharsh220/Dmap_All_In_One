@@ -222,6 +222,9 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   // item 139: work waits for this person's check -> the project opens on its output
   const checks = !pmt && can('review.manager_decide') ? wr.tasks.filter((t) => t.status === 'MANAGER_REVIEW') : [];
   const outWaits = pmt ? Boolean(act) && wr.tasks.some((t) => t.status === 'PMT_REVIEW') : checks.length > 0;
+  // item 190 (user 2026-12-28 "pmt ko output se matlab hai, managers ko bhi same"): PMT + manager see Output as the
+  // first tab and the project opens on it when there is output; no output yet -> the old choice (Tasks / Changes). Artists: as before.
+  const outFirst = pmt || kind() === 'manager';
   const tabs = [
     { id: 'task', label: 'Tasks', sub: 'The work asked', n: wr.tasks.length,
       dot: act && wr.tasks.some((t) => t.status === 'PMT_REVIEW' && t.current_revision_no === 1) },
@@ -230,18 +233,26 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
     { id: 'out', label: 'Output', sub: pmt ? 'Shared with you' : 'Delivered work', n: '…', dot: outWaits },
     { id: 'upd', label: 'Updates', sub: 'Every step, newest first', n: '…', dot: false }, // item 32
   ];
-  let active = outWaits ? 'out' : changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
+  const fallback = changes.some((c) => c.current && c.status === 'PMT_REVIEW') && !tabs[0].dot ? 'change' : 'task';
+  if (outFirst) tabs.unshift(...tabs.splice(2, 1)); // Output, Tasks, Changes, Updates
+  let active = outWaits || outFirst ? 'out' : fallback;
+  let picked = false; // the person chose a tab: never switch it for them
   const body = h('div.pj-body');
   const head = h('div.pj-head');
   const btns = tabs.map((t) => {
     const n = h('b.wt-n', String(t.n));
     const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.id === 'out' || t.id === 'upd' ? 'req' : t.id}`, 'aria-selected': String(t.id === active) },
       n, h('span.wt-l', t.label, t.dot ? h('span.pj-dot', { title: 'Waiting for you' }) : null), h('span.wt-s', t.sub));
-    b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
-    b._n = n;
+    b.addEventListener('click', () => { picked = true; active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
+    b._n = n; b._id = t.id;
     return b;
   });
-  const out = outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount: (k) => { btns[2]._n.textContent = String(k); } });
+  const btnOf = (id) => btns.find((b) => b._id === id);
+  const select = (id) => { active = id; btns.forEach((x) => x.setAttribute('aria-selected', String(x._id === id))); show(); };
+  const out = outputPane(wr, { pmt, act, reload, byId, changes, checks, onCount: (k) => {
+    btnOf('out')._n.textContent = String(k);
+    if (outFirst && !outWaits && !picked && active === 'out' && !k) select(fallback); // item 190: nothing delivered yet
+  } });
   function show() {
     // item 25b: the manager approves every task / change waiting for review in one go, choosing outputs per task
     const waiting = checks;
@@ -263,8 +274,8 @@ function workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }) {
   }
   // item 32: the project's updates (project + every task), loaded once
   const upd = h('div.pj-upd', h('div.center', h('div.spinner')));
-  get(`/work-requests/${wr.id}/activity`).then((r) => { btns[3]._n.textContent = String(r.total); upd.replaceChildren(activityFeed(r.items)); })
-    .catch((e) => { btns[3]._n.textContent = '–'; upd.replaceChildren(h('p.muted', e.message)); });
+  get(`/work-requests/${wr.id}/activity`).then((r) => { btnOf('upd')._n.textContent = String(r.total); upd.replaceChildren(activityFeed(r.items)); })
+    .catch((e) => { btnOf('upd')._n.textContent = '–'; upd.replaceChildren(h('p.muted', e.message)); });
   show();
   return h('div.card.pj-card', h('div.card-body',
     h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Project work' }, btns), head, body));

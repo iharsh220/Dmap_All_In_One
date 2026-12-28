@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.135.0 (2026-12-28): Output is the first tab of a project for PMT + manager (item 190)
+No patch. Project page tabs for PMT and manager: Output, Tasks, Changes, Updates; it opens on Output when there is output, otherwise on Tasks (or Changes when a change waits). Artists and admin unchanged. Details: `docs/progress/PLAN-190-OUTPUT-TAB-FIRST.md`. Tests: lint OK, frontend only.
+
 ## 0.134.2 (2026-12-28): "My requests" renamed "Request status" (item 189)
 No patch. For the PMT the menu, title and heading of `/work-requests` say "Request status" (same page, tabs and data); page text explains Acceptance pending / Accepted. Managers keep "Requests"; the admin master-data "My requests" is not changed. Details: `docs/progress/PLAN-189-REQUEST-STATUS-NAME.md`. Tests: lint OK, label only (API 1737 passed on 0.134.1).
 

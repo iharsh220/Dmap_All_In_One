@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.135.0', date: '2026-12-28', title: 'Output first',
+    items: [
+      { for: ['pmt', 'manager'], title: 'Open a project, see the output', text: 'On a project, Output is now the first tab and opens straight away when work has been delivered. Tasks, Changes and Updates are next to it.' },
+    ],
+  },
+  {
     version: '0.134.2', date: '2026-12-28', title: 'New name: Request status',
     items: [
       { for: ['pmt'], title: 'Request status', text: '"My requests" is now called "Request status": see if a manager has taken on your request. Same page, same tabs.', link: '/work-requests' },
