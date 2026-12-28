@@ -36,7 +36,7 @@ const TIPS = {
   'new-request': { title: 'New request', steps: [
     { sel: '.req-form', title: 'Tell the team what you need', text: 'Fill in what the work is, the type of work and project, the brand and when you want to go live. Fields with * are required.' },
     { sel: '.req-form textarea', title: 'Describe it clearly', text: 'A clear description saves time and changes later: what, for whom, where it will be used, sizes and text.' },
-    { sel: '.req-form [type="file"], .drop', title: 'Add reference files', text: 'Attach briefs, old designs or examples. The team sees them with the request.' },
+    { sel: '.req-form [type="file"], .drop', title: 'Add assets', text: 'Attach your assets: briefs, old designs or examples. The team sees them with the request.' },
     { sel: '.req-form button[type="submit"], .req-form .btn-primary', title: 'Send', text: 'The creative manager gets the request, accepts it and plans the tasks. You are told at every step.' },
   ] },
   project: { title: 'Project page', steps: [

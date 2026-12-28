@@ -6,6 +6,7 @@ import { get, post, download, uploadWithProgress, uploadInParts, PART_BYTES } fr
 import { progressPanel, leaveGuard, mbOf } from '../assets/js/core/transferPanel.js';
 import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
 import { UPLOAD_MAX_MB } from '../assets/js/core/features.js';
+import { section } from './section.js';
 
 export function fileDrop(onFiles, { label = 'Drop files here or tap to choose', multiple = true } = {}) {
   const input = h('input', { type: 'file', multiple, class: 'sr-only', tabindex: '-1' });
@@ -65,7 +66,10 @@ export async function uploadFiles(path, files, fields = {}, { each, quiet = fals
   return done;
 }
 
-const PURPOSE = { pmt_upload: 'From requester', request_brief: 'Brief', change_reference: 'Change reference', submission: 'Delivery', comment: 'Comment', other: 'File', raw_file: 'Raw file' };
+// item 198 (user 2026-12-28): the requester's files are "Assets", the creative team's files are "Output"
+const PURPOSE = { pmt_upload: 'Asset', request_brief: 'Asset (brief)', change_reference: 'Change asset', submission: 'Output', comment: 'Comment', other: 'Output', raw_file: 'Raw file' };
+const ASSET_PURPOSES = ['pmt_upload', 'request_brief', 'change_reference'];
+export const isAsset = (f) => ASSET_PURPOSES.includes(f.purpose) || f.uploader_side === 'pmt';
 const size = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 // item 60: expired file = name + "File expired" + disabled download + "Request file" (asks the manager)
@@ -152,6 +156,43 @@ export function fileRow(f, opts = {}) {
     h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
       try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
     } }, icon('download')));
+}
+
+/*
+ * item 198 (user 2026-12-28 "pmt file = assets, team file = output"): two cards instead of one "Files" card.
+ * Assets = what the requester gave (and a manager's brief / change asset); Output = what the creative team made.
+ * uploadTo: which card gets the drop zone ('asset' on the project, 'output' on a task). Same list call, same rules.
+ */
+export function filesCards(base, { canUpload = false, purpose, uploadTo = 'output', key, open = false, what = '' } = {}) {
+  const assetList = h('div.files'); const outList = h('div.files');
+  const mk = (id, title, sub, list) => h('div.card', { id }, h('div.card-head', h('h2', title)),
+    h('div.card-body.stack', { style: { gap: '12px' } }, h('p.small.muted', { style: { margin: 0 } }, sub), list));
+  const aCard = mk('files', `Assets${what}`, 'Files from the requester: brief, references and files sent with a change.', assetList);
+  const oCard = mk('output-files', `Output${what}`, 'Files made by the creative team.', outList);
+  const assets = section(aCard, { key: `${key}.assets`, open });
+  const output = section(oCard, { key: `${key}.output`, open });
+  async function load() {
+    for (const l of [assetList, outList]) clear(l).append(h('div.center', h('div.spinner')));
+    try {
+      const { items, links = [], canReupload, canShare } = await get(`${base}/attachments`);
+      const a = items.filter(isAsset); const o = items.filter((f) => !isAsset(f));
+      assets.setHint(a.length ? String(a.length) : 'none yet');
+      output.setHint(o.length + links.length ? String(o.length + links.length) : 'none yet');
+      clear(assetList); clear(outList);
+      if (!a.length) assetList.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No assets yet.'));
+      if (!o.length && !links.length) outList.append(h('p.small.muted', { style: { textAlign: 'center' } }, 'No output yet.'));
+      for (const f of a) assetList.append(fileRow(f, { canReupload, canShare, onDone: load }));
+      for (const l of links) outList.append(linkRow(l)); // item 139: the links given with a delivery
+      for (const f of o) outList.append(fileRow(f, { canReupload, canShare, onDone: load }));
+    } catch (e) { clear(assetList).append(errorBox(e, load)); clear(outList); }
+  }
+  if (canUpload) {
+    const card = uploadTo === 'asset' ? aCard : oCard;
+    card.querySelector('.card-body').insertBefore(fileDrop(async (files) => { await uploadFiles(`${base}/attachments`, files, { purpose }); load(); },
+      { label: uploadTo === 'asset' ? 'Add assets: drop files here or tap to choose' : 'Add output files: drop here or tap to choose' }), card.querySelector('.files'));
+  }
+  load();
+  return { assets, output, reload: load };
 }
 
 // list + optional upload for a work request (/work-requests/:id) or task (/tasks/:id)

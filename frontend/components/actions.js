@@ -64,7 +64,7 @@ export async function askChanges({ tasks, dueDate, onDone, byManager = false }) 
       types.length ? h('div.field', h('span.label', 'Kind of change'), chips) : null,
       byManager ? h('div.info-box', { role: 'note' }, icon('info'), h('div', h('b', 'The requester has to confirm this change'), h('div.small', 'A new version opens and your team can start now. The requester is asked on every page whether the change is really needed. If they say No and nobody started it yet, the change is cancelled; otherwise you decide.')))
         : h('div.warn-box', { role: 'note' }, icon('alert'), h('div', h('b', 'Your delivery date will move'), h('div.small', `This work takes more time, so you will get the project later than expected${due ? ` (your planned date was ${fmtDate(due)})` : ''}. The creative manager sets the new date and D-Map tells you.`))),
-      h('div.field', h('span.label', 'Reference files (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
+      h('div.field', h('span.label', 'Assets (optional)'), fileDrop((f) => { files.push(...f); paint(); }), fl)),
     actions: [{ label: 'Cancel' }, { label: byManager ? 'Raise change' : 'Send changes', kind: 'warn', onClick: async () => {
       const chosen = picks.length ? picks.filter((p) => p.cb.checked).map((p) => p.t) : tasks;
       if (!chosen.length) { toast('Tick the work that needs changes', 'err'); return false; }
@@ -249,7 +249,7 @@ async function run(entity, row, t, { workRequestId, onDone }) {
     let finished = false;
     return modal({ title: 'Submit work', wide: true, onClose: () => { if (!finished) [...sent.keys()].forEach(drop); },
       body: h('div.stack', h('p.muted', 'Add your files or a link. One of them is needed.'), teamBox,
-        h('div.field', h('span.label', 'Files'), fileDrop((f) => { files.push(...f); paint(); }), fl), field('Link', link), field('Note', note)),
+        h('div.field', h('span.label', 'Output files'), fileDrop((f) => { files.push(...f); paint(); }), fl), field('Link', link), field('Note', note)),
       actions: [{ label: 'Close' }, { label: 'Send to the manager', kind: 'primary', onClick: async () => {
         const url = link.value.trim();
         if (!url && !files.length) { toast('Add a file or a link. A note alone is not enough.', 'err'); return false; }

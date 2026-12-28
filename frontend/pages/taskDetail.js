@@ -9,7 +9,7 @@ import { statusBadge, secondPills, pinButton, typeMark, oldTag, closedOldTag } f
 import { phaseOf, phaseFromStep } from '../assets/js/core/phase.js';
 import { actionBar } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
-import { filesPanel, fileRow, safeLink } from '../components/files.js';
+import { filesCards, fileRow, safeLink } from '../components/files.js';
 import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
@@ -127,11 +127,12 @@ export default async function taskDetail({ el, params, title }) {
   if (out) section(deliveries, { key: 'task.deliveries', hint: String(t.submissions.length) });
   // item 100: the work (deliveries + changes) stays open; the info cards open / close (closed by default)
   const toComment = /^#comment-\d+$/.test(location.hash);
-  let cSec = null; let fSec = null;
+  let cSec = null;
   const comments = commentsPanel(`/tasks/${t.id}`, { peek: !toComment,
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
   // item 193: the task's files are the creative team's (the requester adds files on the project, with a change or in a comment)
-  const files = filesPanel(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old, onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  // item 198: Assets (from the requester) and Output (the team's files; uploads go here)
+  const files = filesCards(`/tasks/${t.id}`, { canUpload: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old, uploadTo: 'output', key: 'task', open: location.hash === '#files' });
   section(details, { key: 'task.details', hint: [t.task_type, dates && dates.planned.deadline ? `deadline ${fmtDate(dates.planned.deadline)}` : ''].filter(Boolean).join(' · ') });
   const commentsCard = h('div.card', { id: 'comments-card' }, h('div.card-head', h('h2', 'Comments')), h('div.card-body',
     (t.changes || []).length ? h('p.small.muted', { style: { margin: '0 0 8px' } }, 'Comments on the task itself. Each change has its own comments on its page.') : null, comments.el));
@@ -139,12 +140,11 @@ export default async function taskDetail({ el, params, title }) {
   if (toComment) cSec.open();
   const links = linksCard(t, { canEdit: can('task.assign') && kind() !== 'pmt' && !t.view_only && !old && !['COMPLETED', 'CANCELLED'].includes(t.status), onDone: () => refreshPage() }); // item 73
   if (links) section(links, { key: 'task.links', hint: String((t.waits_for || []).length || '') });
-  fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'task.files', open: location.hash === '#files' });
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('task', t.history, `Time per step · ${t.task_no}`)), h('div.card-body', timeline('task', t.history))),
     { key: 'task.timeline', hint: (t.history || []).length ? fmtDate(t.history[t.history.length - 1].occurred_at) : '' }).el;
   const grid = h('div.grid-2.sec-grid',
     h('div.stack', deliveries, changesList ? changesList.el : null, details, commentsCard),
-    h('div.stack', links, fSec.el, tl));
+    h('div.stack', links, files.assets.el, files.output.el, tl));
   const dc = el.querySelector('.dates-card');
   const bar = h('div.sec-bar', openCloseAll(el));
   if (dc) el.insertBefore(bar, dc); else el.append(bar);
@@ -244,7 +244,7 @@ export function changeBox(c, total, { link } = {}) {
     c.description ? h('div.cb-desc', c.description) : null,
     c.types.length ? h('div.cb-tags', c.types.map((x) => h('span.cb-tag', x))) : null,
     c.link ? h('div.cb-link', safeLink(c.link)) : null,
-    c.files.length ? h('div.cb-files', h('div.cb-label', `Reference files (${c.files.length})`), h('div.cb-flist', c.files.map(fileBtn))) : null);
+    c.files.length ? h('div.cb-files', h('div.cb-label', `Assets (${c.files.length})`), h('div.cb-flist', c.files.map(fileBtn))) : null);
 }
 
 export const kv = (k, v) => (v ? [h('div', h('dt', k), h('dd', v instanceof Node ? v : String(v)))] : null);

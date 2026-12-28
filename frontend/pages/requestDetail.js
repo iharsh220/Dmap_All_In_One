@@ -13,7 +13,7 @@ import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
 import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
-import { filesPanel, fileRow, linkRow } from '../components/files.js';
+import { filesCards, fileRow, linkRow } from '../components/files.js';
 import { commentsPanel } from '../components/comments.js';
 import { feedbackDialog, feedbackView, askFeedbackDialog } from '../components/feedback.js';
 import { waitsForPicker } from '../components/links.js';
@@ -90,8 +90,8 @@ export default async function requestDetail({ el, params, title }) {
         kv('Type of work', wr.request_type), kv('Project type', wr.project_type), kv('Brand', wr.brand && BRAND_LIBRARY && can('attachment.view') // item 87 (hidden for now: item 108): the brand's logos, fonts, guidelines
           ? h('span', wr.brand, ' ', h('a.small', { href: href(`/brands/${encodeURIComponent(String(wr.brand).trim())}`), title: 'Logos, fonts and guidelines of this brand' }, icon('folder'), ' Brand library'))
           : wr.brand),
-        kv('Requested by', wr.requester_name ? h('div.req-who', nameWithLeave(wr.requester_name, wr.requester_user_id),
-          contactLine('mail', wr.requester_email, 'Email'), contactLine('phone', wr.requester_phone, 'Phone')) : null), // item 197 kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Requester division', wr.requester_division), kv('Creative team', wr.handling_division),
+        requesterBox(wr), // item 197: name, division, email + phone with copy (one full-width row)
+        kv('Started by', ((wr.history || []).find((x) => x.raised_for) || {}).actor_name), kv('Creative team', wr.handling_division),
         kv('Urgency', PRIO_LABEL[wr.priority] ? `${PRIO_LABEL[wr.priority]} request` : null),
         // item 144: go live date = the requester's day; final deadline = the latest task / change deadline; before that only the tentative date
         kv('Go live date', wr.execution_date ? fmtDate(wr.execution_date) : null),
@@ -129,25 +129,23 @@ export default async function requestDetail({ el, params, title }) {
   const left = h('div.stack', trk, simple ? pmtWorkArea(wr, { act, reload }) : workArea(wr, { pmt, act, reload, canMakeTask, canTemplate }), details, commentsCard);
 
   // right column
-  let fSec = null;
   // item 193 (user 2026-12-28): the project's files are the requester's: only the PMT adds them (and the manager who started
   // the project for / as the requester adds its brief; admin for corrections). The creative team adds its files on the task.
   const meId = Number(session.me && session.me.id);
   const mgrOwn = kind() === 'manager' && [wr.created_by, wr.requester_user_id].some((x) => Number(x) === meId);
-  const files = filesPanel(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only && (pmt || mgrOwn || kind() === 'admin'),
-    purpose: pmt ? 'pmt_upload' : mgrOwn ? 'request_brief' : undefined,
-    onCount: (n) => fSec && fSec.setHint(n ? String(n) : 'none yet') });
+  // item 198: two cards, Assets (requester; uploads go here) and Output (creative team)
+  const files = filesCards(`/work-requests/${wr.id}`, { canUpload: can('attachment.upload') && !wr.view_only && (pmt || mgrOwn || kind() === 'admin'),
+    purpose: pmt ? 'pmt_upload' : mgrOwn ? 'request_brief' : undefined, uploadTo: 'asset', key: 'project', open: location.hash === '#files' });
   // item 90: the client feedback given on this project (PMT side + managers; artists do not get it)
   // item 146: old D-Map project -> admin / manager "Ask for feedback"
   const askBtn = wr.can_ask_feedback ? h('button.btn.btn-sm.btn-secondary', { type: 'button', onclick: () => askFeedbackDialog(wr, reload).catch(toastError) }, icon('star'), 'Ask for feedback') : null;
   const fbCard = (wr.feedback || []).length || askBtn ? section(h('div.card', { id: 'feedback' }, h('div.card-head', h('h2', 'Client feedback'), h('div.grow'), askBtn),
     h('div.card-body', (wr.feedback || []).length ? feedbackView(wr.feedback) : h('p.small.muted', 'No feedback yet. This project was finished in the old D-Map, so the requester was not asked by itself.'))),
   { key: 'project.feedback', hint: String((wr.feedback || []).length) }).el : null;
-  fSec = section(h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Files')), h('div.card-body', files.el)), { key: 'project.files', open: location.hash === '#files' });
   const lastStep = (wr.history || [])[wr.history.length - 1];
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
     { key: 'project.timeline', hint: lastStep ? (lastStep.occurred_at ? fmtDate(lastStep.occurred_at) : '') : '' }).el;
-  const right = h('div.stack', fbCard, fSec.el, simple ? null : tl); // item 195: simple = the Updates tab tells the story
+  const right = h('div.stack', fbCard, files.assets.el, files.output.el, simple ? null : tl); // item 195: simple = the Updates tab tells the story
 
   const grid = h('div.grid-2.sec-grid', left, right);
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
@@ -563,9 +561,21 @@ async function copyValue(text, what) {
 function contactLine(ic, value, what) {
   const v = String(value || '').trim();
   if (!v) return null;
-  return h('div.req-contact', icon(ic),
-    h('a.req-val', { href: ic === 'phone' ? `tel:${v.replace(/[^\d+]/g, '')}` : `mailto:${v}` }, v),
-    h('button.icon-btn.req-copy', { type: 'button', title: `Copy ${what.toLowerCase()}`, 'aria-label': `Copy ${what.toLowerCase()} ${v}`, onclick: () => copyValue(v, what) }, icon('copy')));
+  return h('div.req-pill', icon(ic),
+    h('a.req-val', { href: ic === 'phone' ? `tel:${v.replace(/[^\d+]/g, '')}` : `mailto:${v}`, title: v }, v),
+    h('button.req-copy', { type: 'button', title: `Copy ${what.toLowerCase()}`, 'aria-label': `Copy ${what.toLowerCase()} ${v}`, onclick: () => copyValue(v, what) }, icon('copy')));
+}
+// item 197 (user 2026-12-28 "ui thoda thik karna"): the requester as one full-width row of the details: initials, name + division,
+// then the email and phone as pills with a copy button
+function requesterBox(wr) {
+  if (!wr.requester_name) return null;
+  const ini = String(wr.requester_name).trim().split(/\s+/).slice(0, 2).map((x) => x[0] || '').join('').toUpperCase();
+  const links = [contactLine('mail', wr.requester_email, 'Email'), contactLine('phone', wr.requester_phone, 'Phone')].filter(Boolean);
+  return h('div.kv-wide', h('dt', 'Requested by'), h('dd', h('div.req-box',
+    h('span.req-ini', { 'aria-hidden': 'true' }, ini),
+    h('div.req-main', h('div.req-name', nameWithLeave(wr.requester_name, wr.requester_user_id)),
+      wr.requester_division ? h('div.small.muted.req-div', wr.requester_division) : null),
+    links.length ? h('div.req-links', links) : h('div.small.muted', 'No email or phone saved')))); 
 }
 
 const chips = (label, list) => (list && list.length

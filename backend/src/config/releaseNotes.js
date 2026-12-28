@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.140.0', date: '2026-12-28', title: 'Assets and Output',
+    items: [
+      { for: ALL, title: 'Assets and Output', text: 'Files are now named by who gave them: Assets are the requester\'s files (brief, references, files sent with a change); Output is what the creative team made. Project, task and change pages show them in two cards.', link: '/projects' },
+      { for: ALL, title: 'Requester contact', text: 'The requester\'s name, team, email and phone now sit together at the top of the project details, with copy buttons.' },
+    ],
+  },
+  {
     version: '0.139.0', date: '2026-12-28', title: 'Requester contact on the project',
     items: [
       { for: ALL, title: 'Email and phone of the requester', text: 'Project details now show the requester\'s email and phone under "Requested by". Press the copy button next to it to copy, or tap it to write a mail or call.', link: '/projects' },

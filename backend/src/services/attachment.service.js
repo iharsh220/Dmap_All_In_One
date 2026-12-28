@@ -167,7 +167,7 @@ async function upload(user, target, file, b = {}) {
         if (a.task && Number(c.task_id) !== Number(a.task.id)) throw E.badRequest('Invalid upload', ['changeRequestId: not a change of this task']);
         // item 193: a change's reference files come from the person who asked it (the requester, or the manager who raised it)
         if (purpose === 'change_reference' && side !== 'admin' && Number(c.requested_by) !== Number(user.id)) {
-          throw await blocked(403, 'Only the person who asked for this change can add its reference files.', 'not_change_requester', file, ids);
+          throw await blocked(403, 'Only the person who asked for this change can add its assets.', 'not_change_requester', file, ids);
         }
         link.change_request_id = c.id;
       }

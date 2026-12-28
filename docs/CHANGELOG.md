@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.140.0 (2026-12-28): Assets (requester files) and Output (creative team files); requester contact block (item 198, item 197 fix)
+- Naming: requester files = **Assets**, creative team files = **Output**. File tags: Asset, Asset (brief), Change asset, Output, Raw file, Comment.
+- Project, task and change pages: the one "Files" card is now two cards, **Assets** and **Output** (same list call, same visibility rules). Upload goes to Assets on the project (requester / manager brief / admin) and to Output on a task or change (creative team).
+- Change page: "Reference files for this change" is now "Assets for this change". Ask-for-changes dialog: "Assets (optional)". New request form: "Assets (optional)". Send-work dialog: "Output files". Help tip text updated. Server message for a wrong change asset upload says "assets".
+- Item 197 fix: the requester row in the project details is one full-width block (initials, name, division, email + phone pills with copy). Fixes "Started by", "Requester division" and "Creative team" that 0.139.0 hid by mistake (the division now sits in the requester block).
+- No DB change, no patch. Tests: API 1754 passed, 0 failed.
+
 ## 0.139.0 (2026-12-28): Requester email + phone with copy button in the project details (item 197)
 - `GET /work-requests/:id` returns `requester_email` and `requester_phone` (from the user record, always current; the phone comes from the old D-Map through the migration).
 - Project page, Details card, "Requested by": the name, then the email and the phone, each with a copy button (works also without browser clipboard access) and a mail / call link. Empty values are not shown.

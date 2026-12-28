@@ -322,7 +322,7 @@ export default async function requestNew({ el, params = {}, title }) {
         teamField, rdField),
       h('div.field', h('span.label.req', 'Where will it be used?'), devices),
       h('div.field', h('span.label.req', 'Who is it for?'), audience),
-      h('div.field', h('span.label', 'Files that help the team (optional): old designs, text, examples'), drop, fileList,
+      h('div.field', h('span.label', 'Assets (optional): brief, old designs, text, examples'), drop, fileList,
         h('div.hint.later-note', icon('info'), h('span', 'Not ready yet? You can add more files later, on the project page.'))),
       h('div.field.due-field', field(forOther ? 'When do they want to go live?' : 'When do you want to go live?', use.el, { required: true }), useHint, prioBox, tentative), // item 185
       schedField),
