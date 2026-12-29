@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.147.2 (2026-12-29): Phone lists: space between the cards (item 210)
+- On phones (up to 768 px) every list (Home, Projects, Tasks, Changes, Pinned, My work, a team member's work …) showed its cards stuck together in one box. Now each row is its own rounded card with a 10 px gap; the task / change / your-turn stripes, pinned and locked colours stay. Empty / loading boxes keep their white card.
+- CSS only (`app.css`). Desktop tables and My Team cards (already 12 px apart) unchanged. No DB change. Tests: no API change.
+
 ## 0.147.1 (2026-12-29): Member page filter chip looks like a proper filter (item 209 fix)
 - "Showing: Overdue ✕" was a plain text cross. Now a filter pill: icon, "Showing", the filter name in bold, and a round close button (hover / keyboard focus ring, label "Remove the filter …").
 - Frontend only (`teamMember.js`, `app.css`). No DB change. Tests: no API change (1770 passed on 0.147.0).

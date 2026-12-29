@@ -501,6 +501,15 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
   /* lists: cards instead of the table */
   .list-wrap .table { display: none; }
   .list-wrap .cards { display: block; }
+  /* item 210 (user 2026-12-29 "2 card ke bich me thoda space"): on phones each row is its own card with a gap between */
+  .list-wrap { background: transparent; border: 0; border-radius: 0; overflow: visible; }
+  .list-wrap .cards { display: flex; flex-direction: column; gap: 10px; }
+  .list-wrap .item-card, .list-wrap .item-card:last-child { background-color: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg, 12px);
+    overflow: hidden; }
+  .list-wrap .item-card.is-pinned { background-color: #fffbef; }
+  .list-wrap .item-card.locked { background-color: var(--bg-soft, #fafbfc); }
+  /* the empty / loading / error box keeps its white card */
+  .list-wrap > :not(.cards):not(.table):not(.more-load) { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg, 12px); }
   .tiles { gap: 10px; }
   .tile { padding: 12px; gap: 10px; }
   .tile .ico { width: 36px; height: 36px; }
