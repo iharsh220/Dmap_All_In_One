@@ -945,6 +945,8 @@ async function list(user, q = {}) {
   // item 120: search by task, task number, project number or project name
   // item 204 (user 2026-12-29 point 14): + the requester's (PMT) name
   if (q.q) { const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`; where.push('(t.title LIKE ? OR t.task_no LIKE ? OR wr.request_no LIKE ? OR wr.title LIKE ? OR EXISTS (SELECT 1 FROM users sru WHERE sru.id = wr.requester_user_id AND sru.name LIKE ?))'); params.push(like, like, like, like, like); }
+  // item 206 (My Team -> a member): tasks / changes of one person: they work / worked on it, or it is of a project they asked for
+  if (Number(q.personId)) { where.push('(wr.requester_user_id = ? OR EXISTS (SELECT 1 FROM task_assignments fpa WHERE fpa.task_id = t.id AND fpa.assignee_user_id = ?))'); params.push(Number(q.personId), Number(q.personId)); }
   // item 204 (point 13): tasks / changes a creative user works / worked on
   if (Number(q.memberId)) { where.push('EXISTS (SELECT 1 FROM task_assignments fma WHERE fma.task_id = t.id AND fma.assignee_user_id = ?)'); params.push(Number(q.memberId)); }
   if (q.divisionId) { where.push('t.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)

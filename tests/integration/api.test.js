@@ -5159,6 +5159,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           fo.status === 200 && Array.isArray(fo.body.members) && fo.body.members.length > 0 && as && mt.status === 200
           && (mt.body.items || []).some((x) => Number(x.id) === Number(ot.id)) && (mw.body.items || []).some((x) => Number(x.id) === Number(ow.id))
           && none.status === 200 && (none.body.items || []).length === 0, { fo: fo.body.members, m: mt && mt.status, none: (none.body.items || []).length });
+        // item 206: My Team -> a member: everything of one person (worked on by them, or asked for by them)
+        const [rq] = await q('SELECT requester_user_id AS u FROM work_requests WHERE id = ?', [ow.id]);
+        const pw = as ? await call('GET', `/work-requests?limit=200&personId=${as.u}`, { token: T.pm }) : null;
+        const pt2 = as ? await call('GET', `/tasks?limit=200&personId=${as.u}`, { token: T.pm }) : null;
+        const pr = await call('GET', `/work-requests?limit=200&personId=${rq.u}`, { token: T.pm });
+        const prt = await call('GET', `/tasks?limit=200&personId=${rq.u}`, { token: T.pm });
+        ok('206: personId lists the projects / tasks a person works on and the ones a requester asked for',
+          pw && pw.status === 200 && (pw.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && (pt2.body.items || []).some((x) => Number(x.id) === Number(ot.id))
+          && pr.status === 200 && (pr.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && (prt.body.items || []).some((x) => Number(x.id) === Number(ot.id)),
+          { s: [pw && pw.status, pt2 && pt2.status, pr.status, prt.status] });
       }
 
       // item 194: a manager of another team who works on a task (sister vertical, e.g. a Content manager doing a Graphic task)

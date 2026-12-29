@@ -16,7 +16,7 @@ async function copyValue(text, what) {
   }
   toast(ok ? `${what} copied` : `The ${what.toLowerCase()} could not be copied`, ok ? undefined : 'err');
 }
-function contactLine(ic, value, what) {
+export function contactLine(ic, value, what) { // item 206: also on the My Team member page
   const v = String(value || '').trim();
   if (!v) return null;
   return h('div.req-pill', icon(ic),

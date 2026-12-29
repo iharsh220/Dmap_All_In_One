@@ -502,6 +502,11 @@ async function list(user, q = {}) {
   if (q.divisionId) { where.push('wr.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)
   // item 204 (user 2026-12-29 point 13): projects a creative user works / worked on (any task of it)
   if (Number(q.memberId)) { where.push('EXISTS (SELECT 1 FROM tasks fmt JOIN task_assignments fma ON fma.task_id = fmt.id WHERE fmt.work_request_id = wr.id AND fmt.deleted_at IS NULL AND fma.assignee_user_id = ?)'); params.push(Number(q.memberId)); }
+  // item 206 (user 2026-12-29 My Team -> a member): everything of one person: projects they asked for (PMT) or work / worked on
+  if (Number(q.personId)) {
+    where.push('(wr.requester_user_id = ? OR EXISTS (SELECT 1 FROM tasks fpt JOIN task_assignments fpa ON fpa.task_id = fpt.id WHERE fpt.work_request_id = wr.id AND fpt.deleted_at IS NULL AND fpa.assignee_user_id = ?))');
+    params.push(Number(q.personId), Number(q.personId));
+  }
   // item 204 (point 14): also the project number and the requester's (PMT) name
   if (q.q) {
     const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`;

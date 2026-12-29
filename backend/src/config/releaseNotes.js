@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.145.0', date: '2026-12-29', title: 'All the work of a team member',
+    items: [
+      { for: ALL, title: 'Everything of a team member', text: 'In My Team, open a person to see all their projects, tasks and changes, with search and filters, like the Projects page. Email and phone have a copy button.', link: '/team' },
+    ],
+  },
+  {
     version: '0.144.1', date: '2026-12-29', title: 'Old projects: your task, your rights',
     items: [
       { for: MGR, title: 'Old tasks given to you', text: 'An old D-Map task that you have (given to your team, or one you do yourself) can now be assigned, checked and approved by you, as in new projects.', link: '/tasks' },

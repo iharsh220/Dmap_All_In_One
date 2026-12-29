@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.145.0 (2026-12-29): My Team member page: all their projects, tasks and changes with search + filters; copy email / phone (item 206)
+- My Team -> a member: below the numbers, the same tabs as the Projects page (Projects / Tasks / Changes; the requester with the simple screens: Projects), every status, with search and the status / vertical / manager filters. Was: only tasks and changes running + open projects.
+- "Their" work = projects they asked for (PMT) or work / worked on (any assignment), and the tasks / changes of those. Only what the viewer may see (same lists, same rights, same logs).
+- Email and phone of the member with a copy button (as in the project details).
+- API: `GET /work-requests` and `GET /tasks` take `personId`.
+- No DB change, no patch. Works with the migration data. Tests: API 1767 passed, 0 failed.
+
 ## 0.144.1 (2026-12-29): Old projects: a manager who has the task manages and approves it, as in the new flow (item 205)
 - Problem (old D-Map projects): a sister vertical manager given a task could not manage it (e.g. give it to her artist); a manager doing her own task could not approve it. New projects worked.
 - Cause: 0.143.0 gave no manager rights to a manager from her own assignment, and gave none when the person with the task is in more than one team.

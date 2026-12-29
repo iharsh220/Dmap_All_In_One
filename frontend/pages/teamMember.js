@@ -1,10 +1,16 @@
-// One team member (legacy memberDetails / memberalltasks): contact, workload, open tasks, open projects.
+// One team member (legacy memberDetails / memberalltasks): contact (with copy), workload, then all their projects / tasks / changes (item 206).
 import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, showPublicId } from '../assets/js/core/router.js';
-import { initials, dueInfo, prio, ago } from '../assets/js/core/ui.js';
+import { initials } from '../assets/js/core/ui.js';
+import { kind } from '../assets/js/core/session.js';
+import { PMT_SIMPLE } from '../assets/js/core/features.js';
+import { filterParams } from '../assets/js/core/phase.js';
 import { leaveTag } from '../components/onLeave.js'; // item 169
-import { statusBadge, lockedTag, internalTag } from '../components/list.js';
+import { itemList } from '../components/list.js';
+import { contactLine } from '../components/projectInfo.js';
+import { requestColumns, requestCard } from './requests.js';
+import { taskColumns, taskCard, kindClass, toolbar, typedTabs } from './tasks.js';
 
 export default async function teamMember({ el, params, title }) {
   const m = await get(`/team/members/${encodeURIComponent(params.id)}`);
@@ -21,54 +27,50 @@ export default async function teamMember({ el, params, title }) {
         h('h1', m.name), h('div.muted', [m.designation, m.job_role].filter(Boolean).join(' · ') || ''),
         h('div.row', { style: { gap: '6px', marginTop: '8px', flexWrap: 'wrap' } }, roles.map((r) => h('span.badge.plain.b-indigo', r))),
         leaveTag(m.id) ? h('div.small.leave-note', { style: { marginTop: '8px' } }, leaveTag(m.id), m.on_leave && m.backup ? ` · backup: ${m.backup}` : '') : null), // item 169
-      h('div.contact', h('a', { href: `mailto:${m.email}` }, icon('mail'), m.email), m.phone ? h('a', { href: `tel:${m.phone}` }, icon('phone'), m.phone) : null))),
+      h('div.contact', contactLine('mail', m.email, 'Email'), contactLine('phone', m.phone, 'Phone')))), // item 206: copy buttons
     h('div.team-stats', { style: { margin: '16px 0' } }, pmtOnly
       ? [stat(m.open_projects, 'Open projects'), stat(m.waiting_projects, 'Waiting for them', 'orange')]
       : [stat(m.tasks_running, 'Tasks running', 'task'), stat(m.changes_running, 'Changes running', 'change'), stat(m.in_review, 'In review', 'violet'),
         stat(m.overdue, 'Overdue', 'red'), m.open_projects ? stat(m.open_projects, 'Open projects') : null]));
 
-  // user 2026-12-08: Tasks running | Changes running | Open projects as tabs (one list at a time), like the project page
-  const ofKind = (k) => m.tasks.filter((t) => (Number(t.current_revision_no) > 1 ? 'change' : 'task') === k);
-  const tabs = [];
-  if (!pmtOnly) {
-    tabs.push({ id: 'task', tone: 'task', label: 'Tasks running', sub: 'New work', rows: ofKind('task') },
-      { id: 'change', tone: 'change', label: 'Changes running', sub: 'Work sent back', rows: ofKind('change') });
+  // item 206 (user 2026-12-29): everything of this person like the Projects page: Projects | Tasks | Changes, every status,
+  // with search + filters (the lists, rights and logs of /work-requests and /tasks; personId = asked for by them or worked on by them)
+  const simple = PMT_SIMPLE && kind() === 'pmt'; // item 195: the requester works with projects
+  const TABS = [{ id: 'project', label: 'Projects', mark: 'project' }, { id: 'task', label: 'Tasks', mark: 'task', sub: 'The first work (V1)' },
+    { id: 'change', label: 'Changes', mark: 'change', sub: 'Work sent back (V2, V3 …)' }].filter((t) => !simple || t.id === 'project');
+  const state = { tab: pmtOnly || simple ? 'project' : 'task', phase: '', second: '', q: '', divisionId: '', managerId: '' };
+  const tabs = typedTabs(TABS, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes of this person');
+  const bar = h('div'); const box = h('div'); const hint = h('p.small.muted', { style: { margin: '4px 0 0' } });
+  const listParams = () => ({ ...filterParams(state), q: state.q || undefined, personId: m.id });
+  let seq = 0;
+  function counts() {
+    const my = ++seq;
+    const ask = (path, use, extra = {}) => get(path, { limit: 1, ...listParams(), ...extra }).then((r) => { if (my === seq) use(r); }).catch(() => { if (my === seq) use({}); });
+    if (state.tab !== 'project') ask('/work-requests', (r) => tabs.setCount('project', r.total));
+    if (!simple && state.tab === 'project') ask('/tasks', (r) => { tabs.setCount('task', r.kinds && r.kinds.task); tabs.setCount('change', r.kinds && r.kinds.change); });
   }
-  if (m.projects.length || pmtOnly) tabs.push({ id: 'proj', tone: 'req', label: 'Open projects', sub: 'Projects', rows: m.projects });
-  let active = (tabs.find((t) => t.rows.length) || tabs[0]).id;
-  const body = h('div.pj-body');
-  const btns = tabs.map((t) => {
-    const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.tone}`, 'aria-selected': String(t.id === active) },
-      h('b.wt-n', String(t.rows.length)), h('span.wt-l', t.label), h('span.wt-s', t.sub));
-    b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); show(); });
-    return b;
-  });
-  // item 135: a row I may not open is shown, but is no link
-  const row = (x, path, cls, ...kids) => (x.can_open === false ? h('div.item-card.locked', { class: cls, 'aria-disabled': 'true' }, ...kids) : h('a.item-card', { href: href(path), class: cls }, ...kids));
-  function show() {
-    const t = tabs.find((x) => x.id === active);
-    if (!t.rows.length) {
-      body.replaceChildren(h('div.empty', { style: { padding: '20px' } }, h('p', { task: 'No tasks running.', change: 'No changes running.', proj: 'No open projects.' }[t.id])));
-      return;
-    }
-    body.replaceChildren(h('div', t.id === 'proj'
-      ? t.rows.map((p) => row(p, `/work-requests/${p.public_id || p.id}`, '',
-        h('div.top', h('div.t', p.title, h('div.small.light', { style: { fontWeight: 500 } }, `${p.request_no}${p.brand ? ` · ${p.brand}` : ''}`)), p.can_open === false ? lockedTag('No task of yours', 'c-grey lock-end') : null),
-        h('div.meta', statusBadge('work_request', p.status, null, p.phase), prio(p.priority), h('span.muted', ago(p.updated_at)))))
-      : t.rows.map((x) => {
-        const d = dueInfo(x.deadline, false);
-        return row(x, `/tasks/${x.public_id || x.id}`, `k-${t.id}`,
-          h('div.top', h('div.t', x.title, h('div.small.light', { style: { fontWeight: 500 } },
-            `${x.task_no}${t.id === 'change' ? ` · Change ${x.current_revision_no - 1}` : ''} · ${x.request_title}`)), x.can_open === false ? lockedTag('Not your task', 'c-grey lock-end') : null),
-          h('div.meta', statusBadge('task', x.status, null, x.phase), internalTag(x), prio(x.priority), d ? h('span', { class: d.cls }, icon('calendar'), ' ', d.text) : null));
-      })));
+  let list = null;
+  function paint() {
+    const tab = TABS.find((t) => t.id === state.tab);
+    hint.textContent = tab.sub || '';
+    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { list.reload(); counts(); },
+      placeholder: state.tab === 'project' ? 'Search project, project no., brand or PMT name…' : 'Search task, task no., project, project no. or PMT name…' }));
+    list = state.tab === 'project'
+      ? itemList({ pinType: 'work-requests', columns: requestColumns({ withCol: true }), card: requestCard,
+        link: (r) => `/work-requests/${r.public_id || r.id}`, onLoad: (res) => tabs.setCount('project', res.total),
+        load: (p) => get('/work-requests', { ...p, ...listParams() }),
+        empty: { icon: 'folder', title: 'Nothing here', text: 'Try another word or remove the filters.' } })
+      : itemList({ pinType: 'tasks', columns: taskColumns({ withCol: true }), card: taskCard, link: taskLink, rowClass: kindClass,
+        onLoad: (res) => { if (res.kinds) { tabs.setCount('task', res.kinds.task); tabs.setCount('change', res.kinds.change); } },
+        load: (p) => get('/tasks', { ...p, kind: state.tab, ...listParams() }),
+        empty: { icon: 'tasks', title: 'Nothing here', text: 'Try another word or remove the filters.' } });
+    box.replaceChildren(list.el);
+    counts();
   }
-  if (tabs.length) {
-    show();
-    el.append(h('div.card.pj-card', h('div.card-body',
-      h('div.work-tabs.pj-tabs', { role: 'tablist', 'aria-label': 'Work of this person', style: { gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` } }, btns),
-      body)));
-  }
+  el.append(h('div.section-title', h('h2', `Work of ${m.name.split(' ')[0]}`)), tabs.el, hint, bar, box);
+  paint();
 }
 
+// a task in a change round opens that change's own page (item 96)
+const taskLink = (t) => (Number(t.current_revision_no) > 1 && t.change_public_id ? `/tasks/${t.public_id}/v${t.current_revision_no}/changes/${t.change_public_id}` : `/tasks/${t.public_id || t.id}`);
 const stat = (n, label, tone) => h('div.tstat', { class: tone ? `t-${tone}` : '' }, h('b', String(n || 0)), h('span', label));
