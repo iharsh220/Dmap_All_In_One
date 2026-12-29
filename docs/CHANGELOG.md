@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.144.0 (2026-12-29): All assets on every page, manager card order, Home keeps its tab, creative user filter, PMT name search (item 204)
+- Assets: the project, task and change pages show EVERY asset of the project: the change assets first (newest change on top), then the project's. Each is tagged Project or Change N (+ the task, when it is another task's change). Change assets open / download for anyone who sees the project (checked on the project, logged as before).
+- Manager: work waiting for their check -> Output card on top; otherwise (new request / change, work going on) Assets on top. Project, task and change pages.
+- Change page: the project's details card (as on the task page).
+- Home: back on Home after opening something, the same tab (Requests / Tasks / Changes) is open again (kept for the browser tab).
+- Projects / Tasks / Changes / Pinned: "Creative user" filter for managers / leads / heads (their team's creative users; work they do or did). Search also finds the PMT (requester) name and the project number.
+- No DB change, no patch. Works with the migration data. Tests: API 1765 passed, 0 failed.
+
 ## 0.143.0 (2026-12-28): Old D-Map tasks: the right task manager can manage them (item 203)
 - Problem (live, TSK-LEG-3719): an old D-Map task kept the project's team (Video), but the work was done in another team (Content). The Content manager got "You do not have permission: review.manager_decide".
 - RBAC (old `TSK-LEG-` tasks whose team is still the project's team, never given away / back): the manager saved as the task's manager (`responsible_manager_id`) manages the task and opens it from the project. Otherwise the manager of the team of the latest artist (one active creative team) manages it: assign, hold, check, approve, edit. A manager gets no manager rights from their own assignment. If the team is not clear, the old rules stay.

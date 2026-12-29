@@ -113,14 +113,16 @@ export function toolbar({ entity, state, placeholder, search, onChange, filters 
   const more = h('span.toolbar-more', { style: { display: 'contents' } });
   if (filters && !['pmt', 'artist'].includes(kind())) {
     get('/work-requests/filter-options').then((o) => {
-      const pick = (label, list, key) => {
-        if (!list || list.length < 2) return null;
+      const pick = (label, list, key, min = 2) => {
+        if (!list || list.length < min) return null;
         const s = h('select.select', { 'aria-label': label }, h('option', { value: '' }, `All ${label.toLowerCase()}s`),
           list.map((x) => h('option', { value: String(x.id), selected: String(x.id) === String(state[key] || '') }, x.name)));
         s.addEventListener('change', () => { state[key] = s.value; onChange(); });
         return s;
       };
-      more.append(...[pick('Vertical', o.divisions, 'divisionId'), pick('Manager', o.managers, 'managerId')].filter(Boolean));
+      // item 204 (user 2026-12-29 point 13): the creative manager narrows the list to one creative user of their team
+      more.append(...[pick('Vertical', o.divisions, 'divisionId'), pick('Manager', o.managers, 'managerId'),
+        'memberId' in state ? pick('Creative user', o.members, 'memberId', 1) : null].filter(Boolean));
     }).catch(() => { /* filters are extra: the list works without them */ });
   }
   // item 120: a tab that already says what it holds (e.g. "Acceptance pending") shows only the search box

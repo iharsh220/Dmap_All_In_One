@@ -26,7 +26,7 @@ export default async function projects({ el, title }) {
   const simple = PMT_SIMPLE && kind() === 'pmt';
   const tabList = simple ? TABS.filter((t) => t.id === 'project' || t.id === 'pinned') : TABS;
   const state = { tab: tabList.some((t) => t.id === q.get('tab')) ? q.get('tab') : 'project', phase: q.get('phase') || '', second: q.get('second') || '',
-    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '',
+    q: q.get('q') || '', divisionId: q.get('divisionId') || '', managerId: q.get('managerId') || '', memberId: q.get('memberId') || '',
     // item 187: a requester sees only their own projects at first (?owner=all = everyone's)
     owner: q.get('owner') === 'all' ? 'all' : q.get('owner') === 'me' || kind() === 'pmt' ? 'me' : '' };
   const tabs = typedTabs(tabList, state.tab, (id) => { state.tab = id; paint(); }, 'Projects, tasks or changes');
@@ -64,12 +64,12 @@ export default async function projects({ el, title }) {
     return h('div.stack', pHead, pl.el, tHead, tl.el);
   }
   function paint() {
-    setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner });
+    setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, memberId: state.memberId, owner: state.owner });
     const tab = TABS.find((t) => t.id === state.tab);
     state.noOwner = state.tab === 'pinned';
     hint.textContent = tab.sub || '';
-    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, owner: state.owner }); if (state.tab === 'pinned') box.replaceChildren(pinnedLists()); else list.reload(); otherCounts(); },
-      placeholder: state.tab === 'project' ? 'Search project, brand, description…' : 'Search task, task no., project no. or name…' }));
+    bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { setQuery({ tab: state.tab, phase: state.phase, second: state.second, q: state.q, divisionId: state.divisionId, managerId: state.managerId, memberId: state.memberId, owner: state.owner }); if (state.tab === 'pinned') box.replaceChildren(pinnedLists()); else list.reload(); otherCounts(); },
+      placeholder: state.tab === 'project' ? 'Search project, project no., brand or PMT name…' : 'Search task, task no., project, project no. or PMT name…' })); // item 204
     if (state.tab === 'pinned') { box.replaceChildren(pinnedLists()); otherCounts(); return; }
     const list = state.tab === 'project'
       ? itemList({ pinType: 'work-requests', rowAction: repeatAction, columns: requestColumns({ withCol: true }), card: requestCard,

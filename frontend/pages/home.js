@@ -74,16 +74,20 @@ export default async function home({ el, title }) {
       empty: { icon: 'checkCircle', title: 'All clear 🎉', text: id === 'change' ? 'No change waits for you.' : 'No task waits for you.' } }));
   const seeAll = { requests: '/work-requests?view=pending', task: '/projects?tab=task&second=turn', change: '/projects?tab=change&second=turn' }; // item 120
   if (tabs.length) {
-    let active = (tabs.find((t) => t.n > 0) || tabs[0]).id;
+    // item 204 (user 2026-12-29): back on Home after opening a request / task / change -> the same tab again (fewer clicks)
+    let kept = null; try { kept = sessionStorage.getItem('dmap.home.tab'); } catch (_) { /* private mode */ }
+    let active = tabs.some((t) => t.id === kept) ? kept : (tabs.find((t) => t.n > 0) || tabs[0]).id;
+    const keep = () => { try { sessionStorage.setItem('dmap.home.tab', active); } catch (_) { /* private mode */ } };
     const box = h('div');
     const more = h('a.btn.btn-sm.btn-ghost', { href: href(seeAll[active]) }, 'See all', icon('chevronRight'));
     const btns = tabs.map((t) => {
       const b = h('button.work-tab', { type: 'button', role: 'tab', class: `wt-${t.tone}`, 'aria-selected': String(t.id === active) },
         h('b.wt-n', String(t.n)), h('span.wt-l', t.label), h('span.wt-s', t.sub));
-      b.addEventListener('click', () => { active = t.id; btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); more.setAttribute('href', href(seeAll[active])); show(); });
+      b.addEventListener('click', () => { active = t.id; keep(); btns.forEach((x) => x.setAttribute('aria-selected', String(x === b))); more.setAttribute('href', href(seeAll[active])); show(); });
       return b;
     });
     const show = () => { box.replaceChildren(listFor(active).el); };
+    box.addEventListener('click', (e) => { if (e.target.closest('a, [data-href], tr, .card')) keep(); }); // opened from this tab
     el.append(h('div.section-title', h('h2', 'Waiting for you'), h('div.grow'), more),
       h('div.work-tabs', { role: 'tablist', style: { gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` } }, btns), box);
     show();

@@ -259,19 +259,23 @@ async function submittedLinks(user, a, q) {
 async function list(user, target, q = {}) {
   const a = await accessOf.resolve(user, 'attachment.view', target);
   const where = ['a.work_request_id = ?', 'a.deleted_at IS NULL', "a.upload_status = 'UPLOADED'"]; const p = [a.wr.id];
-  // item 201: a task page also lists the project's assets (?with=project_assets); its changes' assets are on the task already
-  if (a.task && q.with === 'project_assets') { where.push("(a.task_id = ? OR (a.task_id IS NULL AND a.purpose IN ('pmt_upload','request_brief','other')))"); p.push(a.task.id); }
+  // item 201 + 204 (user 2026-12-29 "sare assets sare task sare changes par dikhenge"): a task / change page also lists every
+  // asset of the project (?with=project_assets): the project's own + the change assets of every task, tagged on screen
+  if (a.task && q.with === 'project_assets') { where.push("(a.task_id = ? OR (a.task_id IS NULL AND a.purpose IN ('pmt_upload','request_brief','other')) OR a.purpose = 'change_reference')"); p.push(a.task.id); }
   else if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
   // user 2026-12-15: on the project, an artist gets the project's own files + files of their own tasks (others' tasks do not open for them)
   if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
-    where.push('(a.task_id IS NULL OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))'); p.push(user.id);
+    where.push("(a.task_id IS NULL OR a.purpose = 'change_reference' OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))"); p.push(user.id); // item 204: every asset
   }
   // item 105 (U12): files added in the "Submit work" window belong to nobody else until the work is submitted
   where.push("(a.purpose <> 'submission' OR a.submission_id IS NOT NULL OR a.source = 'migration' OR a.uploaded_by = ?)"); p.push(user.id);
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
                                     a.original_name, a.mime_type, a.size_bytes, a.uploader_side, a.uploaded_by, u.name AS uploaded_by_name,
-                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at, a.source, a.storage_key
+                                    a.shared_with_pmt, a.shared_with_pmt_at, a.uploaded_at, a.legacy_version, a.expired_at, a.source, a.storage_key,
+                                    crv.revision_no AS change_revision_no, crt.title AS change_task_title, crt.task_no AS change_task_no
                                FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+                               LEFT JOIN change_requests acr ON acr.id = a.change_request_id
+                               LEFT JOIN task_revisions crv ON crv.id = acr.revision_id LEFT JOIN tasks crt ON crt.id = acr.task_id
                               WHERE ${where.join(' AND ')}${visibleSql(a.creative)} ORDER BY a.id`, p);
   const hide = !a.creative && (await require('./rbac.service').hidesArtists(user)); // PMT: artists show as "Creative team"
   const items = await require('./fileExpiry.service').decorate(a.wr, rows); // item 60: expired / expires_at
@@ -293,7 +297,9 @@ async function load(user, publicId, permission, t) {
   const att = await one(`SELECT * FROM attachments WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL${t ? ' FOR UPDATE' : ''}`,
     [publicId, user.tenantId], t);
   if (!att) throw E.notFound('Attachment');
-  const a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: att.task_id }, { t, resourceType: 'attachment' });
+  // item 204: a change asset belongs to the whole project (shown on every task / change page): checked on the project
+  const asset = att.purpose === 'change_reference' && ['attachment.view', 'attachment.download'].includes(permission);
+  const a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: asset ? null : att.task_id }, { t, resourceType: 'attachment' });
   if (!a.creative && !(att.shared_with_pmt || att.uploader_side === 'pmt')) { // B-32: the answer says nothing about the file, the security log does
     throw new AppError(404, 'NOT_FOUND', 'Attachment not found', { securityEvent: { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: permission,
       resourceType: 'attachment', resourceId: att.id, details: { reason: 'not_shared_with_requester' } } });

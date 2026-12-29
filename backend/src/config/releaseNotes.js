@@ -15,6 +15,15 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.144.0', date: '2026-12-29', title: 'All assets everywhere, fewer clicks',
+    items: [
+      { for: ALL, title: 'Every asset on every page', text: 'The project, task and change pages show all the project\'s assets: the change files first (newest on top), then the project files. Each one is tagged Project or Change.' },
+      { for: ALL, title: 'Search by requester name', text: 'In Projects (Projects, Tasks, Changes, Pinned) you can now search by the requester\'s name or the project number.', link: '/projects' },
+      { for: MGR, title: 'Filter by creative user', text: 'In Projects, pick a person of your team to see only the projects, tasks and changes they work or worked on.', link: '/projects' },
+      { for: MGR, title: 'The right card on top', text: 'When work waits for your check, Output is on top. Otherwise Assets is on top. Home also opens on the tab you used last.' },
+    ],
+  },
+  {
     version: '0.143.0', date: '2026-12-28', title: 'Old tasks: the right manager',
     items: [
       { for: MGR, title: 'Manage old tasks done by your team', text: 'An old D-Map task done by your team in another team\'s project can now be managed and approved by you, as its task manager.', link: '/tasks' },

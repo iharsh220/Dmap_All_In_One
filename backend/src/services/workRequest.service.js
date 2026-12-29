@@ -452,12 +452,25 @@ async function myBrands(user) {
 async function filterOptions(user) {
   const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
   const base = `FROM work_requests wr WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND wr.status <> 'DRAFT' AND ${f.sql}`;
-  const [divisions, managers] = await Promise.all([
+  // item 204 (user 2026-12-29 point 13): the creative users of my team(s) (divisions where I am manager / lead / head), for the
+  // "Creative user" filter: projects / tasks / changes they work or worked on
+  const ACT = (a) => `${a}.revoked_at IS NULL AND ${a}.valid_from <= UTC_TIMESTAMP(3) AND (${a}.valid_to IS NULL OR ${a}.valid_to > UTC_TIMESTAMP(3))`;
+  const mine = `SELECT mg.scope_id FROM user_role_scopes mg JOIN roles mr ON mr.id = mg.role_id AND mr.code IN ('MANAGER','CREATIVE_LEAD','CREATIVE_HEAD')
+                 WHERE mg.user_id = ? AND mg.tenant_id = ? AND mg.scope_type = 'division' AND ${ACT('mg')}`;
+  const mineDept = `SELECT md.id FROM divisions md JOIN user_role_scopes mg ON mg.scope_type = 'department' AND mg.scope_id = md.department_id
+                     JOIN roles mr ON mr.id = mg.role_id AND mr.code IN ('MANAGER','CREATIVE_LEAD','CREATIVE_HEAD')
+                    WHERE mg.user_id = ? AND mg.tenant_id = ? AND ${ACT('mg')}`;
+  const [divisions, managers, members] = await Promise.all([
     select(`SELECT DISTINCT d.id, d.name FROM divisions d WHERE d.id IN (SELECT wr.handling_division_id ${base}) ORDER BY d.name`, [user.tenantId, ...f.params]),
     select(`SELECT DISTINCT u.id, u.name FROM work_request_managers m JOIN users u ON u.id = m.manager_user_id
              WHERE m.released_at IS NULL AND m.work_request_id IN (SELECT wr.id ${base}) ORDER BY u.name`, [user.tenantId, ...f.params]),
+    select(`SELECT DISTINCT u.id, u.name FROM user_role_scopes g
+              JOIN roles r ON r.id = g.role_id AND r.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+              JOIN users u ON u.id = g.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+             WHERE g.tenant_id = ? AND g.scope_type = 'division' AND ${ACT('g')} AND (g.scope_id IN (${mine}) OR g.scope_id IN (${mineDept}))
+             ORDER BY u.name`, [user.tenantId, user.id, user.tenantId, user.id, user.tenantId]),
   ]);
-  return { divisions, managers };
+  return { divisions, managers, members };
 }
 // item 119 (D1): who put it on hold last (the actor of the newest hold step)
 const HELD_BY = (entity, idSql) => `(SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = '${entity}' AND hb.entity_id = ${idSql}
@@ -487,7 +500,14 @@ async function list(user, q = {}) {
   }
   if (q.managerId) { where.push('EXISTS (SELECT 1 FROM work_request_managers fm WHERE fm.work_request_id = wr.id AND fm.released_at IS NULL AND fm.manager_user_id = ?)'); params.push(Number(q.managerId)); } // item 119 (D3)
   if (q.divisionId) { where.push('wr.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)
-  if (q.q) { where.push('MATCH(wr.title, wr.brand, wr.description) AGAINST (? IN BOOLEAN MODE)'); params.push(String(q.q).slice(0, 100)); }
+  // item 204 (user 2026-12-29 point 13): projects a creative user works / worked on (any task of it)
+  if (Number(q.memberId)) { where.push('EXISTS (SELECT 1 FROM tasks fmt JOIN task_assignments fma ON fma.task_id = fmt.id WHERE fmt.work_request_id = wr.id AND fmt.deleted_at IS NULL AND fma.assignee_user_id = ?)'); params.push(Number(q.memberId)); }
+  // item 204 (point 14): also the project number and the requester's (PMT) name
+  if (q.q) {
+    const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    where.push('(MATCH(wr.title, wr.brand, wr.description) AGAINST (? IN BOOLEAN MODE) OR wr.request_no LIKE ? OR wr.title LIKE ? OR EXISTS (SELECT 1 FROM users sru WHERE sru.id = wr.requester_user_id AND sru.name LIKE ?))');
+    params.push(String(q.q).slice(0, 100), like, like, like);
+  }
   const limit = Math.min(Number(q.limit) || 50, 200);
   const offset = Math.max(Number(q.offset) || 0, 0);
   const order = q.sort === 'newest' ? 'wr.id DESC'

@@ -1,7 +1,8 @@
 /*
  * Item 201 (user 2026-12-28): Assets and Output on the project, task and change pages.
  *  ASSETS = what the work is made from: a PROJECT asset (no task) or a CHANGE asset (sent with a change).
- *    Project page: project + every change's assets. Task page: the project's assets. Change page: project + this change's.
+ *    Item 204 (user 2026-12-29 "sare assets sare task sare changes par dikhenge"): EVERY page shows every asset of the project:
+ *    the change assets first (newest change on top), then the project's. Each is tagged Project or Change N · task.
  *    The requester, the creative manager and the creative team add assets any time (project page, task page = project asset,
  *    change page = change asset). A team asset reaches the requester only when the manager shares it (server rule).
  *  OUTPUT = what the creative team made, per task: the latest version open with its files and links, earlier versions
@@ -44,8 +45,8 @@ export function assetsOutput({ page, wr = null, task = null, change = null, uplo
 
   const assetList = h('div.files'); const outBody = h('div.ao-out');
   const aCard = h('div.card', { id: 'files' }, h('div.card-head', h('h2', 'Assets')), h('div.card-body.stack', { style: { gap: '12px' } },
-    h('p.small.muted', { style: { margin: 0 } }, page === 'task' ? 'The project\'s assets: brief, references and files for this work.'
-      : page === 'change' ? `The project's assets and the ones sent with ${changeLabel(change.id)}.` : 'Brief, references and files sent with a change. Tagged Project or Change.'),
+    h('p.small.muted', { style: { margin: 0 } }, page === 'task' ? 'Every asset of the project: the changes\' (newest first), then the project\'s.'
+      : page === 'change' ? 'Every asset of the project: the changes\' (newest first), then the project\'s.' : 'Brief, references and files sent with a change. Tagged Project or Change.'),
     assetList));
   const oCard = h('div.card', { id: 'output-files' }, h('div.card-head', h('h2', 'Output')), h('div.card-body.stack', { style: { gap: '12px' } },
     h('p.small.muted', { style: { margin: 0 } }, 'Work made by the creative team, per task: the latest version first, earlier versions one click away.'), outBody));
@@ -54,9 +55,12 @@ export function assetsOutput({ page, wr = null, task = null, change = null, uplo
 
   const tagged = (f) => {
     const row = fileRow(f, { canShare: state.canShare, canReupload: state.canReupload, onDone: load });
-    const c = f.change_request_id ? changeOf.get(Number(f.change_request_id)) : null;
+    // item 204: the change's number + its task (another task's change shows which task it is for)
+    const n = Number(f.change_revision_no) - 1;
+    const label = n > 0 ? `Change ${n}` : changeLabel(f.change_request_id);
+    const other = page === 'project' || Number(f.task_id) !== Number(task && task.id);
     const tag = f.purpose === 'change_reference'
-      ? h('span.mchip.c-change.ao-tag', changeLabel(f.change_request_id), page === 'project' && c && c.task_title ? ` · ${c.task_title}` : '')
+      ? h('span.mchip.c-change.ao-tag', label, other && f.change_task_title ? ` · ${f.change_task_title}` : '')
       : h('span.mchip.c-blue.ao-tag', 'Project');
     const meta = row.querySelector('.f-main .small');
     if (meta) meta.prepend(tag, ' ');
@@ -72,10 +76,10 @@ export function assetsOutput({ page, wr = null, task = null, change = null, uplo
     }
     state.canShare = r.canShare; state.canReupload = r.canReupload;
     const items = r.items || [];
-    const a = items.filter((f) => isAssetFile(f) && (page !== 'change' || f.purpose !== 'change_reference' || Number(f.change_request_id) === Number(change.id))
-      && (page !== 'task' || f.purpose !== 'change_reference'));
-    // project assets first, then the change assets (newest change first)
-    a.sort((x, y) => (x.purpose === 'change_reference') - (y.purpose === 'change_reference') || (versionOf(y) - versionOf(x)) || x.id - y.id);
+    const a = items.filter(isAssetFile);
+    // item 204: the change assets first (newest change first), then the project's assets (oldest first)
+    const isCh = (f) => f.purpose === 'change_reference';
+    a.sort((x, y) => isCh(y) - isCh(x) || (isCh(x) ? (Number(y.change_request_id) - Number(x.change_request_id)) || y.id - x.id : x.id - y.id));
     assets.setHint(a.length ? String(a.length) : 'none yet');
     assetList.replaceChildren(...(a.length ? a.map(tagged) : [h('p.small.muted', { style: { textAlign: 'center', margin: 0 } }, 'No assets yet.')]));
 

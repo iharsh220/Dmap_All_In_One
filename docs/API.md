@@ -322,6 +322,8 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 - A creative-side asset is not shared with the requester until the manager shares it.
 - Admin: no limit. Every refusal: ATTACHMENT.UPLOAD_FAILED + SECURITY.UPLOAD_BLOCKED.
 - `GET /tasks/:id/attachments?with=project_assets`: the task's files + the project's assets (no task; `pmt_upload`, `request_brief`, `other`), same visibility rules.
+- Item 204: `?with=project_assets` also returns the change assets (`change_reference`) of every task of the project. Every attachment row has `change_revision_no`, `change_task_title`, `change_task_no` (null when not a change asset). A change asset is checked on the project for view / download.
+- Item 204: `GET /work-requests` and `GET /tasks` take `memberId` (projects / tasks / changes the user is or was assigned to). `q` also matches the requester's (PMT) name; on `/work-requests` also the project number and title. `GET /work-requests/filter-options` adds `members: [{ id, name }]` (active creative users of the divisions where I am manager / lead / head).
 
 ## Big files in parts (item 191, v0.136.0)
 Upload: start -> parts in order -> save through the NORMAL upload route with header `X-Upload-Id` (no multipart body; the form fields as JSON).

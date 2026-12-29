@@ -10,6 +10,7 @@ import { fmtDate, fmtDateTime, refreshPage } from '../assets/js/core/ui.js';
 import { statusBadge, secondPills, typeMark, oldTag, internalTag, closedOldTag } from '../components/list.js';
 import { actionBar } from '../components/actions.js';
 import { assetsOutput } from '../components/assetsOutput.js'; // item 201
+import { projectInfoCard } from '../components/projectInfo.js'; // item 204
 import { outputBox } from '../components/output.js'; // item 139
 import { commentsPanel } from '../components/comments.js';
 import { section, openCloseAll } from '../components/section.js';
@@ -123,6 +124,13 @@ export default async function changeDetail({ el, params, title }) {
   const steps = section(h('div.card', h('div.card-head', h('h2', 'Steps of this change')), h('div.card-body', d.history.length ? timeline('task', d.history) : h('p.small.muted', 'No steps yet.'))),
     { key: 'change.steps', hint: d.history.length ? String(d.history.length) : '' }).el;
   // item 201: Assets then Output, together (the same on the project, task and change pages)
-  const grid = h('div.grid-2.sec-grid', h('div.stack', deliveries, details, commentsCard), h('div.stack', files.assets.el, files.output.el, steps));
+  // item 204 (user 2026-12-29): the manager: this change waits for their check -> Output on top, else Assets on top.
+  // The project's details here too (as on the task page; loading the project is logged as a view).
+  const outTop = kind() === 'manager' && can('review.manager_decide') && d.is_current && t.status === 'MANAGER_REVIEW' && !t.view_only;
+  const projBox = h('div');
+  get(`/work-requests/${t.work_request_id}`).then((wr) => { const s2 = section(projectInfoCard(wr), { key: 'change.project', hint: [wr.brand, wr.request_type].filter(Boolean).join(' · ') }); projBox.replaceWith(s2.el); })
+    .catch(() => projBox.remove());
+  const grid = h('div.grid-2.sec-grid', h('div.stack', deliveries, details, projBox, commentsCard),
+    h('div.stack', ...(outTop ? [files.output.el, files.assets.el] : [files.assets.el, files.output.el]), steps));
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);
 }

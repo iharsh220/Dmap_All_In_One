@@ -33,6 +33,7 @@ export const filterParams = (state) => ({
   waiting: /^wait_/.test(state.second || '') ? state.second.slice(5) : undefined,
   owner: state.owner === 'me' ? 'me' : undefined, // item 144: "Only mine"; item 187: 'all' = everyone's (the requester's default is 'me')
   divisionId: state.divisionId || undefined, managerId: state.managerId || undefined, // item 119 (D3)
+  memberId: state.memberId || undefined, // item 204: a creative user of my team
 });
 export const secondOptions = () => (kind() === 'admin'
   ? [{ value: 'overdue', label: 'Overdue' }, ...Object.entries(WAIT).map(([k, v]) => ({ value: `wait_${k}`, label: `Waiting on: ${v}` }))]

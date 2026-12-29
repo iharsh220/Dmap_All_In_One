@@ -79,7 +79,7 @@ export default async function requests({ el, title }) {
     }),
   });
   const bar = h('div');
-  const paintBar = () => { state.noOwner = state.view === 'pinned'; bar.replaceChildren(toolbar({ entity: 'work_request', state, placeholder: 'Search title, brand, description…', search: true, onChange: reload, filters: state.view === 'all' })); };
+  const paintBar = () => { state.noOwner = state.view === 'pinned'; bar.replaceChildren(toolbar({ entity: 'work_request', state, placeholder: 'Search project, project no., brand or PMT name…', search: true, onChange: reload, filters: state.view === 'all' })); };
   const reload = () => {
     setQuery({ view: state.view, phase: state.view === 'all' ? state.phase : '', second: state.view === 'all' ? state.second : '', q: state.q, owner: state.owner === 'all' ? 'all' : '' });
     list.reload();

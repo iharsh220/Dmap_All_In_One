@@ -148,7 +148,10 @@ export default async function requestDetail({ el, params, title }) {
   const lastStep = (wr.history || [])[wr.history.length - 1];
   const tl = section(h('div.card', h('div.card-head', h('h2', 'Timeline'), h('div.grow'), timelineTableButton('work_request', wr.history, `Time per step · ${wr.request_no}`)), h('div.card-body', timeline('work_request', wr.history))),
     { key: 'project.timeline', hint: lastStep ? (lastStep.occurred_at ? fmtDate(lastStep.occurred_at) : '') : '' }).el;
-  const right = h('div.stack', fbCard, files.assets.el, files.output ? files.output.el : null, simple ? null : tl); // item 195: simple = the Updates tab tells the story
+  // item 204 (user 2026-12-29): the manager: work waiting for their check -> Output on top, else Assets on top (a new request / change)
+  const outTop = kind() === 'manager' && can('review.manager_decide') && wr.tasks.some((t) => t.status === 'MANAGER_REVIEW' && t.can_open !== false);
+  const pair = outTop && files.output ? [files.output.el, files.assets.el] : [files.assets.el, files.output ? files.output.el : null];
+  const right = h('div.stack', fbCard, ...pair, simple ? null : tl); // item 195: simple = the Updates tab tells the story
 
   const grid = h('div.grid-2.sec-grid', left, right);
   el.append(h('div.sec-bar', openCloseAll(grid)), grid);

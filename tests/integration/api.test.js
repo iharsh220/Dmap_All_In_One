@@ -5122,6 +5122,45 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           { a: names(la), p: names(lp), n: names(ln) });
       }
 
+      // item 204 (user 2026-12-29): every asset of the project on every task / change page (change assets tagged with their number +
+      // task), the creative user filter and the PMT-name search on Projects / Tasks / Changes / Pinned
+      {
+        const PNG3 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(64)]);
+        // the test change of item 193 (one change per revision): brought back for this check, removed again after
+        const [[c193]] = await root.query("SELECT id FROM change_requests WHERE change_no = 'CR-TEST-193' AND task_id = ?", [ot.id]);
+        const cr = c193 ? { insertId: c193.id } : { err: 'no CR-TEST-193 row' };
+        if (c193) await root.query('UPDATE change_requests SET deleted_at = NULL WHERE id = ?', [c193.id]);
+        if (cr.err) ok('204: test change row', false, cr.err);
+        else {
+          const up = await upload(`/tasks/${ot.id}/attachments`, T.pmt, 'ref-204.png', PNG3, { purpose: 'change_reference', changeRequestId: String(cr.insertId) });
+          const mine = await call('GET', `/tasks/${ot.id}/attachments?with=project_assets`, { token: T.pa });
+          const f = (mine.body.items || []).find((x) => x.original_name === 'ref-204.png');
+          const [other] = await q('SELECT id FROM tasks WHERE work_request_id = ? AND id <> ? AND deleted_at IS NULL ORDER BY id LIMIT 1', [ow.id, ot.id]);
+          const oth = other ? await call('GET', `/tasks/${other.id}/attachments?with=project_assets`, { token: T.pm }) : null;
+          const seen = !other || (oth.body.items || []).some((x) => x.original_name === 'ref-204.png');
+          const dl = up.body && up.body.publicId ? await fetch(`${base}/attachments/${up.body.publicId}/download`, { headers: { Authorization: `Bearer ${T.pa}` } }) : { status: 0 };
+          ok('204: a change asset is listed with its change number + task on the task page (and on the other tasks of the project), downloads',
+            up.status === 201 && f && Number(f.change_revision_no) >= 1 && f.change_task_title && seen && dl.status === 200,
+            { up: up.status, f, other: other && other.id, seen, dl: dl.status });
+          await root.query('UPDATE change_requests SET deleted_at = UTC_TIMESTAMP(3) WHERE id = ?', [cr.insertId]).catch(() => {});
+        }
+        const [pu] = await q('SELECT u.name FROM work_requests w JOIN users u ON u.id = w.requester_user_id WHERE w.id = ?', [ow.id]);
+        const word = pu.name.split(' ')[0];
+        const sw = await call('GET', `/work-requests?limit=200&q=${encodeURIComponent(word)}`, { token: T.pm });
+        const stk = await call('GET', `/tasks?limit=200&q=${encodeURIComponent(word)}`, { token: T.pm });
+        ok('204: search by the PMT name finds the project and its task', sw.status === 200 && (sw.body.items || []).some((x) => Number(x.id) === Number(ow.id))
+          && stk.status === 200 && (stk.body.items || []).some((x) => Number(x.id) === Number(ot.id)), { word, s: [sw.status, stk.status] });
+        const [as] = await q('SELECT assignee_user_id AS u FROM task_assignments WHERE task_id = ? ORDER BY id DESC LIMIT 1', [ot.id]);
+        const fo = await call('GET', '/work-requests/filter-options', { token: T.pm });
+        const mt = as ? await call('GET', `/tasks?limit=200&memberId=${as.u}`, { token: T.pm }) : null;
+        const mw = as ? await call('GET', `/work-requests?limit=200&memberId=${as.u}`, { token: T.pm }) : null;
+        const none = await call('GET', `/tasks?limit=200&memberId=${U.pmt}`, { token: T.pm });
+        ok('204: creative user filter: team members listed; tasks / projects they worked on; nobody else\'s',
+          fo.status === 200 && Array.isArray(fo.body.members) && fo.body.members.length > 0 && as && mt.status === 200
+          && (mt.body.items || []).some((x) => Number(x.id) === Number(ot.id)) && (mw.body.items || []).some((x) => Number(x.id) === Number(ow.id))
+          && none.status === 200 && (none.body.items || []).length === 0, { fo: fo.body.members, m: mt && mt.status, none: (none.body.items || []).length });
+      }
+
       // item 194: a manager of another team who works on a task (sister vertical, e.g. a Content manager doing a Graphic task)
       {
         const before = await call('GET', `/tasks/${ot.id}`, { token: T.other });

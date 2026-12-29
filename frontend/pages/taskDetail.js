@@ -141,6 +141,8 @@ export default async function taskDetail({ el, params, title }) {
     output: can('attachment.upload') && kind() !== 'pmt' && !t.view_only && !old }, open: location.hash === '#files' });
   // item 201 (user 2026-12-28 point 10): the project's details on the task page; loading the project is logged as a view
   const projBox = h('div');
+  // item 204 (user 2026-12-29): the manager: the work waits for their check -> Output on top, else Assets on top
+  const outTop = kind() === 'manager' && can('review.manager_decide') && t.status === 'MANAGER_REVIEW' && !t.view_only;
   get(`/work-requests/${t.work_request_id}`).then((wr) => { const s2 = section(projectInfoCard(wr), { key: 'task.project', hint: [wr.brand, wr.request_type].filter(Boolean).join(' · ') }); projBox.replaceWith(s2.el); })
     .catch(() => projBox.remove());
   section(details, { key: 'task.details', hint: [t.task_type, dates && dates.planned.deadline ? `deadline ${fmtDate(dates.planned.deadline)}` : ''].filter(Boolean).join(' · ') });
@@ -154,7 +156,7 @@ export default async function taskDetail({ el, params, title }) {
     { key: 'task.timeline', hint: (t.history || []).length ? fmtDate(t.history[t.history.length - 1].occurred_at) : '' }).el;
   const grid = h('div.grid-2.sec-grid',
     h('div.stack', deliveries, changesList ? changesList.el : null, details, projBox, commentsCard),
-    h('div.stack', links, files.assets.el, files.output.el, tl));
+    h('div.stack', links, ...(outTop ? [files.output.el, files.assets.el] : [files.assets.el, files.output.el]), tl));
   const dc = el.querySelector('.dates-card');
   const bar = h('div.sec-bar', openCloseAll(el));
   if (dc) el.insertBefore(bar, dc); else el.append(bar);
