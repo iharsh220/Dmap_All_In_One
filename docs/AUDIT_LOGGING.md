@@ -218,3 +218,16 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 | Event | When | Notes |
 |---|---|---|
 | `DATA.REPORT_VIEWED` | the Team calendar is opened / a month or filter is changed | data_access_logs: resource `team_calendar`, record_count = people shown, filters (month, division, user) |
+
+## Item 213 (2026-12-29): Report an issue (support)
+| Event | When | Notes |
+|---|---|---|
+| `SUPPORT.TICKET_CREATED` | someone reports an issue | after: ticket no, urgency, page, short text, screenshots (name, size, sha256), context (app version, browser, screen, roles, last error id); bell + email to the Help required people (nobody picked: the admins) with the screenshots attached (mail total up to 15 MB, else a link) |
+| `SUPPORT.TICKET_RECEIVED` | the same moment, to the person | bell + email "Our support team will help you out" with the ticket number |
+| `SUPPORT.REPLIED` | a reply (support team -> the person, the person -> the support team) | after: reply id, by (support / reporter), short text, status; replies are append-only rows in `support_replies` |
+| `SUPPORT.STATUS_CHANGED` | In progress / Resolved (support team) or opened again (the person, within 7 days) | before / after status, note, reopened; the other side is told |
+| `DATA.REPORT_VIEWED` | the support team lists every issue or opens someone's issue | data_access_logs: resource `support_tickets` / `support_ticket` |
+| `DATA.ATTACHMENT_DOWNLOADED` | a screenshot is opened / downloaded | data_access_logs: resource `support_file` |
+| `SECURITY.SCOPE_VIOLATION` | someone opens another person's issue (404) | resource `support_ticket` |
+| `SECURITY.RATE_LIMITED` | a 6th report within one hour (429) | resource `support_ticket` |
+| `ATTACHMENT.UPLOAD_FAILED` + `SECURITY.UPLOAD_BLOCKED` | a screenshot that is not a picture, too big or fake | as for every upload |

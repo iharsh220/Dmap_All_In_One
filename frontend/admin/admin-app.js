@@ -291,6 +291,10 @@
             { page: 'logs', label: 'Logs', icon: 'journal-text' }, // B-01
             { page: 'emails', label: 'Emails', icon: 'envelope' }, // item 158: every email, its status and content
             { page: 'data-check', label: 'Data check', icon: 'clipboard-check' } // item 119 (A8)
+        ] },
+        // item 213: issues reported with "Report an issue": the Help required people + the Super Admin (the API checks it too)
+        { section: 'Support', items: [
+            { page: 'support', label: 'Support issues', icon: 'life-preserver', supportOnly: true }
         ] }
     ];
 
@@ -302,8 +306,10 @@
         return !!(u && u.jobRole && [2, 3].includes(Number(u.jobRole.id)) && u.department && u.department.department_name === 'Digilabs');
     };
     const EDITOR_PAGES = NAV.flatMap(g => g.items.filter(i => i.editorsOnly).map(i => i.page));
+    const SUPPORT_PAGES = NAV.flatMap(g => g.items.filter(i => i.supportOnly).map(i => i.page));
     D.canOpenPage = page => D.isAdmin()
-        || (REPORT_PAGES.includes(page) ? D.isDigilabsManager()
+        || (SUPPORT_PAGES.includes(page) ? !!(user() && user().support)
+            : REPORT_PAGES.includes(page) ? D.isDigilabsManager()
             : EDITOR_PAGES.includes(page) ? D.canEditWork() : !ADMIN_ONLY_PAGES.includes(page));
 
     // item 169: the regional holidays for every work date box (once per page)

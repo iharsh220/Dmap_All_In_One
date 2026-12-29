@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.149.0', date: '2026-12-29', title: 'Report an issue',
+    items: [
+      { for: ALL, title: 'Report an issue with screenshots', text: 'Something not working? Side menu > Support > Report an issue: write what goes wrong, paste or add up to 3 screenshots and send. You get a ticket number, and the support team replies to you here and by email. See your issues under Support > My issues.', link: '/support' },
+    ],
+  },
+  {
     version: '0.148.0', date: '2026-12-29', title: 'You start your task',
     items: [
       { for: ALL, title: 'No automatic start', text: 'A task no longer starts by itself on its start date. When you are ready, open the task and press "Start work". Until then it shows as accepted.' },

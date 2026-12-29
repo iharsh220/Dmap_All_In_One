@@ -37,6 +37,7 @@ router.use(require('./workReport.routes'));
 router.use(require('./dashboard.routes'));
 router.use(require('./field.routes'));
 router.use(require('./sales.routes').data);
+router.use(require('./support.routes')); // item 213
 router.use(require('./me.routes'));
 router.use((req, res, next) => next(E.notFound('API route')));
 

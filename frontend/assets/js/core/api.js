@@ -25,6 +25,11 @@ export const token = {
   clear() { try { ['accessToken', 'refreshToken', 'userData'].forEach((k) => localStorage.removeItem(k)); } catch (_) { /* ignore */ } },
 };
 
+// item 213: the last failed call (no body, no token): "Report an issue" sends its error id so support finds it in the logs
+let lastError = null;
+export const lastApiError = () => lastError;
+const remember = (path, err) => { if (err && err.status !== 401) lastError = { id: err.requestId || null, correlationId: err.correlationId || null, code: err.code, status: err.status, path: String(path).split('?')[0].slice(0, 200), message: String(err.message || '').slice(0, 200), at: new Date().toISOString() }; };
+
 let onAuthLost = () => {};
 let onPasswordChange = () => {};
 export function setAuthHandlers(lost, pw) { onAuthLost = lost; onPasswordChange = pw; }
@@ -93,6 +98,8 @@ async function call(path, { method = 'GET', body, headers = {}, signal, query } 
   if (res.status !== 204) { try { json = await res.json(); } catch (_) { json = null; } }
   if (!res.ok) {
     const err = new ApiError(res.status, json);
+    err.correlationId = res.headers.get('X-Correlation-Id') || null;
+    remember(path, err);
     if (res.status === 403 && err.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChange();
     throw err;
   }
@@ -125,6 +132,8 @@ function xhrSend(method, path, payload, onProgress = () => {}, { onStart, header
       let j = null; try { j = JSON.parse(x.responseText); } catch (_) { /* empty */ }
       if (x.status >= 200 && x.status < 300) { resolve(j); return; }
       const err = new ApiError(x.status, j);
+      err.correlationId = x.getResponseHeader('X-Correlation-Id') || null;
+      remember(path, err);
       if (x.status === 401 && !again) { // item 170: renew the access token once and send the file again
         renewOr401(err).then((ok) => (ok ? xhrSend(method, path, payload, onProgress, { onStart, headers }, true) : Promise.reject(err))).then(resolve, reject);
         return;

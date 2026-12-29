@@ -44,6 +44,7 @@ All of these can run at the same time without doing the same work twice:
 5. Logs:
    - each attempt writes one `job_runs` row (SUCCEEDED / RETRY_SCHEDULED / DEAD);
    - each SMTP attempt writes one `notification_deliveries` row, with the address masked (`ha***@alembic.co.in`);
+   - item 213: a notification whose payload has `attach` (screenshots of a reported issue) sends those stored files with the mail (only keys inside UPLOAD_DIR, at most 3);
    - errors also go to `error_logs` (source `worker`).
 6. A row left in `PROCESSING` by a crashed worker is released after 10 minutes by the `outbox_dispatch_sweep` job.
 

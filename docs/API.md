@@ -379,3 +379,14 @@ File lists (`GET /tasks/:id/attachments`, `/work-requests/:id/attachments`) add 
 
 ## Item 179: monthly summary
 No new endpoint. New job `monthly_summary` (Dashboard > Jobs, "Run now" works like the other jobs) and event `DIGEST.MONTHLY`.
+
+## Support: report an issue (item 213, v0.149.0)
+Everyone signed in. The support team = Help required people + Super Admin.
+- `GET /support/me` → `{ isSupport, maxFiles: 3, maxFileMb: 10, types }`.
+- `POST /support/tickets` (multipart): `description` (10-3000 chars, required), `urgency` (`normal` | `blocked`), `pagePath`, `pageTitle`, `context` (JSON text; only a fixed list of keys is kept: browser, screen, viewport, url (secrets in the link hidden), last error id / code / status / path ...; the server adds `appVersion` and `roles`), `files` (0-3 pictures: png, jpg, jpeg, webp, 10 MB each, real-content check). → 201 `{ publicId, ticketNo: 'SUP-2026-000001', status, message }`. 400 / 413 / 422 `UPLOAD_BLOCKED` / 429 `TOO_MANY_ISSUES` (5 an hour per person).
+- `GET /support/tickets?scope=mine|all&status=OPEN|IN_PROGRESS|RESOLVED|not_resolved&urgency=&q=&limit=&offset=` → `{ items, total, counts, isSupport }`. `scope=all` only for the support team (403), logged `DATA.REPORT_VIEWED` (resource `support_tickets`).
+- `GET /support/tickets/:publicId` → issue + `replies` (messages and status steps) + `screenshots` (`downloadPath`) + `context` (support team only) + `can { reply, setStatus, reopen }`. Not your issue and not support → 404.
+- `POST /support/tickets/:publicId/replies { body }` → 201. A support reply on an OPEN issue makes it IN_PROGRESS.
+- `POST /support/tickets/:publicId/status { status, note }`: support team any status (RESOLVED needs a note); the person only RESOLVED → OPEN within 7 days, with a note (else 403 / 422 `REOPEN_TOO_LATE`).
+- `GET /support/files/:publicId/download[?inline=1]`: the person + support team (logged `DATA.ATTACHMENT_DOWNLOADED`, resource `support_file`).
+- Dashboard page `/admin/support` (Support issues) for the support team; a row opens the issue in D-Map (`/support/<publicId>`).

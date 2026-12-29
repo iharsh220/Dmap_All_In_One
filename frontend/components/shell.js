@@ -3,7 +3,7 @@
 import { BRAND_LIBRARY } from '../assets/js/core/features.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, token } from '../assets/js/core/api.js';
-import { canStartProject, newLabel, roles, session, kind, can, refreshSummary } from '../assets/js/core/session.js';
+import { canStartProject, newLabel, roles, session, kind, can, refreshSummary, isSupport } from '../assets/js/core/session.js';
 import { go, href, appPath } from '../assets/js/core/router.js';
 import { initials, ago, toast, toastError, setTitleCount } from '../assets/js/core/ui.js';
 import { startLive, stopLive, poll, kindOf } from './live.js';
@@ -12,6 +12,7 @@ import { helpButton } from './helpTips.js'; // item 162
 import { awayBar } from './away.js'; // item 146
 import { pushBar, pushSignOut } from './push.js'; // item 163
 import { openHelpContacts } from './helpContacts.js'; // item 166
+import { openReportIssue } from './reportIssue.js'; // item 213
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 // item 120 (user 2026-12-17): Home = what needs my attention; My work = what is given to me; Requests = what comes in;
@@ -86,7 +87,12 @@ export function shell() {
   }),
   // item 166: "Help required" for everyone (a popup with the people to contact)
   h('div.nav-label', 'Support'), h('ul.nav', h('li', h('a.nav-help', { href: '#', title: 'Help required: who to contact for a D-Map issue',
-    onclick: (e) => { e.preventDefault(); openHelpContacts(); } }, h('i.nav-ico', icon('lifebuoy')), h('span', 'Help required')))));
+    onclick: (e) => { e.preventDefault(); openHelpContacts(); } }, h('i.nav-ico', icon('lifebuoy')), h('span', 'Help required'))),
+  // item 213: report an issue with screenshots; my issues (the support team: every issue)
+  h('li', h('a.nav-help', { href: '#', title: 'Report an issue to the support team, with screenshots',
+    onclick: (e) => { e.preventDefault(); openReportIssue(); } }, h('i.nav-ico', icon('alert')), h('span', 'Report an issue'))),
+  h('li', h('a', { href: href(isSupport() ? '/support?scope=all' : '/support'), title: isSupport() ? 'Every reported issue' : 'The issues you reported', 'data-area': 'support' },
+    h('i.nav-ico', icon('inbox')), h('span', isSupport() ? 'Support issues' : 'My issues')))));
   const roleLabel = kind() === 'manager' && roles().includes('CREATIVE_HEAD') ? 'Creative Head' : ROLE_LABEL[kind()] || 'Member';
   const toggleSide = () => {
     if (window.matchMedia('(max-width: 768px)').matches) return;
@@ -194,6 +200,8 @@ function openMenu(wrap) {
       session.summary && session.summary.unreadComments ? h('span.menu-count', session.summary.unreadComments > 99 ? '99+' : String(session.summary.unreadComments)) : null),
     h('a', { href: href('/whats-new'), role: 'menuitem' }, icon('sparkles'), 'What\'s new'), // item 101
     h('button', { type: 'button', role: 'menuitem', onclick: () => openHelpContacts() }, icon('lifebuoy'), 'Help required'), // item 166
+    h('button', { type: 'button', role: 'menuitem', onclick: () => openReportIssue() }, icon('alert'), 'Report an issue'), // item 213
+    h('a', { href: href(isSupport() ? '/support?scope=all' : '/support'), role: 'menuitem' }, icon('inbox'), isSupport() ? 'Support issues' : 'My issues'),
     h('a', { href: href('/profile#devices'), role: 'menuitem' }, icon('laptop'), 'My devices'),
     h('a', { href: href('/profile#password'), role: 'menuitem' }, icon('lock'), 'Change password'),
     h('hr'),

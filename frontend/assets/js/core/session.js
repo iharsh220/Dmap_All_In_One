@@ -17,7 +17,7 @@ export async function loadSession() {
   try {
     const roles = me.roles.map((r) => r.role);
     const jobRoleId = roles.some((r) => ADMIN.includes(r)) ? 1 : roles.includes('MANAGER') || roles.includes('CREATIVE_HEAD') ? 2 : roles.includes('CREATIVE_LEAD') ? 3 : 0; // 0 = creative team / others (legacy role 4 shows the same pages)
-    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId, role_title: (jobRoleId === 2 && roles.includes('CREATIVE_HEAD') ? 'Creative Head' : ['Creative Team', 'Super Admin', 'Creative Manager', 'Creative Lead'][jobRoleId]) || 'Member' }, department: me.department ? { department_name: me.department } : null, pmt: kind() === 'pmt' }));
+    localStorage.setItem('userData', JSON.stringify({ id: me.id, name: me.name, email: me.email, jobRole: { id: jobRoleId, role_title: (jobRoleId === 2 && roles.includes('CREATIVE_HEAD') ? 'Creative Head' : ['Creative Team', 'Super Admin', 'Creative Manager', 'Creative Lead'][jobRoleId]) || 'Member' }, department: me.department ? { department_name: me.department } : null, pmt: kind() === 'pmt', support: Boolean(me.isSupport) }));
   } catch (_) { /* storage not available */ }
   return me;
 }
@@ -28,6 +28,7 @@ export const can = (perm) => Boolean(session.me && session.me.permissions.includ
 export const canStartProject = () => can('work_request.create') || can('work_request.accept');
 export const newLabel = () => (can('work_request.create') ? 'New request' : 'New project');
 export const isAdmin = () => roles().some((r) => ADMIN.includes(r));
+export const isSupport = () => Boolean(session.me && session.me.isSupport); // item 213: Help required people + admins
 export const isManager = () => roles().some((r) => MANAGER.includes(r));
 export const isArtist = () => roles().includes('ARTIST');
 export const isPmt = () => roles().includes('PMT');

@@ -104,7 +104,8 @@ router.get('/auth/me', authenticate, h(async (req) => {
   if (roles.some((r) => r.role === 'CREATIVE_LEAD')) permissions = await require('../services/rbac.service').effectivePermissions(req.user, permissions);
   // item 194: someone of another role with a task to do (e.g. a sister-vertical manager) gets the work buttons on that task
   if (!roles.some((r) => r.role === 'ARTIST')) permissions = await require('../services/rbac.service').assignmentPermissions(req.user, permissions);
-  return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions };
+  const isSupport = await require('../services/support.service').isSupport(req.user); // item 213: Support > Issues in the menus
+  return { id, publicId, name, email, tenantId, mustChangePassword, department: dept[0] ? dept[0].name : null, roles, permissions, isSupport };
 }));
 
 router.post('/auth/change-password', authenticate, h(async (req) => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.149.0 (2026-12-29): Report an issue, with screenshots (item 213)
+**Run `database/patches/2026-12-29_support_tickets.sql` (after the 0.136.0 patch), before the new version starts.** Details: `docs/progress/PLAN-213-REPORT-AN-ISSUE.md`.
+- Support menu (side menu, account menu, Help required window): **Report an issue**. What goes wrong, how urgent, up to 3 screenshots (paste Ctrl+V, drop, choose, or "Take screenshot" on a computer). D-Map adds the page, browser, screen, app version and the last error id.
+- The person gets "Our support team will help you out" with a ticket number (SUP-2026-000001), on screen, in the bell and by email. The Help required people get a bell + email with the screenshots attached.
+- **My issues** for everyone; **Support issues** (D-Map page + Dashboard > Support) for the Help required people + Super Admin: reply, In progress, Resolved (note for the person); the person can add details and open it again within 7 days.
+- Every step logged (SUPPORT.*, views, screenshot opens, refused access, at most 5 reports an hour).
+- New tables support_tickets, support_replies, support_ticket_files (migration 042). Migration data not touched. Tests: API 1800 passed, 0 failed; DB 52 passed; patch tested twice.
+
 ## 0.148.0 (2026-12-29): Tasks no longer start by themselves (item 212)
 - Before: after the artist accepted with a start date, the 00:01 IST job `task_auto_start` moved the task to In progress on that date.
 - Now: auto start is off. The task stays "Accepted" until the artist presses "Start work", also after the start date. The real start day (the day of "Start work") is saved, as before (item 68).

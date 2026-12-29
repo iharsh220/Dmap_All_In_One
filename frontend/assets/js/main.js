@@ -68,6 +68,8 @@ route('/reports', page('reports'));
 route('/feedback', page('myFeedback')); // item 90: PMT's own feedback
 route('/admin', page('adminPanel'));
 route('/field', page('field')); // item 54: field force for HO staff
+route('/support', page('support')); // item 213: my issues / every issue (support team)
+route('/support/:id', page('support'));
 
 const app = document.getElementById('app');
 let renderSeq = 0;

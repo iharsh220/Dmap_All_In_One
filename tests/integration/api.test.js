@@ -6413,6 +6413,131 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await root.query("UPDATE users SET status = 'active' WHERE id = ?", [u3]);
     }
 
+    console.log('\n-- item 213: "Report an issue" (screenshots, ticket, support team = Help required people + admins, My issues)');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });
+      const send = async (tok, fields, shots = []) => {
+        const fd = new FormData();
+        for (const [k, v] of Object.entries(fields)) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+        for (const [name, bytes] of shots) fd.append('files', new Blob([bytes]), name);
+        const res = await fetch(base + '/support/tickets', { method: 'POST', headers: { Authorization: `Bearer ${tok}` }, body: fd });
+        let j = null; try { j = await res.json(); } catch (_) { /* empty */ }
+        return { status: res.status, body: j };
+      };
+      const shot = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(300)]);
+      const team = (await q("SELECT setting_value AS v FROM tenant_settings WHERE tenant_id = 1 AND setting_key = 'help.contacts'"))[0];
+      const helpIds = (typeof team.v === 'string' ? JSON.parse(team.v) : team.v).userIds.map(Number);
+      let x = await G(T.pmt, '/support/me'); const xa = await G(T.admin, '/support/me');
+      const meA = await G(T.admin, '/auth/me');
+      ok('213: a requester is not in the support team; the admin is (also in /auth/me)', x.body.isSupport === false && xa.body.isSupport === true && meA.body.isSupport === true
+        && x.body.maxFiles === 3, [x.body, xa.body.isSupport, meA.body.isSupport]);
+      x = await send(T.pmt, { description: 'short' });
+      ok('213: "what goes wrong" needs 10+ characters (400)', x.status === 400, x.body);
+      x = await send(T.pmt, { description: 'Not a picture attached here', urgency: 'normal' }, [['notes.pdf', Buffer.from('%PDF-1.4 hello')]]);
+      ok('213: only pictures as screenshots (422 UPLOAD_BLOCKED, logged)', x.status === 422 && x.body.error.code === 'UPLOAD_BLOCKED', x.body);
+      x = await send(T.pmt, { description: 'Fake picture attached here' }, [['fake.png', Buffer.from('this is plain text, not a png')]]);
+      ok('213: a fake picture is refused (real content check)', x.status === 422 && /not a real/.test(x.body.error.message), x.body);
+      x = await send(T.pmt, { description: 'Too many screenshots here' }, [['a.png', shot()], ['b.png', shot()], ['c.png', shot()], ['d.png', shot()]]);
+      ok('213: at most 3 screenshots (400)', x.status === 400, x.body);
+      const [left] = await q("SELECT COUNT(*) AS n FROM support_tickets");
+      ok('213: refused reports save nothing', Number(left.n) === 0, left);
+
+      const s1 = shot(); const s2 = shot();
+      x = await send(T.pmt, { description: 'I pressed Approve on the task and got an error message.\nIt says something went wrong.', urgency: 'blocked',
+        pagePath: '/tasks/abc', pageTitle: 'Task TSK-1', context: { url: 'https://dmap.test/digilabs/dmap/set-password?token=SECRET123&x=1', screen: '1920x1080',
+          lastErrorId: 'req-77', lastErrorCode: 'INTERNAL', lastErrorStatus: '500', password: 'nope', accessToken: 'nope' } }, [['screen one.png', s1], ['two.png', s2]]);
+      const tk = x.body;
+      const [row] = await q('SELECT * FROM support_tickets WHERE public_id = ?', [tk && tk.publicId]);
+      const ctx = row ? (typeof row.context === 'string' ? JSON.parse(row.context) : row.context) : {};
+      const shotsDb = row ? await q('SELECT * FROM support_ticket_files WHERE ticket_id = ? ORDER BY id', [row.id]) : [];
+      ok('213: report saved: ticket SUP-YYYY-NNNNNN, OPEN, blocked, the page', x.status === 201 && /^SUP-\d{4}-\d{6}$/.test(tk.ticketNo) && /support team will help you out/i.test(tk.message)
+        && row.status === 'OPEN' && row.urgency === 'blocked' && row.page_path === '/tasks/abc' && Number(row.user_id) === U.pmt, { s: x.status, tk, row });
+      ok('213: context added by D-Map: app version + roles; only the fixed keys; a token in the link is hidden', ctx.appVersion === require('../../package.json').version
+        && Array.isArray(ctx.roles) && ctx.roles.includes('PMT') && ctx.lastErrorId === 'req-77' && !('password' in ctx) && !('accessToken' in ctx)
+        && !JSON.stringify(ctx).includes('SECRET123') && /token=\*\*\*/.test(ctx.url), ctx);
+      ok('213: 2 screenshots stored under t1/support with sha256', shotsDb.length === 2 && shotsDb[0].checksum_sha256 === sha(s1) && /^t1\/support\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.png$/.test(shotsDb[0].storage_key)
+        && fs.existsSync(path.join(UPLOAD_DIR, shotsDb[0].storage_key)) && shotsDb[0].original_name === 'screen one.png', shotsDb.map((f) => f.storage_key));
+      const [ae] = await q("SELECT after_data FROM audit_logs WHERE event_code = 'SUPPORT.TICKET_CREATED' AND entity_id = ?", [row.id]);
+      const nt = await q("SELECT recipient_user_id, payload, link_path, title FROM notifications WHERE event_code = 'SUPPORT.TICKET_CREATED' ORDER BY recipient_user_id");
+      const nr = await q("SELECT recipient_user_id, title FROM notifications WHERE event_code = 'SUPPORT.TICKET_RECEIVED'");
+      const pay = nt[0] ? (typeof nt[0].payload === 'string' ? JSON.parse(nt[0].payload) : nt[0].payload) : {};
+      ok('213: logged SUPPORT.TICKET_CREATED with the screenshots (name, size, sha256)', ae && JSON.stringify(ae.after_data).includes(sha(s1)), ae);
+      ok('213: the Help required people get bell + email with the 2 screenshots attached; the person gets "our support team will help you out"',
+        nt.map((n) => Number(n.recipient_user_id)).sort().join() === [...helpIds].sort((a, b) => a - b).join() && pay.attach && pay.attach.length === 2
+        && nt[0].link_path === `/support/${tk.publicId}` && /Urgent issue/.test(nt[0].title)
+        && nr.length === 1 && Number(nr[0].recipient_user_id) === U.pmt && /support team will help you out/.test(nr[0].title), { nt: nt.length, pay, nr });
+      // the worker sends the mail with the screenshots
+      const mailS = require('../../backend/src/services/mail.service'); const got = [];
+      mailS.setTransport({ sendMail: async (m) => { got.push(m); return { messageId: `<sup${got.length}@test.invalid>` }; } });
+      { const ob = require('../../backend/src/worker/outbox'); let k; do { k = await ob.drain(50); } while (k); }
+      const toHelp = got.find((m) => /An issue was reported|Urgent issue/.test(m.subject + m.html));
+      const att = toHelp ? (toHelp.attachments || []).filter((a) => a.path && /support/.test(a.path)) : [];
+      ok('213: the support mail carries the 2 screenshots (Support sender name)', toHelp && att.length === 2 && att[0].filename === 'screen one.png' && /D-Map Support/.test(toHelp.from),
+        got.map((m) => [m.subject, (m.attachments || []).length, m.from]));
+
+      x = await G(T.pmt, '/support/tickets');
+      const x2 = await G(T.pmt2, '/support/tickets');
+      ok('213: My issues = only my own', x.status === 200 && x.body.items.length === 1 && x.body.items[0].ticketNo === tk.ticketNo && x.body.items[0].files === 2
+        && x2.body.items.length === 0, [x.body.total, x2.body.total]);
+      x = await G(T.pmt2, '/support/tickets?scope=all');
+      ok('213: someone outside the support team cannot list every issue (403)', x.status === 403, x.status);
+      x = await G(T.pmt2, `/support/tickets/${tk.publicId}`);
+      const [sv] = await q("SELECT COUNT(*) AS n FROM security_events WHERE event_code = 'SECURITY.SCOPE_VIOLATION' AND resource_type = 'support_ticket' AND resource_id = ?", [String(row.id)]);
+      ok('213: another person\'s issue = 404, logged as a scope violation', x.status === 404 && Number(sv.n) === 1, [x.status, sv]);
+      x = await G(T.admin, '/support/tickets?scope=all&status=not_resolved');
+      const [dl] = await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE resource_type = 'support_tickets'");
+      ok('213: the support team lists every issue (counts per status), logged', x.status === 200 && x.body.items.some((i) => i.ticketNo === tk.ticketNo) && x.body.counts.OPEN === 1
+        && x.body.isSupport === true && Number(dl.n) >= 1, x.body.counts);
+      x = await G(T.pmt, `/support/tickets/${tk.publicId}`); const xs = await G(T.admin, `/support/tickets/${tk.publicId}`);
+      ok('213: the person sees the issue (no technical details); the support team sees the details D-Map added', x.status === 200 && x.body.context === null && x.body.can.setStatus === false
+        && x.body.can.reply === true && x.body.screenshots.length === 2 && xs.body.context && xs.body.context.lastErrorId === 'req-77' && xs.body.can.setStatus === true, [x.body.can, xs.body.can]);
+      const shotPath = x.body.screenshots[0].downloadPath;
+      let res = await fetch(base + shotPath + '?inline=1', { headers: { Authorization: `Bearer ${T.pmt}` } });
+      const bytes = Buffer.from(await res.arrayBuffer());
+      const res2 = await fetch(base + shotPath, { headers: { Authorization: `Bearer ${T.pmt2}` } });
+      const res3 = await fetch(base + shotPath, { headers: { Authorization: `Bearer ${T.admin}` } });
+      const [fl] = await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE resource_type = 'support_file'");
+      ok('213: screenshots open for the person + support team (logged), 404 for others', res.status === 200 && sha(bytes) === sha(s1) && res2.status === 404 && res3.status === 200 && Number(fl.n) >= 2,
+        [res.status, res2.status, res3.status, fl]);
+
+      x = await P(T.pmt, `/support/tickets/${tk.publicId}/status`, { status: 'RESOLVED', note: 'done' });
+      ok('213: the person cannot set the status (403)', x.status === 403, x.body);
+      x = await P(T.admin, `/support/tickets/${tk.publicId}/replies`, { body: 'Thanks, we are checking it. Which browser do you use?' });
+      const [t1] = await q('SELECT status, last_reply_at FROM support_tickets WHERE id = ?', [row.id]);
+      const [n1] = await q("SELECT recipient_user_id, title FROM notifications WHERE event_code = 'SUPPORT.REPLIED' ORDER BY id DESC LIMIT 1");
+      ok('213: support reply -> issue In progress, the person gets bell + email', x.status === 201 && t1.status === 'IN_PROGRESS' && t1.last_reply_at && Number(n1.recipient_user_id) === U.pmt
+        && /Support replied/.test(n1.title), { s: x.status, t1, n1 });
+      x = await P(T.pmt, `/support/tickets/${tk.publicId}/replies`, { body: 'Chrome on Windows.' });
+      const n2 = await q("SELECT recipient_user_id FROM notifications WHERE event_code = 'SUPPORT.REPLIED' AND recipient_user_id <> ? ORDER BY id DESC LIMIT 3", [U.pmt]);
+      ok('213: the person adds details -> the support team is told', x.status === 201 && n2.map((n) => Number(n.recipient_user_id)).sort().join() === [...helpIds].sort((a, b) => a - b).join(), n2);
+      x = await P(T.admin, `/support/tickets/${tk.publicId}/status`, { status: 'RESOLVED' });
+      ok('213: resolving needs a note for the person (400)', x.status === 400, x.body);
+      x = await P(T.admin, `/support/tickets/${tk.publicId}/status`, { status: 'RESOLVED', note: 'Fixed in 0.149.1, please try again.' });
+      const [t2] = await q('SELECT status, resolved_at, resolved_by FROM support_tickets WHERE id = ?', [row.id]);
+      const [ls] = await q("SELECT before_data, after_data FROM audit_logs WHERE event_code = 'SUPPORT.STATUS_CHANGED' ORDER BY id DESC LIMIT 1");
+      ok('213: resolved (who + when), logged before / after, the person told', x.status === 200 && t2.status === 'RESOLVED' && t2.resolved_at && Number(t2.resolved_by) === U.admin
+        && JSON.stringify(ls.after_data).includes('RESOLVED') && JSON.stringify(ls.before_data).includes('IN_PROGRESS'), { t2, ls });
+      x = await G(T.pmt, `/support/tickets/${tk.publicId}`);
+      ok('213: the person may open it again (within 7 days); the thread has the replies + status steps', x.body.can.reopen === true && x.body.replies.filter((r) => r.body && !r.statusTo).length === 2
+        && x.body.replies.some((r) => r.statusTo === 'RESOLVED' && r.fromSupport), x.body.replies);
+      x = await P(T.pmt, `/support/tickets/${tk.publicId}/status`, { status: 'OPEN' });
+      ok('213: reopening needs a note (400)', x.status === 400, x.body);
+      x = await P(T.pmt, `/support/tickets/${tk.publicId}/status`, { status: 'OPEN', note: 'Still the same error.' });
+      const [t3] = await q('SELECT status, reopen_count, resolved_at FROM support_tickets WHERE id = ?', [row.id]);
+      ok('213: the person opens it again: OPEN, count 1, support team told', x.status === 200 && t3.status === 'OPEN' && Number(t3.reopen_count) === 1 && t3.resolved_at === null, t3);
+      await P(T.admin, `/support/tickets/${tk.publicId}/status`, { status: 'RESOLVED', note: 'Fixed now.' });
+      await root.query('UPDATE support_tickets SET resolved_at = UTC_TIMESTAMP(3) - INTERVAL 8 DAY WHERE id = ?', [row.id]);
+      x = await P(T.pmt, `/support/tickets/${tk.publicId}/status`, { status: 'OPEN', note: 'again' });
+      ok('213: after 7 days it cannot be opened again (422: report a new issue)', x.status === 422 && x.body.error.code === 'REOPEN_TOO_LATE', x.body);
+      x = await P(T.pmt2, `/support/tickets/${tk.publicId}/replies`, { body: 'not mine' });
+      ok('213: another person cannot reply (404)', x.status === 404, x.status);
+
+      for (let i = 0; i < 4; i += 1) await send(T.pmt, { description: `Issue number ${i} for the hourly limit` });
+      x = await send(T.pmt, { description: 'One more issue in the same hour' });
+      const [rl] = await q("SELECT COUNT(*) AS n FROM security_events WHERE event_code = 'SECURITY.RATE_LIMITED' AND resource_type = 'support_ticket'");
+      ok('213: at most 5 reports an hour per person (429, logged)', x.status === 429 && x.body.error.code === 'TOO_MANY_ISSUES' && Number(rl.n) === 1, [x.status, rl]);
+    }
+
     console.log('\n-- item 168: regional + optional holidays (yearly Excel), 3 optional leaves a year, backup on a leave');
     {
       const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });

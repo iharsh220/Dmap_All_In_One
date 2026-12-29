@@ -4,6 +4,8 @@
 import { h, icon } from '../assets/js/core/dom.js';
 import { get, put } from '../assets/js/core/api.js';
 import { modal, initials, toast, toastError } from '../assets/js/core/ui.js';
+import { go } from '../assets/js/core/router.js';
+import { openReportIssue } from './reportIssue.js'; // item 213
 
 const digits = (v) => String(v || '').replace(/[^0-9]/g, '');
 // a 10-digit Indian mobile gets 91 in front for WhatsApp
@@ -66,10 +68,13 @@ export async function openHelpContacts() {
   try { data = await get('/help/contacts'); } catch (e) { toastError(e); return; }
   const body = h('div.hc',
     h('div.hc-msg', icon('info'), h('span', data.message)),
-    data.contacts.length ? h('div.hc-grid', data.contacts.map(card)) : h('div.small.light', data.canEdit ? 'No one picked yet. Use Pick people.' : 'Contacts will be added soon.'));
+    data.contacts.length ? h('div.hc-grid', data.contacts.map(card)) : h('div.small.light', data.canEdit ? 'No one picked yet. Use Pick people.' : 'Contacts will be added soon.'),
+    // item 213: facing an issue? send it with screenshots; the people above get it by email
+    h('div.hc-report', icon('alert'), h('div', h('b', 'Facing an issue?'), h('div.small.muted', 'Send it to the support team with screenshots. You get a ticket number and every reply here.'))));
   const m = modal({ title: 'Help required', wide: true, body, actions: [
     ...(data.canEdit ? [{ label: 'Pick people', onClick: () => { editForm(data, () => openHelpContacts()); } }] : []),
-    { label: 'Close', kind: 'primary' },
+    { label: 'My issues', onClick: () => { go('/support'); } },
+    { label: 'Report an issue', kind: 'primary', onClick: () => { setTimeout(openReportIssue, 0); } },
   ] });
   return m;
 }

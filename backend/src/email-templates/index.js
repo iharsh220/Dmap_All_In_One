@@ -105,6 +105,10 @@ const CATALOG = [
   [/^CHANGE_REQUEST\.REJECTED$/, { topic: 'Task Update', heading: 'Change not taken', tone: 'warn', next: 'Read the manager\'s reason on the task.', btn: 'Open task' }],
   [/^ATTACHMENT\.SHARED_WITH_PMT$/, { topic: 'Task Update', heading: 'Files shared with you', tone: 'info', next: 'Open the project to see or download the files.', btn: 'Open files' }],
   [/^(TASK|REVIEW|CHANGE_REQUEST)\./, { topic: 'Task Update', heading: 'Task update', tone: 'info', btn: 'Open task' }],
+  [/^SUPPORT\.TICKET_CREATED$/, { topic: 'Support', heading: 'An issue was reported', tone: 'warn', next: 'Open the issue, look at the screenshots and reply to the person.', btn: 'Open issue' }], // item 213
+  [/^SUPPORT\.TICKET_RECEIVED$/, { topic: 'Support', heading: 'We got your issue', tone: 'success', next: 'Our support team will help you out. You will hear from us here.', btn: 'See my issue' }],
+  [/^SUPPORT\.STATUS_CHANGED$/, { topic: 'Support', heading: 'Issue update', tone: 'info', btn: 'Open issue' }],
+  [/^SUPPORT\./, { topic: 'Support', heading: 'New reply on an issue', tone: 'info', btn: 'Reply' }],
   [/^LEAVE\./, { topic: 'Leave', heading: 'Leave update', tone: 'info', btn: 'Open D-Map' }],
   [/^COMMENT\./, { topic: 'Comment', heading: 'New comment', tone: 'info', btn: 'Reply' }],
   [/^(ACCESS|USER|AUTH)\./, { topic: 'Account', heading: 'Your account', tone: 'info', btn: 'Open D-Map' }],

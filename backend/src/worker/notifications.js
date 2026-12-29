@@ -95,7 +95,15 @@ async function deliver(job) {
   const { c } = await one("SELECT COUNT(*) AS c FROM notification_deliveries WHERE notification_id = ? AND channel = 'email'", [n.id]); // item 163: push attempts count apart
   const attempt = Number(c) + 1;
   try {
-    const r = await mail.send(to, msg, { cc, topic: mail.topicFor(n.event_code) });
+    // item 213: screenshots of a reported issue go with the mail to the support team (stored files, never a path from outside)
+    const files = [];
+    for (const a of Array.isArray(np.attach) ? np.attach.slice(0, 3) : []) {
+      try {
+        const file = require('../services/attachment.service').storedPath(String(a.key || ''), 'support_file', null);
+        if (require('fs').existsSync(file)) files.push({ filename: String(a.name || 'screenshot').slice(0, 120), path: file, contentType: a.mime || undefined });
+      } catch (_) { /* a bad key is refused by storedPath (logged); the mail goes without it */ }
+    }
+    const r = await mail.send(to, msg, { cc, topic: mail.topicFor(n.event_code), files });
     await insert('notification_deliveries', { tenant_id: n.tenant_id, notification_id: n.id, attempt_no: attempt, channel: 'email',
       recipient_masked: mail.mask(to), provider: 'smtp', provider_message_id: r.messageId, status: 'SENT', duration_ms: r.durationMs });
     await exec("UPDATE notifications SET status = 'SENT', sent_at = UTC_TIMESTAMP(3), skip_reason = NULL WHERE id = ?", [n.id]);
