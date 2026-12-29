@@ -196,21 +196,38 @@ async function effectivePermissions(user, codes) {
   return out;
 }
 
-// Imported tasks inherited the project division. Use the latest artist's single
-// active vertical until a real delegation replaces that historical information.
-async function legacyDivision(rec, t, actingManager = 0) {
-  if (!rec.legacyTask || !rec.task_id) return null;
+// Imported tasks inherited the project division. The task's real team = the team(s) of the person who has the task now
+// (latest artist assignment), until a real delegation replaces that historical information.
+// item 205 (user 2026-12-29 "old me aa raha new me proper hai"): as in the new flow, a manager who has the task
+// themselves (sister vertical manager given the task, or a manager doing their own task) manages and approves it too.
+// A person in several teams: every team counts (the acting manager's own team is picked for the artist list).
+async function legacyDivisions(rec, t) {
+  if (!rec.legacyTask || !rec.task_id) return [];
   const rows = await select(`SELECT DISTINCT g.scope_id FROM task_assignments a
     JOIN user_role_scopes g ON g.user_id = a.assignee_user_id AND g.tenant_id = a.tenant_id
     JOIN roles r ON r.id = g.role_id AND r.status = 'active' AND r.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
     WHERE a.id = (SELECT x.id FROM task_assignments x WHERE x.task_id = ? AND x.assignment_role = 'artist'
                   ORDER BY x.assigned_at DESC, x.id DESC LIMIT 1)
-      AND a.status IN ('PENDING','ACCEPTED','COMPLETED') AND a.assignee_user_id <> ?
+      AND a.status IN ('PENDING','ACCEPTED','COMPLETED')
       AND g.scope_type = 'division' AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3)
       AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))
       AND NOT EXISTS (SELECT 1 FROM status_history h WHERE h.entity_type = 'task' AND h.entity_id = a.task_id
-                      AND h.transition_code IN ('delegate','give_back'))`, [rec.task_id, actingManager], t);
-  return rows.length === 1 ? Number(rows[0].scope_id) : null;
+                      AND h.transition_code IN ('delegate','give_back'))`, [rec.task_id], t);
+  return rows.map((r) => Number(r.scope_id));
+}
+
+// one team for the artist list / task types: the acting manager's own team among them, else the only one, else null
+async function legacyDivision(rec, t, userId = 0) {
+  const divs = await legacyDivisions(rec, t);
+  if (!divs.length) return null;
+  if (userId) {
+    const mine = await select(`SELECT g.scope_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+      WHERE g.user_id = ? AND g.scope_type = 'division' AND g.revoked_at IS NULL AND g.valid_from <= UTC_TIMESTAMP(3)
+        AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, [userId], t);
+    const hit = divs.find((d) => mine.some((m) => Number(m.scope_id) === d));
+    if (hit) return hit;
+  }
+  return divs.length === 1 ? divs[0] : null;
 }
 
 async function matchingGrant(user, list, rec, depts, t) {
@@ -220,9 +237,8 @@ async function matchingGrant(user, list, rec, depts, t) {
   if (!managers.length) return direct;
   const named = managers.find(isManager);
   if (named && Number(rec.responsible_manager_id) === Number(user.id)) return named;
-  // Working as the artist does not by itself confer manager rights.
-  const division = await legacyDivision(rec, t, user.id);
-  return managers.find((g) => Number(g.scope_id) === division) || direct;
+  const divs = await legacyDivisions(rec, t);
+  return managers.find((g) => divs.includes(Number(g.scope_id))) || direct;
 }
 
 async function authorize(user, permissionCode, rec, { resourceType, resourceId, t } = {}) {

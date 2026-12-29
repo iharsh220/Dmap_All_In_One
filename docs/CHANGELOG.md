@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.144.1 (2026-12-29): Old projects: a manager who has the task manages and approves it, as in the new flow (item 205)
+- Problem (old D-Map projects): a sister vertical manager given a task could not manage it (e.g. give it to her artist); a manager doing her own task could not approve it. New projects worked.
+- Cause: 0.143.0 gave no manager rights to a manager from her own assignment, and gave none when the person with the task is in more than one team.
+- Fix: the team(s) of the person who has the old task now (latest assignment) are the task's team, also when that person is the manager herself. Her manager rights on her team work there (assign, hold, check, approve, edit), as in the new flow. A person in several teams: every team counts; for the artist list the acting manager's own team is used. Self approval is logged as before (`self_approved`).
+- No DB change, no patch. Built for the migration data. Tests: API 1766 passed, 0 failed.
+
 ## 0.144.0 (2026-12-29): All assets on every page, manager card order, Home keeps its tab, creative user filter, PMT name search (item 204)
 - Assets: the project, task and change pages show EVERY asset of the project: the change assets first (newest change on top), then the project's. Each is tagged Project or Change N (+ the task, when it is another task's change). Change assets open / download for anyone who sees the project (checked on the project, logged as before).
 - Manager: work waiting for their check -> Output card on top; otherwise (new request / change, work going on) Assets on top. Project, task and change pages.

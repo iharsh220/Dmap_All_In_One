@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.144.1', date: '2026-12-29', title: 'Old projects: your task, your rights',
+    items: [
+      { for: MGR, title: 'Old tasks given to you', text: 'An old D-Map task that you have (given to your team, or one you do yourself) can now be assigned, checked and approved by you, as in new projects.', link: '/tasks' },
+    ],
+  },
+  {
     version: '0.144.0', date: '2026-12-29', title: 'All assets everywhere, fewer clicks',
     items: [
       { for: ALL, title: 'Every asset on every page', text: 'The project, task and change pages show all the project\'s assets: the change files first (newest on top), then the project files. Each one is tagged Project or Change.' },

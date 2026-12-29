@@ -5211,6 +5211,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
         ok('legacy task: the manager of the latest artist can manage the task', legacy.status === 200 && legacy.body.can_assign && !legacy.body.view_only && !legacy.body.can_delegate, legacy.body.can_assign);
         const update = await call('PUT', `/tasks/${ot.id}/complexity`, { token: T.other, body: { complexity: legacy.body.complexity === 'low' ? 'medium' : 'low' } });
         ok('legacy task manager can save a task update', update.status === 200 && update.body.changed, update.body);
+        // item 205 (user 2026-12-29): the manager has the old task herself (sister vertical manager given the task / doing it):
+        // she manages it too, as in the new flow (was: no manager rights from her own assignment)
+        const [la] = await q('SELECT id FROM task_assignments WHERE task_id = ? ORDER BY id DESC LIMIT 1', [ot.id]);
+        const sw = await root.query('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [U.other, la.id]).then(() => true).catch((e) => e.message);
+        const selfT = await call('GET', `/tasks/${ot.id}`, { token: T.other });
+        await root.query('UPDATE task_assignments SET assignee_user_id = ? WHERE id = ?', [tm, la.id]).catch(() => {});
+        ok('205: legacy task the manager has herself: she manages it (can assign, not view only)', sw === true && selfT.status === 200
+          && selfT.body.can_assign && !selfT.body.view_only, { sw, s: selfT.status, a: selfT.body.can_assign, v: selfT.body.view_only });
         await q('UPDATE tasks SET task_no = ? WHERE id = ?', [original.task_no, ot.id]);
         const t2 = await call('GET', `/tasks/${ot.id}`, { token: T.other });
         const p2 = await call('GET', `/work-requests/${ow.id}`, { token: T.other });

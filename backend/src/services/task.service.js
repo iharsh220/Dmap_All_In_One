@@ -319,7 +319,7 @@ async function taskTypes(user, wrId, q = {}) {
   let div = wr.handling_division_id; let rec = wrs.scopeOf(wr);
   if (q.taskId) {
     const tk = await one('SELECT id, task_no, responsible_manager_id, handling_division_id FROM tasks WHERE id = ? AND work_request_id = ? AND deleted_at IS NULL', [Number(q.taskId), wr.id]);
-    if (tk) { rec = wrs.taskScope(wr, tk, false); div = await rbac.legacyDivision(rec) || tk.handling_division_id; }
+    if (tk) { rec = wrs.taskScope(wr, tk, false); div = await rbac.legacyDivision(rec, undefined, user.id) || tk.handling_division_id; }
   }
   await rbac.authorize(user, 'task.assign', rec, { resourceType: 'work_request', resourceId: wr.id });
   return divisionTaskTypes(user.tenantId, div);
@@ -501,7 +501,7 @@ async function transition(user, id, code, body = {}, opts = {}) {
       [task.id, task.current_revision_id], t);
 
     const assign = async () => {
-      const div = await rbac.legacyDivision(wrs.taskScope(wr, task), t) || task.handling_division_id;
+      const div = await rbac.legacyDivision(wrs.taskScope(wr, task), t, user.id) || task.handling_division_id;
       if (!body.assigneeUserId) throw E.badRequest('assigneeUserId is required');
       // B-20: giving it again to the person who has it would throw their work back to "Assigned"
       if (code === 'reassign') {
@@ -1174,7 +1174,7 @@ async function assignees(user, wrId, q = {}) {
   if (q.taskId) {
     const tk = await one('SELECT id, task_no, responsible_manager_id, handling_division_id FROM tasks WHERE id = ? AND work_request_id = ? AND deleted_at IS NULL', [Number(q.taskId), wr.id]);
     // item 26: a delegated task takes artists of its own division, picked by its task manager
-    if (tk) { taskId = tk.id; rec = wrs.taskScope(wr, tk, false); div = await rbac.legacyDivision(rec) || tk.handling_division_id; }
+    if (tk) { taskId = tk.id; rec = wrs.taskScope(wr, tk, false); div = await rbac.legacyDivision(rec, undefined, user.id) || tk.handling_division_id; }
   }
   await rbac.authorize(user, 'task.assign', rec, { resourceType: 'work_request', resourceId: wr.id });
   const when = q.deadline && dl.isDate(q.deadline) ? String(q.deadline) : null;
@@ -1307,7 +1307,7 @@ async function editDetails(user, id, b = {}, { needReason = false } = {}) {
     if (b.quantity !== undefined && b.quantity !== null && b.quantity !== '') { const n = countOf(b.quantity, errors); if (n) patch.quantity = n; }
     if (b.taskTypeId !== undefined && b.taskTypeId !== null && b.taskTypeId !== '') {
       if (!Number(b.taskTypeId)) errors.push('taskTypeId must be a number');
-      else if (Number(b.taskTypeId) !== Number(task.task_type_id)) { await checkTaskType(t, task.tenant_id, await rbac.legacyDivision(wrs.taskScope(wr, task), t) || task.handling_division_id, b.taskTypeId); patch.task_type_id = Number(b.taskTypeId); }
+      else if (Number(b.taskTypeId) !== Number(task.task_type_id)) { await checkTaskType(t, task.tenant_id, await rbac.legacyDivision(wrs.taskScope(wr, task), t, user.id) || task.handling_division_id, b.taskTypeId); patch.task_type_id = Number(b.taskTypeId); }
     }
     // item 156 (user 2026-12-22): "manager ke edit par bhi internal nikal sakte ho ya add kar sakte ho".
     // Before the approval: a mark (the approve panel comes with "Internal work" ticked). Approved internally ("Done internally"):
