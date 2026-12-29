@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.143.0', date: '2026-12-28', title: 'Old tasks: the right manager',
+    items: [
+      { for: MGR, title: 'Manage old tasks done by your team', text: 'An old D-Map task done by your team in another team\'s project can now be managed and approved by you, as its task manager.', link: '/tasks' },
+    ],
+  },
+  {
     version: '0.142.0', date: '2026-12-28', title: 'Your team\'s work in other teams',
     items: [
       { for: MGR, title: 'See your team\'s work everywhere', text: 'When someone of your team works on a task of another team\'s project, you can now open that task and its project (view and comment). My Team lists those projects and tasks too.', link: '/team' },

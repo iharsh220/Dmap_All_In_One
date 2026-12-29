@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.143.0 (2026-12-28): Old D-Map tasks: the right task manager can manage them (item 203)
+- Problem (live, TSK-LEG-3719): an old D-Map task kept the project's team (Video), but the work was done in another team (Content). The Content manager got "You do not have permission: review.manager_decide".
+- RBAC (old `TSK-LEG-` tasks whose team is still the project's team, never given away / back): the manager saved as the task's manager (`responsible_manager_id`) manages the task and opens it from the project. Otherwise the manager of the team of the latest artist (one active creative team) manages it: assign, hold, check, approve, edit. A manager gets no manager rights from their own assignment. If the team is not clear, the old rules stay.
+- Assign / task types / edit use that team for artists and task types.
+- New tasks: no change. Project manager: no change.
+- No DB change, no patch. Built for the migration data (`responsible_manager_id`, `task_assignments`). Tests: API 1762 passed, 0 failed.
+
 ## 0.142.0 (2026-12-28): Managers see their team members' work in other teams (item 202)
 - Problem (live, WR 3198): TSK-LEG-3998 was done by a creative user of a manager whose own task TSK-LEG-4001 is in the same project of another team; the manager saw 3998 as "Not your task". My Team did not list projects of other teams where the team worked (sister vertical).
 - RBAC: a MANAGER / CREATIVE_LEAD / CREATIVE_HEAD sees (view + comment only) a task a member of their team is / was assigned to, in any division, and its project. On that project they open their team's tasks + their own. The task page says "View only · your team member's work"; hold / assign / review / approve: 403 (the task's own manager decides). Checked after "my own assignment" (item 194), so own tasks keep the work buttons.
