@@ -87,7 +87,8 @@ export function typedTabs(tabs, active, onPick, label) {
     return { id: t.id, b, n };
   });
   return { el: h('div.tabs.tabs-typed', { role: 'tablist', 'aria-label': label }, btns.map((x) => x.b)),
-    setCount: (id, v) => { const x = btns.find((y) => y.id === id); if (x) x.n.textContent = v === undefined || v === null ? '–' : String(v); } };
+    setCount: (id, v) => { const x = btns.find((y) => y.id === id); if (x) x.n.textContent = v === undefined || v === null ? '–' : String(v); },
+    select: (id) => btns.forEach((x) => x.b.setAttribute('aria-selected', String(x.id === id))) }; // item 209: pick a tab from outside
 }
 
 export function toolbar({ entity, state, placeholder, search, onChange, filters = true }) {

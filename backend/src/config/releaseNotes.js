@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.147.0', date: '2026-12-29', title: 'Click a number, see the work',
+    items: [
+      { for: ALL, title: 'Numbers you can click', text: 'In My Team, click a number (Tasks, Changes, In review, Overdue …) to see exactly that work of the person. On a person\'s page the numbers filter the list below.', link: '/team' },
+    ],
+  },
+  {
     version: '0.146.1', date: '2026-12-29', title: 'A teammate\'s work',
     items: [
       { for: ['artist'], title: 'See a teammate\'s work', text: 'In My Team, open a teammate to see all their projects, tasks and changes. Projects open view only; tasks show who has them but do not open.', link: '/team' },

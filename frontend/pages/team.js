@@ -133,15 +133,23 @@ function sortTable(cols, rows, link, cls = '') {
 const n0 = (v) => (Number(v) ? h('b', String(v)) : h('span.zero', '0'));
 const numCol = (label, k, tone) => ({ label, num: true, key: (m) => Number(m[k]) || 0, cell: (m) => (tone && Number(m[k]) ? h('span.mchip', { class: `c-${tone}` }, h('b', String(m[k]))) : n0(m[k])) });
 
+// item 209 (user 2026-12-29): a member's number opens their page showing exactly that work (?show=)
+const numLink = (label, k, tone) => ({ ...numCol(label, k, tone), cell: (m) => {
+  const n = Number(m[k]) || 0;
+  if (!n) return n0(0);
+  return h('a.num-link', { href: href(`/team/${m.public_id || m.id}?show=${k}`), title: `Show ${label.toLowerCase()} of ${m.name}` },
+    tone ? h('span.mchip', { class: `c-${tone}` }, h('b', String(n))) : h('b', String(n)));
+} });
+
 function memberTable(members, pmt) {
   const name = { label: 'Member', cls: 'c-title', key: (m) => m.name, cell: (m) => h('div',
     h('a', { href: href(`/team/${m.public_id || m.id}`) }, h('b', m.name), m.me ? h('span.small.muted', ' (you)') : null),
     h('div.small.muted', [m.roles.map((r) => ROLE[r] || r).join(' · '), m.designation].filter(Boolean).join(' · ')),
     m.leave_today ? h('div.small.leave-note', leaveTag(m.id, { dayType: m.leave_today }), m.on_leave && m.backup ? ` · backup: ${m.backup}` : '') : null) }; // item 169
   const cols = pmt
-    ? [name, numCol('Open projects', 'open_projects'), numCol('Waiting', 'waiting_projects', 'orange')]
-    : [name, numCol('Tasks', 'tasks_running', 'task'), numCol('Changes', 'changes_running', 'change'), numCol('In review', 'in_review', 'violet'),
-      numCol('Due today', 'due_today', 'orange'), numCol('Due in 7 days', 'due_week', 'blue'), numCol('Overdue', 'overdue', 'red'),
+    ? [name, numLink('Open projects', 'open_projects'), numLink('Waiting', 'waiting_projects', 'orange')]
+    : [name, numLink('Tasks', 'tasks_running', 'task'), numLink('Changes', 'changes_running', 'change'), numLink('In review', 'in_review', 'violet'),
+      numLink('Due today', 'due_today', 'orange'), numLink('Due in 7 days', 'due_week', 'blue'), numLink('Overdue', 'overdue', 'red'),
       { label: 'Load', key: (m) => ({ available: 0, balanced: 1, overloaded: 2 }[m.load] ?? -1), cell: (m) => { const [lt, lc] = LOAD[m.load] || ['—', 'b-gray']; return h('span.badge', { class: lc }, lt); } }];
   return sortTable(cols, members, (m) => `/team/${m.public_id || m.id}`);
 }

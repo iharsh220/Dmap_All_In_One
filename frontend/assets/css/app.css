@@ -678,6 +678,12 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .tstat.t-orange { border-left-color: var(--review); }
 .tstat.t-red { border-left-color: var(--error); }
 .tstat.t-violet { border-left-color: #8b5cf6; }
+/* item 209: a number of a team member is a button: it filters the list below */
+button.tstat.is-click { font: inherit; text-align: left; cursor: pointer; width: 100%; transition: box-shadow .15s, background .15s; }
+button.tstat.is-click:hover, button.tstat.is-click:focus-visible { background: var(--primary-bg); box-shadow: 0 0 0 2px var(--primary-bg); }
+button.tstat.is-on { background: var(--primary-bg); box-shadow: 0 0 0 2px var(--primary); }
+.show-chip:not(:empty) { margin: 8px 0 0; }
+.show-chip .linkish { margin-left: 4px; font-weight: 700; }
 .team-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .member { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; text-decoration: none !important;
   border-bottom: 1px solid var(--border); background: var(--surface); transition: background .15s var(--ease); }
@@ -1861,3 +1867,5 @@ button.tstat { cursor: pointer; border: 0; font: inherit; text-align: left; }
 .ao-old-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
 details.ao-ver:not([open]) { background: var(--surface-2); }
 @media (max-width: 600px) { .ao-ver { padding: 8px; } .ao-ver .file { flex-wrap: wrap; } .ao-ver .f-main { flex: 1 1 calc(100% - 40px); } }
+.num-link { text-decoration: none !important; display: inline-block; border-radius: 999px; } /* item 209 */
+.num-link:hover .mchip, .num-link:focus-visible .mchip { box-shadow: 0 0 0 2px var(--primary); }

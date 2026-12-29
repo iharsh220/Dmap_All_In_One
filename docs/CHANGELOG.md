@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.147.0 (2026-12-29): My Team numbers open the matching list (item 209)
+- My Team table: each member's number (Tasks, Changes, In review, Due today, Due in 7 days, Overdue; Open projects / Waiting for a requester) is a link to the member page showing exactly that work.
+- Member page: the numbers on top are buttons. A click filters the list below to that work (the right tab opens), with a "Showing: … ✕" chip to show everything again. A second click on the same number also clears it.
+- The list follows the same rule as the number: the person has the task now (pending / accepted assignment) and the work is running / in review / due / overdue; projects: open or waiting projects they asked for. So the number and the list match (tasks + changes tabs together for In review / Due / Overdue).
+- API: `GET /tasks` (`show` = tasks_running | changes_running | in_review | due_today | due_week | overdue) and `GET /work-requests` (`show` = open_projects | waiting_projects), both with `personId`. Same visibility as the lists.
+- No DB change, no patch. Tests: API 1770 passed, 0 failed.
+
 ## 0.146.1 (2026-12-29): Artist on a teammate's page: all their tasks, changes and projects (item 208)
 - Problem: an artist opened a teammate in My Team; the numbers said "Tasks running 18" but the Tasks tab said 0. The tabs (0.145.0) used the viewer's own list rights, and an artist's lists hold only their own tasks.
 - Fix: on a creative teammate's page (shared team), an artist's Projects / Tasks / Changes lists show all the teammate's work. Projects open read only (item 207). Tasks / changes are listed locked ("Not your task", no click), unless they are the artist's own.

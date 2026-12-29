@@ -513,6 +513,9 @@ async function list(user, q = {}) {
     where.push('(wr.requester_user_id = ? OR EXISTS (SELECT 1 FROM tasks fpt JOIN task_assignments fpa ON fpa.task_id = fpt.id WHERE fpt.work_request_id = wr.id AND fpt.deleted_at IS NULL AND fpa.assignee_user_id = ?))');
     params.push(Number(q.personId), Number(q.personId));
   }
+  // item 209: a number of My Team clicked (team.service workload): open_projects | waiting_projects of a requester
+  if (Number(q.personId) && q.show === 'open_projects') { where.push("wr.requester_user_id = ? AND wr.status <> 'DRAFT' AND wr.status NOT IN ('COMPLETED','REJECTED','CANCELLED')"); params.push(Number(q.personId)); }
+  if (Number(q.personId) && q.show === 'waiting_projects') { where.push("wr.requester_user_id = ? AND wr.status = 'DEFERRED'"); params.push(Number(q.personId)); }
   // item 204 (point 14): also the project number and the requester's (PMT) name
   if (q.q) {
     const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`;

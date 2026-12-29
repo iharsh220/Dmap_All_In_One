@@ -908,6 +908,7 @@ async function transition(user, id, code, body = {}, opts = {}) {
 // Default order (D-031 / D-032): my pins, then waiting for me, then open, then latest activity.
 // ?sort=newest = plain newest first. Filters: status, workRequestId, mine (assigned to me), turn=mine, pinned=true.
 const IS_CHANGE = '(t.current_revision_no > 1)';
+const SHOW_TASK = { tasks_running: 1, changes_running: 1, in_review: 1, due_today: 1, due_week: 1, overdue: 1 }; // item 209
 async function list(user, q = {}) {
   let f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   // item 208: an artist on a teammate's page (My Team -> member, personId) gets all the teammate's tasks; can_open = may open
@@ -953,6 +954,19 @@ async function list(user, q = {}) {
   if (q.q) { const like = `%${String(q.q).slice(0, 100).replace(/[%_\\]/g, (c) => `\\${c}`)}%`; where.push('(t.title LIKE ? OR t.task_no LIKE ? OR wr.request_no LIKE ? OR wr.title LIKE ? OR EXISTS (SELECT 1 FROM users sru WHERE sru.id = wr.requester_user_id AND sru.name LIKE ?))'); params.push(like, like, like, like, like); }
   // item 206 (My Team -> a member): tasks / changes of one person: they work / worked on it, or it is of a project they asked for
   if (Number(q.personId)) { where.push('(wr.requester_user_id = ? OR EXISTS (SELECT 1 FROM task_assignments fpa WHERE fpa.task_id = t.id AND fpa.assignee_user_id = ?))'); params.push(Number(q.personId), Number(q.personId)); }
+  // item 209 (user 2026-12-29): a number of My Team clicked: the same rule as that number (team.service workload): the person has
+  // the task now (pending / accepted assignment) + tasks_running | changes_running | in_review | due_today | due_week | overdue
+  if (Number(q.personId) && SHOW_TASK[q.show]) {
+    const R = dl.ROUND_SQL('t'); const TODAY = 'DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)';
+    where.push(`EXISTS (SELECT 1 FROM task_assignments sna WHERE sna.task_id = t.id AND sna.assignee_user_id = ? AND sna.status IN ('PENDING','ACCEPTED'))`);
+    params.push(Number(q.personId));
+    where.push({ tasks_running: "t.status NOT IN ('COMPLETED','CANCELLED') AND t.current_revision_no <= 1",
+      changes_running: "t.status NOT IN ('COMPLETED','CANCELLED') AND t.current_revision_no > 1",
+      in_review: "t.status IN ('MANAGER_REVIEW','PMT_REVIEW')",
+      due_today: `t.status NOT IN ('COMPLETED','CANCELLED') AND ${R} = ${TODAY}`,
+      due_week: `t.status NOT IN ('COMPLETED','CANCELLED') AND ${R} > ${TODAY} AND ${R} <= ${TODAY} + INTERVAL 7 DAY`,
+      overdue: `t.status NOT IN ('COMPLETED','CANCELLED') AND ${R} IS NOT NULL AND ${R} < ${TODAY}` }[q.show]);
+  }
   // item 204 (point 13): tasks / changes a creative user works / worked on
   if (Number(q.memberId)) { where.push('EXISTS (SELECT 1 FROM task_assignments fma WHERE fma.task_id = t.id AND fma.assignee_user_id = ?)'); params.push(Number(q.memberId)); }
   if (q.divisionId) { where.push('t.handling_division_id = ?'); params.push(Number(q.divisionId)); } // item 119 (D3)

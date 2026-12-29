@@ -5211,6 +5211,16 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
             mate && mt2.status === 200 && row && row.can_open === false && (mw2.body.items || []).some((x) => Number(x.id) === Number(ow.id))
             && mo.status === 200 && !(mo.body.items || []).some((x) => Number(x.id) === Number(ot.id)),
             { mate, row: row && row.can_open, n: mt2 && mt2.body.total, w: mw2 && mw2.body.total, mo: mo && mo.body.total });
+          // item 209: a number of My Team clicked -> the list holds exactly that many (manager viewer)
+          if (mate) {
+            const mp = await call('GET', `/team/members/${mate.u}`, { token: T.pm });
+            const cnt = async (show) => (await call('GET', `/tasks?limit=1&personId=${mate.u}&show=${show}`, { token: T.pm })).body.total;
+            const got = {}; for (const k of ['tasks_running', 'changes_running', 'in_review', 'overdue']) got[k] = await cnt(k);
+            const tr = await call('GET', `/tasks?limit=200&personId=${mate.u}&show=tasks_running&kind=task`, { token: T.pm });
+            ok('209: My Team numbers = the filtered lists (tasks / changes running, in review, overdue)', mp.status === 200
+              && ['tasks_running', 'changes_running', 'in_review', 'overdue'].every((k) => Number(got[k]) === Number(mp.body[k]))
+              && tr.status === 200 && Number(tr.body.total) === Number(mp.body.tasks_running), { got, m: mp.body && { t: mp.body.tasks_running, c: mp.body.changes_running, r: mp.body.in_review, o: mp.body.overdue } });
+          }
         }
       }
 
