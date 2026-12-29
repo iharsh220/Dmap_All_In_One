@@ -15,6 +15,14 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.150.0', date: '2026-12-29', title: 'Meet your D-Map helper',
+    items: [
+      { for: ['artist'], title: 'A helper in the bottom right corner', text: 'Tap the little purple bot at the bottom right. It says hello and shows your day: overdue, due today, tasks to start and work sent back to fix. Ask it anything, like "my overdue tasks", "what is due this week" or "TK-2026-000045". Tap an answer to open the task.' },
+      { for: MGR, title: 'A helper in the bottom right corner', text: 'Tap the little purple bot at the bottom right. It shows new requests to accept, work to review, tasks not assigned and your team\'s overdue work. Ask "who is free in my team", "who is on leave" or "best projects" (top 5 of the last 90 days).' },
+      { for: ['pmt'], title: 'A helper in the bottom right corner', text: 'Tap the little purple bot at the bottom right. It shows work to approve, your open and overdue projects and requests that need more details. Ask "status of WR-2026-000123" or "my overdue projects".' },
+    ],
+  },
+  {
     version: '0.149.0', date: '2026-12-29', title: 'Report an issue',
     items: [
       { for: ALL, title: 'Report an issue with screenshots', text: 'Something not working? Side menu > Support > Report an issue: write what goes wrong, paste or add up to 3 screenshots and send. You get a ticket number, and the support team replies to you here and by email. See your issues under Support > My issues.', link: '/support' },

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.150.0 (2026-12-29): The D-Map helper, a chat bot for everyone (item 214)
+No database change, no patch. Details: `docs/progress/PLAN-214-DMAP-HELPER-CHATBOT.md`.
+- A purple bot button in the bottom right corner on every D-Map page (phone: above the bottom menu). Its own drawn face: blinking eyes, glowing antenna, a soft float; a red number = overdue + due today.
+- First sign-in of the day: the bot waves and says hello by name with today's work ("3 items are waiting for you: 1 overdue, 2 due today").
+- The panel speaks English and fits the person:
+  - Creative team: Overdue, Due today, To start, Sent back to fix; own work only.
+  - Manager / Creative Lead: New requests, To review, Not assigned, Team overdue; plus my team, who is on leave, best projects.
+  - Requester: To approve, Open projects, Overdue projects, Need details; never artist names.
+- **Permission based:** a button, number, step ("how do I …") or answer shows only when the person has that permission (for example no "Start a new request" without the right to raise a request).
+- Ask anything: today's work, overdue, due today / soon, to start, sent back, approvals, requests, not assigned, my tasks, my projects, done this month, team, leave, holidays, best projects, my manager, my profile, who to contact, notifications, pinned, what's new, a WR- / TK- / TSK- / CR- number, "how do I …", "report an issue", or a project / task name. Small typing mistakes are understood.
+- Rule-based (no AI, nothing leaves D-Map). Answers only read, with the same visibility rules as the lists (a requester never sees artist names).
+- Best projects: last 90 days, 25% on time + 25% few changes + 25% most work + 25% fast requester approval; top 5 with the reasons.
+- Every hello / question logged (DATA.REPORT_VIEWED, resource assistant, intent + question). Tests: API 1828 passed, 0 failed (28 for item 214).
+
 ## 0.149.0 (2026-12-29): Report an issue, with screenshots (item 213)
 **Run `database/patches/2026-12-29_support_tickets.sql` (after the 0.136.0 patch), before the new version starts.** Details: `docs/progress/PLAN-213-REPORT-AN-ISSUE.md`.
 - Support menu (side menu, account menu, Help required window): **Report an issue**. What goes wrong, how urgent, up to 3 screenshots (paste Ctrl+V, drop, choose, or "Take screenshot" on a computer). D-Map adds the page, browser, screen, app version and the last error id.

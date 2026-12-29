@@ -13,6 +13,7 @@ import { awayBar } from './away.js'; // item 146
 import { pushBar, pushSignOut } from './push.js'; // item 163
 import { openHelpContacts } from './helpContacts.js'; // item 166
 import { openReportIssue } from './reportIssue.js'; // item 213
+import { assistant } from './assistant.js'; // item 214: the D-Map helper (chat bot)
 
 // item 53: menu in sections like the Dashboard (Workspace / Insights / Account)
 // item 120 (user 2026-12-17): Home = what needs my attention; My work = what is given to me; Requests = what comes in;
@@ -137,7 +138,8 @@ export function shell() {
   const fab = canStartProject() ? h('a.fab', { href: href('/work-requests/new'), 'aria-label': newLabel() }, icon('plus')) : null;
 
   const away = awayBar(); // item 146: "You are away" / "You act for …"
-  const root = h('div.app', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, away.el, pushBar().el, content), bottom, fab);
+  const bot = assistant(); // item 214: bottom right, for everyone signed in
+  const root = h('div.app.has-bot', { class: collapsed ? 'collapsed' : '' }, sidebar, h('div.main', topbar, away.el, pushBar().el, content), bottom, fab, bot.el);
 
   const setActive = (path) => {
     for (const { a, it } of [...navLinks, ...bottomLinks]) {

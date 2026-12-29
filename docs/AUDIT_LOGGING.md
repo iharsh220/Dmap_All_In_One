@@ -230,4 +230,9 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 | `DATA.ATTACHMENT_DOWNLOADED` | a screenshot is opened / downloaded | data_access_logs: resource `support_file` |
 | `SECURITY.SCOPE_VIOLATION` | someone opens another person's issue (404) | resource `support_ticket` |
 | `SECURITY.RATE_LIMITED` | a 6th report within one hour (429) | resource `support_ticket` |
+
+## Item 214 (2026-12-29): the D-Map helper (chat bot)
+| Event | When | Notes |
+|---|---|---|
+| `DATA.REPORT_VIEWED` | the helper opens (hello) or answers a question / quick button | data_access_logs: resource `assistant`, record_count = cards shown, filters `{ intent, question }` (first 200 characters). The helper only reads, so no other event. |
 | `ATTACHMENT.UPLOAD_FAILED` + `SECURITY.UPLOAD_BLOCKED` | a screenshot that is not a picture, too big or fake | as for every upload |

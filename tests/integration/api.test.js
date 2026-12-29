@@ -6538,6 +6538,127 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('213: at most 5 reports an hour per person (429, logged)', x.status === 429 && x.body.error.code === 'TOO_MANY_ISSUES' && Number(rl.n) === 1, [x.status, rl]);
     }
 
+    console.log('\n-- item 214: the D-Map helper (chat bot): rule-based answers from my own data, same visibility rules, logged, read only');
+    {
+      const A = (tok, qq) => call('POST', '/assistant/ask', { token: tok, body: { q: qq } });
+      const logs = async () => Number((await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE resource_type = 'assistant'"))[0].n);
+      const rv = async () => (await q('SELECT COALESCE(SUM(row_version), 0) AS v, COUNT(*) AS n FROM tasks'))[0];
+      const rw = async () => (await q('SELECT COALESCE(SUM(row_version), 0) AS v, COUNT(*) AS n FROM work_requests'))[0];
+      const before = [await rv(), await rw()]; const log0 = await logs();
+      // a manager who still has an active division grant at this point of the run (earlier blocks take roles away from some)
+      const [bm] = await q(`SELECT u.id, u.name FROM users u JOIN user_role_scopes g ON g.user_id = u.id JOIN roles r ON r.id = g.role_id
+          WHERE r.code = 'MANAGER' AND g.scope_type = 'division' AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3)) AND u.status = 'active'
+            AND u.name IN ('mgr', 'webmgr', 'dashmgr', 'pinmgr', 'srchmgr') ORDER BY FIELD(u.name, 'mgr', 'webmgr', 'dashmgr', 'pinmgr', 'srchmgr') LIMIT 1`);
+      const TM = (await login(bm.name)).body.token;
+      const artistNames = (await q("SELECT DISTINCT u.name FROM users u JOIN user_role_scopes g ON g.user_id = u.id JOIN roles r ON r.id = g.role_id WHERE r.code = 'ARTIST'")).map((x) => x.name);
+      const withArtist = (body) => (body.cards || []).some((c) => artistNames.some((n) => new RegExp(`With: [^·]*\\b${n}\\b`).test(c.meta || '')));
+
+      let x = await call('GET', '/assistant/hello', { token: TM });
+      ok('214: manager hello = first name, team numbers (requests / review / not assigned / team overdue), team buttons', x.status === 200 && x.body.name === bm.name && x.body.kind === 'manager'
+        && ['waiting', 'overdue', 'dueToday', 'dueSoon'].every((k) => Number.isInteger(x.body.counts[k])) && /^(Today: |All clear)/.test(x.body.line)
+        && x.body.stats.map((t) => t.label).join() === 'New requests,To review,Not assigned,Team overdue'
+        && x.body.chips.some((c) => c.q === 'my team') && x.body.chips.some((c) => c.q === 'best projects') && x.body.cards.length <= 4, x.body);
+      const turn = await call('GET', '/tasks?turn=mine&limit=200', { token: TM });
+      const open = turn.body.items.filter((t) => !['COMPLETED', 'CANCELLED', 'ON_HOLD'].includes(t.status));
+      ok('214: hello "waiting" = the Home "Waiting for you" tasks', x.body.counts.waiting === open.length, [x.body.counts, open.length]);
+      x = await call('GET', '/assistant/hello', { token: T.pmt });
+      ok('214: requester hello = To approve / Open projects / Overdue projects / Need details, requester buttons only', x.status === 200 && x.body.kind === 'pmt'
+        && x.body.stats.map((t) => t.label).join() === 'To approve,Open projects,Overdue projects,Need details'
+        && !x.body.chips.some((c) => ['who is on leave', 'my team', 'best projects', 'not assigned'].includes(c.q)) && x.body.chips.some((c) => c.q === 'to approve'), x.body);
+      const TA = T.art2 || T.art;
+      x = await call('GET', '/assistant/hello', { token: TA });
+      ok('214: creative hello = Overdue / Due today / To start / Sent back to fix, own-work buttons only', x.status === 200 && x.body.kind === 'artist'
+        && x.body.stats.map((t) => t.label).join() === 'Overdue,Due today,To start,Sent back to fix'
+        && !x.body.chips.some((c) => ['who is on leave', 'my team', 'best projects', 'requests to accept', 'to approve'].includes(c.q)) && x.body.chips.some((c) => c.q === 'to start'), x.body);
+      x = await call('GET', '/assistant/hello');
+      ok('214: no sign-in -> 401', x.status === 401, x.status);
+
+      x = await A(TM, '   ');
+      const xl = await A(TM, 'a'.repeat(301));
+      ok('214: empty / too long question -> 400', x.status === 400 && xl.status === 400, [x.status, xl.status]);
+
+      x = await A(TM, 'Aaj ka kaam kya hai?');
+      ok('214: "aaj ka kaam" -> today: the same tasks as Home (overdue first)', x.status === 200 && x.body.intent === 'today'
+        && x.body.cards.every((c) => open.some((t) => c.link.includes(t.public_id))) && x.body.cards.length === Math.min(8, open.length), [x.body.intent, x.body.text, x.body.cards.length, open.length]);
+      x = await A(TM, 'overdue kya hai');
+      ok('214: "overdue" -> overdue list, red cards only', x.body.intent === 'overdue' && x.body.cards.every((c) => c.tone === 'red'), x.body);
+      x = await A(TM, 'meri team ka haal');
+      ok('214: "meri team" -> team numbers per division (no email / phone)', x.body.intent === 'team' && /open tasks/.test(x.body.text) && !/@alembic/.test(JSON.stringify(x.body)), x.body);
+      x = await A(TM, 'kaun chutti par hai');
+      ok('214: "chutti" -> who is on leave', x.body.intent === 'leave' && typeof x.body.text === 'string', x.body);
+      x = await A(TA, 'how to start task');
+      ok('214: "how to start" -> the real button name', x.body.intent === 'how' && /"Start work"/.test(x.body.text) && x.body.link.href === '/', x.body);
+      // permission based (user 2026-12-29): no answer / button for what the person may not do
+      x = await A(TA, 'how to start a new request');
+      const ah = await A(TA, 'how');
+      ok('214: no "new request" steps for someone without the permission (creative user)', x.body.intent === 'how' && /not part of your access/.test(x.body.text)
+        && !ah.body.chips.some((c) => /new request|Give a task|Reports/.test(c.label)) && ah.body.chips.some((c) => c.label === 'Submit your work'), [x.body, ah.body.chips]);
+      x = await A(TA, 'best projects');
+      const ap = await A(T.pmt, 'who is free in my team');
+      ok('214: a creative user / requester asking for manager things gets "that is for managers" (no data)', /That is for managers/.test(x.body.text) && !x.body.cards.length
+        && /That is for managers/.test(ap.body.text) && !ap.body.cards.length, [x.body, ap.body]);
+      x = await A(T.pmt, 'how to give a task to someone');
+      ok('214: a requester gets no "assign" steps', /not part of your access/.test(x.body.text), x.body);
+      x = await A(TA, 'ovredue');
+      ok('214: a small typing mistake is understood ("ovredue" -> overdue)', x.body.intent === 'overdue' && /^I think you mean "overdue"/.test(x.body.text), x.body);
+      x = await A(TA, 'next holiday');
+      const am = await A(TA, 'who is my manager');
+      ok('214: holidays and "who is my manager" are answered', x.body.intent === 'holidays' && am.body.intent === 'manager_of_me' && typeof am.body.text === 'string', [x.body, am.body]);
+      x = await A(TA, 'how much work did i finish this month');
+      ok('214: "how much did I finish" -> my done work this month', x.body.intent === 'done' && /(completed|No task of yours)/.test(x.body.text), x.body);
+      x = await A(TM, 'dmap nahi chal raha');
+      ok('214: a problem -> Report an issue', x.body.intent === 'issue' && x.body.action === 'report-issue', x.body);
+      x = await A(TM, 'zzqx qqzz');
+      ok('214: not understood -> sorry + quick buttons', x.body.intent === 'search' && /did not get that/.test(x.body.text) && x.body.chips.length > 3, x.body);
+
+      // best projects: 4 equal parts, highest score first
+      x = await A(T.admin, 'best projects');
+      const sc = (x.body.cards || []).map((c) => Number((c.sub.match(/Score (\d+)\/100/) || [])[1]));
+      ok('214: best projects: top 5, score 0..100, highest first, why it is best', x.body.intent === 'best' && x.body.cards.length > 0 && x.body.cards.length <= 5
+        && sc.every((v) => v >= 0 && v <= 100) && sc.every((v, i) => i === 0 || sc[i - 1] >= v) && /on time/.test(x.body.cards[0].meta) && /25%/.test(x.body.text), x.body);
+      const bp = await require('../../backend/src/services/assistant.service').bestProjects({ id: U.admin, tenantId: 1, name: 'admin' }, 200);
+      const one1 = bp[0];
+      const [chk] = await q(`SELECT COUNT(*) AS done, SUM(deadline IS NOT NULL) AS wd, SUM(deadline IS NOT NULL AND DATE(completed_at) <= deadline) AS ot, SUM(quantity) AS work
+                               FROM tasks WHERE work_request_id = ? AND deleted_at IS NULL AND status = 'COMPLETED' AND completed_at >= UTC_TIMESTAMP() - INTERVAL 90 DAY`, [one1.id]);
+      ok('214: best project numbers = the database (done, on time %, work count)', Number(chk.done) === one1.done && Number(chk.work || 0) === one1.work
+        && (Number(chk.wd) ? Math.round(Number(chk.ot) / Number(chk.wd) * 100) : null) === one1.onTimePercent, [chk, one1]);
+
+      // a project number: the requester's own project yes, another division no
+      const [mine] = await q("SELECT id, request_no FROM work_requests WHERE requester_user_id = ? AND status <> 'DRAFT' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1", [U.pmt]);
+      x = await A(T.pmt, `${mine.request_no.toLowerCase()} kahan hai`);
+      ok('214: "WR-… kahan hai" -> where the project is (own project)', x.body.intent === 'code' && x.body.cards[0].sub.startsWith(mine.request_no) && x.body.cards[0].link.startsWith('/work-requests/'), x.body);
+      const [far] = await q(`SELECT wr.request_no FROM work_requests wr WHERE wr.deleted_at IS NULL AND wr.status <> 'DRAFT' AND wr.requester_division_id <> ? AND wr.handling_division_id <> ?
+                               AND wr.requester_user_id <> ? ORDER BY wr.id DESC LIMIT 1`, [reqDiv.id, handling, U.pmt]);
+      if (far) {
+        x = await A(T.pmt, far.request_no);
+        ok('214: a project of another division is not shown ("could not find")', x.body.intent === 'code' && x.body.cards.length === 0 && /could not find/.test(x.body.text), x.body);
+      }
+      const [tk] = await q('SELECT t.task_no FROM tasks t JOIN task_assignments a ON a.task_id = t.id WHERE a.assignee_user_id = ? AND t.deleted_at IS NULL ORDER BY t.id DESC LIMIT 1', [U.art2]);
+      x = await A(T.art2 || T.art, tk.task_no);
+      ok('214: a task number -> its status and deadline', x.body.intent === 'code' && x.body.cards.length === 1 && x.body.cards[0].sub.startsWith(tk.task_no), x.body);
+      const [cr] = await q(`SELECT c.change_no, t.task_no FROM change_requests c JOIN tasks t ON t.id = c.task_id JOIN work_requests wr ON wr.id = c.work_request_id
+                              WHERE wr.requester_user_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL ORDER BY c.id DESC LIMIT 1`, [U.pmt]);
+      if (cr) {
+        x = await A(T.pmt, `${cr.change_no} ka status`);
+        ok('214: a change number (CR-…) -> the task it belongs to', x.body.intent === 'code' && x.body.text.startsWith(`${cr.change_no} is a change on ${cr.task_no}`) && x.body.cards.length === 1, x.body);
+      }
+
+      // the requester never sees artist names (same rule as the lists)
+      const pmtAns = [];
+      for (const qq of ['today', 'overdue', 'due soon', 'approvals', 'my projects', 'best projects', mine.request_no]) pmtAns.push((await A(T.pmt, qq)).body);
+      ok('214: requester answers never show an artist name', pmtAns.every((b) => !withArtist(b)) && pmtAns.every((b) => b.intent), pmtAns.map((b) => [b.intent, (b.cards || []).map((c) => c.meta)]));
+      x = await A(T.pmt, 'my team');
+      ok('214: a requester\'s team = the requester side (no creative team people listed)', x.body.intent === 'team' && !(x.body.cards || []).some((c) => artistNames.includes(c.title)), x.body);
+
+      // every hello / question is logged, nothing changes
+      const [lg] = await q("SELECT user_id, filters FROM data_access_logs WHERE resource_type = 'assistant' ORDER BY id DESC LIMIT 1");
+      const lf = typeof lg.filters === 'string' ? JSON.parse(lg.filters) : lg.filters;
+      ok('214: every hello and question logged (DATA.REPORT_VIEWED, resource assistant, intent + question)', (await logs()) - log0 >= 30
+        && Number(lg.user_id) === U.pmt && lf.intent === 'team' && lf.question === 'my team', [(await logs()) - log0, lf]);
+      const after = [await rv(), await rw()];
+      ok('214: the helper only reads (no task / project changed)', JSON.stringify(after) === JSON.stringify(before), [before, after]);
+    }
+
     console.log('\n-- item 168: regional + optional holidays (yearly Excel), 3 optional leaves a year, backup on a leave');
     {
       const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });

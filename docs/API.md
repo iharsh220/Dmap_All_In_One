@@ -390,3 +390,11 @@ Everyone signed in. The support team = Help required people + Super Admin.
 - `POST /support/tickets/:publicId/status { status, note }`: support team any status (RESOLVED needs a note); the person only RESOLVED → OPEN within 7 days, with a note (else 403 / 422 `REOPEN_TOO_LATE`).
 - `GET /support/files/:publicId/download[?inline=1]`: the person + support team (logged `DATA.ATTACHMENT_DOWNLOADED`, resource `support_file`).
 - Dashboard page `/admin/support` (Support issues) for the support team; a row opens the issue in D-Map (`/support/<publicId>`).
+
+## D-Map helper: chat bot (item 214, v0.150.0)
+Everyone signed in. Rule-based, read only; every answer uses the same visibility rules as the lists (a PMT never sees artist names).
+- `GET /assistant/hello` → `{ name, kind: artist | manager | pmt, line, stats: [{ label, n, tone, q }] (4 per role, only those the person has the permission for), counts: { waiting, overdue, dueToday, dueSoon }, cards (top 4), chips (role + permission) }`.
+- `POST /assistant/ask { q }` (1-300 characters, English or Hinglish words) → `{ intent, text, stats, cards: [{ type, title, sub, meta, tone, link, rank? }], chips: [{ label, q }], link: { label, href } | null, action: 'report-issue' | null }`. 400 when empty / too long.
+  - intents: `today`, `overdue`, `due_today`, `soon`, `to_start`, `sent_back`, `review`, `requests`, `not_assigned`, `need_details`, `my_tasks`, `projects`, `done`, `team`, `leave`, `best`, `holidays`, `manager_of_me`, `profile`, `contacts` (action `help-contacts`), `notifications`, `pinned`, `whatsnew`, `status`, `code` (a WR- / TK- / TSK- / CR- number), `how`, `issue`, `greet`, `thanks`, `search`. Typing mistakes: "I think you mean …". Role + permission gate: another role's question → "That is for …"; missing permission → "You do not have access to that" (no data).
+  - `best`: projects with tasks completed in the last 90 days; score 0-100 = 25% on time (completed on or before the deadline, the Dashboard rule) + 25% fewest changes + 25% most work (work count) + 25% fastest requester approval after the manager approval; top 5.
+- Both logged `DATA.REPORT_VIEWED` (data_access_logs, resource `assistant`, filters `{ intent, question }`).
