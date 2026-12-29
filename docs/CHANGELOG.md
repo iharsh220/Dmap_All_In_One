@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.148.0 (2026-12-29): Tasks no longer start by themselves (item 212)
+- Before: after the artist accepted with a start date, the 00:01 IST job `task_auto_start` moved the task to In progress on that date.
+- Now: auto start is off. The task stays "Accepted" until the artist presses "Start work", also after the start date. The real start day (the day of "Start work") is saved, as before (item 68).
+- The job still runs every night and is logged in `scheduled_job_runs` (0 tasks, summary "auto start is off"), so Admin > Jobs shows it. Switch: `AUTO_START_ON` in `backend/src/worker/jobs/index.js`.
+- Old history rows "Started automatically" stay as they are. No DB change, no patch. Tests: API 1771 passed, 0 failed.
+
 ## 0.147.3 (2026-12-29): A task with two people at once is listed once (item 211)
 - Problem (live, TSK-LEG-4029, Video team): the same task showed twice in the task lists, once per person (Prashant Khade, Mohan Patil). The old D-Map let several people have one task; the migration kept one assignment per person, and the list joined every active assignment.
 - Fix: `/tasks` lists one row per task (the latest active assignment); the Artist column shows every person who has it now ("Mohan Patil, Prashant Khade"). The requester side still sees "Creative team" / the manager's name as before. Totals and rows now match.

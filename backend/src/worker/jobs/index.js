@@ -29,9 +29,14 @@ async function callPurge(tenantId, table) {
 const { tenants, localDate } = require('./common');
 const alerts = require('./alerts');
 
+// item 212: auto start is OFF. The artist starts the task by hand ("Start work"), also after the planned start date.
+// The 00:01 job still runs (and is logged in scheduled_job_runs) but moves no task. Set AUTO_START_ON = true to bring it back.
+const AUTO_START_ON = false;
+
 // legacy 00:01 job: ARTIST_ACCEPTED -> IN_PROGRESS when start_date <= today (IST)
 async function taskAutoStart({ job, now }) {
   const today = localDate(now, job.timezone || 'Asia/Kolkata');
+  if (!AUTO_START_ON) return { processed: 0, failed: 0, summary: { today, skipped: 'auto start is off: the artist starts the task by hand (item 212)' } };
   let processed = 0; let failed = 0; let skippedLinked = 0; const errors = [];
   for (const tn of await tenants(job)) {
     // item 68: a change round has its own planned start (task_revisions); round 1 uses the task's

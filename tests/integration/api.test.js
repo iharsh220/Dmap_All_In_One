@@ -989,13 +989,14 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     ran = await scheduler.tick(new Date());
     const [atr] = await q('SELECT status FROM tasks WHERE id = ?', [atk.id]);
     const [ash] = await q("SELECT actor_user_id, actor_type, transition_code FROM status_history WHERE entity_type = 'task' AND entity_id = ? ORDER BY id DESC LIMIT 1", [atk.id]);
-    ok('due tick runs task_auto_start: task -> IN_PROGRESS by the system', ran.some((j) => j.code === 'task_auto_start' && j.processed >= 1) && atr.status === 'IN_PROGRESS'
-      && ash.transition_code === 'auto_start' && ash.actor_user_id === null, { ran, atr, ash });
-    const [asd] = await q("SELECT DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM tasks WHERE id = ?", [atk.id]);
-    ok('item 68: auto start writes the real start day (today), not the old planned one', asd.s === new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), asd);
-    const [sr] = await q(`SELECT r.status, r.items_processed, r.run_key, r.duration_ms FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.scheduled_job_id
+    ok('item 212: due tick runs task_auto_start but it starts nothing (auto start off): task stays ARTIST_ACCEPTED', ran.some((j) => j.code === 'task_auto_start' && j.processed === 0) && atr.status === 'ARTIST_ACCEPTED'
+      && ash.transition_code === 'artist_accept', { ran, atr, ash });
+    const [sr] = await q(`SELECT r.status, r.items_processed, r.run_key, r.duration_ms, r.summary FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.scheduled_job_id
                            WHERE j.code = 'task_auto_start' ORDER BY r.id DESC LIMIT 1`);
-    ok('scheduled_job_runs: SUCCEEDED, items, run key = code + slot', sr.status === 'SUCCEEDED' && sr.items_processed >= 1 && /^task_auto_start:0:/.test(sr.run_key), sr);
+    ok('scheduled_job_runs: SUCCEEDED, 0 items, "auto start is off" logged, run key = code + slot', sr.status === 'SUCCEEDED' && sr.items_processed === 0 && /auto start is off/.test(JSON.stringify(sr.summary)) && /^task_auto_start:0:/.test(sr.run_key), sr);
+    r = await call('POST', `/tasks/${atk.id}/transitions/start`, { token: T.art3, body: { rowVersion: (await q('SELECT row_version FROM tasks WHERE id = ?', [atk.id]))[0].row_version } });
+    const [asd] = await q("SELECT status, DATE_FORMAT(start_date, '%Y-%m-%d') AS s FROM tasks WHERE id = ?", [atk.id]);
+    ok('item 212: the artist starts it by hand after the planned date; start = today (item 68)', r.status === 200 && asd.status === 'IN_PROGRESS' && asd.s === new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), { b: r.body, asd });
     ran = await scheduler.tick(new Date());
     ok('next tick does not run it again (next slot is in the future)', !ran.some((j) => j.code === 'task_auto_start'), ran);
     const [jobRow] = await q("SELECT * FROM scheduled_jobs WHERE code = 'task_auto_start'");

@@ -68,7 +68,7 @@ Rows come from `scheduled_jobs` (seeded). Each has a cron expression and a time 
 
 | Code | When | What | Tenant-aware |
 |---|---|---|---|
-| `task_auto_start` | 00:01 IST daily | `ARTIST_ACCEPTED` tasks with `start_date <= today (IST)` → `IN_PROGRESS` (system transition `auto_start`, legacy parity) | yes |
+| `task_auto_start` | 00:01 IST daily | **Off since 0.148.0 (item 212):** runs and is logged, but starts no task (summary `skipped: auto start is off`). The artist presses "Start work". Before: `ARTIST_ACCEPTED` tasks with `start_date <= today (IST)` → `IN_PROGRESS` (system transition `auto_start`). Switch back: `AUTO_START_ON` in `worker/jobs/index.js` | yes |
 | `pmt_review_reminder` | 09:00 + 17:00 IST Mon–Fri; cron Mon–Sat, but the job skips Saturday, Sunday and regional holidays (summary `skipped_weekend` / `skipped_holiday`, items 33, 88, 182) | PMT (+ their leave backup): "You have not approved N items: ..." with the list (task, round, project). Stops when nothing waits in PMT_REVIEW | yes |
 | `deadline_alerts` | 09:30 IST Mon–Sat (item 34) | Task due today / tomorrow / overdue (every day until done) → artist (while the artist holds it) + managers; project due / overdue → PMT + managers. Saturday also covers Monday | yes |
 | `hold_check` | 09:15 IST Mon–Sat (item 45) | Task / project on hold 30+ days → managers: resume, cancel or keep on hold (max 3, then resume or cancel). A task stopped by its project's hold is covered by the project alert | yes |
@@ -122,7 +122,7 @@ What is checked:
 - **two parallel workers never send twice**;
 - crashed worker released;
 - first tick only schedules; 00:01 IST = 18:31 UTC;
-- auto start moves a real task as the system;
+- auto start is off: the due run starts nothing, the artist starts the task by hand (item 212);
 - same slot not run twice;
 - grant expiry, session cleanup;
 - reminder at most once per day;
