@@ -476,7 +476,13 @@ async function filterOptions(user) {
 const HELD_BY = (entity, idSql) => `(SELECT hb.actor_user_id FROM status_history hb WHERE hb.entity_type = '${entity}' AND hb.entity_id = ${idSql}
   AND hb.transition_code IN ('hold','pmt_hold') ORDER BY hb.id DESC LIMIT 1)`;
 async function list(user, q = {}) {
-  const f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
+  let f = await rbac.scopeFilter(user, 'work_request.view', 'wr', { wrDelegated: 'wr' });
+  // item 208: an artist on a teammate's page (My Team -> member) gets the projects the teammate works / worked on (they open
+  // read only: item 207 team project)
+  if (Number(q.personId) && await require('./team.service').artistTeammate(user, q.personId)) {
+    f = { sql: `(${f.sql} OR EXISTS (SELECT 1 FROM tasks ppt JOIN task_assignments ppa ON ppa.task_id = ppt.id WHERE ppt.work_request_id = wr.id AND ppt.deleted_at IS NULL AND ppa.assignee_user_id = ?))`,
+      params: [...f.params, Number(q.personId)] };
+  }
   const turn = await myTurn.workRequest(user, 'wr');
   const pinSql = "EXISTS (SELECT 1 FROM user_pins up WHERE up.user_id = ? AND up.entity_type = 'work_request' AND up.entity_id = wr.id)";
   const where = ['wr.tenant_id = ?', 'wr.deleted_at IS NULL', f.sql];

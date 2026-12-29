@@ -133,6 +133,20 @@ async function sharedDivisions(user, memberId) {
     && (d.side === 'requester' ? REQUESTER : CREATIVE).includes(t.role))).map((d) => d.division_id);
 }
 
+// item 208 (user 2026-12-29): an artist looking at a creative teammate (My Team -> member) sees all of that person's work:
+// the lists widen to the teammate's tasks / projects (tasks stay closed for the artist, projects open read only, item 207)
+async function artistTeammate(user, personId) {
+  const rbac = require('./rbac.service');
+  if (!Number(personId) || Number(personId) === Number(user.id)) return false;
+  const artist = (await rbac.grants(user, 'task.view')).some((g) => g.role_code === 'ARTIST' && g.scope_type === 'division');
+  if (!artist) return false;
+  const mine = (await myDivisions(user)).filter((d) => d.side === 'creative');
+  if (!mine.length) return false;
+  const theirs = await select(`SELECT g.scope_id AS division_id, r.code AS role FROM user_role_scopes g JOIN roles r ON r.id = g.role_id
+                                WHERE g.user_id = ? AND g.scope_type = 'division' AND ${ACTIVE}`, [Number(personId)]);
+  return mine.some((d) => theirs.some((x) => Number(x.division_id) === d.division_id && CREATIVE.includes(x.role)));
+}
+
 // GET /team/members/:id: person, workload, their open tasks and projects (within the shared divisions)
 async function member(user, memberId) {
   // the browser shows the person's public id (UUID); a number still works (old links)
@@ -388,4 +402,4 @@ async function calendar(user, q = {}) {
   return { month, from, to, today, divisions: allDivs, people: allPeople.map((p) => ({ id: p.id, public_id: p.public_id, name: p.name, divisions: p.divisions })), totals, days };
 }
 
-module.exports = { team, member, profile, myDivisions, projects, forecast, calendar };
+module.exports = { artistTeammate, team, member, profile, myDivisions, projects, forecast, calendar };

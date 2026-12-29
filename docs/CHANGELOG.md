@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.146.1 (2026-12-29): Artist on a teammate's page: all their tasks, changes and projects (item 208)
+- Problem: an artist opened a teammate in My Team; the numbers said "Tasks running 18" but the Tasks tab said 0. The tabs (0.145.0) used the viewer's own list rights, and an artist's lists hold only their own tasks.
+- Fix: on a creative teammate's page (shared team), an artist's Projects / Tasks / Changes lists show all the teammate's work. Projects open read only (item 207). Tasks / changes are listed locked ("Not your task", no click), unless they are the artist's own.
+- Lists everywhere: a row with `can_open: false` is shown locked and does not open.
+- Projects page lists / search for artists: no change (only with `personId` of a teammate).
+- No DB change, no patch. Tests: API 1769 passed, 0 failed.
+
 ## 0.146.0 (2026-12-29): Artists open their team's projects from My Team, read only (item 207)
 - My Team -> Team projects: an artist now opens every project listed there (the project's team is theirs, or a member of their team is / was on one of its tasks), also without a task of their own. Was: locked "No task of yours".
 - Read only: project details, the task list with who works on what (tasks do not open: "Not your task"), assets (open / download), output (file names only: no preview, no download), comments (read, no writing), updates / timeline. No action, no upload, no share.

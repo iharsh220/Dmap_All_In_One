@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.146.1', date: '2026-12-29', title: 'A teammate\'s work',
+    items: [
+      { for: ['artist'], title: 'See a teammate\'s work', text: 'In My Team, open a teammate to see all their projects, tasks and changes. Projects open view only; tasks show who has them but do not open.', link: '/team' },
+    ],
+  },
+  {
     version: '0.146.0', date: '2026-12-29', title: 'See your team\'s projects',
     items: [
       { for: ['artist'], title: 'Your team\'s projects', text: 'In My Team, open any project of your team to see who works on what, the assets, the output names, the comments and the updates. It is view only.', link: '/team' },

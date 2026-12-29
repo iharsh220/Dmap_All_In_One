@@ -160,7 +160,14 @@ export function itemList(cfg) {
   // a pin only flips its button (a reload would jump back to the top of a long list); it moves to the top on the next visit
   const onPin = () => {};
   const pinCell = (row) => (cfg.rowAction ? h('div.pin-acts', pinButton(cfg.pinType, row, onPin), cfg.rowAction(row)) : pinButton(cfg.pinType, row, onPin));
+  // item 208: a row the server marks can_open: false is shown, locked ("Not your task"), and does not open
+  const locked = (row) => row.can_open === false;
   const rowEl = (row) => {
+    if (locked(row)) {
+      return h('tr.locked', { class: cfg.rowClass ? cfg.rowClass(row) : '', 'aria-disabled': 'true' },
+        cfg.pinType ? h('td.col-pin', lockedTag('Not your task', 'c-grey')) : null,
+        cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
+    }
     const tr = h('tr', { class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' '), tabindex: '0' },
       cfg.pinType ? h('td.col-pin', { class: cfg.rowAction ? 'has-act' : '' }, pinCell(row)) : null,
       cfg.columns.map((c) => h('td', { class: c.cls || '' }, c.cell(row))));
@@ -171,6 +178,11 @@ export function itemList(cfg) {
   };
   const cardEl = (row) => {
     const c = cfg.card(row);
+    if (locked(row)) {
+      return h('div.item-card.locked', { class: cfg.rowClass ? cfg.rowClass(row) : '', 'aria-disabled': 'true' },
+        h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null), lockedTag('Not your task', 'c-grey lock-end')),
+        h('div.meta', c.badges || [], c.meta || []));
+    }
     return h('a.item-card', { href: href(cfg.link(row)), class: [row.my_turn ? 'is-turn' : '', row.pinned ? 'is-pinned' : '', cfg.rowClass ? cfg.rowClass(row) : ''].join(' ') },
       h('div.top', h('div.t', c.title, c.sub ? h('div.small.light', { style: { fontWeight: 500 } }, c.sub) : null),
         cfg.pinType ? pinCell(row) : null),

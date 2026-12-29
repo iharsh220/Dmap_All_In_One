@@ -909,7 +909,13 @@ async function transition(user, id, code, body = {}, opts = {}) {
 // ?sort=newest = plain newest first. Filters: status, workRequestId, mine (assigned to me), turn=mine, pinned=true.
 const IS_CHANGE = '(t.current_revision_no > 1)';
 async function list(user, q = {}) {
-  const f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
+  let f = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
+  // item 208: an artist on a teammate's page (My Team -> member, personId) gets all the teammate's tasks; can_open = may open
+  let openF = null;
+  if (Number(q.personId) && await require('./team.service').artistTeammate(user, q.personId)) {
+    openF = f;
+    f = { sql: `(${f.sql} OR EXISTS (SELECT 1 FROM task_assignments tpa WHERE tpa.task_id = t.id AND tpa.assignee_user_id = ?))`, params: [...f.params, Number(q.personId)] };
+  }
   const turn = await myTurn.task(user, 't', 'wr');
   const pinSql = "EXISTS (SELECT 1 FROM user_pins up WHERE up.user_id = ? AND up.entity_type = 'task' AND up.entity_id = t.id)";
   const where = ['t.tenant_id = ?', 't.deleted_at IS NULL', f.sql];
@@ -966,7 +972,7 @@ async function list(user, q = {}) {
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${dl.ROUND_SQL('t')} AS deadline, t.row_version, t.complexity,
             t.responsible_manager_id, t.current_revision_id, ${dl.LAST_SQL('t')} AS last_deadline, t.is_internal, -- item 119 (A9, C); item 151
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
-            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${IS_CHANGE} AS is_change,
+            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${openF ? `(${openF.sql})` : '1'} AS can_open, ${IS_CHANGE} AS is_change,
             ${phase.taskPhaseSql('t')} AS phase, ${phase.taskOverdueSql('t', dl.ROUND_SQL('t'))} AS overdue,
             (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id, -- item 96
             IF(t.status = 'UNASSIGNED', (SELECT IF(da.status = 'DECLINED', JSON_OBJECT('name', du.name, 'reason', da.decline_reason, 'at', da.declined_at), NULL)
@@ -975,7 +981,7 @@ async function list(user, q = {}) {
        LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
        LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
        LEFT JOIN users au ON au.id = ta.assignee_user_id
-      WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...params, limit, offset]);
+      WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...(openF ? openF.params : []), ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id WHERE ${where.join(' AND ')}`, params);
   const [c] = await select(`SELECT COALESCE(SUM(${IS_CHANGE} = 0), 0) AS task, COALESCE(SUM(${IS_CHANGE} = 1), 0) AS change_,
           COALESCE(SUM(${IS_CHANGE} = 0 AND ${turn.sql} = 1), 0) AS task_turn, COALESCE(SUM(${IS_CHANGE} = 1 AND ${turn.sql} = 1), 0) AS change_turn
@@ -984,7 +990,7 @@ async function list(user, q = {}) {
   const mgrs = hide ? await rbac.managersAmong(rows.map((r) => r.assignee_user_id)) : null; // item 105 (C16)
   const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)),
     overdue: Boolean(Number(r.overdue)), phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.deadline) : 0,
-    kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined,
+    kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined, can_open: Boolean(Number(r.can_open)), // item 208
     declined: hide || !r.declined ? null : typeof r.declined === 'string' ? JSON.parse(r.declined) : r.declined,
     ...(hide ? { assignee_user_id: null, assignee_name: !r.assignee_user_id ? null : mgrs.has(Number(r.assignee_user_id)) ? r.assignee_name : rbac.CREATIVE_TEAM } : {}) }));
   // item 119 (A9, A10): who has it now, by name and role ("With: ...")

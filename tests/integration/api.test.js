@@ -5199,6 +5199,18 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
             && fl.status === 200 && outRow && outRow.name_only === true && !outRow.downloadPath && dOut.status === 403 && dAs.status === 200
             && cm.status === 200 && cw.status === 403 && ac.status === 200 && out.status === 403,
             { pg: [pg.status, pg.body.team_peek, pg.body.view_only], tk: tk.status, tp: tp.status, fl: fl.status, outRow, d: [dOut.status, dAs.status], c: [cm.status, cw.status], ac: ac.status, out: out.status });
+          // item 208 (user 2026-12-29): on a teammate's page the artist gets all the teammate's tasks (locked) and projects
+          const [mate] = await q(`SELECT ta.assignee_user_id AS u FROM task_assignments ta JOIN user_role_scopes g ON g.user_id = ta.assignee_user_id
+              AND g.scope_type = 'division' AND g.scope_id = ? AND g.revoked_at IS NULL JOIN roles r ON r.id = g.role_id AND r.code = 'ARTIST'
+             WHERE ta.task_id = ? ORDER BY ta.id LIMIT 1`, [wd.d, ot.id]);
+          const mt2 = mate ? await call('GET', `/tasks?limit=200&personId=${mate.u}`, { token: TK }) : null;
+          const mw2 = mate ? await call('GET', `/work-requests?limit=200&personId=${mate.u}`, { token: TK }) : null;
+          const mo = mate ? await call('GET', `/tasks?limit=200&personId=${mate.u}`, { token: TO }) : null;
+          const row = mt2 && (mt2.body.items || []).find((x) => Number(x.id) === Number(ot.id));
+          ok('208: artist on a teammate page: the teammate\'s tasks listed locked (can_open false) + their projects; not for another team',
+            mate && mt2.status === 200 && row && row.can_open === false && (mw2.body.items || []).some((x) => Number(x.id) === Number(ow.id))
+            && mo.status === 200 && !(mo.body.items || []).some((x) => Number(x.id) === Number(ot.id)),
+            { mate, row: row && row.can_open, n: mt2 && mt2.body.total, w: mw2 && mw2.body.total, mo: mo && mo.body.total });
         }
       }
 

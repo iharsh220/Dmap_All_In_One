@@ -1383,6 +1383,8 @@ a.chain-step:hover { border-color: var(--change); }
 .item-card.locked { cursor: default; background: var(--bg-soft, #fafbfc); }
 .item-card.locked:active { background: var(--bg-soft, #fafbfc); }
 .item-card.locked .t .nm { color: var(--text-muted, #6b7280); }
+tr.locked { cursor: default; background: var(--bg-soft, #fafbfc); } /* item 208: a teammate's task in a list: shown, not opened */
+tr.locked td.col-pin .mchip { white-space: nowrap; font-size: 11px; }
 
 /* ---- item 105 (D-Map V03): search list, person + deadline, upload progress, change deadline ---- */
 .ss { position: relative; }
