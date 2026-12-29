@@ -68,7 +68,10 @@ export default async function requestDetail({ el, params, title }) {
       h('div.small', 'Until then only you can see it. You can edit it, add files, cancel it or send it now. The tentative timeline starts on the day it is sent.'))));
   }
 
-  if (wr.view_only) {
+  if (wr.team_peek) { // item 207: an artist opened their team's project from My Team
+    el.append(h('div.view-only', icon('eye'), h('div', h('b', 'View only · your team\'s project'),
+      h('div.small', 'You see who works on what, the assets, the output names, the comments and the updates. Tasks open only for the people doing them.'))));
+  } else if (wr.view_only) {
     el.append(h('div.view-only', icon('eye'), h('div', h('b', `View only · ${wr.requester_name || 'a colleague'}'s project`),
       h('div.small', 'You can see everything and write a comment (the manager and the team see it). To do anything else, they have to hand it over to you (Profile → When I am on leave).'))));
   } else el.append(actionBar({ entity: 'work_request', row: wr, workRequestId: wr.id, onDone: reload }));
@@ -119,7 +122,7 @@ export default async function requestDetail({ el, params, title }) {
   // A link to a comment (#comment-N) opens the Comments box.
   const toComment = /^#comment-\d+$/.test(location.hash);
   let cSec = null;
-  const comments = commentsPanel(`/work-requests/${wr.id}`, { peek: !toComment,
+  const comments = commentsPanel(`/work-requests/${wr.id}`, { peek: !toComment, readOnly: Boolean(wr.team_peek),
     onInfo: ({ total, unread }) => cSec && cSec.setHint(total ? `${total}${unread ? ` · ${unread} new` : ''}` : 'none yet', { dot: unread > 0 }) });
   const trk = wr.tracker ? section(trackerCard(wr.tracker, pmt, wr), { key: 'project.tracker', open: pmt,
     hint: (wr.tracker.steps.find((x) => x.key === wr.tracker.now) || {}).label || '' }).el : null;

@@ -698,6 +698,24 @@ async function draftGate(user, wr) {
 }
 const draftSql = (a = 'wr') => `(${a}.status <> 'DRAFT' OR ${a}.requester_user_id = ? OR ${a}.created_by = ?)`; // params: user id, user id
 
+// item 207 (user 2026-12-29 "artist ko bhi dikhna chahiye uski team ke projects ... task nai click kar sakta ... actions kuch nai"):
+// a creative member (artist) opens, from My Team, a project of their team: the project's team is theirs, or a member of their
+// team is / was assigned to one of its tasks (the same projects My Team lists). Read only: details, task list (tasks do not
+// open), assets, output file names, comments, updates. Not in the Projects lists / search. Returns the ARTIST grant or null.
+const PEEK_ACT = (a) => `${a}.revoked_at IS NULL AND ${a}.valid_from <= UTC_TIMESTAMP(3) AND (${a}.valid_to IS NULL OR ${a}.valid_to > UTC_TIMESTAMP(3))`;
+async function peekGrant(user, wr, permission = 'work_request.view', t) {
+  const g = (await rbac.grants(user, permission, t)).find((x) => x.role_code === 'ARTIST' && x.scope_type === 'division');
+  if (!g) return null;
+  const myDivs = `SELECT pg.scope_id FROM user_role_scopes pg JOIN roles pr ON pr.id = pg.role_id AND pr.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+                   WHERE pg.user_id = ? AND pg.scope_type = 'division' AND ${PEEK_ACT('pg')}`;
+  const row = await one(`SELECT 1 AS ok FROM work_requests pw WHERE pw.id = ? AND (pw.handling_division_id IN (${myDivs})
+      OR EXISTS (SELECT 1 FROM tasks pt JOIN task_assignments pa ON pa.task_id = pt.id
+                   JOIN user_role_scopes mg ON mg.user_id = pa.assignee_user_id AND mg.scope_type = 'division' AND ${PEEK_ACT('mg')}
+                   JOIN roles mr ON mr.id = mg.role_id AND mr.code IN ('ARTIST','CREATIVE_LEAD','MANAGER','CREATIVE_HEAD')
+                  WHERE pt.work_request_id = pw.id AND pt.deleted_at IS NULL AND mg.scope_id IN (${myDivs})))`, [wr.id, user.id, user.id], t);
+  return row ? { ...g, via: 'team_peek', peek: true } : null;
+}
+
 async function authorizeView(user, wr) {
   await draftGate(user, wr);
   const meta = { resourceType: 'work_request', resourceId: wr.id };
@@ -712,6 +730,8 @@ async function authorizeView(user, wr) {
                              WHERE ta.assignee_user_id = ? AND tk.work_request_id = ? AND tk.deleted_at IS NULL LIMIT 1`, [user.id, wr.id]);
     if (mine) return { ...artist, artistOnly: true, via: g ? artist.via : 'assignment' };
   }
+  const peek = await peekGrant(user, wr); // item 207: my team's project, read only
+  if (peek) return { ...peek, artistOnly: true };
   if (denied) throw denied;
   throw E.forbidden('This project has no task of yours', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'work_request.view', ...meta });
 }
@@ -817,7 +837,7 @@ async function get(user, id) {
   for (const c of changes) c.can_open = !myTaskIds || myTaskIds.has(Number(c.task_id));
   const mine = await mayEdit(user, wr);
   // user 2026-12-08: a teammate's project (PMT grant, not mine, not handed over to me) = view only
-  const viewOnly = g.role_code === 'PMT' && !g.cover && !mine;
+  const viewOnly = (g.role_code === 'PMT' && !g.cover && !mine) || Boolean(g.peek); // item 207: team project, read only
   // item 63: completed project, my feedback still missing -> the page asks for it (compulsory)
   const feedbackNeeded = wr.status === 'COMPLETED' ? await require('./feedback.service').needed(user, wr) : false;
   const filesExpiry = await require('./fileExpiry.service').forProject(wr); // item 60
@@ -844,7 +864,7 @@ async function get(user, id) {
     final_deadline: finalDate.final, brief_receipts: briefReceipts, // item 144
     // item 114: accepting needs the type of work + project type of the new team
     needs_types: wr.status === 'REQUESTED' && await wasTransferred(wr.id),
-    last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
+    last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, team_peek: Boolean(g.peek), artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 
 /*
@@ -961,4 +981,4 @@ async function activity(user, id, q = {}) {
 const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
 async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
 
-module.exports = { draftGate, draftSql, sendPatch, myBrands, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { peekGrant, draftGate, draftSql, sendPatch, myBrands, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

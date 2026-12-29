@@ -264,7 +264,7 @@ async function list(user, target, q = {}) {
   if (a.task && q.with === 'project_assets') { where.push("(a.task_id = ? OR (a.task_id IS NULL AND a.purpose IN ('pmt_upload','request_brief','other')) OR a.purpose = 'change_reference')"); p.push(a.task.id); }
   else if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
   // user 2026-12-15: on the project, an artist gets the project's own files + files of their own tasks (others' tasks do not open for them)
-  if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
+  if (!a.task && !a.peek && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
     where.push("(a.task_id IS NULL OR a.purpose = 'change_reference' OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))"); p.push(user.id); // item 204: every asset
   }
   // item 105 (U12): files added in the "Submit work" window belong to nobody else until the work is submitted
@@ -286,7 +286,10 @@ async function list(user, target, q = {}) {
   // item 188 (user 2026-12-28 "upload again feature sab ko dena hai"): the artist too, with the same upload right as a new file
   const canReupload = a.side !== 'artist' || await rbac.allows(user, 'attachment.upload', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr));
   const canShare = a.creative && await rbac.allows(user, 'attachment.share_with_pmt', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr)); // B-37
-  return { canReupload, canShare, links: await submittedLinks(user, a, q), items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt), downloadPath: `/attachments/${r.public_id}/download`,
+  // item 207: a team project seen from My Team: the output of the tasks shows only its name (no open / download)
+  const nameOnly = (r) => Boolean(a.peek && r.task_id && r.purpose !== 'change_reference');
+  return { canReupload: canReupload && !a.peek, canShare: canShare && !a.peek, links: a.peek ? [] : await submittedLinks(user, a, q), items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt),
+    ...(nameOnly(r) ? { name_only: true, downloadPath: null } : { downloadPath: `/attachments/${r.public_id}/download` }),
     missing: missing.has(Number(r.id)),
     pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };

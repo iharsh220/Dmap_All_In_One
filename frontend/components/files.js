@@ -142,6 +142,12 @@ export function linkRow(l, { big = false } = {}) {
 // one file line: name (opens the preview when possible), details, preview + download buttons
 export function fileRow(f, opts = {}) {
   if (f.expired) return expiredRow(f);
+  // item 207: a team project seen from My Team: the output shows only its name (no preview, no download)
+  if (f.name_only) {
+    return h('div.file', h('div.ico', icon('file')), h('div.f-main', h('div.nm', f.original_name),
+      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
+    h('span.mchip.c-grey', { title: 'Only the people working on this task open it' }, icon('lock'), ' Name only'));
+  }
   if (f.missing) return missingRow(f, opts);
   const pv = canPreview(f.original_name);
   return h('div.file', h('div.ico', icon('file')),

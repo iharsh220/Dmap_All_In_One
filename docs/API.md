@@ -324,6 +324,7 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 - `GET /tasks/:id/attachments?with=project_assets`: the task's files + the project's assets (no task; `pmt_upload`, `request_brief`, `other`), same visibility rules.
 - Item 204: `?with=project_assets` also returns the change assets (`change_reference`) of every task of the project. Every attachment row has `change_revision_no`, `change_task_title`, `change_task_no` (null when not a change asset). A change asset is checked on the project for view / download.
 - Item 204: `GET /work-requests` and `GET /tasks` take `memberId` (projects / tasks / changes the user is or was assigned to). `q` also matches the requester's (PMT) name; on `/work-requests` also the project number and title. `GET /work-requests/filter-options` adds `members: [{ id, name }]` (active creative users of the divisions where I am manager / lead / head).
+- Item 207: `GET /work-requests/:id` adds `team_peek` (an artist reading their team's project from My Team: `view_only` too). On such a project `GET /work-requests/:id/attachments` marks task output `name_only: true` with `downloadPath: null`, `links: []`, `canShare` / `canReupload` false.
 - Item 206: `GET /work-requests` and `GET /tasks` take `personId`: projects the person asked for (requester) or works / worked on (any assignment), and the tasks / changes of those. Same visibility as the list.
 
 ## Big files in parts (item 191, v0.136.0)

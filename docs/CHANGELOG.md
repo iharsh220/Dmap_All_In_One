@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.146.0 (2026-12-29): Artists open their team's projects from My Team, read only (item 207)
+- My Team -> Team projects: an artist now opens every project listed there (the project's team is theirs, or a member of their team is / was on one of its tasks), also without a task of their own. Was: locked "No task of yours".
+- Read only: project details, the task list with who works on what (tasks do not open: "Not your task"), assets (open / download), output (file names only: no preview, no download), comments (read, no writing), updates / timeline. No action, no upload, no share.
+- Not in the Projects page lists or search (only from My Team).
+- Every open is logged as before (`DATA.WORK_REQUEST_VIEWED`, grant via `team_peek`); blocked actions (task, output download, comment) answer 403 and are logged.
+- API: `GET /work-requests/:id` adds `team_peek`; attachment rows of such a page have `name_only` + no `downloadPath` for task output.
+- No DB change, no patch. Works with the migration data. Tests: API 1768 passed, 0 failed (artist-no-task and item 135 tests updated to the new rule).
+
 ## 0.145.0 (2026-12-29): My Team member page: all their projects, tasks and changes with search + filters; copy email / phone (item 206)
 - My Team -> a member: below the numbers, the same tabs as the Projects page (Projects / Tasks / Changes; the requester with the simple screens: Projects), every status, with search and the status / vertical / manager filters. Was: only tasks and changes running + open projects.
 - "Their" work = projects they asked for (PMT) or work / worked on (any assignment), and the tasks / changes of those. Only what the viewer may see (same lists, same rights, same logs).

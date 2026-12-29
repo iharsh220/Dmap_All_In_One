@@ -9,7 +9,7 @@ import { canPreview, openPreview } from './preview.js';
 
 // item 100: peek = the box starts closed: load without marking the thread read; markRead() when it is opened.
 // onInfo({ total, unread }) feeds the closed box's hint ("Comments · 3 · 1 new").
-export function commentsPanel(base, { peek = false, onInfo } = {}) {
+export function commentsPanel(base, { peek = false, onInfo, readOnly = false } = {}) { // item 207: readOnly = no writing
   let usePeek = peek;
   const list = h('div.comments');
   const text = h('textarea.textarea', { rows: '1', placeholder: 'Write a comment…', 'aria-label': 'Comment' });
@@ -25,7 +25,8 @@ export function commentsPanel(base, { peek = false, onInfo } = {}) {
   const paintChips = () => chips.replaceChildren(...add.map((f, i) => h('span.mchip.c-grey', f.name, ' ', h('button.linkish', { type: 'button', 'aria-label': `Remove ${f.name}`, onclick: () => { add.splice(i, 1); paintChips(); } }, '×'))));
   pick.addEventListener('change', () => { add.push(...pick.files); pick.value = ''; paintChips(); });
   const mayFile = can('attachment.upload');
-  const el = h('div', list, h('div.composer', text, mayFile ? clip : null, mayFile ? pick : null, send), chips, internalLbl, onlyTeam);
+  const el = readOnly ? h('div', list, h('p.small.muted', { style: { margin: '8px 0 0' } }, icon('eye'), ' Read only: you see the comments of your team\'s project.'))
+    : h('div', list, h('div.composer', text, mayFile ? clip : null, mayFile ? pick : null, send), chips, internalLbl, onlyTeam);
   const upPath = /^\/(tasks|work-requests)\//.test(base) ? `${base}/attachments` : null; // a change: the server says its task
 
   function editOwn(c) {

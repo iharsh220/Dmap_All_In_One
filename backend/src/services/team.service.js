@@ -231,7 +231,11 @@ async function projects(user, q = {}) {
   const PH = require('../utils/phase');
   // item 135: an artist sees the whole team's projects but may open only the ones with a task of theirs (same rule as the Projects page)
   const may = await require('./rbac.service').scopeFilter(user, 'work_request.view', 'w', { wrDelegated: 'w' });
-  const items = await select(`SELECT (${may.sql}) AS can_open, w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date, DATE_FORMAT(${PH.finalDeadlineSql('w')}, '%Y-%m-%d') AS final_deadline,
+  // item 207 (user 2026-12-29): an artist also opens (read only) every project of their team listed here
+  const peekOk = (await require('./rbac.service').grants(user, 'work_request.view')).some((g) => g.role_code === 'ARTIST' && g.scope_type === 'division');
+  const teamSql = cre.length ? `(${scope.slice(req.length ? 1 : 0).join(' OR ')})` : '0';
+  const teamParams = cre.length ? [...cre, ...cre] : [];
+  const items = await select(`SELECT ((${may.sql})${peekOk ? ` OR ${teamSql}` : ''}) AS can_open, w.id, w.public_id, w.request_no, w.title, w.brand, w.status, w.priority, DATE_FORMAT(w.due_date, '%Y-%m-%d') AS due_date, DATE_FORMAT(${PH.finalDeadlineSql('w')}, '%Y-%m-%d') AS final_deadline,
           w.requester_user_id, w.handling_division_id, ${PH.wrPhaseSql('w')} AS phase, ${PH.wrOverdueSql('w')} AS overdue, -- item 120: table with status + With
           w.updated_at, ru.name AS requester_name, rd.name AS requester_division, hd.name AS handling_division,
           (SELECT GROUP_CONCAT(DISTINCT mu.name ORDER BY mu.name SEPARATOR ', ') FROM work_request_managers m JOIN users mu ON mu.id = m.manager_user_id
@@ -241,7 +245,7 @@ async function projects(user, q = {}) {
           (SELECT COUNT(*) FROM tasks t WHERE t.work_request_id = w.id AND t.deleted_at IS NULL AND t.status = 'COMPLETED') AS tasks_done
      FROM work_requests w LEFT JOIN users ru ON ru.id = w.requester_user_id
      LEFT JOIN divisions rd ON rd.id = w.requester_division_id LEFT JOIN divisions hd ON hd.id = w.handling_division_id
-    WHERE ${where.join(' AND ')} ORDER BY w.updated_at DESC, w.id DESC LIMIT ? OFFSET ?`, [...may.params, ...params, limit, offset]);
+    WHERE ${where.join(' AND ')} ORDER BY w.updated_at DESC, w.id DESC LIMIT ? OFFSET ?`, [...may.params, ...(peekOk ? teamParams : []), ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM work_requests w WHERE ${where.join(' AND ')}`, params);
   const withMap = await require('./holder.service').forProjects(items, { pmtView: await require('./rbac.service').hidesArtists(user) });
   return { items: items.map((x) => { const w = withMap.get(Number(x.id)); return { ...x, can_open: Boolean(Number(x.can_open)), tasks_running: Number(x.tasks_running), changes_running: Number(x.changes_running), tasks_done: Number(x.tasks_done),

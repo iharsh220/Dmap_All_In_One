@@ -37,22 +37,30 @@ async function isCreative(user, wr, t) {
 }
 
 // Checks `permission` on the target; returns { wr, task, grant, creative, side }.
+// item 207: what an artist may do on a project of their team (from My Team): read only, project level only
+const PEEK = new Set(['attachment.view', 'attachment.download', 'comment.view']);
+
 async function resolve(user, permission, target, { t, resourceType } = {}) {
   const { wr, task } = await loadTarget(user, target, t);
   // item 26: a task given to another division: its task manager / artists of that division too
   const rec = task ? wrs.taskScope(wr, task) : await wrs.viewScope(wr, t);
-  const grant = await rbac.authorize(user, permission, rec, { resourceType: resourceType || (task ? 'task' : 'work_request'),
-    resourceId: task ? task.id : wr.id, t });
-  if (grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(grant.scope_type)) {
+  const peekOf = async () => (!task && PEEK.has(permission) ? wrs.peekGrant(user, wr, permission, t) : null);
+  let grant; let peek = false;
+  try {
+    grant = await rbac.authorize(user, permission, rec, { resourceType: resourceType || (task ? 'task' : 'work_request'), resourceId: task ? task.id : wr.id, t });
+  } catch (e) { grant = await peekOf(); if (!grant) throw e; peek = true; }
+  if (!peek && grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(grant.scope_type)) {
     // artists: only tasks they are / were assigned to; on request level only if they have a task in it
     const mine = await one(`SELECT 1 AS ok FROM task_assignments ta JOIN tasks tk ON tk.id = ta.task_id
                              WHERE ta.assignee_user_id = ? AND ${task ? 'tk.id = ?' : 'tk.work_request_id = ?'} LIMIT 1`,
     [user.id, task ? task.id : wr.id], t);
-    if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: permission,
+    const pg = mine ? null : await peekOf();
+    if (pg) peek = true;
+    else if (!mine) throw E.forbidden('Not your task', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: permission,
       resourceType: task ? 'task' : 'work_request', resourceId: task ? task.id : wr.id });
   }
   const creative = await isCreative(user, wr, t);
-  return { wr, task, grant, creative, side: SIDE_BY_ROLE[grant.role_code] || (creative ? 'manager' : 'pmt') };
+  return { wr, task, grant, creative, peek, side: SIDE_BY_ROLE[grant.role_code] || (creative ? 'manager' : 'pmt') };
 }
 
 module.exports = { resolve, loadTarget, isCreative };

@@ -1723,7 +1723,9 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       r3 = await call('GET', '/work-requests?limit=200', { token: tn });
       ok('artist with no task: no projects (no longer every project of the division)', r3.status === 200 && r3.body.total === 0, r3.body.total);
       r3 = await call('GET', `/work-requests/${lt.work_request_id}`, { token: tn });
-      ok('artist with no task: a project of their division -> 403', r3.status === 403, r3.status);
+      // item 207 (user 2026-12-29): a project of their team opens read only (from My Team), the tasks stay closed
+      ok('artist with no task: a project of their division opens read only (207: team_peek, view only, no task opens)', r3.status === 200 && r3.body.team_peek === true
+        && r3.body.view_only === true && r3.body.tasks.every((x) => x.can_open === false), { s: r3.status, p: r3.body.team_peek });
       r3 = await call('GET', `/work-requests/${lt.work_request_id}`, { token: T.admin });
       ok('admin (other roles): no artist_view, every task opens', r3.status === 200 && r3.body.artist_view === false && r3.body.tasks.every((x) => x.can_open === true), { s: r3.status, v: r3.body.artist_view, e: r3.body.error });
     }
@@ -4207,7 +4209,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           if ((o.status === 200) !== x.can_open) bad.push([who, x.id, x.can_open, o.status]);
         }
       }
-      ok('item 135: team projects: can_open = the project page opens (artist, manager, PMT, admin)', bad.length === 0 && seen.no > 0, { bad, seen });
+      // item 207: an artist now opens every team project listed (read only), so none is locked for them
+      ok('item 135 + 207: team projects: can_open = the project page opens (artist, manager, PMT, admin); the artist opens all', bad.length === 0 && seen.yes > 0 && seen.no === 0, { bad, seen });
       const bad2 = []; let rowsSeen = 0;
       const tm = await call('GET', '/team', { token: T.pa });
       for (const m of tm.body.groups.flatMap((g) => g.members).slice(0, 15)) {
@@ -5169,6 +5172,34 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
           pw && pw.status === 200 && (pw.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && (pt2.body.items || []).some((x) => Number(x.id) === Number(ot.id))
           && pr.status === 200 && (pr.body.items || []).some((x) => Number(x.id) === Number(ow.id)) && (prt.body.items || []).some((x) => Number(x.id) === Number(ot.id)),
           { s: [pw && pw.status, pt2 && pt2.status, pr.status, prt.status] });
+        // item 207 (user 2026-12-29): an artist of the project's team without a task in it opens the project from My Team, read only
+        {
+          const [wd] = await q('SELECT handling_division_id AS d FROM work_requests WHERE id = ?', [ow.id]);
+          await mkUser('peekart', 'ARTIST', 'division', wd.d); const TK = (await login('peekart')).body.token;
+          const [od] = await q('SELECT id FROM divisions WHERE id <> ? AND id NOT IN (SELECT handling_division_id FROM tasks WHERE work_request_id = ?) ORDER BY id LIMIT 1', [wd.d, ow.id]);
+          await mkUser('peekout', 'ARTIST', 'division', od.id); const TO = (await login('peekout')).body.token;
+          const pg = await call('GET', `/work-requests/${ow.id}`, { token: TK });
+          const tk = await call('GET', `/tasks/${ot.id}`, { token: TK });
+          const lst = await call('GET', '/work-requests?limit=200', { token: TK });
+          const tp = await call('GET', '/team/projects?status=all&limit=200', { token: TK });
+          const fl = await call('GET', `/work-requests/${ow.id}/attachments`, { token: TK });
+          const [outF] = await q("SELECT public_id FROM attachments WHERE work_request_id = ? AND task_id = ? AND purpose = 'other' AND deleted_at IS NULL ORDER BY id LIMIT 1", [ow.id, ot.id]);
+          const [asF] = await q("SELECT public_id FROM attachments WHERE work_request_id = ? AND task_id IS NULL AND purpose = 'pmt_upload' AND deleted_at IS NULL ORDER BY id LIMIT 1", [ow.id]);
+          const dOut = outF ? await fetch(`${base}/attachments/${outF.public_id}/download`, { headers: { Authorization: `Bearer ${TK}` } }) : { status: 0 };
+          const dAs = asF ? await fetch(`${base}/attachments/${asF.public_id}/download`, { headers: { Authorization: `Bearer ${TK}` } }) : { status: 0 };
+          const cm = await call('GET', `/work-requests/${ow.id}/comments`, { token: TK });
+          const cw = await call('POST', `/work-requests/${ow.id}/comments`, { token: TK, body: { body: 'peek', visibility: 'internal' } });
+          const ac = await call('GET', `/work-requests/${ow.id}/activity`, { token: TK });
+          const out = await call('GET', `/work-requests/${ow.id}`, { token: TO });
+          const outRow = (fl.body.items || []).find((f) => outF && f.public_id === outF.public_id);
+          ok('207: team artist opens the team project read only (tasks closed, output names only, assets + comments read), not in Projects; others 403',
+            pg.status === 200 && pg.body.team_peek === true && pg.body.view_only === true && (pg.body.tasks || []).every((x) => x.can_open === false)
+            && tk.status === 403 && !(lst.body.items || []).some((x) => Number(x.id) === Number(ow.id))
+            && (tp.body.items || []).some((x) => Number(x.id) === Number(ow.id) && x.can_open === true)
+            && fl.status === 200 && outRow && outRow.name_only === true && !outRow.downloadPath && dOut.status === 403 && dAs.status === 200
+            && cm.status === 200 && cw.status === 403 && ac.status === 200 && out.status === 403,
+            { pg: [pg.status, pg.body.team_peek, pg.body.view_only], tk: tk.status, tp: tp.status, fl: fl.status, outRow, d: [dOut.status, dAs.status], c: [cm.status, cw.status], ac: ac.status, out: out.status });
+        }
       }
 
       // item 194: a manager of another team who works on a task (sister vertical, e.g. a Content manager doing a Graphic task)
