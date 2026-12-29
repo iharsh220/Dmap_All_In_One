@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.147.1 (2026-12-29): Member page filter chip looks like a proper filter (item 209 fix)
+- "Showing: Overdue ✕" was a plain text cross. Now a filter pill: icon, "Showing", the filter name in bold, and a round close button (hover / keyboard focus ring, label "Remove the filter …").
+- Frontend only (`teamMember.js`, `app.css`). No DB change. Tests: no API change (1770 passed on 0.147.0).
+
 ## 0.147.0 (2026-12-29): My Team numbers open the matching list (item 209)
 - My Team table: each member's number (Tasks, Changes, In review, Due today, Due in 7 days, Overdue; Open projects / Waiting for a requester) is a link to the member page showing exactly that work.
 - Member page: the numbers on top are buttons. A click filters the list below to that work (the right tab opens), with a "Showing: … ✕" chip to show everything again. A second click on the same number also clears it.

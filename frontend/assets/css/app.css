@@ -683,7 +683,16 @@ button.tstat.is-click { font: inherit; text-align: left; cursor: pointer; width:
 button.tstat.is-click:hover, button.tstat.is-click:focus-visible { background: var(--primary-bg); box-shadow: 0 0 0 2px var(--primary-bg); }
 button.tstat.is-on { background: var(--primary-bg); box-shadow: 0 0 0 2px var(--primary); }
 .show-chip:not(:empty) { margin: 8px 0 0; }
-.show-chip .linkish { margin-left: 4px; font-weight: 700; }
+.show-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 4px 0 12px;
+  border: 1px solid #2f6fde40; border-radius: 999px; background: #2f6fde0f; color: #2456b5; font-size: 13px; }
+.show-pill > .svg-icon { width: 15px; height: 15px; flex: none; }
+.show-pill-l { color: var(--text-gray); }
+.show-pill b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.show-pill-x { width: 24px; height: 24px; flex: none; display: inline-grid; place-items: center; padding: 0; margin-left: 2px;
+  border: 0; border-radius: 50%; background: transparent; color: #2456b5; cursor: pointer; transition: background .15s, color .15s; }
+.show-pill-x .svg-icon { width: 14px; height: 14px; }
+.show-pill-x:hover, .show-pill-x:focus-visible { background: #2f6fde26; color: var(--error); outline: none; }
+.show-pill-x:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
 .team-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .member { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; text-decoration: none !important;
   border-bottom: 1px solid var(--border); background: var(--surface); transition: background .15s var(--ease); }

@@ -23,3 +23,6 @@ Written for: the D-Map team.
 
 ## Tests
 - API: new check "209" (every number = its filtered list). Result: 1770 passed, 0 failed.
+
+## Fix 0.147.1 (user 2026-12-29)
+- The "✕" looked too plain. The chip is now a filter pill (`.show-pill`) with a round close button (`.show-pill-x`, x icon, hover and focus ring).

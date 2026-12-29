@@ -74,8 +74,9 @@ export default async function teamMember({ el, params, title }) {
     const tab = TABS.find((t) => t.id === state.tab);
     hint.textContent = tab.sub || '';
     paintStats();
-    chip.replaceChildren(...(state.show ? [h('span.mchip.c-blue', icon('sliders'), ` Showing: ${SHOW[state.show][0]}`,
-      h('button.linkish', { type: 'button', 'aria-label': 'Show everything', title: 'Show everything', onclick: () => pick(state.show) }, ' ✕'))] : []));
+    // item 209: a proper filter pill: icon, "Showing", the filter name, a round close button
+    chip.replaceChildren(...(state.show ? [h('span.show-pill', icon('sliders'), h('span.show-pill-l', 'Showing'), h('b', SHOW[state.show][0]),
+      h('button.show-pill-x', { type: 'button', 'aria-label': `Remove the filter ${SHOW[state.show][0]}`, title: 'Show everything', onclick: () => pick(state.show) }, icon('x')))] : []));
     bar.replaceChildren(toolbar({ entity: state.tab === 'project' ? 'work_request' : 'task', state, search: true, onChange: () => { list.reload(); counts(); },
       placeholder: state.tab === 'project' ? 'Search project, project no., brand or PMT name…' : 'Search task, task no., project, project no. or PMT name…' }));
     list = state.tab === 'project'
