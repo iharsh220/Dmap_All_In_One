@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.147.3 (2026-12-29): A task with two people at once is listed once (item 211)
+- Problem (live, TSK-LEG-4029, Video team): the same task showed twice in the task lists, once per person (Prashant Khade, Mohan Patil). The old D-Map let several people have one task; the migration kept one assignment per person, and the list joined every active assignment.
+- Fix: `/tasks` lists one row per task (the latest active assignment); the Artist column shows every person who has it now ("Mohan Patil, Prashant Khade"). The requester side still sees "Creative team" / the manager's name as before. Totals and rows now match.
+- The project page already showed one row. No DB change, no patch (the data is not touched). Tests: API 1771 passed, 0 failed.
+
 ## 0.147.2 (2026-12-29): Phone lists: space between the cards (item 210)
 - On phones (up to 768 px) every list (Home, Projects, Tasks, Changes, Pinned, My work, a team member's work …) showed its cards stuck together in one box. Now each row is its own rounded card with a 10 px gap; the task / change / your-turn stripes, pinned and locked colours stay. Empty / loading boxes keep their white card.
 - CSS only (`app.css`). Desktop tables and My Team cards (already 12 px apart) unchanged. No DB change. Tests: no API change.

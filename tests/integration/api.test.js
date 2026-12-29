@@ -5221,6 +5221,19 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
               && ['tasks_running', 'changes_running', 'in_review', 'overdue'].every((k) => Number(got[k]) === Number(mp.body[k]))
               && tr.status === 200 && Number(tr.body.total) === Number(mp.body.tasks_running), { got, m: mp.body && { t: mp.body.tasks_running, c: mp.body.changes_running, r: mp.body.in_review, o: mp.body.overdue } });
           }
+          // item 211 (user 2026-12-29 TSK-LEG-4029 shown twice): an old task with two people at once = one row, both names
+          {
+            const [act] = await q(`SELECT a.task_id, a.revision_id, a.assignee_user_id AS u, t.task_no FROM task_assignments a JOIN tasks t ON t.id = a.task_id
+                                   WHERE a.status IN ('PENDING','ACCEPTED') AND t.deleted_at IS NULL AND a.assignee_user_id <> ? ORDER BY a.id LIMIT 1`, [U.other]);
+            const ins = act ? await root.query(`INSERT INTO task_assignments (tenant_id, task_id, revision_id, assignee_user_id, assignment_role, status, assigned_by, assigned_at)
+                                                VALUES (1, ?, ?, ?, 'artist', 'PENDING', ?, UTC_TIMESTAMP(3))`, [act.task_id, act.revision_id, U.other, U.other]).then(([r]) => r.insertId).catch((e) => e.message) : 'no task';
+            const lt2 = act ? await call('GET', `/tasks?limit=200&q=${encodeURIComponent(act.task_no)}`, { token: T.admin }) : null;
+            if (Number(ins)) await root.query("UPDATE task_assignments SET status = 'RELEASED', released_at = UTC_TIMESTAMP(3) WHERE id = ?", [ins]).catch(() => {});
+            const rows2 = lt2 ? (lt2.body.items || []).filter((x) => Number(x.id) === Number(act.task_id)) : [];
+            const [on] = await q('SELECT name FROM users WHERE id = ?', [U.other]);
+            ok('211: a task with two people at once is listed once, with both names', Number(ins) > 0 && lt2.status === 200 && rows2.length === 1
+              && String(rows2[0].assignee_name || '').includes(on.name) && String(rows2[0].assignee_name || '').includes(','), { ins, n: rows2.length, name: rows2[0] && rows2[0].assignee_name });
+          }
         }
       }
 

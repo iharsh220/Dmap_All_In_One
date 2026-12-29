@@ -986,14 +986,17 @@ async function list(user, q = {}) {
     `SELECT t.id, t.public_id, t.task_no, t.title, t.status, t.current_revision_no, ${dl.ROUND_SQL('t')} AS deadline, t.row_version, t.complexity,
             t.responsible_manager_id, t.current_revision_id, ${dl.LAST_SQL('t')} AS last_deadline, t.is_internal, -- item 119 (A9, C); item 151
             t.work_request_id, wr.request_no, wr.title AS request_title, t.updated_at, ws.label AS status_label, ws.waiting_on,
-            ta.assignee_user_id, au.name AS assignee_name, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${openF ? `(${openF.sql})` : '1'} AS can_open, ${IS_CHANGE} AS is_change,
+            ta.assignee_user_id, au.name AS assignee_name, (SELECT GROUP_CONCAT(DISTINCT xu.name ORDER BY xu.name SEPARATOR ', ') FROM task_assignments xn
+              JOIN users xu ON xu.id = xn.assignee_user_id WHERE xn.task_id = t.id AND xn.status IN ('PENDING','ACCEPTED')) AS assignee_names, ${pinSql} AS pinned, ${turn.sql} AS my_turn, ${openF ? `(${openF.sql})` : '1'} AS can_open, ${IS_CHANGE} AS is_change,
             ${phase.taskPhaseSql('t')} AS phase, ${phase.taskOverdueSql('t', dl.ROUND_SQL('t'))} AS overdue,
             (SELECT c.public_id FROM change_requests c WHERE c.revision_id = t.current_revision_id AND c.deleted_at IS NULL LIMIT 1) AS change_public_id, -- item 96
             IF(t.status = 'UNASSIGNED', (SELECT IF(da.status = 'DECLINED', JSON_OBJECT('name', du.name, 'reason', da.decline_reason, 'at', da.declined_at), NULL)
                FROM task_assignments da JOIN users du ON du.id = da.assignee_user_id WHERE da.task_id = t.id ORDER BY da.id DESC LIMIT 1), NULL) AS declined -- item 105 (U9)
        FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
        LEFT JOIN workflow_states ws ON ws.entity_type = 'task' AND ws.code = t.status
-       LEFT JOIN task_assignments ta ON ta.task_id = t.id AND ta.status IN ('PENDING','ACCEPTED')
+       -- item 211 (user 2026-12-29 TSK-LEG-4029 twice): old D-Map tasks can have several people at once; one row per task (the latest
+       -- active assignment), every active name in assignee_names
+       LEFT JOIN task_assignments ta ON ta.id = (SELECT MAX(xa.id) FROM task_assignments xa WHERE xa.task_id = t.id AND xa.status IN ('PENDING','ACCEPTED'))
        LEFT JOIN users au ON au.id = ta.assignee_user_id
       WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`, [user.id, ...turn.params, ...(openF ? openF.params : []), ...params, limit, offset]);
   const [{ n }] = await select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id WHERE ${where.join(' AND ')}`, params);
@@ -1005,6 +1008,7 @@ async function list(user, q = {}) {
   const items = rows.map((r) => ({ ...r, pinned: Boolean(Number(r.pinned)), my_turn: Boolean(Number(r.my_turn)),
     overdue: Boolean(Number(r.overdue)), phase_label: phase.LABEL[r.phase], days_overdue: Number(r.overdue) ? phase.daysOver(r.deadline) : 0,
     kind: Number(r.is_change) ? 'change' : 'task', is_change: undefined, can_open: Boolean(Number(r.can_open)), // item 208
+    assignee_name: r.assignee_names || r.assignee_name, assignee_names: undefined, // item 211: every person who has it now
     declined: hide || !r.declined ? null : typeof r.declined === 'string' ? JSON.parse(r.declined) : r.declined,
     ...(hide ? { assignee_user_id: null, assignee_name: !r.assignee_user_id ? null : mgrs.has(Number(r.assignee_user_id)) ? r.assignee_name : rbac.CREATIVE_TEAM } : {}) }));
   // item 119 (A9, A10): who has it now, by name and role ("With: ...")
