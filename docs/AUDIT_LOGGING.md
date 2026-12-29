@@ -222,7 +222,7 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 ## Item 213 (2026-12-29): Report an issue (support)
 | Event | When | Notes |
 |---|---|---|
-| `SUPPORT.TICKET_CREATED` | someone reports an issue | after: ticket no, urgency, page, short text, screenshots (name, size, sha256), context (app version, browser, screen, roles, last error id); bell + email to the Help required people (nobody picked: the admins) with the screenshots attached (mail total up to 15 MB, else a link) |
+| `SUPPORT.TICKET_CREATED` | someone reports an issue | after: ticket no, urgency, page, short text, screenshots (name, size, sha256), context (app version, browser, screen, roles, last error id); bell to the Help required people (nobody picked: the admins) + ONE email (0.150.0: To = the one with the Manager role, CC = the others; their own email rows SKIPPED `in_cc`) with the screenshots attached (mail total up to 15 MB, else a link). Replies / reopen by the person: the same one email |
 | `SUPPORT.TICKET_RECEIVED` | the same moment, to the person | bell + email "Our support team will help you out" with the ticket number |
 | `SUPPORT.REPLIED` | a reply (support team -> the person, the person -> the support team) | after: reply id, by (support / reporter), short text, status; replies are append-only rows in `support_replies` |
 | `SUPPORT.STATUS_CHANGED` | In progress / Resolved (support team) or opened again (the person, within 7 days) | before / after status, note, reopened; the other side is told |

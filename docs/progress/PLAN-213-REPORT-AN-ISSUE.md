@@ -45,3 +45,12 @@ Written for: the D-Map team (developers and the support people).
 ## Tests
 - API: refused reports (short text, not a picture, fake picture, 4 screenshots), the saved ticket + context (secret in a link hidden, unknown keys dropped), files with sha256, logs, bell + email to the Help required people with 2 attachments, the person's "support team will help you out", lists (mine / all 403), 404 for others (logged), screenshot download rights, reply -> In progress, resolve needs a note, reopen (note, 7 days), hourly limit (429).
 - E2E: not run (the user tests in the browser).
+
+## Change in 0.150.0 (user 2026-12-29): one email to the support team
+- "Individual mail ja raha jo 3 log they unko; manager To me hoga aur CC me baaki 2no, mails bach jayenge."
+- New issue, a reply of the person, and the person opening it again each send **one email**:
+  - **To:** the Help required person with the Manager role. If several have it, the first in the Help required order; if none has it, the first person.
+  - **CC:** the other Help required people.
+- Every support person still gets the bell. Their own email row is closed as SKIPPED `in_cc` (the same mechanism as item 91).
+- `notify.toUsers(..., { oneMail: true })`: To = the first of the list after the actor is left out; the caller orders the list (`support.service` `mailOrder`).
+- The Help required order is now kept as the admin saved it (before: database order).

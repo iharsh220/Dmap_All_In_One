@@ -6427,6 +6427,10 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const shot = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(300)]);
       const team = (await q("SELECT setting_value AS v FROM tenant_settings WHERE tenant_id = 1 AND setting_key = 'help.contacts'"))[0];
       const helpIds = (typeof team.v === 'string' ? JSON.parse(team.v) : team.v).userIds.map(Number);
+      // user 2026-12-29: one email to the support team, To = the one with the Manager role (here the 2nd picked person), CC = the others
+      const [mgrGrant] = await root.query(`INSERT INTO user_role_scopes (tenant_id, user_id, role_id, scope_type, scope_id)
+        SELECT 1, ?, id, 'division', ? FROM roles WHERE tenant_id IS NULL AND code = 'MANAGER'`, [helpIds[1], reqDiv.id]);
+      const helpMail = Object.fromEntries((await q(`SELECT id, email FROM users WHERE id IN (${helpIds.join(',')})`)).map((r) => [Number(r.id), r.email.toLowerCase()]));
       let x = await G(T.pmt, '/support/me'); const xa = await G(T.admin, '/support/me');
       const meA = await G(T.admin, '/auth/me');
       ok('213: a requester is not in the support team; the admin is (also in /auth/me)', x.body.isSupport === false && xa.body.isSupport === true && meA.body.isSupport === true
@@ -6474,6 +6478,15 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       const att = toHelp ? (toHelp.attachments || []).filter((a) => a.path && /support/.test(a.path)) : [];
       ok('213: the support mail carries the 2 screenshots (Support sender name)', toHelp && att.length === 2 && att[0].filename === 'screen one.png' && /D-Map Support/.test(toHelp.from),
         got.map((m) => [m.subject, (m.attachments || []).length, m.from]));
+      const teamMails = got.filter((m) => /An issue was reported|Urgent issue/.test(m.subject + m.html));
+      const ccOf = (m) => [].concat(m.cc || []).map((a) => String(a).toLowerCase()).sort().join();
+      const ntP = await q("SELECT recipient_user_id, status, skip_reason, payload FROM notifications WHERE event_code = 'SUPPORT.TICKET_CREATED' ORDER BY recipient_user_id");
+      ok('213: ONE email to the support team: To = the person with the Manager role, CC = the other 2; everybody still gets the bell',
+        teamMails.length === 1 && String(teamMails[0].to).toLowerCase() === helpMail[helpIds[1]]
+        && ccOf(teamMails[0]) === [helpMail[helpIds[0]], helpMail[helpIds[2]]].sort().join() && ntP.length === 3
+        && ntP.filter((n) => Number(n.recipient_user_id) !== helpIds[1]).every((n) => n.skip_reason === 'in_cc'),
+      { mails: teamMails.map((m) => [m.to, m.cc]), ntP: ntP.map((n) => [n.recipient_user_id, n.status, n.skip_reason]) });
+      await root.query('UPDATE user_role_scopes SET revoked_at = UTC_TIMESTAMP(3) WHERE id = ?', [mgrGrant.insertId]); // later blocks count managers
 
       x = await G(T.pmt, '/support/tickets');
       const x2 = await G(T.pmt2, '/support/tickets');

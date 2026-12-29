@@ -12,7 +12,11 @@ No database change, no patch. Details: `docs/progress/PLAN-214-DMAP-HELPER-CHATB
 - Ask anything: today's work, overdue, due today / soon, to start, sent back, approvals, requests, not assigned, my tasks, my projects, done this month, team, leave, holidays, best projects, my manager, my profile, who to contact, notifications, pinned, what's new, a WR- / TK- / TSK- / CR- number, "how do I …", "report an issue", or a project / task name. Small typing mistakes are understood.
 - Rule-based (no AI, nothing leaves D-Map). Answers only read, with the same visibility rules as the lists (a requester never sees artist names).
 - Best projects: last 90 days, 25% on time + 25% few changes + 25% most work + 25% fast requester approval; top 5 with the reasons.
-- Every hello / question logged (DATA.REPORT_VIEWED, resource assistant, intent + question). Tests: API 1828 passed, 0 failed (28 for item 214).
+- **Report an issue (item 213 change):** the support team gets ONE email instead of one each.
+  - To = the Help required person with the Manager role (several: the first in the Help required order; none: the first person); CC = the others.
+  - Everybody still gets the bell; the others' email part is closed as "in CC".
+  - Same for the person's replies and when they open the issue again. Help required order is now kept as the admin set it.
+- Every hello / question logged (DATA.REPORT_VIEWED, resource assistant, intent + question). Tests: API 1829 passed, 0 failed (28 for item 214, 1 for the one support email).
 
 ## 0.149.0 (2026-12-29): Report an issue, with screenshots (item 213)
 **Run `database/patches/2026-12-29_support_tickets.sql` (after the 0.136.0 patch), before the new version starts.** Details: `docs/progress/PLAN-213-REPORT-AN-ISSUE.md`.

@@ -130,11 +130,24 @@ async function publicLink(t, linkPath) {
   return row[0] && row[0].public_id ? `/${m[1]}/${row[0].public_id}${m[3]}` : linkPath;
 }
 
+// oneMail (item 213 change, user 2026-12-29 "individual mail ja raha ... manager To me, CC me baaki 2"): ONE email to a group:
+// To = the first person of userIds (after the actor is left out; the caller puts the main person first), CC = the others;
+// everybody still gets the bell. Same mechanism as item 91.
+async function oneMailPlan(t, users) {
+  if (users.length < 2) return null;
+  const rows = await select(`SELECT id, email FROM users WHERE id IN (${users.map(() => '?').join(',')}) AND status = 'active' AND deleted_at IS NULL`, users, t);
+  const mail = new Map(rows.filter((r) => r.email).map((r) => [Number(r.id), String(r.email).toLowerCase()]));
+  const primary = users.find((u) => mail.has(u));
+  if (!primary) return null;
+  const others = users.filter((u) => u !== primary);
+  return { primary, cc: [...new Set(others.filter((u) => mail.has(u)).map((u) => mail.get(u)))], quiet: new Set(others.filter((u) => mail.has(u))) };
+}
+
 async function toUsers(t, { tenantId, actorId, userIds, eventCode, entityType, entityId, version,
-  workRequest, task, changeRequestId, title, linkPath, includeActor = false, templateCode = null, body = null, payload = null }) {
+  workRequest, task, changeRequestId, title, linkPath, includeActor = false, templateCode = null, body = null, payload = null, oneMail = false }) {
   const users = [...new Set(userIds.map(Number))].filter((u) => u && (includeActor || u !== Number(actorId)));
   const c = ctx.get();
-  const plan = await ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, users });
+  const plan = oneMail ? await oneMailPlan(t, users) : await ccPlan(t, { tenantId, actorId, eventCode, workRequest, task, users });
   linkPath = await publicLink(t, linkPath); // user 2026-12-14: links in the bell + emails use the UUID, never the number
   const basePayload = payload;
   for (const uid of users) {

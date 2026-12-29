@@ -50,7 +50,8 @@ async function contactIds(tenantId, t) {
   const ids = v && Array.isArray(v.userIds) ? v.userIds.map(Number).filter((n) => n > 0) : [];
   if (!ids.length) return [];
   const rows = await select(`SELECT id FROM users WHERE tenant_id = ? AND status = 'active' AND deleted_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`, [tenantId, ...ids], t);
-  return rows.map((r) => Number(r.id));
+  const active = new Set(rows.map((r) => Number(r.id)));
+  return ids.filter((id) => active.has(id)); // the admin's order in Help required
 }
 async function adminIds(tenantId, t) {
   const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'TENANT_ADMIN'
@@ -62,6 +63,15 @@ async function adminIds(tenantId, t) {
 async function supportTeam(tenantId, t) {
   const c = await contactIds(tenantId, t);
   return c.length ? c : adminIds(tenantId, t);
+}
+// user 2026-12-29: ONE email to the support team, not one each: To = the person with the Manager role (several: the first in the
+// Help required order; none: the first in the list), CC = the others. Everybody still gets the bell. Used with notify oneMail.
+async function mailOrder(ids, t) {
+  if (ids.length < 2) return ids;
+  const rows = await select(`SELECT DISTINCT g.user_id FROM user_role_scopes g JOIN roles r ON r.id = g.role_id AND r.code = 'MANAGER'
+      WHERE g.user_id IN (${ids.map(() => '?').join(',')}) AND g.revoked_at IS NULL AND (g.valid_to IS NULL OR g.valid_to > UTC_TIMESTAMP(3))`, ids, t);
+  const mgr = new Set(rows.map((r) => Number(r.user_id)));
+  return [...ids.filter((id) => mgr.has(id)), ...ids.filter((id) => !mgr.has(id))];
 }
 async function isSupport(user) {
   if ((await contactIds(user.tenantId)).includes(Number(user.id))) return true;
@@ -242,7 +252,7 @@ async function create(user, b = {}, shots = []) {
         after: { ticket_no: ticketNo, urgency: b.urgency || 'normal', page: oneLine(b.pagePath, 500) || null, description: short(description),
           screenshots: saved.map((s) => ({ name: s.name, size: s.size, sha256: s.sha256 })), context: ctx } }, t);
       // the support team: bell + email with the screenshots (small enough) attached
-      const team = (await supportTeam(user.tenantId, t)).filter((u) => u !== Number(user.id));
+      const team = await mailOrder((await supportTeam(user.tenantId, t)).filter((u) => u !== Number(user.id)), t);
       const total = saved.reduce((a, s) => a + s.size, 0);
       const urgent = (b.urgency || 'normal') === 'blocked';
       const body = [`${urgent ? 'URGENT: work has stopped. ' : ''}Reported by ${user.name || user.email}.`,
@@ -251,7 +261,7 @@ async function create(user, b = {}, shots = []) {
         `App version ${ctx.appVersion}${ctx.lastErrorId ? `, last error id ${ctx.lastErrorId}` : ''}.`].join('\n');
       await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: team, eventCode: 'SUPPORT.TICKET_CREATED', entityType: 'support_ticket',
         entityId: id, version: 'new', title: `${urgent ? 'Urgent issue' : 'New issue'} ${ticketNo}: ${short(description)}`, body,
-        linkPath: `/support/${publicId}`, payload: saved.length && total <= MAIL_ATTACH_MAX ? { attach: saved.map((s) => ({ key: s.key, name: s.name, mime: s.mime })) } : null });
+        linkPath: `/support/${publicId}`, oneMail: true, payload: saved.length && total <= MAIL_ATTACH_MAX ? { attach: saved.map((s) => ({ key: s.key, name: s.name, mime: s.mime })) } : null });
       // the person: "our support team will help you out"
       await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: [user.id], includeActor: true, eventCode: 'SUPPORT.TICKET_RECEIVED',
         entityType: 'support_ticket', entityId: id, version: 'received', title: `We got your issue ${ticketNo}. Our support team will help you out.`,
@@ -287,10 +297,11 @@ async function reply(user, publicId, b = {}) {
     await exec('UPDATE support_tickets SET last_reply_at = UTC_TIMESTAMP(3) WHERE id = ?', [x.id], t);
     await audit.logEvent('SUPPORT.REPLIED', { entityType: 'support_ticket', entityId: x.id, entityPublicId: x.public_id, entityLabel: x.ticket_no,
       after: { reply_id: id, by: support && !mine ? 'support' : 'reporter', text: short(body), status }, before: { status: x.status } }, t);
-    const to = support && !mine ? [Number(x.user_id)] : (await supportTeam(user.tenantId, t));
+    const toTeam = !(support && !mine);
+    const to = toTeam ? await mailOrder((await supportTeam(user.tenantId, t)).filter((u) => u !== Number(user.id)), t) : [Number(x.user_id)];
     await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: to, eventCode: 'SUPPORT.REPLIED', entityType: 'support_ticket',
       entityId: x.id, version: `r${id}`, title: support && !mine ? `Support replied on your issue ${x.ticket_no}` : `${user.name || 'The person'} added details to issue ${x.ticket_no}`,
-      body: oneLine(body, 1500), linkPath: `/support/${x.public_id}` });
+      body: oneLine(body, 1500), linkPath: `/support/${x.public_id}`, oneMail: toTeam });
     return { replyId: id, status };
   });
 }
@@ -320,11 +331,11 @@ async function setStatus(user, publicId, b = {}) {
     await audit.logEvent('SUPPORT.STATUS_CHANGED', { entityType: 'support_ticket', entityId: x.id, entityPublicId: x.public_id, entityLabel: x.ticket_no,
       before: { status: x.status }, after: { status: to, note: note ? short(note) : null, reopened: reopen, by: support && !mine ? 'support' : 'reporter' } }, t);
     const toReporter = !mine;
-    const who = toReporter ? [Number(x.user_id)] : await supportTeam(user.tenantId, t);
+    const who = toReporter ? [Number(x.user_id)] : await mailOrder((await supportTeam(user.tenantId, t)).filter((u) => u !== Number(user.id)), t);
     const title = reopen && mine ? `Issue ${x.ticket_no} opened again by ${user.name || 'the person'}`
       : to === 'RESOLVED' ? `Your issue ${x.ticket_no} is resolved` : `Your issue ${x.ticket_no} is ${STATUS_LABEL[to].toLowerCase()}`;
     await notify.toUsers(t, { tenantId: user.tenantId, actorId: user.id, userIds: who, eventCode: 'SUPPORT.STATUS_CHANGED', entityType: 'support_ticket',
-      entityId: x.id, version: `s${rid}`, title, body: note ? oneLine(note, 1000) : `Status: ${STATUS_LABEL[to]}`, linkPath: `/support/${x.public_id}` });
+      entityId: x.id, version: `s${rid}`, title, body: note ? oneLine(note, 1000) : `Status: ${STATUS_LABEL[to]}`, linkPath: `/support/${x.public_id}`, oneMail: !toReporter });
     return { status: to, statusLabel: STATUS_LABEL[to] };
   });
 }
