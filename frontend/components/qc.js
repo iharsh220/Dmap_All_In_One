@@ -45,7 +45,7 @@ function qcForm(data) {
     const answers = {}; const missing = [];
     inputs.forEach(({ q, i }, n) => { const v = i.value(); if (!v) missing.push(n + 1); else answers[q.code] = v; });
     if (missing.length) { toast(`Please answer question ${missing.join(', ')}`, 'err'); return false; }
-    await post(`/tasks/${taskId}/qc`, { answers, comment: comment.value.trim() || undefined });
+    await post(`/tasks/${taskId}/qc`, { role, answers, comment: comment.value.trim() || undefined }); // item 217: which of my forms
     toast('Thank you. Your answers are saved.');
     return true;
   } };

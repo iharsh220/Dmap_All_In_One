@@ -37,6 +37,8 @@ const wrOf = (r) => ({ id: r.wr_id, tenant_id: r.tenant_id, requester_user_id: r
 const TASK_COLS = `tk.id, tk.tenant_id, tk.task_no, tk.title, tk.status, tk.responsible_manager_id, tk.handling_division_id,
                    wr.id AS wr_id, wr.requester_user_id, wr.handling_division_id AS wr_div, wr.request_no, wr.title AS project`;
 // statuses where the artist holds the task (deadline alerts go to the artist too)
+// item 218: tasks of a cancelled / rejected project are closed work: no reminder, mail or digest count
+const LIVE_WR = "wr.status NOT IN ('CANCELLED','REJECTED')";
 const ARTIST_SIDE = new Set(['ASSIGNED', 'ARTIST_ACCEPTED', 'IN_PROGRESS', 'MANAGER_REWORK', 'CHANGE_ACCEPTED']);
 
 // Creative Leads of a division (escalation)
@@ -78,7 +80,7 @@ async function pmtReviewReminder({ job, now }) {
     if (off) { st.counts[off === 'a company holiday' ? 'skipped_holiday' : 'skipped_weekend'] = 1; continue; } // item 88 + 182, in scheduled_job_runs.summary
     const rows = await select(`SELECT wr.requester_user_id AS uid, tk.id, tk.task_no, tk.title, tk.current_revision_no AS rev, wr.request_no, wr.title AS project
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-                                WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR}
                                 ORDER BY wr.requester_user_id, wr.id, tk.id`, [tn.id]);
     const by = new Map();
     rows.forEach((r) => { if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push(r); });
@@ -140,7 +142,7 @@ async function deadlineAlerts({ job, now }) {
     const skip = await skipOld(tn.id); // a date that is still ahead is reminded, also for old work
     const tasks = await select(`SELECT ${TASK_COLS}, DATE_FORMAT(${ROUND}, '%Y-%m-%d') AS deadline
                                   FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR}
                                    AND ${ROUND} IS NOT NULL AND ${ROUND} <= ?
                                    AND tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW')
                                    ${skip ? `AND (${ROUND} >= ? OR ${touched('task', 'tk.id')})` : ''}
@@ -192,7 +194,7 @@ async function pendingReminders({ job, now }) {
     const notAccepted = await select(`SELECT ${TASK_COLS}, ta.assignee_user_id, TIMESTAMPDIFF(HOUR, ta.assigned_at, ?) AS hrs
                                         FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                         JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
-                                       WHERE tk.tenant_id = ? AND tk.status = 'ASSIGNED' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                       WHERE tk.tenant_id = ? AND tk.status = 'ASSIGNED' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR}
                                          AND ta.assigned_at <= ? ${onlyT} ORDER BY tk.id LIMIT 2000`, [nowSql, tn.id, cutoff]);
     for (const r of notAccepted) {
       const task = taskOf(r); const wr = wrOf(r);
@@ -209,7 +211,7 @@ async function pendingReminders({ job, now }) {
                                          (SELECT MAX(sh.occurred_at) FROM status_history sh WHERE sh.entity_type = 'task' AND sh.entity_id = tk.id) AS since
                                     FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                    WHERE tk.tenant_id = ? AND tk.status IN ('MANAGER_REVIEW','CHANGES_REQUESTED')
-                                     AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL ${onlyT}) x
+                                     AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR} ${onlyT}) x
                                   WHERE x.since <= ? ORDER BY x.id LIMIT 2000`, [tn.id, cutoff]);
     for (const r of waiting) {
       const task = taskOf(r); const hrs = Math.floor((now.getTime() - Date.parse(`${String(r.since).replace(' ', 'T')}Z`)) / 3600000);
@@ -256,7 +258,7 @@ async function holdCheck({ job, now }) {
     // tasks held on their own (a task stopped by its project's hold is covered by the project alert)
     const tasks = await select(`SELECT * FROM (SELECT ${TASK_COLS}, ${since('task', 'tk.id')} AS since, ${ext('task', 'tk.id')} AS ext
                                    FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-                                  WHERE tk.tenant_id = ? AND tk.status = 'ON_HOLD' AND wr.status <> 'ON_HOLD' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL) x
+                                  WHERE tk.tenant_id = ? AND tk.status = 'ON_HOLD' AND wr.status <> 'ON_HOLD' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR}) x
                                  WHERE x.since <= ? ORDER BY x.id LIMIT 2000`, [tn.id, cutoff]);
     for (const r of tasks) {
       const task = taskOf(r);
@@ -292,7 +294,7 @@ async function artistOverdueWeekly({ job, now }) {
                                  FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                  JOIN task_assignments a ON a.task_id = tk.id AND a.status IN ('PENDING','ACCEPTED') AND a.assignment_role = 'artist'
                                  LEFT JOIN task_revisions r ON r.id = tk.current_revision_id
-                                WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+                                WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR}
                                   AND tk.status IN (${[...ARTIST_SIDE].map(() => '?').join(',')})
                                   AND IF(tk.current_revision_no > 1, r.deadline, tk.deadline) < ?
                                 ORDER BY a.assignee_user_id, deadline, tk.id`, [tn.id, ...ARTIST_SIDE, today]);
@@ -329,7 +331,7 @@ async function dailyDigest({ job, now }) {
                                       SUM(tk.status = 'UNASSIGNED') AS unassigned,
                                       SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND ${ROUND} = ?) AS due_today,
                                       SUM(tk.status NOT IN ('COMPLETED','CANCELLED','ON_HOLD','PMT_REVIEW') AND ${ROUND} < ?) AS overdue
-                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id AND wr.deleted_at IS NULL
+                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id AND wr.deleted_at IS NULL AND ${LIVE_WR}
                                 WHERE tk.tenant_id = ? AND tk.deleted_at IS NULL GROUP BY tk.handling_division_id`, [today, today, tn.id]);
     const reqs = await select(`SELECT handling_division_id AS dv, COUNT(*) AS n FROM work_requests
                                 WHERE tenant_id = ? AND status = 'REQUESTED' AND deleted_at IS NULL GROUP BY handling_division_id`, [tn.id]);
@@ -425,7 +427,7 @@ async function slaAlerts({ job, now }) {
                                 FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
                                 LEFT JOIN task_assignments ta ON ta.task_id = tk.id AND ta.status = 'PENDING'
                                WHERE tk.tenant_id = ? AND tk.status IN ('ASSIGNED','MANAGER_REVIEW','CHANGES_REQUESTED')
-                                 AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL ${skip ? `AND ${touched('task', 'tk.id')}` : ''} LIMIT 3000`, [tn.id]);
+                                 AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${LIVE_WR} ${skip ? `AND ${touched('task', 'tk.id')}` : ''} LIMIT 3000`, [tn.id]);
     for (const r of tks) {
       const task = taskOf(r);
       if (r.status === 'ASSIGNED') {

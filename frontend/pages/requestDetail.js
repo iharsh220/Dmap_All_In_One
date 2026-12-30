@@ -11,7 +11,7 @@ import { correctButton } from '../components/adminCorrect.js'; // item 123
 import { editDetailsButton } from '../components/editDetails.js'; // item 152 B
 import { phaseOf } from '../assets/js/core/phase.js';
 import { watchPage } from '../components/live.js';
-import { actionBar, outputPicker, askChanges, managerPicker } from '../components/actions.js';
+import { actionBar, outputPicker, askChanges, managerPicker, cancelChange } from '../components/actions.js';
 import { briefBox } from '../components/brief.js'; // item 144
 import { fileRow, linkRow } from '../components/files.js';
 import { assetsOutput } from '../components/assetsOutput.js'; // item 201
@@ -375,15 +375,25 @@ function pmtCard(t, files, changes, roundNo, { act, reload, wr }) {
   const waits = act && t.status === 'PMT_REVIEW' && open;
   const mayChange = act && open && can('change_request.create') && ['PMT_REVIEW', 'COMPLETED'].includes(t.status);
   const ask = () => askChanges({ tasks: [t], dueDate: wr.execution_date || wr.due_date, onDone: reload });
+  // item 218 (user 2026-12-30): my change not started yet -> I can cancel only the change here (the task goes back to how it was)
+  const mayDrop = act && open && now > 1 && nowChange && can('change_request.cancel') && ['CHANGES_REQUESTED', 'CHANGE_ACCEPTED', 'ASSIGNED', 'ARTIST_ACCEPTED'].includes(t.status);
+  const drop = async (btn) => {
+    const done = busy(btn);
+    let full;
+    try { full = await get(`/tasks/${t.id}`); } finally { done(); }
+    if (full.can_cancel_change === false) { toast('The team already started this change. Please ask the creative manager.', 'err'); return; }
+    cancelChange(full, reload);
+  };
   return h(`div.pmt-card${waits ? '.is-waiting' : ''}${t.status === 'CANCELLED' ? '.is-off' : ''}`,
     h('div.pmt-card-head',
       h('div.grow', h('b', t.title), h('div.small.light', `Version ${now}${t.deadline && !['COMPLETED', 'CANCELLED'].includes(t.status) ? ` · expected by ${fmtDate(t.deadline)}` : ''}`)),
       h(`span.badge.${tone}`, label)),
     nowChange ? h('div.small.pmt-asked', h('span.muted', 'You asked: '), `“${nowChange.reason}”`) : null,
     showNow ? list(byVer.get(now)) : h('p.small.muted.pmt-wait', waitText),
-    waits || mayChange ? h('div.row.pmt-act',
+    waits || mayChange || mayDrop ? h('div.row.pmt-act',
       waits ? h('button.btn.btn-success', { type: 'button', onclick: (e) => approve(e.currentTarget, t, reload) }, icon('check'), 'Approve') : null,
-      mayChange ? h('button.btn.btn-warn', { type: 'button', onclick: () => ask() }, icon('undo'), 'Ask for changes') : null) : null,
+      mayChange ? h('button.btn.btn-warn', { type: 'button', onclick: () => ask() }, icon('undo'), 'Ask for changes') : null,
+      mayDrop ? h('button.btn.btn-secondary', { type: 'button', onclick: (e) => drop(e.currentTarget).catch(toastError) }, icon('x'), 'Cancel this change') : null) : null,
     earlier.length ? h('details.pmt-old', h('summary', `Earlier versions (${earlier.length})`),
       earlier.map((v) => { const c = changes.find((x) => Number(x.revision_no) === v);
         return h('div.pmt-old-ver', h('div.small', h('b', `Version ${v}`), c ? h('span.muted', ` · you asked: “${c.reason}”`) : null), list(byVer.get(v))); })) : null,

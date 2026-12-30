@@ -46,7 +46,9 @@ async function task(user, t = 't', w = 'wr') {
     rbac.scopeFilter(user, 'change_request.accept', w, { ignoreRoles: ADMIN_ROLES, taskAlias: t, taskOnly: true }), rbac.coveredRequesters(user)]);
   const mine = [user.id, ...covered];
   return {
-    sql: `(CASE WHEN ${t}.status IN ('ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','MANAGER_REWORK')
+    // item 218: a task of a cancelled / rejected project is nobody's turn (old data could leave one open)
+    sql: `(CASE WHEN ${w}.status IN ('CANCELLED','REJECTED') THEN 0
+                WHEN ${t}.status IN ('ASSIGNED','ARTIST_ACCEPTED','IN_PROGRESS','MANAGER_REWORK')
                   THEN EXISTS (SELECT 1 FROM task_assignments mx WHERE mx.task_id = ${t}.id AND mx.assignee_user_id = ? AND mx.status IN ('PENDING','ACCEPTED'))
                 WHEN ${t}.status IN ('UNASSIGNED','CHANGE_ACCEPTED') THEN ${assign.sql}
                 WHEN ${t}.status = 'MANAGER_REVIEW' THEN ${mgr.sql}

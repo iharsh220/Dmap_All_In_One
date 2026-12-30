@@ -22,6 +22,8 @@
 --        so P02 then completes a project whose tasks are all done.
 --   P08  (item 167, user 2026-12-23) every task / change of an open old project is 'completed' in the old D-Map (review still
 --        pending) -> its tasks COMPLETED, so P02 completes the project (date = its last task).
+--   P09  (item 218, user 2026-12-30) project Cancelled / Rejected but a task still open -> task CANCELLED (artist released,
+--        open changes cancelled). Runs last.
 -- Only rows that came from the old D-Map (legacy_id_mappings). Every fix: one migration_issues row
 -- (issue_type invalid_value, resolution defaulted, message "Data fix Pxx ...") and, for a status change,
 -- one status_history row (transition legacy_data_fix, source migration). Same checks as
@@ -445,8 +447,45 @@ SELECT 1, 'work_request', f.wr_id, f.wr_id, NULL, 'COMPLETED', 'COMPLETED', 'leg
 UPDATE work_requests w JOIN fx_p07e f ON f.wr_id = w.id SET w.legacy_closed = 1;
 SET @fix_p07e = (SELECT COUNT(*) FROM fx_p07e);
 
+-- ---------- P09 (item 218, user 2026-12-30): project Cancelled / Rejected but a task still open -> task CANCELLED ----------
+-- Example WR-LEG-1536 / WR-LEG-1817: cancelled in the old D-Map, their tasks stayed "waiting for the requester", so they showed on
+-- the requester's Home and got reminder mails. Same as cancelling a project in this D-Map: the task is CANCELLED (reason = the
+-- project's), its artist rows RELEASED, its open changes CANCELLED. Runs last, so the P07 / P08 rules above stay as they were.
+DROP TEMPORARY TABLE IF EXISTS fx_p09;
+CREATE TEMPORARY TABLE fx_p09 (task_id INT PRIMARY KEY, legacy_id BIGINT, wr_id INT, old_status VARCHAR(40), wr_status VARCHAR(40), done_at DATETIME(3), why TEXT);
+INSERT INTO fx_p09 (task_id, legacy_id, wr_id, old_status, wr_status, done_at, why)
+SELECT n.id, mt.legacy_id, w.id, n.status, w.status, COALESCE(w.cancelled_at, w.updated_at, UTC_TIMESTAMP(3)),
+       CONCAT('The project was ', IF(w.status = 'CANCELLED', 'cancelled', 'rejected'), ' in the old D-Map',
+              IF(NULLIF(TRIM(w.cancel_reason), '') IS NULL, '', CONCAT(': ', TRIM(w.cancel_reason))))
+  FROM tasks n
+  JOIN work_requests w ON w.id = n.work_request_id AND w.deleted_at IS NULL AND w.status IN ('CANCELLED','REJECTED')
+  JOIN legacy_id_mappings mt ON mt.tenant_id = 1 AND mt.legacy_table = 'tasks' AND mt.target_table = 'tasks' AND mt.target_id = n.id
+ WHERE n.tenant_id = 1 AND n.deleted_at IS NULL AND n.status NOT IN ('COMPLETED','CANCELLED');
+
+INSERT INTO migration_issues (run_id, legacy_table, legacy_id, issue_type, severity, field_name, legacy_value, message, resolution)
+SELECT @run, 'tasks', f.legacy_id, 'invalid_value', 'info', 'status', f.old_status,
+       CONCAT('Data fix P09: the project was ', f.wr_status, ' but this task was still open: task set to CANCELLED'), 'defaulted'
+  FROM fx_p09 f;
+INSERT INTO status_history (tenant_id, entity_type, entity_id, work_request_id, task_id, from_status, to_status, transition_code,
+                            actor_type, reason, metadata, source, occurred_at)
+SELECT 1, 'task', f.task_id, f.wr_id, f.task_id, f.old_status, 'CANCELLED', 'legacy_data_fix', 'migration',
+       LEFT(CONCAT('Old data fix: ', f.why, ', so this task is cancelled too'), 2000), JSON_OBJECT('fix', 'P09'), 'migration', f.done_at
+  FROM fx_p09 f;
+UPDATE task_assignments a JOIN fx_p09 f ON f.task_id = a.task_id
+   SET a.status = 'RELEASED', a.released_at = COALESCE(a.released_at, f.done_at), a.release_reason = 'work request cancelled'
+ WHERE a.status IN ('PENDING','ACCEPTED');
+UPDATE change_requests c JOIN fx_p09 f ON f.task_id = c.task_id
+   SET c.status = 'CANCELLED', c.cancelled_at = COALESCE(c.cancelled_at, f.done_at), c.cancel_reason = COALESCE(c.cancel_reason, f.why)
+ WHERE c.deleted_at IS NULL AND c.status IN ('OPEN','ACCEPTED','IN_PROGRESS');
+UPDATE tasks n JOIN fx_p09 f ON f.task_id = n.id
+   SET n.status = 'CANCELLED', n.status_before_hold = NULL, n.cancelled_at = COALESCE(n.cancelled_at, f.done_at),
+       n.cancel_reason = COALESCE(NULLIF(TRIM(n.cancel_reason), ''), f.why);
+SET @fix_p09 = (SELECT COUNT(*) FROM fx_p09);
+
+
 DROP TEMPORARY TABLE IF EXISTS fx_share;
 DROP TEMPORARY TABLE IF EXISTS fx_p07;
+DROP TEMPORARY TABLE IF EXISTS fx_p09;
 DROP TEMPORARY TABLE IF EXISTS fx_p07c;
 DROP TEMPORARY TABLE IF EXISTS fx_p07d;
 DROP TEMPORARY TABLE IF EXISTS fx_p07e;
@@ -460,7 +499,7 @@ DROP TEMPORARY TABLE IF EXISTS fx_se;
 
 UPDATE migration_runs
    SET status = 'SUCCEEDED', finished_at = UTC_TIMESTAMP(3),
-       summary = JSON_OBJECT('p07a_done_internally', @fix_p07a, 'p07b_last_change_closed', @fix_p07b, 'p07c_closed_in_old_dmap', @fix_p07c, 'p07d_changes_closed_in_old_dmap', @fix_p07d, 'p07e_projects_closed_in_old_dmap', @fix_p07e, 'p08_review_pending_tasks_completed', @fix_p08, 'p03_tasks_completed', @fix_p03, 'p02_projects_completed', @fix_p02, 'p05_projects_back_to_accepted', @fix_p05,
+       summary = JSON_OBJECT('p07a_done_internally', @fix_p07a, 'p07b_last_change_closed', @fix_p07b, 'p07c_closed_in_old_dmap', @fix_p07c, 'p07d_changes_closed_in_old_dmap', @fix_p07d, 'p07e_projects_closed_in_old_dmap', @fix_p07e, 'p08_review_pending_tasks_completed', @fix_p08, 'p09_cancelled_project_tasks_cancelled', @fix_p09, 'p03_tasks_completed', @fix_p03, 'p02_projects_completed', @fix_p02, 'p05_projects_back_to_accepted', @fix_p05,
                              't04_end_dates_emptied', @fix_t04, 't06_start_dates_set', @fix_t06, 'r02_round_end_dates_set', @fix_r02,
                              'p06_rounds_closed', @fix_p06_rounds, 'p06_rounds_dates_filled', @fix_p06_dates, 'p06_tasks_touched', @fix_p06_tasks, 't07_start_after_end', @fix_t07,
                              'issues_this_run', (SELECT COUNT(*) FROM migration_issues WHERE run_id = @run))

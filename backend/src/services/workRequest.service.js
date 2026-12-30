@@ -370,6 +370,8 @@ async function transition(user, id, code, body = {}) {
       },
       reject: async () => ({ patch: { cancel_reason: reason } }),
       cancel: async () => {
+        // item 218 (user 2026-12-30): a finished project reopened only for a new change: the requester cancels the change, not the project
+        if (await rbac.hidesArtists(user) && await changeOnlyReopen(wr, t)) throw E.unprocessable(CHANGE_ONLY_MSG, 'CHANGE_ONLY_REOPEN');
         const n = await cascadeCancelTasks(t, user, wr, reason);
         return { patch: { cancelled_at: new Date(), cancel_reason: reason }, metadata: { tasks_cancelled: n } };
       },
@@ -387,6 +389,19 @@ async function transition(user, id, code, body = {}) {
       scopeRecord: scopeOf(wr), workRequest: wr, entityLabel: label(wr), divisionId: wr.handling_division_id,
       handler: handlers[code] });
   });
+}
+
+// item 218 (user 2026-12-30): the project was finished and is open again ONLY because of a change asked after completion
+// (every live task is Completed, or has an open post-completion change). Cancelling the project then also cancels the
+// completed work (live WR-LEG-2999), so the requester gets "Cancel this change" on the task instead.
+const CHANGE_ONLY_MSG = "This project was finished and is open again only for your change. To drop it, use \"Cancel this change\" on the work (before the artist starts), or ask the creative manager.";
+async function changeOnlyReopen(wr, t) {
+  if (!['IN_PROGRESS', 'MANAGER_ACCEPTED'].includes(wr.status)) return false;
+  const [r] = await select(`SELECT COUNT(*) AS live, COALESCE(SUM(x.status = 'COMPLETED'), 0) AS done,
+          COALESCE(SUM(EXISTS (SELECT 1 FROM change_requests c WHERE c.task_id = x.id AND c.revision_id = x.current_revision_id AND c.deleted_at IS NULL
+                                 AND c.origin = 'post_completion' AND c.status IN ('OPEN','ACCEPTED','IN_PROGRESS'))), 0) AS ch
+     FROM tasks x WHERE x.work_request_id = ? AND x.deleted_at IS NULL AND x.status <> 'CANCELLED'`, [wr.id], t);
+  return Number(r.ch) > 0 && Number(r.done) + Number(r.ch) === Number(r.live);
 }
 
 // item 114 (user 2026-12-17): a project moved to a sister vertical carries the first team's type of work
@@ -922,6 +937,7 @@ async function get(user, id) {
     final_deadline: finalDate.final, brief_receipts: briefReceipts, // item 144
     // item 114: accepting needs the type of work + project type of the new team
     needs_types: wr.status === 'REQUESTED' && await wasTransferred(wr.id),
+    change_only_reopen: hideNames && await changeOnlyReopen(wr), // item 218: the requester sees "Cancel this change", not "Cancel request"
     last_step: await lastStep(wr.id), can_manage: canManage, can_edit: EDITABLE.includes(wr.status) && mine, view_only: viewOnly, team_peek: Boolean(g.peek), artist_view: Boolean(g.artistOnly), can_add_task: canAddTask, template_divisions: templateDivisions, tasks, changes, managers, history, tracker };
 }
 

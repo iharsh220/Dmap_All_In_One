@@ -86,7 +86,10 @@ async function forTask(user, id) {
   const task = await loadTask(user, id);
   const rows = await select(`SELECT q.id, q.respondent_role, q.respondent_user_id, u.name AS respondent_name, q.status, q.answers, q.comment, q.asked_at, q.answered_at
                                FROM qc_feedback q JOIN users u ON u.id = q.respondent_user_id WHERE q.task_id = ? ORDER BY q.respondent_role`, [task.id]);
-  const mine = rows.find((r) => Number(r.respondent_user_id) === Number(user.id));
+  // item 217 (user 2026-12-30): a manager who also did the task has two forms (manager + artist). "Mine" = the form still open
+  // (manager first), else the first one; before, the manager form was always taken and the artist form never opened.
+  const own = rows.filter((r) => Number(r.respondent_user_id) === Number(user.id));
+  const mine = own.find((r) => r.status === 'PENDING') || own[0];
   // a manager of the task (or anyone who may create tasks there) sees both answers; an artist only their own
   let manager = false;
   try {
@@ -104,10 +107,18 @@ async function forTask(user, id) {
   };
 }
 
+// item 217: which of my forms (role given = that one; else the open one, manager first)
+const ROLES = Object.keys(QUESTIONS);
+async function myRow(t, task, user, role, cols = '*') {
+  const r = ROLES.includes(role) ? role : null;
+  return one(`SELECT ${cols} FROM qc_feedback WHERE task_id = ? AND respondent_user_id = ?${r ? ' AND respondent_role = ?' : ''}
+               ORDER BY status = 'PENDING' DESC, respondent_role LIMIT 1 FOR UPDATE`, [task.id, user.id, ...(r ? [r] : [])], t);
+}
+
 async function answer(user, id, body = {}) {
   return tx(async (t) => {
     const task = await loadTask(user, id, t);
-    const row = await one(`SELECT * FROM qc_feedback WHERE task_id = ? AND respondent_user_id = ? FOR UPDATE`, [task.id, user.id], t);
+    const row = await myRow(t, task, user, body.role);
     if (!row) throw E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
     if (row.status === 'ANSWERED') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
     const answers = check(row.respondent_role, body.answers);
@@ -135,10 +146,10 @@ async function popupCount(user) {
       WHERE q.respondent_user_id = ? AND q.tenant_id = ? AND q.status = 'PENDING' AND q.respondent_role = 'cm' AND (q.later_at IS NULL OR q.later_at <= UTC_TIMESTAMP(3) - INTERVAL 60 MINUTE)`, [user.id, user.tenantId]);
   return Number(r.n);
 }
-async function later(user, id) {
+async function later(user, id, body = {}) {
   return tx(async (t) => {
     const task = await loadTask(user, id, t);
-    const row = await one('SELECT id, status, later_count FROM qc_feedback WHERE task_id = ? AND respondent_user_id = ? FOR UPDATE', [task.id, user.id], t);
+    const row = await myRow(t, task, user, body.role || 'cm', 'id, status, later_count'); // the pop-up is the manager form
     if (!row) throw E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
     if (row.status !== 'PENDING') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
     await exec('UPDATE qc_feedback SET later_count = later_count + 1, later_at = UTC_TIMESTAMP(3) WHERE id = ?', [row.id], t);

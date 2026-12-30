@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.153.0 (2026-12-30): Cancel the change, not the project; no reminders for cancelled projects (item 218)
+No new table or column. **2 live patches** (run after deploy, safe to run again). Details: `docs/progress/PLAN-218-CHANGE-CANCEL-CANCELLED-PROJECTS.md`.
+- **Project open again only for a change.** When every live task is Completed or has an open change asked after completion, the requester no longer sees "Cancel request": the server refuses it (422 `CHANGE_ONLY_REOPEN`). The requester card of the work has a new **Cancel this change** button (before the artist starts). Managers keep "Cancel request". Reported on WR-LEG-2999 (project cancelled only to drop Change 4).
+- **Cancelled / rejected projects are closed work.** Their tasks are never "your turn" (Home count, lists), not in the 7-day answer window, and get no job mail or digest count (review reminder, deadline alerts, accept / review reminders, hold alerts, weekly overdue, digest, escalations). Reported on WR-LEG-1536 / WR-LEG-1817.
+- **Migration:** new step P09 in `09_data_fixes.sql` (last): open task of a cancelled / rejected old project -> Cancelled (artist released, open change cancelled, logged).
+- **Patches:** `database/patches/2026-12-30_cancelled_project_tasks.sql` (the same fix on live: TSK-LEG-1972, TSK-LEG-2151) and `database/patches/2026-12-30_restore_WR-LEG-2999.sql` (TSK-LEG-3747 + WR-LEG-2999 back to Completed, Change 4 stays Cancelled). Each ends with a CHECK row.
+- Tests: API 1855 passed, 0 failed (12 for item 218, both patches run twice).
+
+## 0.152.1 (2026-12-30): QC questions for a manager who also did the task (item 217)
+No database change, no patch.
+- A manager who is also the artist of a task gets two QC forms (manager questions and artist questions). After the manager form was answered, the artist form never opened: the server always took the manager form ("You already answered these questions") and the link only opened the task.
+- Now the open form comes first (manager, then artist). The form sends which questions it answers; the pop-up "Later" stays on the manager form.
+- Reported on TSK-LEG-3900 (Change 4). Fixed in `qc.service` (`forTask`, `answer`, `later`) and `components/qc.js`.
+- Tests: API 1843 passed, 0 failed (5 for item 217).
+
 ## 0.151.0 (2026-12-30): One name per project, and the deadline date always shown (item 215)
 No database change, no patch. Details: `docs/progress/PLAN-215-UNIQUE-PROJECT-NAME-DUE-DATE.md`.
 - **No two projects with the same name.** Checked in the whole company against every project (open, completed, cancelled, drafts and migrated; deleted ones do not count). Capital/small letters and extra spaces do not count ("diwali  Campaign" = "Diwali campaign").

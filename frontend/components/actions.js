@@ -110,6 +110,8 @@ export function actionBar({ entity, row, isAssignee = false, workRequestId, onDo
   const meta = META[entity];
   list = list.filter((t) => meta[t.transition_code]);
   if (entity === 'work_request') list = list.filter((t) => t.transition_code !== 'manager_reopen' || row.can_add_task !== false); // item 97: own team only
+  // item 218: a finished project open again only for the requester's change: they cancel the change, not the project
+  if (entity === 'work_request' && row.change_only_reopen) list = list.filter((t) => t.transition_code !== 'cancel');
   // B-22: hold / resume of a project only for its own managers (a sister vertical's manager only sees it)
   if (entity === 'work_request' && row.can_manage && !row.can_manage.hold) list = list.filter((t) => !['hold', 'resume', 'keep_hold'].includes(t.transition_code));
   const main = list.filter((t) => meta[t.transition_code][2]);
@@ -534,7 +536,7 @@ async function sendRequest(row) {
 }
 
 // U14: cancel a change (until the artist starts), then ask the requester what to do with the work
-function cancelChange(row, onDone, { onWholeTask = null } = {}) {
+export function cancelChange(row, onDone, { onWholeTask = null } = {}) {
   const r = h('textarea.textarea', { rows: '2', placeholder: 'For example: we keep it as it was' });
   const open = (row.changes || []).find((c) => c.current);
   const name = open ? `Change ${Number(open.revision_no) - 1} (V${open.revision_no})` : 'this change';

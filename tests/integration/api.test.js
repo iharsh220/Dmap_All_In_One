@@ -6590,6 +6590,122 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('215: the form leaves out the project being edited', x.status === 200 && x.body.free === true, x.body);
     }
 
+    console.log('\n-- item 218: a project open again only for a change (requester cancels the change, not the project) + 2 live data patches');
+    {
+      const [{ id: PA }] = await q("SELECT id FROM users WHERE name = 'pinartist'");
+      T.pa = (await login('pinartist')).body.token;
+      const runPatch = async (file) => {
+        let chk = null;
+        for (const s of require('../helpers/sql').split(require('fs').readFileSync(path.join(__dirname, `../../database/patches/${file}`), 'utf8'))) {
+          const [res] = await root.query(s); if (Array.isArray(res) && res.length && !('affectedRows' in res)) chk = res[0];
+        }
+        return chk;
+      };
+      const tv = async (id) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [id]))[0].v;
+      const wv = async (id) => (await q('SELECT row_version AS v FROM work_requests WHERE id = ?', [id]))[0].v;
+      const go = async (id, tok, code, b = {}) => call('POST', `/tasks/${id}/transitions/${code}`, { token: tok, body: { rowVersion: await tv(id), ...b } });
+      const wgo = async (id, tok, code, b = {}) => call('POST', `/work-requests/${id}/transitions/${code}`, { token: tok, body: { rowVersion: await wv(id), ...b } });
+      const st = async (id) => (await q(`SELECT t.status, t.current_revision_no AS rev, t.completed_at, t.cancelled_at, w.status AS wst, w.completed_at AS wdone, w.cancelled_at AS wcan
+                                           FROM tasks t JOIN work_requests w ON w.id = t.work_request_id WHERE t.id = ?`, [id]))[0];
+      const project = async (title) => {
+        const w = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title } })).body;
+        await wgo(w.id, T.pm, 'accept');
+        const tk = (await call('POST', `/work-requests/${w.id}/tasks`, { token: T.pm, body: { title: `${title} task`, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: PA, deadline: FAR } })).body;
+        await go(tk.id, T.pa, 'artist_accept'); await go(tk.id, T.pa, 'start');
+        await go(tk.id, T.pa, 'submit', { link: 'https://example.com/218', comment: 'ready' });
+        await go(tk.id, T.pm, 'manager_approve');
+        return { w, tk };
+      };
+
+      // --- the guard: completed project, a change asked after completion
+      const { w, tk } = await project('Item 218 change only');
+      let x = await go(tk.id, T.pmt, 'pmt_approve');
+      let s = await st(tk.id);
+      ok('218: setup: task and project completed', x.status === 200 && s.status === 'COMPLETED' && s.wst === 'COMPLETED', s);
+      const doneAt = s.completed_at;
+      await go(tk.id, T.pmt, 'post_completion_change', { reason: 'One more size' });
+      s = await st(tk.id);
+      const pp = (await call('GET', `/work-requests/${w.id}`, { token: T.pmt })).body;
+      const pm = (await call('GET', `/work-requests/${w.id}`, { token: T.pm })).body;
+      ok('218: project open again only for the change: the requester page says so (Cancel request hidden), the manager page not', s.wst === 'IN_PROGRESS'
+        && pp.change_only_reopen === true && pm.change_only_reopen === false, { s, p: pp.change_only_reopen, m: pm.change_only_reopen });
+      x = await wgo(w.id, T.pmt, 'cancel', { reason: 'Drop the change' });
+      s = await st(tk.id);
+      ok('218: the requester cannot cancel that project (422 CHANGE_ONLY_REOPEN), nothing changed', x.status === 422 && x.body.error.code === 'CHANGE_ONLY_REOPEN'
+        && s.status === 'CHANGES_REQUESTED' && s.wst === 'IN_PROGRESS', { b: x.body, s });
+      x = await go(tk.id, T.pmt, 'withdraw_change', { reason: 'Not needed' });
+      s = await st(tk.id);
+      ok('218: "Cancel this change" puts the task and the project back to Completed (old completion time)', x.status === 200 && s.status === 'COMPLETED' && s.rev === 1
+        && s.wst === 'COMPLETED' && Math.abs(new Date(s.completed_at) - new Date(doneAt)) < 2000, s);
+
+      // --- issue 2 patch: the project was cancelled to drop the change (live WR-LEG-2999 / TSK-LEG-3747)
+      await go(tk.id, T.pmt, 'post_completion_change', { reason: 'Another size' });
+      x = await wgo(w.id, T.pm, 'cancel', { reason: '.' });
+      s = await st(tk.id);
+      ok('218: setup: the manager may still cancel it: project + task Cancelled, the change too', x.status === 200 && s.status === 'CANCELLED' && s.wst === 'CANCELLED' && s.rev === 3, { b: x.body, s });
+      const [tn] = await q('SELECT task_no, (SELECT request_no FROM work_requests WHERE id = ?) AS rn FROM tasks WHERE id = ?', [w.id, tk.id]);
+      await root.query(`UPDATE ${DBNAME}.tasks SET task_no = 'TSK-LEG-3747' WHERE id = ?`, [tk.id]);
+      await root.query(`UPDATE ${DBNAME}.work_requests SET request_no = 'WR-LEG-2999' WHERE id = ?`, [w.id]);
+      let chk = await runPatch('2026-12-30_restore_WR-LEG-2999.sql');
+      s = await st(tk.id);
+      const [sub] = await q('SELECT current_submission_id AS cs, (SELECT MAX(s2.id) FROM submissions s2 JOIN task_revisions r ON r.id = s2.revision_id WHERE r.task_id = ? AND r.revision_no = 1) AS s1 FROM tasks WHERE id = ?', [tk.id, tk.id]);
+      const [cr] = await q('SELECT status FROM change_requests WHERE task_id = ? ORDER BY change_no DESC LIMIT 1', [tk.id]);
+      ok('218: restore patch: task + project Completed on V1 with the old dates, the change stays Cancelled, CHECK row as expected', s.status === 'COMPLETED' && s.rev === 1 && s.wst === 'COMPLETED'
+        && s.cancelled_at === null && s.wcan === null && Math.abs(new Date(s.completed_at) - new Date(doneAt)) < 2000 && s.wdone !== null
+        && Number(sub.cs) === Number(sub.s1) && cr.status === 'CANCELLED' && chk && chk.task_status === 'COMPLETED' && chk.change_4 === 'CANCELLED' && Number(chk.fixed_steps) === 2, { s, sub, cr, chk });
+      chk = await runPatch('2026-12-30_restore_WR-LEG-2999.sql');
+      ok('218: restore patch run again: nothing more (still 2 steps)', Number(chk.fixed_steps) === 2 && (await st(tk.id)).status === 'COMPLETED', chk);
+      x = await call('GET', `/tasks/${tk.id}`, { token: T.pmt });
+      ok('218: after the patch the requester may ask a change again', x.status === 200 && x.body.status === 'COMPLETED'
+        && (await go(tk.id, T.pmt, 'post_completion_change', { reason: 'Now the real change' })).status === 200, x.body.status);
+      await root.query(`UPDATE ${DBNAME}.tasks SET task_no = ? WHERE id = ?`, [tn.task_no, tk.id]);
+      await root.query(`UPDATE ${DBNAME}.work_requests SET request_no = ? WHERE id = ?`, [tn.rn, w.id]);
+
+      // --- issue 3: an old project cancelled while its task still waits for the requester (live WR-LEG-1536 / 1817)
+      const b = await project('Item 218 old cancelled');
+      const turn = async () => (await call('GET', '/me/summary', { token: T.pmt })).body.myTurn.tasks;
+      const inList = async () => ((await call('GET', `/tasks?turn=mine&q=${encodeURIComponent('Item 218 old cancelled')}`, { token: T.pmt })).body.items || []).some((i) => Number(i.id) === Number(b.tk.id));
+      const t0 = await turn(); const l0 = await inList();
+      await root.query(`UPDATE ${DBNAME}.work_requests SET status = 'CANCELLED', cancelled_at = UTC_TIMESTAMP(3), cancel_reason = 'Client dropped it' WHERE id = ?`, [b.w.id]);
+      const t1 = await turn(); const l1 = await inList();
+      ok('218: a task of a cancelled project is not the requester\'s turn any more (Home count, "my turn" list)', l0 === true && l1 === false && t1 === t0 - 1, { t0, t1, l0, l1 });
+      const waits = await require('../../backend/src/services/reviewWait.service').waits(1, 'tk.id = ?', [b.tk.id]).catch((e) => e.message);
+      ok('218: ... and it is out of the 7-day answer window too', Array.isArray(waits) && waits.length === 0, waits);
+      chk = await runPatch('2026-12-30_cancelled_project_tasks.sql');
+      s = await st(b.tk.id);
+      const [as] = await q("SELECT COUNT(*) AS n FROM task_assignments WHERE task_id = ? AND status IN ('PENDING','ACCEPTED')", [b.tk.id]);
+      const hs = await q("SELECT from_status, to_status, reason FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'legacy_data_fix'", [b.tk.id]);
+      const [tc] = await q('SELECT cancel_reason FROM tasks WHERE id = ?', [b.tk.id]);
+      ok('218: patch: the task is Cancelled (project reason), artist released, one "Old data fix" step, CHECK = 0', s.status === 'CANCELLED' && Number(as.n) === 0
+        && hs.length === 1 && hs[0].from_status === 'PMT_REVIEW' && /Client dropped it/.test(tc.cancel_reason) && chk && Number(chk.open_tasks_in_cancelled_projects) === 0, { s, as, hs, tc, chk });
+      chk = await runPatch('2026-12-30_cancelled_project_tasks.sql');
+      const hs2 = await q("SELECT id FROM status_history WHERE entity_type = 'task' AND entity_id = ? AND transition_code = 'legacy_data_fix'", [b.tk.id]);
+      ok('218: patch run again: nothing more', hs2.length === 1 && Number(chk.open_tasks_in_cancelled_projects) === 0, { hs2, chk });
+    }
+
+    console.log('\n-- item 217: a manager who also did the task answers both QC forms (manager first, then artist)');
+    {
+      const [mu] = await q("SELECT id FROM users WHERE name = 'mgr'");
+      const TQ = (await login('mgr')).body.token;
+      const [tk] = await q(`SELECT t.id, t.work_request_id, t.tenant_id FROM tasks t WHERE t.deleted_at IS NULL
+                             AND NOT EXISTS (SELECT 1 FROM qc_feedback x WHERE x.task_id = t.id) ORDER BY t.id LIMIT 1`);
+      for (const role of ['cm', 'cu']) {
+        await q('INSERT INTO qc_feedback (tenant_id, work_request_id, task_id, respondent_role, respondent_user_id) VALUES (?, ?, ?, ?, ?)', [tk.tenant_id, tk.work_request_id, tk.id, role, mu.id]);
+      }
+      let x = await call('GET', `/tasks/${tk.id}/qc`, { token: TQ });
+      ok('217: two open forms for one person: the manager form comes first', x.status === 200 && x.body.mine.role === 'cm' && x.body.mine.status === 'PENDING', x.body);
+      x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { role: 'cm', answers: { date_genuine: 'partly', one_decision_maker: 'yes', ease: 4 } } });
+      ok('217: manager form answered', x.status === 200 && x.body.role === 'cm', x.body);
+      x = await call('GET', `/tasks/${tk.id}/qc`, { token: TQ });
+      ok('217: then the artist form is open (before: the answered manager form, no form)', x.status === 200 && x.body.mine.role === 'cu' && x.body.mine.status === 'PENDING', x.body);
+      x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { answers: { brief_complete: 4, inputs_on_time: 3, feedback_clear: 5, review_on_time: 4 } } });
+      const rowsQ = await q('SELECT respondent_role, status FROM qc_feedback WHERE task_id = ? ORDER BY respondent_role', [tk.id]);
+      ok('217: artist form answered too (no role sent = the open one); both ANSWERED', x.status === 200 && x.body.role === 'cu'
+        && rowsQ.map((r) => `${r.respondent_role}:${r.status}`).join() === 'cm:ANSWERED,cu:ANSWERED', [x.body, rowsQ]);
+      x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { role: 'cu', answers: { brief_complete: 4, inputs_on_time: 3, feedback_clear: 5, review_on_time: 4 } } });
+      ok('217: answering again is refused (QC_ANSWERED)', x.status === 422 && x.body.error.code === 'QC_ANSWERED', x.body);
+    }
+
     console.log('\n-- item 214: the D-Map helper (chat bot): rule-based answers from my own data, same visibility rules, logged, read only');
     {
       const A = (tok, qq) => call('POST', '/assistant/ask', { token: tok, body: { q: qq } });

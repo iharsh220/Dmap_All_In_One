@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.153.0', date: '2026-12-30', title: 'Cancel just the change',
+    items: [
+      { for: ['pmt'], title: 'Cancel only your change', text: 'Asked a change on finished work and changed your mind? Use "Cancel this change" on the work card of the project, before the team starts it. The work stays approved as before, and you can ask a new change later.' },
+      { for: ALL, title: 'No reminders for cancelled projects', text: 'Work of a cancelled project no longer shows as your turn on Home and no longer sends reminder mails.' },
+    ],
+  },
+  {
     version: '0.151.0', date: '2026-12-30', title: 'Clear names and clear dates',
     items: [
       { for: ['pmt', 'manager', 'admin'], title: 'Every project has its own name', text: 'Two projects can no longer have the same name. If a name is already used, the form tells you which project has it and offers free names you can pick with one tap, for example "Diwali campaign – Dec 2026".' },

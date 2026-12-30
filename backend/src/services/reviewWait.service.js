@@ -50,7 +50,8 @@ async function waits(tenantId, where = '1 = 1', params = [], t) {
           (SELECT h2.source FROM status_history h2 WHERE h2.entity_type = 'task' AND h2.entity_id = tk.id AND h2.to_status = 'PMT_REVIEW'
              AND (h2.from_status IS NULL OR h2.from_status <> 'PMT_REVIEW') ORDER BY h2.occurred_at DESC, h2.id DESC LIMIT 1) AS since_source
        FROM tasks tk JOIN work_requests wr ON wr.id = tk.work_request_id
-      WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL AND ${where}`, [tenantId, ...params], t);
+      WHERE tk.tenant_id = ? AND tk.status = 'PMT_REVIEW' AND tk.deleted_at IS NULL AND wr.deleted_at IS NULL
+        AND wr.status NOT IN ('CANCELLED','REJECTED') AND ${where}`, [tenantId, ...params], t);
   const start = ms(r.startAt);
   const counting = rows.filter((x) => x.since && x.since_source === 'app' && ms(x.since) >= start);
   if (!counting.length) return [];

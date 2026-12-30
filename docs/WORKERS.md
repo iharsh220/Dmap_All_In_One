@@ -97,6 +97,8 @@ Rules:
 - `log_retention_purge` connects as `DB_PURGE_USER` when it is set (`grants.TEMPLATE.sql`: only that user has EXECUTE on the procedure). With one cPanel DB user it uses the app connection.
 - To turn a job on or off, or change its time, update `scheduled_jobs` in phpMyAdmin for now (`is_enabled`, `cron_expression`; set `next_run_at = NULL` after changing the time). An admin screen comes later.
 
+- Item 218: every task job leaves out tasks of a Cancelled / Rejected project (`LIVE_WR` in `worker/jobs/alerts.js`): no reminder, alert, weekly overdue mail or digest count for them.
+
 ## Admin API
 Permissions `job.view` / `job.retry` with tenant scope (TENANT_ADMIN). A tenant sees only its own rows.
 
