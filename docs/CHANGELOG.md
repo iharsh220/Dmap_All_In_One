@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.151.0 (2026-12-30): One name per project, and the deadline date always shown (item 215)
+No database change, no patch. Details: `docs/progress/PLAN-215-UNIQUE-PROJECT-NAME-DUE-DATE.md`.
+- **No two projects with the same name.** Checked in the whole company against every project (open, completed, cancelled, drafts and migrated; deleted ones do not count). Capital/small letters and extra spaces do not count ("diwali  Campaign" = "Diwali campaign").
+  - The request form checks the name while it is typed: "This name is already used by WR-… Please give this project a different name." Up to 3 free names to pick with one click: "<name> – <brand>", "<name> – Dec 2026", "<name> 2". The button stays off until the name is free.
+  - The server refuses a used name on a new request, a project a manager starts for a requester, and a rename (requester, manager, Super Admin): 409 NAME_TAKEN with the free names.
+  - "Repeat" copies the old name, so the form shows the free names at once.
+  - Older projects that already share a name stay as they are; they are checked only when their name is changed. A project may change the capitals of its own name.
+- **Deadline date always shown** (Home, Projects, Tasks, Changes, My Team): the date on top and the reminder under it. "Due tomorrow" is amber now; red stays for late and due today. Task and project pages: "30 Dec 2026 · Due tomorrow".
+- Tests: API 1838 passed, 0 failed (9 for item 215). Lint: no new problems in the changed files.
+
 ## 0.150.0 (2026-12-29): The D-Map helper, a chat bot for everyone (item 214)
 No database change, no patch. Details: `docs/progress/PLAN-214-DMAP-HELPER-CHATBOT.md`.
 - A purple bot button in the bottom right corner on every D-Map page (phone: above the bottom menu). Its own drawn face: blinking eyes, glowing antenna, a soft float; a red number = overdue + due today.

@@ -11,7 +11,7 @@ import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get, post, put, del } from '../assets/js/core/api.js';
 import { go, href, showPublicId, query } from '../assets/js/core/router.js';
 import { session, can } from '../assets/js/core/session.js';
-import { busy, toast, toastError, field, errorBox, empty, confirmBox, modal, fmtDate } from '../assets/js/core/ui.js';
+import { busy, toast, toastError, field, errorBox, empty, confirmBox, modal, fmtDate, debounce } from '../assets/js/core/ui.js';
 import { fileDrop, uploadFiles } from '../components/files.js';
 import { requesterPick } from '../components/requesterPick.js';
 import { todayIndia, searchSelect } from '../components/workForm.js';
@@ -67,6 +67,7 @@ export default async function requestNew({ el, params = {}, title }) {
 
   // ---- fields (legacy labels) ------------------------------------------------
   const name = h('input.input', { id: 'title', maxlength: '255', placeholder: 'For example: Diwali poster, new product launch', value: pre ? pre.title : '' });
+  const nameInfo = { taken: false }; // item 215: is the name already used by another project?
   const desc = h('textarea.textarea', { id: 'desc', rows: '4', placeholder: 'What do you need? What is it for? Write sizes, text and anything the team should know.' });
   desc.value = pre ? pre.description || '' : '';
   const wc = h('div.wordcount');
@@ -286,7 +287,7 @@ export default async function requestNew({ el, params = {}, title }) {
   function problems() {
     const p = [];
     if (who && who.problem()) p.push(who.problem());
-    if (!name.value.trim()) p.push('project name');
+    if (!name.value.trim()) p.push('project name'); else if (nameInfo.taken) p.push('a different project name'); // item 215
     const n = words(desc.value); if (n < MIN_WORDS || n > MAX_WORDS) p.push(`description (${MIN_WORDS}-${MAX_WORDS} words)`);
     if (!brand.value.trim()) p.push('brand');
     if (!workSel.value()) p.push('type of work');
@@ -305,6 +306,32 @@ export default async function requestNew({ el, params = {}, title }) {
   }
   [name, brand].forEach((x) => x.addEventListener('input', check));
 
+  // item 215 (user 2026-12-30): two projects may not have the same name; checked while typing, with free names to pick
+  const nameHint = h('div.name-taken.hidden', { role: 'alert' });
+  const normName = (v) => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const paintName = (info) => {
+    Object.assign(nameInfo, { taken: Boolean(info && info.usedBy), usedBy: info && info.usedBy, suggestions: (info && info.suggestions) || [] });
+    nameHint.classList.toggle('hidden', !nameInfo.taken);
+    name.setAttribute('aria-invalid', nameInfo.taken ? 'true' : 'false');
+    nameHint.replaceChildren(...(nameInfo.taken ? [icon('alert'), h('div',
+      h('b', `This name is already used by ${nameInfo.usedBy}.`), ' Please give this project a different name.',
+      nameInfo.suggestions.length ? h('div.name-ideas', h('span.small', 'Try: '), ...nameInfo.suggestions.map((s) => h('button.name-idea', { type: 'button',
+        onclick: () => { name.value = s; name.dispatchEvent(new Event('input')); name.focus(); } }, s))) : null)] : []));
+    check();
+  };
+  let nameAsk = 0;
+  const askName = debounce(async () => {
+    const v = name.value.trim(); const n = ++nameAsk;
+    if (!v || (editing && normName(v) === normName(wr.title))) { paintName(null); return; } // own name: nothing to check
+    try {
+      const r = await get('/work-requests/name-check', { title: v, brand: brand.value.trim(), ...(editing ? { except: wr.id } : {}) });
+      if (n === nameAsk) paintName(r.free ? null : r);
+    } catch (_) { /* the server checks again on save */ }
+  }, 400);
+  name.addEventListener('input', () => { if (nameInfo.taken) paintName(null); askName(); });
+  brand.addEventListener('input', () => { if (nameInfo.taken) askName(); });
+  if (name.value.trim()) askName(); // repeat / edit: check the copied name at once
+
   const form = h('form.stack.req-form', { novalidate: true },
     editing && wr.deferral ? h('div.warn-box', icon('undo'), h('div', h('b', `Sent back by ${wr.deferral.deferred_by_name || 'the manager'}: `),
       { insufficient_details: 'more details needed', incorrect_request_type: 'wrong type of work', other: 'see the note' }[wr.deferral.reason] || '',
@@ -312,7 +339,7 @@ export default async function requestNew({ el, params = {}, title }) {
     msg,
     who ? h('div.card.card-pad.stack', { id: 'req-who' }, h('div', h('h2', 'Who is this project for?'), h('p.small.muted', 'This person sees every step of the project and gives the final approval.')), who.el) : null,
     h('div.card.card-pad.stack',
-      field(`Give ${forOther ? 'the' : 'your'} project a name`, name, { required: true }),
+      h('div', field(`Give ${forOther ? 'the' : 'your'} project a name`, name, { required: true }), nameHint), // item 215
       h('div', field(`Tell us about ${forOther ? 'the' : 'your'} project (at least ${MIN_WORDS} words)`, desc, { required: true }), wc),
       h('div.field', h('label', { for: 'brand', class: 'req' }, `Which brand is this for? (at most ${MAX_BRAND} letters)`), brandBox),
       h('div.form-grid',
@@ -371,6 +398,7 @@ export default async function requestNew({ el, params = {}, title }) {
       toast(wr.status === 'DEFERRED' ? 'Saved and sent again' : later ? `Scheduled for ${fmtDate(sendPick.value)}` : isDraft && !draft ? 'Your request is sent' : isDraft ? 'Draft saved' : 'Your changes are saved.');
       go(`/work-requests/${wr.public_id || wr.id}`, { replace: true });
     } catch (x) {
+      if (x.code === 'NAME_TAKEN') { paintName(x.details || { usedBy: 'another project' }); name.scrollIntoView({ block: 'center' }); name.focus(); return; } // item 215
       msg.replaceChildren(icon('alert'), h('div', x.message, x.details && Array.isArray(x.details) ? `: ${x.details.join(', ')}` : ''));
       msg.classList.remove('hidden'); msg.scrollIntoView({ block: 'center' });
     } finally { stop(); }

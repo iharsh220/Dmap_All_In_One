@@ -3,7 +3,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href, go, query, setQuery } from '../assets/js/core/router.js';
 import { canStartProject, newLabel, session, can, kind } from '../assets/js/core/session.js';
-import { prio, ago } from '../assets/js/core/ui.js';
+import { prio, ago, dueView } from '../assets/js/core/ui.js';
 import { itemList, projectDue, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
 import { filterParams } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
@@ -20,7 +20,7 @@ export const requestColumns = ({ withCol = false } = {}) => [
   withCol ? { label: 'With', cell: withCell } : null, // item 120
   { label: 'Requested by', cls: 'nowrap', cell: (r) => h('div', h('div', r.requester_name || '—'), h('span.cell-sub', r.handling_division || '')) },
   { label: 'Urgency', cell: (r) => prio(r.priority) },
-  { label: 'Final deadline', cls: 'nowrap', cell: (r) => { const d = projectDue(r); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
+  { label: 'Final deadline', cls: 'nowrap', cell: (r) => { const d = projectDue(r); return d ? dueView(d) : h('span.light', '—'); } }, // item 215
   { label: 'Updated', cls: 'nowrap', cell: (r) => h('span.muted', ago(r.updated_at || r.created_at)) },
 ].filter(Boolean);
 
@@ -31,7 +31,7 @@ export const requestCard = (r) => {
     sub: `${r.request_no || '—'} · ${r.requester_name || ''}`,
     badges: [phaseBadge('work_request', r), ...secondPills(r)],
     note: nextStep('work_request', r),
-    meta: [prio(r.priority), d ? h('span', { class: d.cls }, icon('calendar', 'small-ico'), ' ', d.text) : null, r.request_type ? h('span', r.request_type) : null],
+    meta: [prio(r.priority), d ? dueView(d, icon('calendar', 'small-ico')) : null, r.request_type ? h('span', r.request_type) : null],
   };
 };
 

@@ -242,6 +242,13 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .prio-medium { color: #a86b00; }
 .prio-low { color: var(--text-gray); }
 .overdue { color: var(--error); font-weight: 600; }
+/* item 215 (user 2026-12-30): the deadline on top, the reminder under it; tomorrow = amber, red stays for late / today */
+.due-soon { color: #b45309; font-weight: 600; }
+.due-2 { display: inline-flex; flex-direction: column; gap: 2px; line-height: 1.25; white-space: nowrap; }
+.due-2 .due-date { color: var(--text); font-weight: 600; }
+.due-2 .due-note { align-self: flex-start; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+.due-2.overdue .due-note { background: #fde8e8; color: #c11414; }
+.due-2.due-soon .due-note { background: #fff1d6; color: #b45309; }
 
 /* pin star */
 .pin-btn { width: 34px; height: 34px; border: 0; background: transparent; border-radius: 8px; display: inline-grid; place-items: center; cursor: pointer; color: #c9c6d6; flex: none; }
@@ -2064,3 +2071,12 @@ a.bot-card:hover { background: var(--primary-bg); transform: translateX(2px); }
   .bot-fab, .bot-ring, .bot-light, .bot-eyes, .bot-bubble, .bot-panel, .bot-msg, .bot-typing i, .is-waving .bot-fab { animation: none; }
 }
 @media print { .bot-root { display: none; } }
+
+/* item 215: the project name is already used */
+.name-taken { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fde8e8; color: #9b1c1c; font-size: 13px; }
+.name-taken.hidden { display: none; }
+.name-taken .svg-icon { flex: none; margin-top: 2px; }
+.name-ideas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.name-idea { font: inherit; font-size: 13px; padding: 6px 12px; min-height: 32px; border-radius: 999px; border: 1px solid #f3b4b4; background: #fff; color: #1e1e21; cursor: pointer; }
+.name-idea:hover { background: #fff5f5; border-color: #e88; }
+.name-idea:focus-visible { outline: 2px solid #2f56de; outline-offset: 2px; }

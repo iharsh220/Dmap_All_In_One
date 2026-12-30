@@ -4,7 +4,7 @@ import { h, icon } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { query, go } from '../assets/js/core/router.js';
 import { kind } from '../assets/js/core/session.js';
-import { dueInfo, ago, debounce, fmtDate } from '../assets/js/core/ui.js';
+import { dueInfo, dueView, ago, debounce, fmtDate } from '../assets/js/core/ui.js';
 import { itemList, phaseBadge, secondPills, typeMark, withCell } from '../components/list.js';
 import { PHASES, filterParams, secondOptions } from '../assets/js/core/phase.js';
 import { nextStep } from '../components/nextStep.js';
@@ -21,7 +21,7 @@ export const taskColumns = ({ withCol = false } = {}) => [
   { label: 'Complexity', cls: 'nowrap', cell: (t) => complexityBadge(t.complexity) || h('span.light', '—') }, // item 46
   // PMT never sees artist names (the API sends "Creative team"), so the column is just "Team" for them
   { label: kind() === 'pmt' ? 'Team' : 'Artist', cls: 'nowrap', cell: (t) => (t.assignee_name ? h('span', t.assignee_name) : h('span.light', 'Nobody yet')) },
-  { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? h('span', { class: d.cls }, d.text) : lastDl(t) || h('span.light', '—'); } },
+  { label: 'Deadline', cls: 'nowrap', cell: (t) => { const d = dueInfo(t.deadline, CLOSED.includes(t.status)); return d ? dueView(d) : lastDl(t) || h('span.light', '—'); } }, // item 215
   { label: 'Updated', cls: 'nowrap', cell: (t) => h('span.muted', ago(t.updated_at)) },
 ].filter(Boolean);
 
@@ -33,7 +33,7 @@ export const taskCard = (t) => {
     title: [kindMark(t), t.title],
     sub: `${t.task_no || '—'} · R${t.current_revision_no || 1} · ${t.request_title || t.request_no || ''}`,
     badges: [phaseBadge('task', t), ...secondPills(t), complexityBadge(t.complexity)],
-    meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? h('span', { class: d.cls }, d.text) : lastDl(t)],
+    meta: [t.assignee_name ? h('span', icon('user'), ' ', t.assignee_name) : null, d ? dueView(d, icon('calendar', 'small-ico')) : lastDl(t)],
     note: nextStep('task', t),
   };
 };

@@ -28,7 +28,8 @@ export function projectDue(r) {
   if (!day) return null;
   if (!r.final_deadline && !r.overdue) return { text: closed ? fmtDate(day) : `Tentative ${fmtDate(day)}`, cls: '' };
   const d = dueInfo(day, closed);
-  return d && d.cls && !r.overdue && !/today/.test(d.text) ? { text: fmtDate(day), cls: '' } : d;
+  // late only when the server says so; "Due tomorrow" (item 215) keeps its note
+  return d && d.cls === 'overdue' && !r.overdue && !/today/.test(d.text) ? { text: fmtDate(day), cls: '', date: fmtDate(day) } : d;
 }
 export const phaseBadge = (entity, row) => statusBadge(entity, row.status, null, row.phase);
 // second status: Your turn (whoever must act) or "Waiting on: ..." for the admin, and Overdue

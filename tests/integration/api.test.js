@@ -76,10 +76,17 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     server = await new Promise((res) => { const s = app.listen(0, () => res(s)); });
     const base = `http://127.0.0.1:${server.address().port}/api`;
 
-    const call = async (method, p, { token, body, headers = {} } = {}) => {
+    let nameNo = 0;
+    const call = async (method, p, { token, body, headers = {}, raw = false } = {}) => {
       const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined });
       let json = null; try { json = await r.json(); } catch (_) { /* empty */ }
+      // item 215: project names are unique now. Older blocks reuse one name for many projects; they get "<name> #n" instead.
+      // The item 215 block sends raw: true to test the rule itself.
+      if (!raw && r.status === 409 && json && json.error && json.error.code === 'NAME_TAKEN' && body && body.title) {
+        nameNo += 1;
+        return call(method, p, { token, body: { ...body, title: `${body.title} #${nameNo}` }, headers, raw: true });
+      }
       return { status: r.status, body: json, headers: r.headers };
     };
     const upload = async (p, token, name, bytes, fields = {}) => {
@@ -6549,6 +6556,38 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       x = await send(T.pmt, { description: 'One more issue in the same hour' });
       const [rl] = await q("SELECT COUNT(*) AS n FROM security_events WHERE event_code = 'SECURITY.RATE_LIMITED' AND resource_type = 'support_ticket'");
       ok('213: at most 5 reports an hour per person (429, logged)', x.status === 429 && x.body.error.code === 'TOO_MANY_ISSUES' && Number(rl.n) === 1, [x.status, rl]);
+    }
+
+    console.log('\n-- item 215: no two projects with the same name (whole company, all projects, capitals and spaces do not count)');
+    {
+      const used = 'Diwali campaign banner'; // the first project of this run
+      const count = async () => Number((await q('SELECT COUNT(*) AS n FROM work_requests'))[0].n);
+      let x = await call('GET', `/work-requests/name-check?title=${encodeURIComponent(used)}`, { token: T.pmt });
+      const allNames = (await q('SELECT title FROM work_requests')).map((r) => r.title.trim().replace(/\s+/g, ' ').toLowerCase());
+      ok('215: name check finds the used name, says which project, and gives up to 3 free names', x.status === 200 && x.body.free === false && /^WR-/.test(x.body.usedBy)
+        && x.body.suggestions.length >= 1 && x.body.suggestions.length <= 3 && x.body.suggestions.every((s) => !allNames.includes(s.toLowerCase())), x.body);
+      x = await call('GET', `/work-requests/name-check?title=${encodeURIComponent('  diwali   CAMPAIGN banner ')}&brand=Tata`, { token: T.pmt2 });
+      ok('215: other capitals and extra spaces = the same name, also for another PMT; the brand is a suggestion', x.status === 200 && x.body.free === false
+        && x.body.suggestions[0] === 'diwali CAMPAIGN banner – Tata', x.body);
+      x = await call('GET', `/work-requests/name-check?title=${encodeURIComponent('A name nobody used 215')}`, { token: T.pmt });
+      ok('215: a new name is free', x.status === 200 && x.body.free === true && x.body.suggestions.length === 0, x.body);
+      x = await call('GET', `/work-requests/name-check?title=${encodeURIComponent(used)}`, { token: T.art });
+      ok('215: an artist cannot use the name check (403)', x.status === 403, x.status);
+
+      const n0 = await count();
+      x = await call('POST', '/work-requests', { token: T.pmt2, raw: true, body: { ...wrBody, title: 'DIWALI campaign  banner', requesterDivisionId: reqDiv.id } });
+      ok('215: saving a used name is refused (409 NAME_TAKEN, which project, free names), nothing saved', x.status === 409 && x.body.error.code === 'NAME_TAKEN'
+        && /already used by WR-/.test(x.body.error.message) && x.body.error.details.suggestions.length >= 1 && await count() === n0, x.body);
+      const idea = x.body.error.details.suggestions[0];
+      x = await call('POST', '/work-requests', { token: T.pmt2, raw: true, body: { ...wrBody, title: idea, requesterDivisionId: reqDiv.id } });
+      ok('215: a suggested name saves (201)', x.status === 201 && await count() === n0 + 1, x.body);
+      const mine = x.body;
+      x = await call('PUT', `/work-requests/${mine.id}`, { token: T.pmt2, raw: true, body: { rowVersion: mine.rowVersion, title: used } });
+      ok('215: renaming a project to a used name is refused (409)', x.status === 409 && x.body.error.code === 'NAME_TAKEN', x.body);
+      x = await call('PUT', `/work-requests/${mine.id}`, { token: T.pmt2, raw: true, body: { rowVersion: mine.rowVersion, title: idea.toUpperCase() } });
+      ok('215: the same project may change the capitals of its own name', x.status === 200, x.body);
+      x = await call('GET', `/work-requests/name-check?title=${encodeURIComponent(idea)}&except=${mine.id}`, { token: T.pmt2 });
+      ok('215: the form leaves out the project being edited', x.status === 200 && x.body.free === true, x.body);
     }
 
     console.log('\n-- item 214: the D-Map helper (chat bot): rule-based answers from my own data, same visibility rules, logged, read only');

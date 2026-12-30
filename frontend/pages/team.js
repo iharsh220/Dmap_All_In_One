@@ -6,7 +6,7 @@
 import { h, icon, clear } from '../assets/js/core/dom.js';
 import { get } from '../assets/js/core/api.js';
 import { href } from '../assets/js/core/router.js';
-import { debounce, errorBox, empty, initials, skeletonRows, prio, ago, modal } from '../assets/js/core/ui.js';
+import { debounce, errorBox, empty, initials, skeletonRows, prio, ago, modal, dueView } from '../assets/js/core/ui.js';
 import { session } from '../assets/js/core/session.js';
 import { query, setQuery } from '../assets/js/core/router.js';
 import { projectDue, statusBadge, typeMark, withCell, lockedTag } from '../components/list.js';
@@ -163,7 +163,7 @@ function projectTable(items) {
     { label: 'Status', cls: 'c-status', key: (p) => p.phase_label || p.status, cell: (p) => h('div.row', { style: { gap: '6px' } }, statusBadge('work_request', p.status, null, p.phase), p.overdue ? h('span.overdue-pill', 'Overdue') : null) },
     { label: 'With', key: (p) => p.with, cell: (p) => withCell(p) },
     numCol('Tasks running', 'tasks_running', 'task'), numCol('Changes running', 'changes_running', 'change'), numCol('Done', 'tasks_done', 'green'),
-    { label: 'Final deadline', key: (p) => p.final_deadline || p.due_date || '9999', cell: (p) => { const d = projectDue(p); return d ? h('span', { class: d.cls }, d.text) : h('span.light', '—'); } },
+    { label: 'Final deadline', key: (p) => p.final_deadline || p.due_date || '9999', cell: (p) => { const d = projectDue(p); return d ? dueView(d) : h('span.light', '—'); } }, // item 215
     // item 135: one fixed place for "can I open it", only when some rows are locked (artists)
     ...(items.some((p) => p.can_open === false) ? [{ label: 'Access', cls: 'c-access', key: (p) => (p.can_open === false ? 1 : 0),
       cell: (p) => (p.can_open === false ? lockedTag('No task of yours', 'c-grey')

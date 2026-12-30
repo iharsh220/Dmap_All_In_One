@@ -122,12 +122,19 @@ export function dueInfo(v, closed) {
   const d = toDate(v); if (!d) return null;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Math.round((d - today) / 864e5);
-  if (closed) return { text: fmtDate(d), cls: '' };
-  if (days < 0) return { text: `${fmtDate(d)} · ${-days}d late`, cls: 'overdue' };
-  if (days === 0) return { text: 'Due today', cls: 'overdue' };
-  if (days === 1) return { text: 'Due tomorrow', cls: '' };
-  return { text: fmtDate(d), cls: '' };
+  // item 215 (user 2026-12-30): artists could not see the deadline when it said only "Due tomorrow".
+  // date = the deadline itself, note = the short reminder under it (late / today / tomorrow)
+  const date = fmtDate(d);
+  if (closed) return { text: date, cls: '', date };
+  if (days < 0) return { text: `${date} · ${-days}d late`, cls: 'overdue', date, note: `${-days}d late` };
+  if (days === 0) return { text: `${date} · Due today`, cls: 'overdue', date, note: 'Due today' };
+  if (days === 1) return { text: `${date} · Due tomorrow`, cls: 'due-soon', date, note: 'Due tomorrow' }; // amber: red stays for late
+  return { text: date, cls: '', date };
 }
+// item 215: the deadline on top, the reminder under it (lists and cards)
+export const dueView = (d, ico = null) => (d.note
+  ? h('span.due-2', { class: d.cls }, h('span.due-date', ico, ico ? ' ' : null, d.date), h('span.due-note', d.note))
+  : h('span', { class: d.cls }, ico, ico ? ' ' : null, d.text));
 export const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 // legacy names: low = Visionary, medium = Well-timed, high = Rushed, critical = Delayed
 export const PRIO_LABEL = { low: 'Visionary', medium: 'Well-timed', high: 'Rushed', critical: 'Delayed' };

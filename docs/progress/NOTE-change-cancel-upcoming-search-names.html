@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>D-Map: change cancel, Upcoming, search and project names</title>
+<style>
+@page{size:A4;margin:16mm 16mm 18mm}
+*{box-sizing:border-box}
+body{font:10.5pt/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#1e1e21;margin:0}
+h1{font-size:20pt;line-height:1.15;margin:0 0 4px}
+.meta{color:#666;font-size:9.5pt;margin:0 0 14px}
+.sum{background:#f2f5ff;border-left:4px solid #2f56de;padding:10px 14px;margin:0 0 18px}
+.sum p{margin:0 0 4px}
+.sum ul{margin:4px 0 0;padding-left:18px}
+h2{font-size:13.5pt;margin:20px 0 6px;padding-bottom:4px;border-bottom:1.5px solid #e2e4ec;page-break-after:avoid}
+h3{font-size:11pt;margin:12px 0 4px;page-break-after:avoid}
+p{margin:0 0 7px}
+ul,ol{margin:0 0 8px;padding-left:20px}
+li{margin:0 0 3px}
+table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:10pt;page-break-inside:avoid}
+th,td{border:1px solid #d9dce6;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f4f5f9}
+.ok{color:#1f8a3a;font-weight:600}.no{color:#c62828;font-weight:600}
+.gap{background:#fff4f4;border-left:4px solid #e82d2d;padding:8px 12px;margin:8px 0}
+.sug{background:#f1fbf3;border-left:4px solid #33c74e;padding:8px 12px;margin:8px 0}
+.ex{font-family:Menlo,Consolas,monospace;font-size:9.5pt;background:#f6f6f8;padding:8px 10px;border-radius:4px;margin:6px 0}
+.q li{margin-bottom:5px}
+.sug,.gap,.sum{page-break-inside:avoid;break-inside:avoid}
+</style>
+</head>
+<body>
+<h1>D-Map: change cancel, Upcoming status, search by requester and project names</h1>
+<p class="meta">Findings from the current D-Map code (version 0.150.0), 30 December 2026. Nothing has been changed yet.</p>
+
+<div class="sum">
+<p><b>Summary</b></p>
+<ul>
+<li>When a creative manager cancels a change, the task goes back to the version before the change. If the change was asked during review, the requester must approve or ask for changes again. If it was asked after completion, the task simply goes back to Completed.</li>
+<li>The cancel reason is shown to the requester on the task and change pages, but <b>not</b> in the bell alert or the email.</li>
+<li>"Upcoming" means: the artist has accepted the work, has not started, and the planned start date is after today.</li>
+<li>Searching a requester's name finds some of their projects, but not their tasks or changes. A "Requested by" filter is suggested.</li>
+<li>Today the same project name can be used many times. A name check with ready suggestions is proposed; four decisions are needed.</li>
+</ul>
+</div>
+
+<h2>1. What happens to the requester when a creative manager cancels a change</h2>
+<h3>When can the manager cancel a change?</h3>
+<ul>
+<li>Any time <b>before the artist starts</b> working on the change.</li>
+<li>After the artist has started, only if the requester has marked the change as "not genuine".</li>
+<li>A reason is required.</li>
+</ul>
+<h3>What happens on cancel</h3>
+<ul>
+<li>The change is marked <b>Cancelled</b> and the reason is saved.</li>
+<li>The change round (for example Change 3, V4) is closed and the artist is released from it.</li>
+<li>The task goes back to the previous version (V3) and its files. The task itself stays open.</li>
+</ul>
+<table>
+<tr><th>When the change was asked</th><th>Where the task goes</th><th>Does the requester respond again?</th></tr>
+<tr><td>During review (before the task was approved)</td><td>Back to <b>PMT review</b></td><td class="ok">Yes. It appears again in their "To approve" list: Approve, Ask for changes, or Put on hold.</td></tr>
+<tr><td>After the task was completed</td><td>Back to <b>Completed</b>, with the original completion date</td><td>No. Nothing more to do.</td></tr>
+</table>
+<ul>
+<li>The requester and the artist both get a bell alert and an email ("Change 3 is cancelled: …"). The artist's message also says "Please stop".</li>
+<li>The pop-up "What do you want to do with this work?" opens <b>only when the requester cancels the change themselves</b>. When the manager cancels it, the requester gets no pop-up and must open the task from the alert or their list.</li>
+</ul>
+<h3>Is the cancel reason shown to the requester?</h3>
+<table>
+<tr><th>Place</th><th>Reason shown?</th></tr>
+<tr><td>Task page ("Latest change: Change 3 · Cancelled · Reason: …")</td><td class="ok">Yes</td></tr>
+<tr><td>Change page ("Cancelled: date · reason")</td><td class="ok">Yes</td></tr>
+<tr><td>Bell alert and email</td><td class="no">No</td></tr>
+</table>
+<div class="sug"><b>Suggestions</b><ul style="margin-bottom:0"><li>Add the reason to the bell alert and the email.</li><li>When the task is back in review, tell the requester clearly that they need to approve again.</li></ul></div>
+
+<h2>2. How "Upcoming" is calculated</h2>
+<table>
+<tr><th style="width:18%">Item</th><th>Rule</th></tr>
+<tr><td><b>Task</b></td><td>The artist has accepted the task but not started it, <b>and</b> its planned start date is after today (India date). If there is no start date, the task shows "Accepted", not "Upcoming".</td></tr>
+<tr><td><b>Change</b></td><td>Same rule as a task, using the change's own planned start date. This applies only to the change in progress now; earlier changes show Completed or Cancelled.</td></tr>
+<tr><td><b>Project</b></td><td>The project is accepted or in progress, <b>and</b> every open task (not completed or cancelled) is Upcoming. If even one task is in progress, the project shows "In progress". If all open tasks are on hold, it shows "On hold".</td></tr>
+</table>
+<p>When the start date arrives, the status changes to "Accepted". Because automatic start is switched off, it stays "Accepted" until the artist presses Start.</p>
+<p>The same rule is used everywhere: in lists, on detail pages and on the Dashboard, so the status is the same on every screen.</p>
+
+<h2>3. Searching by project requester</h2>
+<h3>Current behaviour</h3>
+<p><b>Top search bar:</b></p>
+<ul>
+<li>Projects are found by the requester's name, but only the first few are listed (6 by default, 25 at most).</li>
+<li><b>Tasks are not found</b> by the requester's name.</li>
+<li><b>Changes are not searched at all</b> (there is no "Changes" group).</li>
+<li>The requester appears under "People"; clicking opens their profile, not their work.</li>
+</ul>
+<p><b>Projects page</b> (tabs Projects / Tasks / Changes):</p>
+<ul>
+<li>The search box already matches the requester's name.</li>
+<li>It is a text match: typing "Riya" also finds projects with "Riya" in the title.</li>
+<li>There is no exact "Requested by" filter.</li>
+</ul>
+<div class="sug"><b>Suggestions</b>
+<ul style="margin-bottom:0">
+<li><b>Search bar:</b> when the term matches a requester, show one row, for example "All work requested by Priya Mehta: 12 projects · 40 tasks · 6 changes". Clicking it opens the Projects page with that requester already selected, and the Projects, Tasks and Changes tabs show their counts.</li>
+<li><b>Projects page:</b> add a <b>"Requested by"</b> filter (choose a person) that works on all three tabs and shows as a removable chip.</li>
+<li>The same visibility rules apply: people only see what they can already open, and the requester side never sees artist names.</li>
+</ul></div>
+
+<h2>4. Same project name</h2>
+<p><b>Current behaviour:</b></p>
+<ul>
+<li>There is no check, so any number of projects can have the same name.</li>
+<li>"Repeat project" also copies the old name as it is.</li>
+</ul>
+<div class="sug"><b>Suggestion</b>
+<ul style="margin-bottom:0">
+<li>Check the name while it is typed. If the name is already used, show the existing project and offer ready alternatives:
+<div class="ex">"Diwali campaign" is already used by WR-2026-000102 (Open).<br>Try: Diwali campaign – Jan 2027 · Diwali campaign – Brand X · Diwali campaign 2</div></li>
+<li>One click puts a suggestion into the name field.</li>
+<li>When a project is repeated, a new name is suggested at once.</li>
+</ul></div>
+<p><b>Decisions needed before building:</b></p>
+<ol class="q">
+<li><b>Scope:</b> should the name be unique across the whole company, only among the same requester's projects, or only within the same brand?</li>
+<li><b>Which projects count:</b> only open projects, or also completed and older (migrated) projects?</li>
+<li><b>Block or warn:</b> stop saving a duplicate name, or only show a warning and allow it?</li>
+<li><b>Matching:</b> treat capital/small letters and extra spaces as the same name (for example "diwali&nbsp;&nbsp;Campaign" = "Diwali campaign")?</li>
+</ol>
+
+<h2>Next steps</h2>
+<ol>
+<li>Answer the four decisions on project names.</li>
+<li>Confirm which suggestions to build:
+<ul>
+<li>the cancel reason in the bell alert and email;</li>
+<li>the "Requested by" search and filter;</li>
+<li>the project name check.</li>
+</ul></li>
+</ol>
+</body>
+</html>

@@ -5,7 +5,7 @@
  */
 const crypto = require('crypto');
 const { one, select, exec, insert, tx } = require('../utils/db');
-const { E } = require('../utils/errors');
+const { E, AppError } = require('../utils/errors');
 const wf = require('./workflow.service');
 const rbac = require('./rbac.service');
 const myTurn = require('./myTurn.service');
@@ -113,6 +113,47 @@ async function sendPatch(wr) {
   return { requested_at: new Date(), send_on: null, ...(wr.send_on || !due || due < soon ? { due_date: soon } : {}) };
 }
 
+/*
+ * Item 215 (user 2026-12-30): no two projects may have the same name ("PMTs keep using the same name, nobody knows which is which").
+ * Decided: the whole company, every project (open, done, cancelled, drafts, migrated), capital/small letters and extra spaces
+ * do not count ("diwali  Campaign" = "Diwali campaign"). Deleted projects do not count. Older duplicates stay as they are;
+ * they are checked again only when their name is changed.
+ */
+const NAME_SQL = "LOWER(REGEXP_REPLACE(TRIM(title), '[[:space:]]+', ' '))";
+const normName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+async function nameTaken(tenantId, title, { exceptId = null, t } = {}) {
+  const n = normName(title).slice(0, 255);
+  if (!n) return null;
+  return one(`SELECT id, request_no FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_SQL} = ?${exceptId ? ' AND id <> ?' : ''}
+               ORDER BY id LIMIT 1`, [tenantId, n, ...(exceptId ? [Number(exceptId)] : [])], t);
+}
+// up to 3 free names: "<name> – <brand>", "<name> – Dec 2026", "<name> 2", "<name> 3" ...
+async function nameIdeas(tenantId, title, brand, t) {
+  const base = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 230);
+  if (!base) return [];
+  const used = new Set((await select(`SELECT ${NAME_SQL} AS n FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_SQL} LIKE ?`,
+    [tenantId, `${normName(base).replace(/[\\%_]/g, (c) => `\\${c}`)}%`], t)).map((r) => r.n));
+  const month = new Date(Date.now() + 330 * 60000).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }); // India month
+  const b = String(brand || '').trim();
+  const cands = [...(b && !normName(base).includes(normName(b)) ? [`${base} – ${b}`] : []), `${base} – ${month}`];
+  for (let i = 2; i <= 30; i += 1) cands.push(`${base} ${i}`);
+  return cands.filter((c) => !used.has(normName(c))).slice(0, 3);
+}
+async function nameError(tenantId, title, brand, taken, t) {
+  const ideas = await nameIdeas(tenantId, title, brand, t);
+  return new AppError(409, 'NAME_TAKEN', `The project name "${String(title).trim()}" is already used by ${taken.request_no}. Please give this project a different name.`,
+    { details: { usedBy: taken.request_no, suggestions: ideas } });
+}
+// GET /work-requests/name-check?title=&brand=&except=<id>: the form checks the name while it is typed
+async function nameCheck(user, q = {}) {
+  const ok = (await rbac.grants(user, 'work_request.create')).length || (await rbac.grants(user, 'work_request.accept')).length
+    || (await rbac.grants(user, 'work_request.update_own')).length;
+  if (!ok) throw E.forbidden('You do not have permission: work_request.create', { code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'work_request.create' });
+  const title = String(q.title || '').slice(0, 255);
+  const taken = await nameTaken(user.tenantId, title, { exceptId: Number(q.except) || null });
+  return { free: !taken, usedBy: taken ? taken.request_no : null, suggestions: taken ? await nameIdeas(user.tenantId, title, q.brand) : [] };
+}
+
 function validateCreate(b, hol = null, byManager = false) {
   const errors = [];
   if (!String(b.title || '').trim()) errors.push('title is required');
@@ -162,6 +203,9 @@ async function create(user, b, { requester = null } = {}) {
       return { id: twin.id, publicId: twin.public_id, requestNo: twin.request_no, status: twin.status, rowVersion: Number(twin.row_version),
         team: await teamInfo(t, user.tenantId, twin.handling_division_id), repeatOf: null, alreadySaved: true };
     }
+    // item 215: one name = one project (after the double-click check above, so a second click still finds its own save)
+    const taken = await nameTaken(user.tenantId, b.title, { t });
+    if (taken) throw await nameError(user.tenantId, b.title, b.brand, taken, t);
     const rt = await one("SELECT id FROM request_types WHERE id = ? AND tenant_id = ? AND status = 'active'", [b.requestTypeId, user.tenantId], t);
     if (!rt) throw E.badRequest('Unknown or inactive request type');
     const divs = (await select('SELECT division_id FROM request_type_divisions WHERE request_type_id = ? AND tenant_id = ?',
@@ -633,6 +677,11 @@ async function update(user, id, b = {}, { byAdmin = false, byManager = false } =
       patch.due_date = p !== wr.priority || 'due_date' in patch || 'send_on' in patch || !had || had < soon ? soon : had;
     }
     if (errors.length) throw E.badRequest('Invalid work request', errors);
+    // item 215: a new name must be free (the same name with other capitals / spaces is not a new name)
+    if (patch.title && normName(patch.title) !== normName(wr.title)) {
+      const taken = await nameTaken(wr.tenant_id, patch.title, { exceptId: wr.id, t });
+      if (taken) throw await nameError(wr.tenant_id, patch.title, patch.brand !== undefined ? patch.brand : wr.brand, taken, t);
+    }
 
     const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k] ?? null) !== JSON.stringify(normal(wr[k])));
     if (!changed.length) return { id: wr.id, publicId: wr.public_id, status: wr.status, rowVersion: Number(wr.row_version), changed: [] };
@@ -990,4 +1039,4 @@ async function activity(user, id, q = {}) {
 const lastStep = async (wrId) => Number((await one('SELECT COALESCE(MAX(id), 0) AS n FROM status_history WHERE work_request_id = ?', [wrId])).n);
 async function maySee(user, wr) { try { await authorizeView(user, wr); return true; } catch (_) { return false; } }
 
-module.exports = { peekGrant, draftGate, draftSql, sendPatch, myBrands, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };
+module.exports = { nameCheck, nameTaken, peekGrant, draftGate, draftSql, sendPatch, myBrands, filterOptions, lastStep, maySee, transfer, remove, create, createFor, update, transition, list, get, lock, systemSync, scopeOf, taskScope, viewScope, label, activity, keepHold };

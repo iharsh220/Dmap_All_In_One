@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.151.0', date: '2026-12-30', title: 'Clear names and clear dates',
+    items: [
+      { for: ['pmt', 'manager', 'admin'], title: 'Every project has its own name', text: 'Two projects can no longer have the same name. If a name is already used, the form tells you which project has it and offers free names you can pick with one tap, for example "Diwali campaign – Dec 2026".' },
+      { for: ALL, title: 'The deadline date is always shown', text: 'Lists now show the deadline date first and the reminder under it, like "Due tomorrow" (orange) or "2d late" (red).' },
+    ],
+  },
+  {
     version: '0.150.0', date: '2026-12-29', title: 'Meet your D-Map helper',
     items: [
       { for: ['artist'], title: 'A helper in the bottom right corner', text: 'Tap the little purple bot at the bottom right. It says hello and shows your day: overdue, due today, tasks to start and work sent back to fix. Ask it anything, like "my overdue tasks", "what is due this week" or "TK-2026-000045". Tap an answer to open the task.' },
