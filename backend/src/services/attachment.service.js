@@ -237,9 +237,8 @@ async function submittedLinks(user, a, q) {
   const where = ['s.work_request_id = ?', 't.deleted_at IS NULL', `${linkSql()} IS NOT NULL`]; const p = [a.wr.id];
   const taskId = a.task ? a.task.id : q.taskId ? Number(q.taskId) : null;
   if (taskId) { where.push('s.task_id = ?'); p.push(taskId); }
-  if (!a.task && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) { // the same rule as the files
-    where.push('s.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?)'); p.push(user.id);
-  }
+  // item 221 (user 2026-12-31): every artist of the project sees the links delivered on its other tasks too (resolve() already
+  // checked that the artist has a task here; a team "peek" gets no links)
   if (!a.creative) {
     where.push(`EXISTS (SELECT 1 FROM review_decisions d WHERE d.submission_id = s.id AND d.stage = 'manager' AND d.decision = 'approved'
                           AND (d.share_link IS NULL OR d.share_link <> 0))`);
@@ -263,10 +262,9 @@ async function list(user, target, q = {}) {
   // asset of the project (?with=project_assets): the project's own + the change assets of every task, tagged on screen
   if (a.task && q.with === 'project_assets') { where.push("(a.task_id = ? OR (a.task_id IS NULL AND a.purpose IN ('pmt_upload','request_brief','other')) OR a.purpose = 'change_reference')"); p.push(a.task.id); }
   else if (a.task) { where.push('a.task_id = ?'); p.push(a.task.id); } else if (q.taskId) { where.push('a.task_id = ?'); p.push(Number(q.taskId)); }
-  // user 2026-12-15: on the project, an artist gets the project's own files + files of their own tasks (others' tasks do not open for them)
-  if (!a.task && !a.peek && a.grant.role_code === 'ARTIST' && !['tenant', 'platform'].includes(a.grant.scope_type)) {
-    where.push("(a.task_id IS NULL OR a.purpose = 'change_reference' OR a.task_id IN (SELECT ta.task_id FROM task_assignments ta WHERE ta.assignee_user_id = ?))"); p.push(user.id); // item 204: every asset
-  }
+  // item 221 (user 2026-12-31, WR-2026-000036): every artist working on the project (also from a sister vertical) sees the files of
+  // ALL its tasks, with the uploader's name; their tasks still do not open (before: only the files of their own tasks).
+  // resolve() only lets an artist in when they have a task here; work not yet submitted stays hidden (rule below).
   // item 105 (U12): files added in the "Submit work" window belong to nobody else until the work is submitted
   where.push("(a.purpose <> 'submission' OR a.submission_id IS NOT NULL OR a.source = 'migration' OR a.uploaded_by = ?)"); p.push(user.id);
   const rows = await select(`SELECT a.id, a.public_id, a.task_id, a.revision_id, a.submission_id, a.change_request_id, a.comment_id, a.purpose,
@@ -295,6 +293,18 @@ async function list(user, target, q = {}) {
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
 
+// item 221 (user 2026-12-31): an artist of the project may VIEW / DOWNLOAD the file of another task of it (read only: no pins,
+// comments, share or upload, so never inside a write transaction). Checked on the project: the artist must have a task there
+// (a team "peek" does not count); work not yet submitted is still only for its uploader. null = not allowed.
+async function peerFile(user, att, permission, t) {
+  if (t || !att.task_id || !['attachment.view', 'attachment.download'].includes(permission)) return null;
+  if (att.purpose === 'submission' && !att.submission_id && att.source !== 'migration' && Number(att.uploaded_by) !== Number(user.id)) return null;
+  let a;
+  try { a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: null }, { resourceType: 'attachment' }); } catch { return null; } // not in this project
+  if (a.peek || a.grant.role_code !== 'ARTIST' || !a.creative) return null;
+  return { ...a, peer: true };
+}
+
 async function load(user, publicId, permission, t) {
   if (!/^[0-9a-f-]{36}$/i.test(String(publicId))) throw E.notFound('Attachment');
   const att = await one(`SELECT * FROM attachments WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL${t ? ' FOR UPDATE' : ''}`,
@@ -302,7 +312,13 @@ async function load(user, publicId, permission, t) {
   if (!att) throw E.notFound('Attachment');
   // item 204: a change asset belongs to the whole project (shown on every task / change page): checked on the project
   const asset = att.purpose === 'change_reference' && ['attachment.view', 'attachment.download'].includes(permission);
-  const a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: asset ? null : att.task_id }, { t, resourceType: 'attachment' });
+  let a;
+  try {
+    a = await accessOf.resolve(user, permission, { workRequestId: att.work_request_id, taskId: asset ? null : att.task_id }, { t, resourceType: 'attachment' });
+  } catch (e) {
+    a = await peerFile(user, att, permission, t);
+    if (!a) throw e;
+  }
   if (!a.creative && !(att.shared_with_pmt || att.uploader_side === 'pmt')) { // B-32: the answer says nothing about the file, the security log does
     throw new AppError(404, 'NOT_FOUND', 'Attachment not found', { securityEvent: { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: permission,
       resourceType: 'attachment', resourceId: att.id, details: { reason: 'not_shared_with_requester' } } });

@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.153.2', date: '2026-12-31', title: 'See the work of your project team',
+    items: [
+      { for: ['artist', 'manager'], title: 'Files of the whole project', text: 'On a project you work on, the Output now shows the files and links of every task, also the work of other artists and sister verticals, with the name of who added it. You can view and download them; the other tasks stay closed for you.' },
+    ],
+  },
+  {
     version: '0.153.1', date: '2026-12-30', title: 'One form, not two',
     items: [
       { for: MGR, title: 'One set of QC questions when you did the work yourself', text: 'If you are the manager and also did the work, the short questions after approval now come as one form: your manager questions and your work questions together, with one Send.' },

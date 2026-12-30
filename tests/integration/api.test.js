@@ -6683,6 +6683,48 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('218: patch run again: nothing more', hs2.length === 1 && Number(chk.open_tasks_in_cancelled_projects) === 0, { hs2, chk });
     }
 
+    console.log('\n-- item 221: every artist of a project sees, views and downloads the files of its other tasks (tasks still do not open)');
+    {
+      const PNG2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(120)]);
+      const id = async (n) => Number((await q('SELECT id FROM users WHERE name = ?', [n]))[0].id);
+      const [A2, A3] = [await id('art2'), await id('art3')];
+      const [K2, K3, KX] = [(await login('art2')).body.token, (await login('art3')).body.token, (await login('notaskart')).body.token];
+      const rv = async (tid) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [tid]))[0].v;
+      const go = async (tid, tok, code, b = {}) => call('POST', `/tasks/${tid}/transitions/${code}`, { token: tok, body: { rowVersion: await rv(tid), ...b } });
+      const w = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 221 shared output' } })).body;
+      await call('POST', `/work-requests/${w.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const mk = async (title, who) => (await call('POST', `/work-requests/${w.id}/tasks`, { token: T.pm, body: { title, taskTypeId: tt.id, complexity: 'medium', assigneeUserId: who, deadline: FAR } })).body;
+      const tA = await mk('221 leaflet', A2); const tB = await mk('221 banner', A3);
+      for (const [tid, tok] of [[tA.id, K2], [tB.id, K3]]) { await go(tid, tok, 'artist_accept'); await go(tid, tok, 'start'); }
+      // art2 delivers a file + a link on task A; a second file is only in the "Submit work" window (not submitted)
+      const up = await upload(`/tasks/${tA.id}/attachments`, K2, 'leaflet v1.png', PNG2, { purpose: 'submission' });
+      let x = await go(tA.id, K2, 'submit', { fileIds: [up.body.id], link: 'https://example.com/leaflet-221', comment: 'v1' });
+      const draft = await upload(`/tasks/${tA.id}/attachments`, K2, 'leaflet v2 draft.png', PNG2, { purpose: 'submission' });
+      ok('221: setup: art2 delivered a file + link on their task', up.status === 201 && x.status === 200 && draft.status === 201, { up: up.body, x: x.body });
+      x = await call('GET', `/work-requests/${w.id}/attachments`, { token: K3 });
+      const mine = (x.body.items || []).find((f) => f.public_id === (up.body.publicId || up.body.public_id));
+      ok('221: art3 (other task of the project) sees the delivered file of art2 with the uploader name, and the link', x.status === 200 && mine
+        && mine.uploaded_by_name === 'art2' && Boolean(mine.downloadPath) && (x.body.links || []).some((l) => l.link === 'https://example.com/leaflet-221'), x.body);
+      ok('221: ... but not the file art2 has not submitted yet', !(x.body.items || []).some((f) => f.original_name === 'leaflet v2 draft.png'), (x.body.items || []).map((f) => f.original_name));
+      const dl0 = Number((await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE user_id = ? AND resource_type = 'attachment'", [A3]))[0].n);
+      const res = await fetch(`${base}${mine ? mine.downloadPath : '/attachments/x/download'}`, { headers: { Authorization: `Bearer ${K3}` } });
+      const got = Buffer.from(await res.arrayBuffer());
+      const dl1 = Number((await q("SELECT COUNT(*) AS n FROM data_access_logs WHERE user_id = ? AND resource_type = 'attachment'", [A3]))[0].n);
+      ok('221: art3 downloads it (same bytes), and the download is logged', res.status === 200 && got.equals(PNG2) && dl1 === dl0 + 1, { st: res.status, dl0, dl1 });
+      const draftDl = await fetch(`${base}/attachments/${draft.body.publicId || draft.body.public_id}/download`, { headers: { Authorization: `Bearer ${K3}` } });
+      ok('221: the not-submitted file cannot be downloaded by art3', draftDl.status === 403 || draftDl.status === 404, draftDl.status);
+      x = await call('GET', `/tasks/${tA.id}`, { token: K3 });
+      const pj = (await call('GET', `/work-requests/${w.id}`, { token: K3 })).body;
+      ok('221: art3 still cannot open art2\'s task (403/404; locked on the project page)', [403, 404].includes(x.status)
+        && pj.tasks.find((t1) => Number(t1.id) === Number(tA.id)).can_open === false, { st: x.status });
+      x = await upload(`/tasks/${tA.id}/attachments`, K3, 'mine.png', PNG2);
+      ok('221: art3 cannot upload on art2\'s task', [403, 404].includes(x.status), x.status);
+      x = await call('GET', `/work-requests/${w.id}/attachments`, { token: KX });
+      const res2 = await fetch(`${base}${mine ? mine.downloadPath : '/attachments/x/download'}`, { headers: { Authorization: `Bearer ${KX}` } });
+      const noDl = x.status !== 200 || ((x.body.links || []).length === 0 && (x.body.items || []).filter((f) => f.task_id).every((f) => f.name_only && !f.downloadPath));
+      ok('221: an artist with no task in the project: no download (team view of item 207 = names only, no links)', noDl && [403, 404].includes(res2.status), { l: x.status, d: res2.status });
+    }
+
     console.log('\n-- item 217 + 219: a manager who also did the task: ONE form with both sets of questions (old pages: manager first, then artist)');
     {
       const [mu] = await q("SELECT id FROM users WHERE name = 'mgr'");

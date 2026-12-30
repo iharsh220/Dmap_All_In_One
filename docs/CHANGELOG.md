@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.153.2 (2026-12-31): Artists of one project see each other's files (item 221)
+No database change, no patch. Details: `docs/progress/PLAN-221-ARTISTS-SEE-PROJECT-FILES.md`.
+- Reported on WR-2026-000036: an artist from a sister vertical could not see the file another artist delivered on the same project (the manager could).
+- Every artist with a task in the project (also from a sister vertical) now sees, previews and downloads the files and delivered links of all its tasks, with the uploader's name highlighted. Read only: the other tasks stay locked; no pins, comments, sharing or uploads on them. Files not submitted yet stay with their uploader. Downloads are logged as before.
+- Tests: API 1867 passed, 0 failed (8 new for item 221).
+
 ## 0.153.1 (2026-12-30): One QC form for a manager who also did the task (item 219)
 No database change, no patch.
 - User question 2026-12-30: "manager and artist same hai to 2 baar puchega?" Decision: **one form with all 7 questions**.
