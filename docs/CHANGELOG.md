@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.154.2 (2026-12-31): "Acceptance pending" count = its rows (item 222)
+No database change, no patch.
+- Reported for manager Prashant Khade: the Requests tab "Acceptance pending" showed 2, the table showed 1.
+- Cause: the tab used the "your turn" number, which also counts an accepted project that still needs its tasks (that project is in the Accepted tab).
+- Now the tab count is the number of its own rows (requests to accept + sent back for details).
+- The sidebar "Requests" badge of a manager shows the same number (new `pendingRequests` in `GET /me/summary`). Home "waiting for you" is unchanged: it still counts "add tasks" work. PMT, admin and viewer badges are unchanged.
+- Tests: API 1874 passed, 0 failed (3 new for item 222).
+
 ## 0.154.1 (2026-12-31): Artists of one project see each other's files (item 221)
 Same fix as 0.153.2 on main. No database change, no patch. Details: `docs/progress/PLAN-221-ARTISTS-SEE-PROJECT-FILES.md`.
 - Reported on WR-2026-000036: an artist from a sister vertical could not see the file another artist delivered on the same project (the manager could).

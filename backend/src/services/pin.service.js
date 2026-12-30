@@ -82,7 +82,7 @@ async function summary(user) {
   const tf = await rbac.scopeFilter(user, 'task.view', 'wr', { artistTaskAlias: 't', taskAlias: 't' });
   const wt = await myTurn.workRequest(user, 'wr');
   const tt = await myTurn.task(user, 't', 'wr');
-  const [[a], [b], [c], [d]] = await Promise.all([
+  const [[a], [b], [c], [d], [e]] = await Promise.all([
     select(`SELECT COUNT(*) AS n FROM work_requests wr WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND ${wf.sql} AND ${wt.sql} = 1`,
       [user.tenantId, ...wf.params, ...wt.params]),
     select(`SELECT COUNT(*) AS n FROM tasks t JOIN work_requests wr ON wr.id = t.work_request_id
@@ -94,13 +94,17 @@ async function summary(user) {
                      WHERE up.user_id = ? AND up.entity_type = 'task' AND t.deleted_at IS NULL AND ${tf.sql}) AS n`,
       [user.id, ...wf.params, user.id, ...tf.params]),
     select("SELECT COUNT(*) AS n FROM notifications WHERE recipient_user_id = ? AND tenant_id = ? AND channel = 'in_app' AND read_at IS NULL AND cleared_at IS NULL", [user.id, user.tenantId]),
+    // item 222: the Requests menu badge = the rows of the "Acceptance pending" tab (to accept + sent back for details), the same
+    // filter as that list (phase acceptance_pending,details_needed); an accepted project waiting for tasks is not counted there
+    select(`SELECT COUNT(*) AS n FROM work_requests wr WHERE wr.tenant_id = ? AND wr.deleted_at IS NULL AND ${wf.sql} AND wr.status IN ('REQUESTED','DEFERRED')`,
+      [user.tenantId, ...wf.params]),
   ]);
   // item 58: unread comments on my work (badge on Profile / Comments)
   const unreadComments = await require('./commentFeed.service').unreadCount(user).catch(() => 0);
   const fbItems = (await require('./feedback.service').due(user).catch(() => ({ items: [] }))).items; // item 63 / 145
   const feedbackDue = fbItems.length; const feedbackPrompt = fbItems.filter((x) => x.prompt).length;
   const away = await require('./cover.service').awaySummary(user).catch(() => ({ away: null, covering: [], coverKey: '' })); // item 146
-  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue, feedbackPrompt, away: away.away, covering: away.covering, coverKey: away.coverKey,
+  return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pendingRequests: Number(e.n), pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue, feedbackPrompt, away: away.away, covering: away.covering, coverKey: away.coverKey,
     reviewBlocked: (await require('./reviewWait.service').blocked(user).catch(() => ({ items: [] }))).items.length, // item 161
     changeChecks: (await require('./changeCheck.service').pending(user).catch(() => ({ items: [] }))).items.length, // item 160
     qcDue: await require('./qc.service').popupCount(user).catch(() => 0), rawFiles: (await require('./rawFile.service').waiting(user).catch(() => ({ total: 0 }))).total }; // item 105

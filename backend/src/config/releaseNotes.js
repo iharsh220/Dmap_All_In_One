@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.154.2', date: '2026-12-31', title: 'Requests: the pending count matches the list',
+    items: [
+      { for: MGR, title: 'Acceptance pending count', text: 'On Requests, the number on the "Acceptance pending" tab and on Requests in the side menu now count only the requests shown in that tab. An accepted project that still needs its tasks is in the Accepted tab and is not counted there.', link: '/requests' },
+    ],
+  },
+  {
     version: '0.154.1', date: '2026-12-31', title: 'See the work of your project team',
     items: [
       { for: ['artist', 'manager'], title: 'Files of the whole project', text: 'On a project you work on, the Output now shows the files and links of every task, also the work of other artists and sister verticals, with the name of who added it. You can view and download them; the other tasks stay closed for you.' },

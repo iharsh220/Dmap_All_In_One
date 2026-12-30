@@ -176,7 +176,7 @@ Default order: **my pins → waiting for me → open → latest activity** (`upd
 
 | Method | Path | |
 |---|---|---|
-| GET | /me/summary | menu badges `{ myTurn: { workRequests, tasks }, pinned, unreadNotifications }` |
+| GET | /me/summary | menu badges `{ myTurn: { workRequests, tasks }, pendingRequests, pinned, unreadNotifications }`. item 222: `pendingRequests` = projects I may see that are REQUESTED or DEFERRED (the rows of the Requests "Acceptance pending" tab); the manager Requests badge uses it |
 | GET | /me/feedback-due | item 145: `{ items: [{ kind: output / project, ask_id, id, request_no, title, task_no, task_title, change_no, later_left, prompt }] }`; `id` = project, `prompt: true` = the form opens by itself now. `/me/summary` has `feedbackDue` (all) and `feedbackPrompt` |
 | GET | /me/feedback | what I gave (outputs + projects), averages, what is still due |
 | POST | /feedback-asks/:ask_id | feedback on one approved task or change `{ rating: 1-5, comments? }`. Requester or leave backup only. 409 `ALREADY_GIVEN` |

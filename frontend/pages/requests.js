@@ -44,7 +44,7 @@ export default async function requests({ el, title }) {
   const q = query();
   const s = session.summary || { myTurn: {}, pinned: 0 };
   const tabs = [
-    { id: 'pending', label: 'Acceptance pending', turn: !pmt && s.myTurn.workRequests > 0, count: pmt ? 0 : s.myTurn.workRequests },
+    { id: 'pending', label: 'Acceptance pending' }, // item 222: its count comes from its own rows (below)
     { id: 'accepted', label: 'Accepted' },
     ...(pmt ? [{ id: 'scheduled', label: 'Scheduled' }] : []), // item 144
     { id: 'all', label: 'All' },
@@ -85,11 +85,25 @@ export default async function requests({ el, title }) {
     list.reload();
   };
 
+  const tabBar = tabsBar(tabs, state.view, (id) => { state.view = id; paintBar(); reload(); });
+  // item 222 (user 2026-12-31, manager Prashant Khade): the "Acceptance pending" count = the rows of that tab. Before it was the
+  // "your turn" number, which also counts accepted projects that still need tasks (they are in the Accepted tab): 2 shown, 1 row.
+  if (!pmt) {
+    get('/work-requests', { phase: PENDING, limit: 1 }).then((r) => {
+      const b = tabBar.querySelector('.tab'); // the first tab = Acceptance pending
+      if (!b) return;
+      b.querySelector('.n')?.remove();
+      const n = Number(r.total) || 0;
+      b.classList.toggle('turn', n > 0);
+      if (n) b.append(h('span.n', String(n)));
+    }).catch(() => { /* the tab keeps no count */ });
+  }
+
   el.append(
     h('div.page-head', h('div.grow', h('h1', pmt ? 'Request status' : 'Requests'),
       h('p', pmt ? 'Where your requests are: Acceptance pending = a manager still has to take it on; Accepted = the team has it. Choose "Everyone\'s projects" to see your division.' : 'New projects for your team. Accept them, send them back for details, or move them.')),
     canStartProject() ? h('a.btn.btn-primary.desktop-only', { href: href('/work-requests/new') }, icon('plus'), newLabel()) : null),
-    tabsBar(tabs, state.view, (id) => { state.view = id; paintBar(); reload(); }),
+    tabBar,
     bar, list.el);
   paintBar();
 }

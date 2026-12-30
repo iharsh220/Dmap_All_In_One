@@ -6709,6 +6709,26 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('218: patch run again: nothing more', hs2.length === 1 && Number(chk.open_tasks_in_cancelled_projects) === 0, { hs2, chk });
     }
 
+    console.log('\n-- item 222: the "Acceptance pending" count = its rows (an accepted project without tasks is "your turn" but not pending)');
+    {
+      const pend = async () => Number((await call('GET', '/work-requests?phase=acceptance_pending,details_needed&limit=1', { token: T.pm })).body.total);
+      const turn = async () => (await call('GET', '/me/summary', { token: T.pm })).body.myTurn.workRequests;
+      const [p0, t0] = [await pend(), await turn()];
+      const w = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 222 pending count' } })).body;
+      const [p1, t1] = [await pend(), await turn()];
+      ok('222: a new request: +1 in the pending tab and +1 in "your turn"', p1 === p0 + 1 && t1 === t0 + 1, { p0, p1, t0, t1 });
+      await call('POST', `/work-requests/${w.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const [p2, t2] = [await pend(), await turn()];
+      ok('222: accepted, no task yet: gone from the pending tab (its count too), still "your turn" (add tasks)', p2 === p0 && t2 === t1, { p2, t2 });
+      // the menu badge (summary.pendingRequests) = the tab rows, before and after
+      const badge = async () => (await call('GET', '/me/summary', { token: T.pm })).body.pendingRequests;
+      const w2 = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 222 badge count' } })).body;
+      const [p3, b3] = [await pend(), await badge()];
+      await call('POST', `/work-requests/${w2.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const [p4, b4] = [await pend(), await badge()];
+      ok('222: the Requests menu badge = the pending tab rows (new request: +1; accepted without tasks: back down)', b3 === p3 && b4 === p4 && b3 === b4 + 1, { p3, b3, p4, b4 });
+    }
+
     console.log('\n-- item 221: every artist of a project sees, views and downloads the files of its other tasks (tasks still do not open)');
     {
       const PNG2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(120)]);

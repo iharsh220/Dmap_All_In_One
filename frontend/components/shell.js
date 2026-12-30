@@ -21,6 +21,9 @@ import { assistant } from './assistant.js'; // item 214: the D-Map helper (chat 
 const home = { path: '/', area: 'home', icon: 'home', label: 'Home', badge: (s) => s.myTurn.workRequests + s.myTurn.tasks };
 const myWork = { path: '/my-work', area: 'mywork', icon: 'briefcase', label: 'My work' };
 const requests = (label = 'Requests') => ({ path: '/work-requests', area: 'requests', icon: 'inbox', label, badge: (s) => s.myTurn.workRequests });
+// item 222 (user 2026-12-31): a manager's Requests badge = the rows of the "Acceptance pending" tab (an accepted project that
+// still needs tasks stays in Home "waiting for you", not here)
+const mgrRequests = { ...requests(), badge: (s) => s.pendingRequests ?? s.myTurn.workRequests };
 const projects = { path: '/projects', area: 'projects', icon: 'folder', label: 'Projects' };
 const team = { path: '/team', area: 'team', icon: 'users', label: 'My Team' };
 const profile = { path: '/profile', area: 'profile', icon: 'user', label: 'Profile', section: 'Account', sideOnly: true, badge: (s) => s.unreadComments || 0 }; // item 58: unread comments
@@ -39,7 +42,7 @@ const ROLE_LABEL = { pmt: 'Requester', manager: 'Manager', artist: 'Creative tea
 const NAV = {
   pmt: [home, requests('Request status') /* item 189: was "My requests" */, projects, brands, team, profile, myFeedback, { ...adminDash, soon: true }],
   artist: [home, myWork, projects, brands, team, profile, adminDash],
-  manager: [home, myWork, requests(), projects, templates, brands, team, reports, profile, adminDash],
+  manager: [home, myWork, mgrRequests, projects, templates, brands, team, reports, profile, adminDash],
   admin: [home, requests(), projects, templates, brands, team, reports, profile, adminDash],
   viewer: [home, requests(), projects, team, profile],
 };
