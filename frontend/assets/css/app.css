@@ -377,6 +377,8 @@ a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .file { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .file .ico { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: var(--primary-bg-2); color: var(--primary); flex: none; }
 .file .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-strong); }
+.by-name { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--primary-bg-2); color: var(--primary); font-weight: 600; white-space: nowrap; } /* item 221: who uploaded it */
+.by-name svg { width: 12px; height: 12px; }
 .dropzone { border: 2px dashed var(--border-strong); border-radius: var(--radius); padding: 18px; text-align: center; color: var(--text-gray); cursor: pointer; transition: border-color .15s, background .15s; }
 .dropzone.over, .dropzone:hover { border-color: var(--primary); background: var(--primary-bg); color: var(--primary); }
 

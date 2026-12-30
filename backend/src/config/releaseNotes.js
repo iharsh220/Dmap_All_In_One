@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.154.1', date: '2026-12-31', title: 'See the work of your project team',
+    items: [
+      { for: ['artist', 'manager'], title: 'Files of the whole project', text: 'On a project you work on, the Output now shows the files and links of every task, also the work of other artists and sister verticals, with the name of who added it. You can view and download them; the other tasks stay closed for you.' },
+    ],
+  },
+  {
     version: '0.154.0', date: '2026-12-30', title: 'Project names: only open projects count',
     items: [
       { for: ['pmt', 'manager', 'admin'], title: 'Reuse the name of a finished project', text: 'A project name now has to be different only from projects that are still open. Once a project is completed or cancelled, its name can be used again.' },

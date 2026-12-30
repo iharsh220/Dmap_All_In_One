@@ -127,14 +127,16 @@ export function safeLink(url) {
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast('Link copied'); } catch (_) { toast('The link could not be copied', 'err'); }
 }
+// item 221 (user 2026-12-31): who uploaded / delivered it, highlighted (artists of one project see each other's work)
+const byName = (n) => (n ? h('span.by-name', { title: `Uploaded by ${n}` }, icon('user'), n) : null);
 // a link the artist submitted, as a line next to the files. l = { link, revision_no?, submission_no?, submitted_by_name, submitted_at }
 export function linkRow(l, { big = false } = {}) {
   const u = String(l.link || '').trim(); const web = isWebLink(u);
-  const at = [l.revision_no ? `Version ${l.revision_no}` : '', l.submission_no ? `Delivery ${l.submission_no}` : '', l.submitted_by_name || '', l.submitted_at ? fmtDateTime(l.submitted_at) : ''].filter(Boolean).join(' · ');
+  const at = [l.revision_no ? `Version ${l.revision_no}` : '', l.submission_no ? `Delivery ${l.submission_no}` : '', l.submitted_at ? fmtDateTime(l.submitted_at) : ''].filter(Boolean).join(' · ');
   const out = (cls, ...kids) => h(`a.${cls}`, { href: u, title: u, target: '_blank', rel: 'noopener noreferrer', 'data-external': '' }, ...kids);
   return h('div.file.file-link', h('div.ico', icon('link')),
     h('div.f-main', web ? out('nm.linkish', u.replace(/^https?:\/\/(www\.)?/i, '')) : h('div.nm.nm-text', { title: u }, u),
-      h('div.small.light', big ? 'Link' : `Link${at ? ` · ${at}` : ''}`)),
+      h('div.small.light', big ? 'Link' : `Link${at ? ` · ${at}` : ''}`, big ? null : byName(l.submitted_by_name))),
     navigator.clipboard ? h('button.icon-btn', { type: 'button', title: 'Copy link', 'aria-label': 'Copy link', onclick: () => copyText(u) }, icon('copy')) : null,
     !web ? null : big ? out('btn.btn-primary.btn-sm.f-open', icon('external'), 'Open link') : out('icon-btn', icon('external'), h('span.sr-only', 'Open link')));
 }
@@ -145,7 +147,7 @@ export function fileRow(f, opts = {}) {
   // item 207: a team project seen from My Team: the output shows only its name (no preview, no download)
   if (f.name_only) {
     return h('div.file', h('div.ico', icon('file')), h('div.f-main', h('div.nm', f.original_name),
-      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}`)),
+      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${fmtDateTime(f.uploaded_at)}`, byName(f.uploaded_by_name))),
     h('span.mchip.c-grey', { title: 'Only the people working on this task open it' }, icon('lock'), ' Name only'));
   }
   if (f.missing) return missingRow(f, opts);
@@ -153,7 +155,7 @@ export function fileRow(f, opts = {}) {
   return h('div.file', h('div.ico', icon('file')),
     h('div.f-main',
       pv ? h('button.nm.linkish', { type: 'button', title: 'Open preview', onclick: () => openPreview(f) }, f.original_name) : h('div.nm', f.original_name),
-      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${f.uploaded_by_name || ''} · ${fmtDateTime(f.uploaded_at)}${f.expires_at ? ` · expires ${fmtDate(f.expires_at)}` : ''}`,
+      h('div.small.light', `${PURPOSE[f.purpose] || f.purpose} · ${size(Number(f.size_bytes || 0))} · ${fmtDateTime(f.uploaded_at)}${f.expires_at ? ` · expires ${fmtDate(f.expires_at)}` : ''}`, byName(f.uploaded_by_name),
         f.pins ? h('button.mchip.pin-chip', { type: 'button', class: f.openPins ? 'c-orange' : 'c-green', title: 'Open the image with its pinned comments',
           onclick: () => openPreview(f) }, `${f.openPins ? `${f.openPins} open pin${f.openPins > 1 ? 's' : ''}` : `${f.pins} pin${f.pins > 1 ? 's' : ''} done`}`) : null)),
     opts.canShare && f.uploader_side !== 'pmt' ? shareButton(f, opts.onDone) : null,

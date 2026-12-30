@@ -33,6 +33,8 @@ Comments are never deleted. Maximum length is 5000 characters.
 
 ## Files
 
+- **Artists of one project (item 221, user 2026-12-31):** every artist with a task in the project (also from a sister vertical) sees, previews and downloads the files and delivered links of ALL its tasks, each with the uploader's name. Read only: the other tasks still do not open, and no pins, comments, sharing or uploads on them. Files still in the "Submit work" window stay with their uploader until submitted. An artist with no task in the project gets nothing. Downloads are logged as before.
+
 | Method | Path | Body | Notes | Event |
 |---|---|---|---|---|
 | POST | `/work-requests/:id/attachments` | multipart: `file*`, `purpose`, `taskId`, `changeRequestId`, `commentId` | `201` `{ id, publicId, name, size, mimeType, purpose, sharedWithPmt, downloadPath }` | `ATTACHMENT.UPLOADED` |

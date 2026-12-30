@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.154.1 (2026-12-31): Artists of one project see each other's files (item 221)
+Same fix as 0.153.2 on main. No database change, no patch. Details: `docs/progress/PLAN-221-ARTISTS-SEE-PROJECT-FILES.md`.
+- Reported on WR-2026-000036: an artist from a sister vertical could not see the file another artist delivered on the same project (the manager could).
+- Every artist with a task in the project (also from a sister vertical) now sees, previews and downloads the files and delivered links of all its tasks, with the uploader's name highlighted. Read only: the other tasks stay locked; no pins, comments, sharing or uploads on them. Files not submitted yet stay with their uploader. Downloads are logged as before.
+- Tests: API 1867 passed, 0 failed (8 new for item 221).
+
 ## 0.154.0 (2026-12-30): Project name rule: only open projects count (item 220)
 No database change, no patch. Manager's answers to the PLAN-215 questions (2026-12-30): whole company, **only open projects**, block with suggestions, capitals / spaces ignored.
 - A name is blocked only while another project with it is **open**: draft, requested, sent back for details, accepted, in progress, on hold (migrated ones too). Completed, cancelled and rejected projects no longer block a name (0.151.0 counted every project).
