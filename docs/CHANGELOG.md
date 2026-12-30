@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.153.1 (2026-12-30): One QC form for a manager who also did the task (item 219)
+No database change, no patch.
+- User question 2026-12-30: "manager and artist same hai to 2 baar puchega?" Decision: **one form with all 7 questions**.
+- When the same person has the manager form (3 questions) and the artist form (4 questions) of a task, they now get **one bell / mail**, **one line** in "questions waiting", **one pop-up / task card form** with two parts ("As the manager", "As the person who did the work") and **one Send**.
+- The answers are still saved per form (manager / artist), so reports do not change. Every question is checked before anything is saved. One `QC.ANSWERED` log row per form (`one_form: true`). An old open page that sends one form at a time still works (item 217).
+- API: `GET /tasks/:id/qc` `mine.role = "both"`; `POST /tasks/:id/qc` `{ role: "both", answers: { cm, cu } }`; `GET /qc/pending` one line per task.
+- Tests: API 1859 passed, 0 failed (5 new for item 219).
+
 ## 0.153.0 (2026-12-30): Cancel the change, not the project; no reminders for cancelled projects (item 218)
 No new table or column. **2 live patches** (run after deploy, safe to run again). Details: `docs/progress/PLAN-218-CHANGE-CANCEL-CANCELLED-PROJECTS.md`.
 - **Project open again only for a change.** When every live task is Completed or has an open change asked after completion, the requester no longer sees "Cancel request": the server refuses it (422 `CHANGE_ONLY_REOPEN`). The requester card of the work has a new **Cancel this change** button (before the artist starts). Managers keep "Cancel request". Reported on WR-LEG-2999 (project cancelled only to drop Change 4).

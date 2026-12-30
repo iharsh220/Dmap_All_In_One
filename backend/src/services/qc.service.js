@@ -43,19 +43,24 @@ async function worker(taskId, t) {
 // called inside pmt_approve (same transaction); only the first approval of a task asks
 async function ask(t, { user, task, wr }) {
   const people = [['cm', task.responsible_manager_id ? Number(task.responsible_manager_id) : null], ['cu', await worker(task.id, t)]];
-  const asked = [];
+  const mine = new Map(); // person -> the forms newly asked
   for (const [role, uid] of people) {
     if (!uid) continue;
     const r = await exec(`INSERT IGNORE INTO qc_feedback (tenant_id, work_request_id, task_id, respondent_role, respondent_user_id)
                           VALUES (?, ?, ?, ?, ?)`, [task.tenant_id, wr.id, task.id, role, uid], t);
     if (!r.affectedRows) continue;
-    asked.push(uid);
+    if (!mine.has(uid)) mine.set(uid, []);
+    mine.get(uid).push(role);
+  }
+  // item 219 (user 2026-12-30): a manager who also did the task gets ONE bell / mail and ONE form (both sets of questions)
+  for (const [uid, roles] of mine) {
+    const n = roles.reduce((s, role) => s + QUESTIONS[role].length, 0);
     await notify.toUsers(t, { tenantId: task.tenant_id, actorId: user.id, userIds: [uid], includeActor: true, eventCode: 'QC.ASKED', entityType: 'task', entityId: task.id,
-      version: role, workRequest: wr, task, title: `QC questions: ${task.task_no} ${task.title}`.slice(0, 250),
-      body: `The client approved this task. Please answer ${QUESTIONS[role].length} short questions about working with them (internal, the client never sees it).`,
+      version: roles.join('+'), workRequest: wr, task, title: `QC questions: ${task.task_no} ${task.title}`.slice(0, 250),
+      body: `The client approved this task. Please answer ${n} short questions about working with them (internal, the client never sees it).`,
       linkPath: `/tasks/${task.id}#qc` });
   }
-  return asked;
+  return [...mine.keys()];
 }
 
 function check(role, answers) {
@@ -90,6 +95,8 @@ async function forTask(user, id) {
   // (manager first), else the first one; before, the manager form was always taken and the artist form never opened.
   const own = rows.filter((r) => Number(r.respondent_user_id) === Number(user.id));
   const mine = own.find((r) => r.status === 'PENDING') || own[0];
+  // item 219 (user 2026-12-30): both my forms still open -> ONE form with both sets of questions
+  const both = own.filter((r) => r.status === 'PENDING').length > 1;
   // a manager of the task (or anyone who may create tasks there) sees both answers; an artist only their own
   let manager = false;
   try {
@@ -101,7 +108,7 @@ async function forTask(user, id) {
   if (!visible.length && !mine) throw E.notFound('QC questions');
   return {
     questions: QUESTIONS, commentLabel: COMMENT_LABEL,
-    mine: mine ? { role: mine.respondent_role, status: mine.status } : null,
+    mine: mine ? { role: both ? 'both' : mine.respondent_role, status: mine.status, ...(both ? { roles: ROLES } : {}) } : null,
     items: visible.map((r) => ({ role: r.respondent_role, respondent_name: r.respondent_name, status: r.status, asked_at: r.asked_at, answered_at: r.answered_at,
       answers: parse(r.answers), comment: r.comment })),
   };
@@ -115,19 +122,36 @@ async function myRow(t, task, user, role, cols = '*') {
                ORDER BY status = 'PENDING' DESC, respondent_role LIMIT 1 FOR UPDATE`, [task.id, user.id, ...(r ? [r] : [])], t);
 }
 
+// one form answered: saved + logged (one QC.ANSWERED row per form, also when both were answered in one go)
+async function saveAnswer(t, user, task, row, answers, comment, oneForm) {
+  await exec("UPDATE qc_feedback SET status = 'ANSWERED', answers = ?, comment = ?, answered_at = UTC_TIMESTAMP(3) WHERE id = ?",
+    [JSON.stringify(answers), comment, row.id], t);
+  await audit.logEvent('QC.ANSWERED', { action: 'answer', actorUserId: user.id, entityType: 'task', entityId: task.id, entityLabel: task.task_no,
+    workRequestId: task.work_request_id, taskId: task.id, divisionId: task.handling_division_id,
+    after: { role: row.respondent_role, answers, comment: Boolean(comment), ...(oneForm ? { one_form: true } : {}) } }, t);
+}
+
+const notMine = (task) => E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
+
 async function answer(user, id, body = {}) {
   return tx(async (t) => {
     const task = await loadTask(user, id, t);
-    const row = await myRow(t, task, user, body.role);
-    if (!row) throw E.forbidden('These questions are not for you.', { code: 'SECURITY.SCOPE_VIOLATION', permissionCode: 'qc.answer', resourceType: 'task', resourceId: task.id });
-    if (row.status === 'ANSWERED') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
-    const answers = check(row.respondent_role, body.answers);
     const comment = body.comment ? String(body.comment).trim().slice(0, 2000) : null;
-    await exec("UPDATE qc_feedback SET status = 'ANSWERED', answers = ?, comment = ?, answered_at = UTC_TIMESTAMP(3) WHERE id = ?",
-      [JSON.stringify(answers), comment, row.id], t);
-    await audit.logEvent('QC.ANSWERED', { action: 'answer', actorUserId: user.id, entityType: 'task', entityId: task.id, entityLabel: task.task_no,
-      workRequestId: task.work_request_id, taskId: task.id, divisionId: task.handling_division_id,
-      after: { role: row.respondent_role, answers, comment: Boolean(comment) } }, t);
+    // item 219 (user 2026-12-30): my manager + artist forms in one go: answers = { cm: {...}, cu: {...} }
+    if (body.role === 'both') {
+      const rows = [];
+      for (const role of ROLES) rows.push(await myRow(t, task, user, role));
+      if (rows.some((r) => !r)) throw notMine(task);
+      if (rows.some((r) => r.status === 'ANSWERED')) throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
+      const a = body.answers && typeof body.answers === 'object' ? body.answers : {};
+      const checked = rows.map((r) => check(r.respondent_role, a[r.respondent_role])); // every question checked before anything is saved
+      for (let i = 0; i < rows.length; i += 1) await saveAnswer(t, user, task, rows[i], checked[i], comment, true);
+      return { status: 'ANSWERED', role: 'both', roles: ROLES };
+    }
+    const row = await myRow(t, task, user, body.role);
+    if (!row) throw notMine(task);
+    if (row.status === 'ANSWERED') throw E.unprocessable('You already answered these questions.', 'QC_ANSWERED');
+    await saveAnswer(t, user, task, row, check(row.respondent_role, body.answers), comment, false);
     return { status: 'ANSWERED', role: row.respondent_role };
   });
 }
@@ -137,7 +161,15 @@ async function pending(user) {
                                FROM qc_feedback q JOIN tasks t ON t.id = q.task_id AND t.deleted_at IS NULL
                                JOIN work_requests wr ON wr.id = q.work_request_id AND wr.deleted_at IS NULL
                               WHERE q.respondent_user_id = ? AND q.tenant_id = ? AND q.status = 'PENDING' ORDER BY q.asked_at LIMIT 100`, [user.id, user.tenantId]);
-  return { items: rows.map((r) => ({ ...r, later_count: Number(r.later_count), snoozed: Boolean(Number(r.snoozed)) })), total: rows.length };
+  // item 219: my manager + artist forms of one task = one line (role 'both'); its "Later" / snooze follow the manager form
+  const by = new Map();
+  for (const r of rows) {
+    const x = { ...r, later_count: Number(r.later_count), snoozed: Boolean(Number(r.snoozed)) };
+    const was = by.get(r.task_id);
+    by.set(r.task_id, was ? { ...(was.role === 'cm' ? was : x), role: 'both' } : x);
+  }
+  const items = [...by.values()];
+  return { items, total: items.length };
 }
 
 // item 105 (U18, C7): the pop-up for the manager. "Later" closes it for an hour; every "Later" is counted and logged.

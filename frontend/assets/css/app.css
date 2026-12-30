@@ -1052,6 +1052,7 @@ body.is-loading::before { content: ''; position: fixed; top: 0; left: 0; right: 
 /* item 47: QC questions */
 .qc-card .card-head { display: flex; align-items: center; gap: 10px; }
 .qc-q { padding: 10px 0; border-bottom: 1px dashed var(--border, rgba(0,0,0,.1)); }
+.qc-part { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2, rgba(0,0,0,.04)); font-size: 13px; } /* item 219: manager / artist part of one form */
 .qc-text { margin-bottom: 8px; }
 .qc-stars { display: flex; gap: 4px; align-items: center; }
 .qc-star { font-size: 28px; line-height: 1; padding: 2px 4px; border: 0; background: none; cursor: pointer; color: var(--border, #d1d5db); }

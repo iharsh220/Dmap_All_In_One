@@ -35,17 +35,24 @@ const showAnswer = (q, a) => {
 };
 
 // the questions of my role: used by the card and by the pop-up
+// item 219 (user 2026-12-30): a manager who also did the task gets ONE form: the manager questions, then the artist questions
 function qcForm(data) {
   const { role } = data.mine;
-  const inputs = data.questions[role].map((q) => ({ q, i: q.type === 'stars' ? stars(q.text) : choices(q) }));
+  const both = role === 'both';
+  const roles = both ? (data.mine.roles || ['cm', 'cu']) : [role];
+  const inputs = roles.flatMap((r) => data.questions[r].map((q) => ({ r, q, i: q.type === 'stars' ? stars(q.text) : choices(q) })));
   const comment = h('textarea.textarea', { id: 'qc-comment', rows: '2', maxlength: '2000', placeholder: 'Optional' });
-  return { el: h('div.stack', inputs.map(({ q, i }, n) => h('div.qc-q', h('div.qc-text', h('b', `${n + 1}. `), q.text, q.type === 'stars' && !/5 is best/.test(q.text) ? h('span.small.muted', ' (5 is best)') : null), i.el)),
-    h('div.field', h('label', { for: 'qc-comment' }, data.commentLabel[role]), comment)),
+  const HEAD = { cm: 'As the manager', cu: 'As the person who did the work' };
+  return { el: h('div.stack', inputs.map(({ r, q, i }, n) => [
+    both && (n === 0 || inputs[n - 1].r !== r) ? h('div.qc-part', h('b', HEAD[r] || ROLE[r])) : null,
+    h('div.qc-q', h('div.qc-text', h('b', `${n + 1}. `), q.text, q.type === 'stars' && !/5 is best/.test(q.text) ? h('span.small.muted', ' (5 is best)') : null), i.el)]),
+    h('div.field', h('label', { for: 'qc-comment' }, both ? 'Comment (optional)' : data.commentLabel[role]), comment)),
   save: async (taskId) => {
     const answers = {}; const missing = [];
-    inputs.forEach(({ q, i }, n) => { const v = i.value(); if (!v) missing.push(n + 1); else answers[q.code] = v; });
+    inputs.forEach(({ r, q, i }, n) => { const v = i.value(); if (!v) missing.push(n + 1); else (answers[r] = answers[r] || {})[q.code] = v; });
     if (missing.length) { toast(`Please answer question ${missing.join(', ')}`, 'err'); return false; }
-    await post(`/tasks/${taskId}/qc`, { role, answers, comment: comment.value.trim() || undefined }); // item 217: which of my forms
+    // item 217: which of my forms; item 219: 'both' sends { cm: {...}, cu: {...} }
+    await post(`/tasks/${taskId}/qc`, { role, answers: both ? answers : answers[role], comment: comment.value.trim() || undefined });
     toast('Thank you. Your answers are saved.');
     return true;
   } };
@@ -59,7 +66,7 @@ export async function promptQc() {
   popOpen = true;
   const free = () => { popOpen = false; };
   try {
-    const it = (await get('/qc/pending')).items.find((x) => x.role === 'cm' && !x.snoozed);
+    const it = (await get('/qc/pending')).items.find((x) => ['cm', 'both'].includes(x.role) && !x.snoozed); // item 219: 'both' = one form
     if (!it || document.querySelector('.modal-backdrop')) { free(); return; }
     const data = await get(`/tasks/${it.task_id}/qc`);
     const q = qcForm(data);

@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.153.1', date: '2026-12-30', title: 'One form, not two',
+    items: [
+      { for: MGR, title: 'One set of QC questions when you did the work yourself', text: 'If you are the manager and also did the work, the short questions after approval now come as one form: your manager questions and your work questions together, with one Send.' },
+    ],
+  },
+  {
     version: '0.153.0', date: '2026-12-30', title: 'Cancel just the change',
     items: [
       { for: ['pmt'], title: 'Cancel only your change', text: 'Asked a change on finished work and changed your mind? Use "Cancel this change" on the work card of the project, before the team starts it. The work stays approved as before, and you can ask a new change later.' },

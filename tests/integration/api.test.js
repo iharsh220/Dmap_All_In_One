@@ -6683,19 +6683,41 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('218: patch run again: nothing more', hs2.length === 1 && Number(chk.open_tasks_in_cancelled_projects) === 0, { hs2, chk });
     }
 
-    console.log('\n-- item 217: a manager who also did the task answers both QC forms (manager first, then artist)');
+    console.log('\n-- item 217 + 219: a manager who also did the task: ONE form with both sets of questions (old pages: manager first, then artist)');
     {
       const [mu] = await q("SELECT id FROM users WHERE name = 'mgr'");
       const TQ = (await login('mgr')).body.token;
-      const [tk] = await q(`SELECT t.id, t.work_request_id, t.tenant_id FROM tasks t WHERE t.deleted_at IS NULL
-                             AND NOT EXISTS (SELECT 1 FROM qc_feedback x WHERE x.task_id = t.id) ORDER BY t.id LIMIT 1`);
-      for (const role of ['cm', 'cu']) {
-        await q('INSERT INTO qc_feedback (tenant_id, work_request_id, task_id, respondent_role, respondent_user_id) VALUES (?, ?, ?, ?, ?)', [tk.tenant_id, tk.work_request_id, tk.id, role, mu.id]);
+      const [tk, tk2] = await q(`SELECT t.id, t.work_request_id, t.tenant_id FROM tasks t WHERE t.deleted_at IS NULL
+                             AND NOT EXISTS (SELECT 1 FROM qc_feedback x WHERE x.task_id = t.id) ORDER BY t.id LIMIT 2`);
+      for (const k of [tk, tk2]) {
+        for (const role of ['cm', 'cu']) {
+          await q('INSERT INTO qc_feedback (tenant_id, work_request_id, task_id, respondent_role, respondent_user_id) VALUES (?, ?, ?, ?, ?)', [k.tenant_id, k.work_request_id, k.id, role, mu.id]);
+        }
       }
-      let x = await call('GET', `/tasks/${tk.id}/qc`, { token: TQ });
-      ok('217: two open forms for one person: the manager form comes first', x.status === 200 && x.body.mine.role === 'cm' && x.body.mine.status === 'PENDING', x.body);
-      x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { role: 'cm', answers: { date_genuine: 'partly', one_decision_maker: 'yes', ease: 4 } } });
-      ok('217: manager form answered', x.status === 200 && x.body.role === 'cm', x.body);
+      const CM = { date_genuine: 'partly', one_decision_maker: 'yes', ease: 4 };
+      const CU = { brief_complete: 4, inputs_on_time: 3, feedback_clear: 5, review_on_time: 4 };
+      // item 219: one form
+      let x = await call('GET', `/tasks/${tk2.id}/qc`, { token: TQ });
+      ok('219: both forms open for one person -> one form (role both, manager + artist questions)', x.status === 200 && x.body.mine.role === 'both'
+        && JSON.stringify(x.body.mine.roles) === '["cm","cu"]', x.body.mine);
+      x = await call('GET', '/qc/pending', { token: TQ });
+      const line = x.body.items.filter((i) => Number(i.task_id) === Number(tk2.id));
+      ok('219: "questions waiting" shows the task once (role both)', line.length === 1 && line[0].role === 'both', line);
+      x = await call('POST', `/tasks/${tk2.id}/qc`, { token: TQ, body: { role: 'both', answers: { cm: CM, cu: { brief_complete: 4 } } } });
+      let rq = await q("SELECT COUNT(*) AS n FROM qc_feedback WHERE task_id = ? AND status = 'ANSWERED'", [tk2.id]);
+      ok('219: one artist answer missing -> 400, nothing saved (not even the manager part)', x.status === 400 && Number(rq[0].n) === 0, x.body);
+      const a0 = Number((await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'QC.ANSWERED' AND task_id = ?", [tk2.id]))[0].n);
+      x = await call('POST', `/tasks/${tk2.id}/qc`, { token: TQ, body: { role: 'both', answers: { cm: CM, cu: CU }, comment: 'Smooth' } });
+      rq = await q('SELECT respondent_role, status, comment FROM qc_feedback WHERE task_id = ? ORDER BY respondent_role', [tk2.id]);
+      const a1 = Number((await q("SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = 'QC.ANSWERED' AND task_id = ?", [tk2.id]))[0].n);
+      ok('219: one Send saves both forms (each its own answers + the comment), 2 log rows', x.status === 200 && x.body.role === 'both'
+        && rq.map((r) => `${r.respondent_role}:${r.status}:${r.comment}`).join() === 'cm:ANSWERED:Smooth,cu:ANSWERED:Smooth' && a1 - a0 === 2, { b: x.body, rq, a0, a1 });
+      x = await call('POST', `/tasks/${tk2.id}/qc`, { token: TQ, body: { role: 'both', answers: { cm: CM, cu: CU } } });
+      ok('219: sending again is refused (QC_ANSWERED)', x.status === 422 && x.body.error.code === 'QC_ANSWERED', x.body);
+
+      // item 217: an old page that sends one form at a time still works
+      x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { role: 'cm', answers: CM } });
+      ok('217: old page: manager form answered on its own', x.status === 200 && x.body.role === 'cm', x.body);
       x = await call('GET', `/tasks/${tk.id}/qc`, { token: TQ });
       ok('217: then the artist form is open (before: the answered manager form, no form)', x.status === 200 && x.body.mine.role === 'cu' && x.body.mine.status === 'PENDING', x.body);
       x = await call('POST', `/tasks/${tk.id}/qc`, { token: TQ, body: { answers: { brief_complete: 4, inputs_on_time: 3, feedback_clear: 5, review_on_time: 4 } } });
