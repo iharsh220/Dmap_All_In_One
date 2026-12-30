@@ -120,18 +120,20 @@ async function sendPatch(wr) {
  * they are checked again only when their name is changed.
  */
 const NAME_SQL = "LOWER(REGEXP_REPLACE(TRIM(title), '[[:space:]]+', ' '))";
+// item 220 (manager, 2026-12-30): only OPEN projects count (drafts too). Completed, cancelled and rejected projects may share a name.
+const NAME_OPEN = "status NOT IN ('COMPLETED','CANCELLED','REJECTED')";
 const normName = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 async function nameTaken(tenantId, title, { exceptId = null, t } = {}) {
   const n = normName(title).slice(0, 255);
   if (!n) return null;
-  return one(`SELECT id, request_no FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_SQL} = ?${exceptId ? ' AND id <> ?' : ''}
+  return one(`SELECT id, request_no FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_OPEN} AND ${NAME_SQL} = ?${exceptId ? ' AND id <> ?' : ''}
                ORDER BY id LIMIT 1`, [tenantId, n, ...(exceptId ? [Number(exceptId)] : [])], t);
 }
 // up to 3 free names: "<name> – <brand>", "<name> – Dec 2026", "<name> 2", "<name> 3" ...
 async function nameIdeas(tenantId, title, brand, t) {
   const base = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 230);
   if (!base) return [];
-  const used = new Set((await select(`SELECT ${NAME_SQL} AS n FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_SQL} LIKE ?`,
+  const used = new Set((await select(`SELECT ${NAME_SQL} AS n FROM work_requests WHERE tenant_id = ? AND deleted_at IS NULL AND ${NAME_OPEN} AND ${NAME_SQL} LIKE ?`,
     [tenantId, `${normName(base).replace(/[\\%_]/g, (c) => `\\${c}`)}%`], t)).map((r) => r.n));
   const month = new Date(Date.now() + 330 * 60000).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }); // India month
   const b = String(brand || '').trim();
@@ -141,7 +143,7 @@ async function nameIdeas(tenantId, title, brand, t) {
 }
 async function nameError(tenantId, title, brand, taken, t) {
   const ideas = await nameIdeas(tenantId, title, brand, t);
-  return new AppError(409, 'NAME_TAKEN', `The project name "${String(title).trim()}" is already used by ${taken.request_no}. Please give this project a different name.`,
+  return new AppError(409, 'NAME_TAKEN', `The project name "${String(title).trim()}" is already used by ${taken.request_no}, which is still open. Two open projects with the same name cause confusion in search. Please pick a suggested name or write your own unique name.`,
     { details: { usedBy: taken.request_no, suggestions: ideas } });
 }
 // GET /work-requests/name-check?title=&brand=&except=<id>: the form checks the name while it is typed

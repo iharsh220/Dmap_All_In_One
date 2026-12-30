@@ -12,9 +12,9 @@ Version 0.151.0, 2026-12-30. No database change, no patch.
 
 ### Rule (decided by the user, 2026-12-30)
 - **Scope:** the whole company (tenant).
-- **Projects compared:** every project: open, completed, cancelled, not accepted, drafts and migrated. Deleted projects do not count.
+- **Projects compared (changed in 0.154.0, item 220, manager answer 2026-12-30):** only **open** projects: draft, requested, sent back for details, accepted, in progress, on hold (migrated ones too). Completed, cancelled, rejected and deleted projects do not count, so a closed project may share its name. (0.151.0 counted every project.)
 - **Matching:** capital/small letters and extra spaces are ignored ("diwali  Campaign" = "Diwali campaign").
-- **Block, not warn:** a used name cannot be saved.
+- **Block, not warn:** a used name cannot be saved. The message says which open project has it, that two open projects with the same name cause confusion in search, and offers free names; the person picks one or writes their own unique name.
 
 ### Where the rule applies
 | Step | Result with a used name |
@@ -58,7 +58,7 @@ Version 0.151.0, 2026-12-30. No database change, no patch.
 SELECT LOWER(REGEXP_REPLACE(TRIM(title), '[[:space:]]+', ' ')) AS name, COUNT(*) AS projects,
        GROUP_CONCAT(request_no ORDER BY id SEPARATOR ', ') AS numbers
   FROM alembicdigilabs_Digi_dmap_revamp.work_requests
- WHERE deleted_at IS NULL
+ WHERE deleted_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED','REJECTED')  -- item 220: only open projects count
  GROUP BY name HAVING COUNT(*) > 1
  ORDER BY projects DESC
  LIMIT 100;

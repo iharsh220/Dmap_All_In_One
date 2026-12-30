@@ -314,7 +314,7 @@ export default async function requestNew({ el, params = {}, title }) {
     nameHint.classList.toggle('hidden', !nameInfo.taken);
     name.setAttribute('aria-invalid', nameInfo.taken ? 'true' : 'false');
     nameHint.replaceChildren(...(nameInfo.taken ? [icon('alert'), h('div',
-      h('b', `This name is already used by ${nameInfo.usedBy}.`), ' Please give this project a different name.',
+      h('b', `This name is already used by ${nameInfo.usedBy}, which is still open.`), ' Two open projects with the same name cause confusion in search. Pick a suggested name or write your own unique name.',
       nameInfo.suggestions.length ? h('div.name-ideas', h('span.small', 'Try: '), ...nameInfo.suggestions.map((s) => h('button.name-idea', { type: 'button',
         onclick: () => { name.value = s; name.dispatchEvent(new Event('input')); name.focus(); } }, s))) : null)] : []));
     check();

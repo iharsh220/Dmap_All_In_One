@@ -6590,6 +6590,32 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('215: the form leaves out the project being edited', x.status === 200 && x.body.free === true, x.body);
     }
 
+    console.log('\n-- item 220: only OPEN projects (drafts too) block a name; completed / cancelled / rejected ones do not');
+    {
+      const nm = 'Item 220 shared name';
+      const free = async () => (await call('GET', `/work-requests/name-check?title=${encodeURIComponent(nm)}`, { token: T.pmt })).body.free;
+      let x = await call('POST', '/work-requests', { token: T.pmt, raw: true, body: { ...wrBody, title: nm } });
+      const p1 = x.body;
+      ok('220: setup: first project saved', x.status === 201, x.body);
+      const seen = {};
+      for (const s of ['REQUESTED', 'DRAFT', 'ON_HOLD', 'COMPLETED', 'CANCELLED', 'REJECTED']) {
+        await root.query(`UPDATE ${DBNAME}.work_requests SET status = ? WHERE id = ?`, [s, p1.id]);
+        seen[s] = await free();
+      }
+      ok('220: name blocked while the project is open (requested, draft, on hold); free once completed, cancelled or rejected',
+        seen.REQUESTED === false && seen.DRAFT === false && seen.ON_HOLD === false && seen.COMPLETED === true && seen.CANCELLED === true && seen.REJECTED === true, seen);
+      const age = (id) => root.query(`UPDATE ${DBNAME}.work_requests SET created_at = created_at - INTERVAL 1 MINUTE WHERE id = ?`, [id]); // past the 15-second double-click guard (B-18)
+      await age(p1.id);
+      x = await call('POST', '/work-requests', { token: T.pmt, raw: true, body: { ...wrBody, title: nm.toUpperCase() } });
+      const p2 = x.body;
+      ok('220: a new project may reuse the name of a closed one (201)', x.status === 201 && p2.id !== p1.id && p2.status === 'REQUESTED', x.body);
+      await age(p2.id);
+      x = await call('POST', '/work-requests', { token: T.pmt2, raw: true, body: { ...wrBody, title: nm } });
+      ok('220: but not of an open one: 409 with the open project, "confusion in search" and free names', x.status === 409 && x.body.error.code === 'NAME_TAKEN'
+        && x.body.error.details.usedBy === p2.requestNo && /still open/.test(x.body.error.message) && /confusion in search/.test(x.body.error.message)
+        && x.body.error.details.suggestions.length >= 1, x.body);
+    }
+
     console.log('\n-- item 218: a project open again only for a change (requester cancels the change, not the project) + 2 live data patches');
     {
       const [{ id: PA }] = await q("SELECT id FROM users WHERE name = 'pinartist'");

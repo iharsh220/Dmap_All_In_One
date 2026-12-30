@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.154.0 (2026-12-30): Project name rule: only open projects count (item 220)
+No database change, no patch. Manager's answers to the PLAN-215 questions (2026-12-30): whole company, **only open projects**, block with suggestions, capitals / spaces ignored.
+- A name is blocked only while another project with it is **open**: draft, requested, sent back for details, accepted, in progress, on hold (migrated ones too). Completed, cancelled and rejected projects no longer block a name (0.151.0 counted every project).
+- The message now says the other project is still open and that two open projects with the same name cause confusion in search; the person picks a suggested name or writes their own unique name. Suggestions are free among open projects.
+- `docs/progress/PLAN-215-UNIQUE-PROJECT-NAME-DUE-DATE.md` and its read-only duplicate query updated.
+- Tests: API 1863 passed, 0 failed (4 new for item 220).
+
 ## 0.153.1 (2026-12-30): One QC form for a manager who also did the task (item 219)
 No database change, no patch.
 - User question 2026-12-30: "manager and artist same hai to 2 baar puchega?" Decision: **one form with all 7 questions**.
