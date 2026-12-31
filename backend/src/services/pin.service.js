@@ -107,6 +107,8 @@ async function summary(user) {
   return { myTurn: { workRequests: Number(a.n), tasks: Number(b.n) }, pendingRequests: Number(e.n), pinned: Number(c.n), unreadNotifications: Number(d.n), unreadComments, feedbackDue, feedbackPrompt, away: away.away, covering: away.covering, coverKey: away.coverKey,
     reviewBlocked: (await require('./reviewWait.service').blocked(user).catch(() => ({ items: [] }))).items.length, // item 161
     changeChecks: (await require('./changeCheck.service').pending(user).catch(() => ({ items: [] }))).items.length, // item 160
+    // item 223: the What's new window is due at 09:00 (India) when D-Map is open (at most once a day)
+    whatsNewDue: await require('./whatsNew.service').due(user).catch(() => 0),
     qcDue: await require('./qc.service').popupCount(user).catch(() => 0), rawFiles: (await require('./rawFile.service').waiting(user).catch(() => ({ total: 0 }))).total }; // item 105
 }
 

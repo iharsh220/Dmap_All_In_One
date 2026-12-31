@@ -5,12 +5,17 @@
  * (users.whats_new_seen) so it follows the person on every device. The full list stays under the profile menu.
  * First time (nothing seen yet): the last BACKFILL releases that have something for the person.
  * Tenant setting 'whats_new.popup' = false turns the window off (the page stays). Logged: WHATS_NEW.SEEN.
+ * Item 223 (user 2026-12-31: "bar bar aayega to koi bhi irritate hoga ... ek hi baar dikhao login par or morning 9 baje ... uske baad
+ * na dikhe jab tak new update na aaye"): the window comes at most ONCE A DAY (India day, users.whats_new_shown_on, kept on the
+ * server: a restart or another device does not show it again): when D-Map is opened, or at 09:00 when it is already open.
+ * Once seen it comes again only with a new release. Logged: WHATS_NEW.SHOWN.
  */
 const { one, select, exec } = require('../utils/db');
 const { E } = require('../utils/errors');
 const audit = require('./audit.service');
 const settings = require('./settings.service');
 const NOTES = require('../config/releaseNotes');
+const { todayIndia } = require('../utils/phase');
 
 const BACKFILL = 3;
 const ADMIN = ['PLATFORM_ADMIN', 'TENANT_ADMIN'];
@@ -47,12 +52,29 @@ function forPerson(aud, current) {
 // GET /me/whats-new
 async function get(user) {
   const current = require('../../../package.json').version;
-  const [aud, me, popupOn] = await Promise.all([audiences(user), one('SELECT whats_new_seen FROM users WHERE id = ?', [user.id]),
+  const [aud, me, popupOn] = await Promise.all([audiences(user), one('SELECT whats_new_seen, whats_new_shown_on FROM users WHERE id = ?', [user.id]),
     settings.get(user.tenantId, 'whats_new.popup', true)]);
   const releases = forPerson(aud, current);
   const seen = me ? me.whats_new_seen : null;
   const unseen = seen ? releases.filter((r) => cmp(r.version, seen) > 0) : releases.slice(0, BACKFILL);
-  return { current, seen, popup: popupOn !== false && unseen.length > 0, unseen, releases };
+  const shownToday = Boolean(me && me.whats_new_shown_on && String(me.whats_new_shown_on).slice(0, 10) === todayIndia()); // item 223
+  return { current, seen, popup: popupOn !== false && unseen.length > 0 && !shownToday, shownToday, unseen, releases };
+}
+
+// item 223: for the menu summary: the window is due at 09:00 (India) or later when D-Map is already open (not shown today)
+async function due(user) {
+  if (new Date(Date.now() + 330 * 60000).getUTCHours() < 9) return 0;
+  const d = await get(user);
+  return d.popup ? 1 : 0;
+}
+
+// POST /me/whats-new/shown { version }: the window was shown now (at most once a day)
+async function shown(user, b = {}) {
+  const day = todayIndia();
+  const res = await exec('UPDATE users SET whats_new_shown_on = ? WHERE id = ? AND (whats_new_shown_on IS NULL OR whats_new_shown_on <> ?)', [day, user.id, day]);
+  if (!res.affectedRows) return { shownOn: day, changed: false };
+  await audit.logEvent('WHATS_NEW.SHOWN', { entityType: 'user', entityId: user.id, after: { day, version: String(b.version || '').slice(0, 20) || null } });
+  return { shownOn: day, changed: true };
 }
 
 // POST /me/whats-new/seen { version } : "Got it" (never goes back to an older version)
@@ -68,4 +90,4 @@ async function seen(user, b = {}) {
   return { seen: to, changed: true };
 }
 
-module.exports = { get, seen, audiences, forPerson, cmp };
+module.exports = { get, seen, shown, due, audiences, forPerson, cmp };

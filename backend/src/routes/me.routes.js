@@ -30,6 +30,7 @@ router.post('/me/push/unsubscribe', h((req) => require('../services/push.service
 router.delete('/me/push/devices/:id', h((req) => require('../services/push.service').removeDevice(req.user, req.params.id)));
 router.post('/me/push/test', h((req) => require('../services/push.service').test(req.user)));
 router.post('/me/whats-new/seen', h((req) => require('../services/whatsNew.service').seen(req.user, req.body || {})));
+router.post('/me/whats-new/shown', h((req) => require('../services/whatsNew.service').shown(req.user, req.body || {}))); // item 223: once a day
 // polled by the app every ~30 s (D-035); not written to api_request_logs (see apiLogger)
 router.get('/me/updates', h((req) => pins.updates(req.user, req.query)));
 router.get('/pins', h((req) => pins.list(req.user)));

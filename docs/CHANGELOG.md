@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.155.0 (2026-12-31): What's new at most once a day (item 223)
+**Run patch `database/patches/2026-12-31_whats_new_daily.sql` on the live DB before the new version starts** (safe to run twice; also removes the Showcase test tables if the earlier showcase patch was run).
+- The **What's new window is back** (item 200 had switched it off), now **at most once a day**: when D-Map opens, or at 09:00 (India) when it is already open. Once seen ("Got it" or close) it comes again only with a new release. The day is kept on the server (`users.whats_new_shown_on`), so a restart or another device does not show it again.
+- `POST /me/whats-new/shown`, `GET /me/whats-new` has `shownToday`, `/me/summary` has `whatsNewDue`. Logged `WHATS_NEW.SHOWN`.
+- **Showcase** (team news page + 11:00 / 16:00 popup) was built and then **removed the same day** at the user's request ("showcase nai acha lag raha, nikal do, database se bhi"): no code, no tables. The patch drops the 5 Showcase tables, its event codes and migration line, and clears its bells; Showcase audit log lines stay (the log is never deleted).
+- Migration `043_whats_new_daily.sql` (one column). Old migrated data is not touched.
+- Tests: API 1877 passed, 0 failed (3 new for item 223); DB tests 52 passed.
+
 ## 0.154.2 (2026-12-31): "Acceptance pending" count = its rows (item 222)
 No database change, no patch.
 - Reported for manager Prashant Khade: the Requests tab "Acceptance pending" showed 2, the table showed 1.

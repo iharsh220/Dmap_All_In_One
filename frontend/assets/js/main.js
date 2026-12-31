@@ -35,6 +35,8 @@ document.addEventListener('dmap:summary', async (e) => {
   if (!changed || !session.me) return;
   try { session.me = null; await loadSession(); resetShell(); (await import('./core/ui.js')).refreshPage(); } catch (_) { /* next refresh tries again */ }
 });
+// item 223: What's new at 09:00 (India) when D-Map is already open (at most once a day, the server keeps "shown")
+document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.whatsNewDue) > 0) setTimeout(promptWhatsNew, 1000); });
 // item 105 (U18): QC questions open by themselves for the manager (after the page had a moment to settle)
 document.addEventListener('dmap:summary', (e) => { if (e.detail && Number(e.detail.qcDue) > 0) setTimeout(promptQc, 1500); });
 

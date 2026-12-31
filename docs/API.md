@@ -306,6 +306,7 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 |---|---|---|
 | GET | /me/whats-new | `{ current, seen, popup, unseen: [release], releases: [release] }`; release = `{ version, date, title, items: [{ title, text, link }] }`, only the items for my role(s). First time: last 3 releases. |
 | POST | /me/whats-new/seen | `{ version }` "Got it": kept on the user (never goes back); logged WHATS_NEW.SEEN. 400 when not x.y.z. |
+| POST | /me/whats-new/shown | item 223: the window was shown now: `users.whats_new_shown_on` = today (India); `{ shownOn, changed }` (changed false = already shown today). `GET /me/whats-new` then has `popup: false, shownToday: true` for the rest of the day. Logged WHATS_NEW.SHOWN. `/me/summary` has `whatsNewDue` (1 from 09:00 India when the window is due) so an open D-Map shows it at 09:00. |
 
 ## Old files not brought over (v0.74.1)
 | Method | Path | Notes |
@@ -391,6 +392,7 @@ Everyone signed in. The support team = Help required people + Super Admin.
 - `POST /support/tickets/:publicId/status { status, note }`: support team any status (RESOLVED needs a note); the person only RESOLVED → OPEN within 7 days, with a note (else 403 / 422 `REOPEN_TOO_LATE`).
 - `GET /support/files/:publicId/download[?inline=1]`: the person + support team (logged `DATA.ATTACHMENT_DOWNLOADED`, resource `support_file`).
 - Dashboard page `/admin/support` (Support issues) for the support team; a row opens the issue in D-Map (`/support/<publicId>`).
+
 
 ## D-Map helper: chat bot (item 214, v0.150.0)
 Everyone signed in. Rule-based, read only; every answer uses the same visibility rules as the lists (a PMT never sees artist names).

@@ -17,17 +17,23 @@ export function releaseCard(r, { latest = false, onLink } = {}) {
         i.link ? h('a.wn-link', { href: href(i.link), onclick: (e) => { if (onLink) { e.preventDefault(); onLink(i.link); } } }, 'Show me', icon('chevronRight')) : null)))));
 }
 
-let asked = false;
-// called once per page load after the app frame is shown; waits while another window (e.g. the feedback form) is open
+let asking = false;
+// item 223 (user 2026-12-31): at most once a day (kept on the server): when D-Map opens, or at 09:00 when it is already open
+// (the summary says whatsNewDue). Once seen, it comes again only with a new release. Waits while another window is open.
 export async function promptWhatsNew() {
-  if (asked || !WHATS_NEW_POPUP) return; // item 200: switched off for now
-  asked = true;
+  if (asking || !WHATS_NEW_POPUP) return;
+  asking = true;
+  try { await ask(); } finally { asking = false; }
+}
+async function ask() {
   let d;
   try { d = await get('/me/whats-new'); } catch (_) { return; }
   if (!d.popup || !d.unseen.length) return;
   for (let i = 0; i < 40 && document.querySelector('.modal-backdrop'); i += 1) await new Promise((r) => setTimeout(r, 1500));
-  if (document.querySelector('.modal-backdrop')) return; // try again on the next visit
+  if (document.querySelector('.modal-backdrop')) return; // the next summary asks again
   const latest = d.unseen[0].version;
+  const s = await post('/me/whats-new/shown', { version: latest }).catch(() => null);
+  if (!s || !s.changed) return; // already shown today (another tab / device)
   let done = false;
   const markSeen = () => { if (done) return; done = true; post('/me/whats-new/seen', { version: latest }).catch(() => {}); };
   const m = modal({

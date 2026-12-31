@@ -6709,6 +6709,32 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       ok('218: patch run again: nothing more', hs2.length === 1 && Number(chk.open_tasks_in_cancelled_projects) === 0, { hs2, chk });
     }
 
+    console.log('\n-- item 223: What\'s new at most once a day (on opening D-Map, or at 09:00 when it is open; kept on the server)');
+    {
+      const G = (tok, p) => call('GET', p, { token: tok }); const P = (tok, p, b1) => call('POST', p, { token: tok, body: b1 });
+      const logs = async (code) => Number((await q('SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = ?', [code]))[0].n);
+      // the server runs in this process: Date.now is moved to a fixed India time of today, then put back
+      const realNow = Date.now;
+      const today = new Date(realNow() + 330 * 60000).toISOString().slice(0, 10);
+      const at = (hhmm) => { const t = Date.parse(`${today}T${hhmm}:00+05:30`); Date.now = () => t; };
+      let s1;
+      try {
+        await q('UPDATE users SET whats_new_seen = ?, whats_new_shown_on = NULL WHERE email = ?', ['0.1.0', 'pmt@alembic.co.in']);
+        at('08:30');
+        s1 = await G(T.pmt, '/me/summary'); let wn = await G(T.pmt, '/me/whats-new');
+        ok('223: What\'s new: before 09:00 not due in the summary, but the window may open on login (popup true)', s1.body.whatsNewDue === 0 && wn.body.popup === true, [s1.body.whatsNewDue, wn.body.popup]);
+        at('09:10');
+        s1 = await G(T.pmt, '/me/summary');
+        const w0 = await logs('WHATS_NEW.SHOWN');
+        const w1 = await P(T.pmt, '/me/whats-new/shown', { version: wn.body.current }); const w2 = await P(T.pmt, '/me/whats-new/shown', {});
+        wn = await G(T.pmt, '/me/whats-new'); const s2 = await G(T.pmt, '/me/summary');
+        ok('223: What\'s new: due at 09:10, shown once today (second time no change), then not again today; logged once', s1.body.whatsNewDue === 1 && w1.body.changed === true
+          && w2.body.changed === false && wn.body.popup === false && wn.body.shownToday === true && s2.body.whatsNewDue === 0 && await logs('WHATS_NEW.SHOWN') === w0 + 1, [w1.body, w2.body, wn.body.popup]);
+      } finally { Date.now = realNow; }
+      const s3 = await G(T.pmt, '/me/summary');
+      ok('223: the summary has no Showcase number any more (Showcase removed)', !('showcaseDue' in s3.body) && 'whatsNewDue' in s3.body, Object.keys(s3.body));
+    }
+
     console.log('\n-- item 222: the "Acceptance pending" count = its rows (an accepted project without tasks is "your turn" but not pending)');
     {
       const pend = async () => Number((await call('GET', '/work-requests?phase=acceptance_pending,details_needed&limit=1', { token: T.pm })).body.total);

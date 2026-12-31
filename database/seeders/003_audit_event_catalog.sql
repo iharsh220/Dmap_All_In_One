@@ -291,6 +291,7 @@ INSERT INTO audit_event_types (code, category, description, severity, log_table,
  ('SUPPORT.TICKET_CREATED',  'SUPPORT', 'Issue reported from D-Map with screenshots: support team told, the person gets the ticket number (item 213)', 'notice', 'audit_logs', 0, 1),
  ('SUPPORT.TICKET_RECEIVED', 'SUPPORT', 'The person who reported an issue is told: our support team will help you out (item 213)', 'info', 'audit_logs', 0, 1),
  ('SUPPORT.REPLIED',         'SUPPORT', 'Reply on an issue (support team or the person who reported it) (item 213)', 'info', 'audit_logs', 0, 1),
- ('SUPPORT.STATUS_CHANGED',  'SUPPORT', 'Issue status changed: in progress, resolved or reopened (item 213)', 'info', 'audit_logs', 0, 1)
+ ('SUPPORT.STATUS_CHANGED',  'SUPPORT', 'Issue status changed: in progress, resolved or reopened (item 213)', 'info', 'audit_logs', 0, 1),
+ ('WHATS_NEW.SHOWN',         'USER', 'What\'s new popup shown (at most once a day) (item 223)', 'info', 'audit_logs', 0, 0)
 ON DUPLICATE KEY UPDATE category = VALUES(category), description = VALUES(description),
   severity = VALUES(severity), log_table = VALUES(log_table), is_sensitive = VALUES(is_sensitive), notify = VALUES(notify);

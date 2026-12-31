@@ -14,4 +14,5 @@ export const PMT_SIMPLE = true;
 
 // item 200 (user 2026-12-28 "whats new bar bar mat dikhao ... for now bandh karo"): the "What's new" window does not open
 // by itself. The list stays in the account menu (What's new page). true = the window opens once per new release again.
-export const WHATS_NEW_POPUP = false;
+// item 223 (user 2026-12-31): back ON, but at most once a day (on opening D-Map or at 09:00) and only for a release not seen yet.
+export const WHATS_NEW_POPUP = true;

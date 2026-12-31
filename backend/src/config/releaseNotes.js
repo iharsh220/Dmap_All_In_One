@@ -15,6 +15,13 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.155.0', date: '2026-12-31', title: 'What\'s new, once a day',
+    items: [
+      { for: ALL, title: 'What\'s new, once a day', text: 'This window now comes at most once a day (when you open D-Map, or at 9 in the morning), and only when there is something new for you.' },
+    ],
+  },
+
+  {
     version: '0.154.2', date: '2026-12-31', title: 'Requests: the pending count matches the list',
     items: [
       { for: MGR, title: 'Acceptance pending count', text: 'On Requests, the number on the "Acceptance pending" tab and on Requests in the side menu now count only the requests shown in that tab. An accepted project that still needs its tasks is in the Accepted tab and is not counted there.', link: '/requests' },
