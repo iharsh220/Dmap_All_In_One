@@ -2,9 +2,9 @@
 import { canPreview, openPreview } from './preview.js';
 import { kind } from '../assets/js/core/session.js';
 import { h, icon, clear } from '../assets/js/core/dom.js';
-import { get, post, download, uploadWithProgress, uploadInParts, PART_BYTES } from '../assets/js/core/api.js';
+import { get, post, del, download, uploadWithProgress, uploadInParts, PART_BYTES } from '../assets/js/core/api.js';
 import { progressPanel, leaveGuard, mbOf } from '../assets/js/core/transferPanel.js';
-import { toast, toastError, fmtDate, fmtDateTime, errorBox } from '../assets/js/core/ui.js';
+import { toast, toastError, fmtDate, fmtDateTime, errorBox, modal, field, refreshPage } from '../assets/js/core/ui.js';
 import { UPLOAD_MAX_MB } from '../assets/js/core/features.js';
 import { section } from './section.js';
 
@@ -141,6 +141,40 @@ export function linkRow(l, { big = false } = {}) {
     !web ? null : big ? out('btn.btn-primary.btn-sm.f-open', icon('external'), 'Open link') : out('icon-btn', icon('external'), h('span.sr-only', 'Open link')));
 }
 
+// item 226 (user 2026-12-31 "galat file upload kar dete hai"): delete a wrong file or change it for the right one, always with a
+// reason. Shown when the server says so (f.can_edit): own files; an artist's file also for the task's manager; admin.
+function fileEditButtons(f, onDone) {
+  const after = () => (onDone ? onDone() : refreshPage());
+  const ask = ({ title, okLabel, kind: k, pick }) => {
+    const r = h('textarea.textarea', { rows: '2', maxlength: '200', placeholder: 'For example: wrong file uploaded by mistake' });
+    const input = pick ? h('input', { type: 'file' }) : null;
+    modal({ title, body: h('div.stack',
+      h('p.muted', h('b', f.original_name), pick ? ' will be replaced by the file you choose. The people working on it are told.' : ' will be removed. The people working on it are told.'),
+      input ? field('The right file', input, { required: true }) : null,
+      field('Why?', r, { required: true })),
+    actions: [{ label: 'Cancel' }, { label: okLabel, kind: k, onClick: async () => {
+      if (input && !input.files[0]) { input.setAttribute('aria-invalid', 'true'); input.focus(); return false; }
+      if (!r.value.trim()) { r.setAttribute('aria-invalid', 'true'); r.focus(); return false; }
+      try {
+        if (input) {
+          const done = await uploadFiles(`/attachments/${f.public_id}/replace`, [input.files[0]], { reason: r.value.trim() }, { quiet: true });
+          if (!done.length) return false;
+          toast('File changed');
+        } else {
+          await del(`/attachments/${f.public_id}`, { body: { reason: r.value.trim() } });
+          toast('File removed');
+        }
+      } catch (e) { toastError(e); return false; }
+      after();
+      return true;
+    } }] });
+  };
+  return [
+    h('button.icon-btn', { type: 'button', title: 'Change file', 'aria-label': `Change ${f.original_name}`, onclick: () => ask({ title: 'Change this file', okLabel: 'Change file', kind: 'primary', pick: true }) }, icon('refresh')),
+    h('button.icon-btn', { type: 'button', title: 'Delete file', 'aria-label': `Delete ${f.original_name}`, onclick: () => ask({ title: 'Delete this file?', okLabel: 'Delete file', kind: 'danger' }) }, icon('trash')),
+  ];
+}
+
 // one file line: name (opens the preview when possible), details, preview + download buttons
 export function fileRow(f, opts = {}) {
   if (f.expired) return expiredRow(f);
@@ -163,7 +197,8 @@ export function fileRow(f, opts = {}) {
       : pv ? h('button.icon-btn', { type: 'button', 'aria-label': `Preview ${f.original_name}`, title: 'Preview', onclick: () => openPreview(f) }, icon('eye')) : null,
     h('button.icon-btn', { type: 'button', 'aria-label': `Download ${f.original_name}`, onclick: async () => {
       try { await download(f.downloadPath, f.original_name); } catch (e) { toastError(e); }
-    } }, icon('download')));
+    } }, icon('download')),
+    f.can_edit ? fileEditButtons(f, opts.onDone) : null); // item 226
 }
 
 /*

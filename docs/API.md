@@ -312,6 +312,8 @@ Scheduled jobs, outbox, retry, email delivery log (`/admin/jobs/...`): see **doc
 | Method | Path | Notes |
 |---|---|---|
 | POST | /attachments/:publicId/reupload | multipart `file`. Only for a migrated file whose bytes are missing (`missing: true` in the file list). Anyone with `attachment.upload` on that project / task who sees the file: PMT (own project), manager / lead / admin and (item 188) the artist (own tasks + project files). Same file type as the record (400), same checks (413 / 422), 409 when the file is there. Same record gets the bytes. |
+| POST | /attachments/:publicId/replace | item 226: "Change file". multipart `file` + `reason` (required, max 200). Who: the uploader, the task's manager / lead / head for an artist's file, admin; at any step. 200 `{ id, publicId, name, size, replaced, downloadPath }`. 400 no reason, 403 not allowed. |
+| DELETE | /attachments/:publicId | `{ reason }` required. Item 226: same rights as replace, at any step; 409 `LAST_FILE` for the only file of a delivery with no link. File lists add `can_edit` per file. |
 `GET /attachments/:publicId/download` of a missing old file: 410 `FILE_MISSING`. File lists add `missing` per file and `canReupload`.
 
 ## Who uploads where (item 193, v0.137.0; assets item 201, v0.141.0)
@@ -339,7 +341,7 @@ Upload: start -> parts in order -> save through the NORMAL upload route with hea
 | PUT | /uploads/:uploadId/chunk?offset=N | Body = raw bytes, `Content-Type: application/octet-stream`, at most `chunkBytes`. Must start at `receivedBytes` (409 `CHUNK_OFFSET`, `details.receivedBytes`); a part sent twice is fine. Last part -> `status: COMPLETE`. Someone else's upload: 404 (+ SECURITY.SCOPE_VIOLATION). Older than 24 h: 409 `UPLOAD_CLOSED`. |
 | GET | /uploads/:uploadId | `{ receivedBytes, size, status }` (own uploads only). |
 | DELETE | /uploads/:uploadId | Cancel: parts deleted, ATTACHMENT.UPLOAD_CANCELLED. |
-| POST | (any upload route) + header `X-Upload-Id` | `/work-requests/:id/attachments`, `/tasks/:id/attachments`, `/attachments/:publicId/reupload`, `/brands/assets`. Permission checked first, then the joined file goes through every check as a multipart file. 409 `UPLOAD_INCOMPLETE` (parts missing), 409 `UPLOAD_USED` (saved already). The upload log has `in_parts: true`. |
+| POST | (any upload route) + header `X-Upload-Id` | `/work-requests/:id/attachments`, `/tasks/:id/attachments`, `/attachments/:publicId/reupload`, `/attachments/:publicId/replace`, `/brands/assets`. Permission checked first, then the joined file goes through every check as a multipart file. 409 `UPLOAD_INCOMPLETE` (parts missing), 409 `UPLOAD_USED` (saved already). The upload log has `in_parts: true`. |
 
 Download: `GET /attachments/:publicId/download` and `GET /brand-assets/:publicId/download` accept `Range: bytes=a-b` -> 206 + `Content-Range: bytes a-b/total` (`Accept-Ranges: bytes` on every answer); a part outside the file -> 416 `BAD_RANGE`. Logged once per download (the whole file or the part that starts at byte 0). `X-Checksum-SHA256` = the whole file.
 

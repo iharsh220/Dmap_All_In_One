@@ -15,6 +15,12 @@ const MGR = ['manager', 'admin'];
 
 module.exports = [
   {
+    version: '0.156.0', date: '2026-12-31', title: 'Delete or change a wrong file',
+    items: [
+      { for: ALL, title: 'Uploaded the wrong file? Delete it or change it', text: 'Each file you uploaded now has a Change button (put the right file in its place) and a Delete button. Both ask for a short reason, and the people working on it are told. Managers can do this for the files of their team\'s artists too.' },
+    ],
+  },
+  {
     version: '0.155.0', date: '2026-12-31', title: 'What\'s new, once a day',
     items: [
       { for: ALL, title: 'What\'s new, once a day', text: 'This window now comes at most once a day (when you open D-Map, or at 9 in the morning), and only when there is something new for you.' },

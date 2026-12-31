@@ -43,7 +43,8 @@ Comments are never deleted. Maximum length is 5000 characters.
 | GET | `/tasks/:id/attachments` | | | - |
 | GET | `/attachments/:publicId/download` | | Streams the bytes | `DATA.ATTACHMENT_DOWNLOADED` |
 | POST | `/attachments/:publicId/share` / `unshare` | | `attachment.share_with_pmt` (manager, lead). Sharing notifies the requester. | `ATTACHMENT.SHARED_WITH_PMT` / `UNSHARED` |
-| DELETE | `/attachments/:publicId` | `reason*` | Soft delete. Allowed for the uploader (not for files of a submission) or with `attachment.delete` (admin). | `ATTACHMENT.DELETED` |
+| DELETE | `/attachments/:publicId` | `reason*` (max 200) | Soft delete, at any step. Item 226: allowed for the uploader (requester, artist, manager: own files, also delivered ones), for the manager / lead / head of the task on an artist's file, or with `attachment.delete` (admin). The only file of a delivery without a link cannot be deleted (409 `LAST_FILE`: change it instead). Bell to the people working on it. | `ATTACHMENT.DELETED` |
+| POST | `/attachments/:publicId/replace` | multipart `file*` + `reason*` (or `X-Upload-Id`) | Item 226 "Change file": same rights as delete, checked before any byte is received. The new file is a new row with the same project, task, version, delivery, change, comment, purpose and sharing; the old row is soft-deleted (`delete_reason` = `Changed: <reason>`). Same upload checks as any file. Bell to the people working on it. | `ATTACHMENT.DELETED` (old, `after.replaced_by`) + `ATTACHMENT.UPLOADED` (new, `after.replaces`) |
 
 Files are addressed by `publicId` (UUID) only, so ids cannot be guessed one after another.
 

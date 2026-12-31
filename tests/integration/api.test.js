@@ -565,7 +565,8 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
     r = await upload(`/tasks/${task.id}/attachments`, T.art2, 'final.png', PNG, { purpose: 'submission', submissionId: String(sub.id) });
     ok('file linked to a submission', r.status === 201 && r.body.purpose === 'submission', r.body);
     r = await call('DELETE', `/attachments/${r.body.publicId}`, { token: T.art2, body: { reason: 'oops' } });
-    ok('files of a submission cannot be deleted by the artist (403)', r.status === 403, r.body);
+    // item 226 (user 2026-12-31): the artist may now delete a delivered file of their own (with a reason); only the last file of a delivery without a link stays (409)
+    ok('226: a delivered file: the artist deletes it now (200), or 409 LAST_FILE when it is the only one', r.status === 200 || (r.status === 409 && JSON.stringify(r.body).includes('LAST_FILE')), r.body);
 
     const [[att0]] = await root.query('SELECT * FROM attachments WHERE id = ?', [brief.id]);
     const evilId = crypto.randomUUID();
@@ -6753,6 +6754,66 @@ const ok = (name, cond, info) => { if (cond) { pass++; console.log(`  PASS ${nam
       await call('POST', `/work-requests/${w2.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
       const [p4, b4] = [await pend(), await badge()];
       ok('222: the Requests menu badge = the pending tab rows (new request: +1; accepted without tasks: back down)', b3 === p3 && b4 === p4 && b3 === b4 + 1, { p3, b3, p4, b4 });
+    }
+
+    console.log('\n-- item 226: a wrong file is deleted or changed (with a reason) by its uploader; an artist\'s file also by the task\'s manager');
+    {
+      const PNG3 = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(90)]);
+      const A2 = Number((await q('SELECT id FROM users WHERE name = ?', ['art2']))[0].id);
+      const PM = Number((await q('SELECT id FROM users WHERE name = ?', ['pinmgr']))[0].id);
+      const [K2, K3] = [(await login('art2')).body.token, (await login('art3')).body.token];
+      const rv = async (tid) => (await q('SELECT row_version AS v FROM tasks WHERE id = ?', [tid]))[0].v;
+      const go = async (tid, tok, code, b = {}) => call('POST', `/tasks/${tid}/transitions/${code}`, { token: tok, body: { rowVersion: await rv(tid), ...b } });
+      const logs = async (code) => Number((await q('SELECT COUNT(*) AS n FROM audit_logs WHERE event_code = ?', [code]))[0].n);
+      const pid = (r) => r.body.publicId || r.body.public_id;
+      const w = (await call('POST', '/work-requests', { token: T.pmt, body: { ...wrBody, title: 'Item 226 wrong file' } })).body;
+      await call('POST', `/work-requests/${w.id}/transitions/accept`, { token: T.pm, body: { rowVersion: 1 } });
+      const tk = (await call('POST', `/work-requests/${w.id}/tasks`, { token: T.pm, body: { title: '226 poster', taskTypeId: tt.id, complexity: 'medium', assigneeUserId: A2, deadline: FAR } })).body;
+      await go(tk.id, K2, 'artist_accept'); await go(tk.id, K2, 'start');
+      const up = await upload(`/tasks/${tk.id}/attachments`, K2, 'wrong poster.png', PNG3(), { purpose: 'submission' });
+      const sub = await go(tk.id, K2, 'submit', { fileIds: [up.body.id], comment: 'v1' });
+      ok('226: setup: art2 delivered one file', up.status === 201 && sub.status === 200, { up: up.status, sub: sub.body });
+      let x = await call('GET', `/tasks/${tk.id}/attachments`, { token: K2 });
+      const f0 = (x.body.items || []).find((f) => f.public_id === pid(up));
+      ok('226: the uploader may edit it (can_edit true)', f0 && f0.can_edit === true, f0);
+      x = await call('DELETE', `/attachments/${pid(up)}`, { token: K2, body: {} });
+      ok('226: delete without a reason is refused (400)', x.status === 400, x.status);
+      x = await call('DELETE', `/attachments/${pid(up)}`, { token: K2, body: { reason: 'wrong file' } });
+      ok('226: the only file of a delivery (no link) cannot be deleted: 409 LAST_FILE (change it instead)', x.status === 409 && (x.body.code === 'LAST_FILE' || JSON.stringify(x.body).includes('LAST_FILE')), x.body);
+      const [d0, u0] = [await logs('ATTACHMENT.DELETED'), await logs('ATTACHMENT.UPLOADED')];
+      const b0 = Number((await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'ATTACHMENT.DELETED' AND recipient_user_id = ?", [PM]))[0].n);
+      x = await upload(`/attachments/${pid(up)}/replace`, K2, 'right poster.png', PNG3());
+      ok('226: change without a reason is refused (400)', x.status === 400, x.status);
+      const rep = await upload(`/attachments/${pid(up)}/replace`, K2, 'right poster.png', PNG3(), { reason: 'uploaded the wrong poster' });
+      const old = (await q('SELECT deleted_at, delete_reason FROM attachments WHERE public_id = ?', [pid(up)]))[0];
+      const nw = (await q('SELECT submission_id, task_id, purpose, uploaded_by FROM attachments WHERE public_id = ?', [rep.body.publicId || 'x']))[0];
+      const subId = (await q('SELECT submission_id FROM attachments WHERE public_id = ?', [pid(up)]))[0].submission_id;
+      ok('226: art2 changes it: the new file takes the same delivery + task, the old one is soft-deleted with the reason',
+        rep.status === 200 && old.deleted_at && /wrong poster/.test(old.delete_reason) && nw && Number(nw.submission_id) === Number(subId) && Number(nw.task_id) === Number(tk.id) && nw.purpose === 'submission', { rep: rep.body, old, nw });
+      const b1 = Number((await q("SELECT COUNT(*) AS n FROM notifications WHERE event_code = 'ATTACHMENT.DELETED' AND recipient_user_id = ?", [PM]))[0].n);
+      ok('226: logged (old file DELETED + new file UPLOADED) and the manager got a bell', await logs('ATTACHMENT.DELETED') === d0 + 1 && await logs('ATTACHMENT.UPLOADED') === u0 + 1 && b1 === b0 + 1, { b0, b1 });
+      x = await call('GET', `/tasks/${tk.id}/attachments`, { token: K2 });
+      ok('226: the list shows only the new file', (x.body.items || []).some((f) => f.original_name === 'right poster.png') && !(x.body.items || []).some((f) => f.public_id === pid(up)), (x.body.items || []).map((f) => f.original_name));
+      // a second file on the task: the task's manager deletes it; another artist / the requester cannot
+      const extra = await upload(`/tasks/${tk.id}/attachments`, K2, 'extra.png', PNG3(), { purpose: 'other' });
+      x = await call('GET', `/tasks/${tk.id}/attachments`, { token: T.pm });
+      ok('226: the task\'s manager may edit the artist\'s file (can_edit true)', ((x.body.items || []).find((f) => f.public_id === pid(extra)) || {}).can_edit === true, x.body.items);
+      x = await call('DELETE', `/attachments/${pid(extra)}`, { token: K3, body: { reason: 'not mine' } });
+      ok('226: another artist cannot delete it (403/404)', [403, 404].includes(x.status), x.status);
+      x = await call('DELETE', `/attachments/${pid(extra)}`, { token: T.pmt, body: { reason: 'not mine' } });
+      ok('226: the requester cannot delete a team file (403/404)', [403, 404].includes(x.status), x.status);
+      x = await call('DELETE', `/attachments/${pid(extra)}`, { token: T.pm, body: { reason: 'artist uploaded it by mistake' } });
+      ok('226: the task\'s manager deletes it with a reason', x.status === 200 && x.body.deleted === true, x.body);
+      // the requester's own asset, also after the work is approved (always)
+      const as = await upload(`/work-requests/${w.id}/attachments`, T.pmt, 'brief wrong.png', PNG3(), { purpose: 'pmt_upload' });
+      x = await call('GET', `/work-requests/${w.id}/attachments`, { token: T.pmt });
+      const mineA = (x.body.items || []).find((f) => f.public_id === pid(as));
+      const theirs = (x.body.items || []).find((f) => f.original_name === 'right poster.png');
+      ok('226: the requester may edit their own asset, not a team file they see', mineA && mineA.can_edit === true && (!theirs || theirs.can_edit === false), { mineA, theirs });
+      const pr = await upload(`/attachments/${pid(as)}/replace`, T.pmt, 'brief right.png', PNG3(), { reason: 'old brief' });
+      ok('226: the requester changes their asset', pr.status === 200, pr.body);
+      x = await call('DELETE', `/attachments/${pr.body.publicId}`, { token: T.pmt, body: { reason: 'not needed' } });
+      ok('226: ... and deletes it', x.status === 200, x.body);
     }
 
     console.log('\n-- item 221: every artist of a project sees, views and downloads the files of its other tasks (tasks still do not open)');

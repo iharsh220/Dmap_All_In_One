@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.156.0 (2026-12-31): Delete or change a wrong file, with a reason (item 226)
+No database change, no patch.
+- User: "pmt ya artist galat file upload kar dete hai ... delete kar sake ya change file ... reason dena padega".
+- Every file line has **Change** (put the right file in its place) and **Delete**; both ask for a reason. At any step (also after approval / completion).
+- Who: the uploader (requester, artist, manager) for their own files; **the task's manager / lead / head for an artist's file**; admin for any file. Others are refused and logged. File lists have `can_edit` per file.
+- `POST /attachments/:publicId/replace` (file + reason): the new file takes the same task, version, delivery, change, comment, purpose and sharing; the old row is soft-deleted (`Changed: <reason>`). Logged `ATTACHMENT.DELETED` (old) + `ATTACHMENT.UPLOADED` (new) with links both ways.
+- `DELETE /attachments/:publicId`: files of a delivery can now be deleted too (before: never). The only file of a delivery without a link gives 409 `LAST_FILE` (use Change).
+- Bell to the people working on it (managers / artists of the task; the requester for a file they see). Not for drafts or files still in the "Submit work" window.
+- Item 225 (pastel look) was tried locally and dropped by the user; nothing of it is in this release.
+- Tests: API 1892 passed, 0 failed (16 checks for item 226; the old "delivered files cannot be deleted" check follows the new rule); DB tests 52 passed.
+
 ## 0.155.0 (2026-12-31): What's new at most once a day (item 223)
 **Run patch `database/patches/2026-12-31_whats_new_daily.sql` on the live DB before the new version starts** (safe to run twice; also removes the Showcase test tables if the earlier showcase patch was run).
 - The **What's new window is back** (item 200 had switched it off), now **at most once a day**: when D-Map opens, or at 09:00 (India) when it is already open. Once seen ("Got it" or close) it comes again only with a new release. The day is kept on the server (`users.whats_new_shown_on`), so a restart or another device does not show it again.

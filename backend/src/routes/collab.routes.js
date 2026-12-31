@@ -73,6 +73,8 @@ router.post('/attachments/:publicId/reupload', receiveIf((req) => files.load(req
 router.post('/attachments/:publicId/share', h((req) => files.share(req.user, req.params.publicId, true)));
 router.post('/attachments/:publicId/unshare', h((req) => files.share(req.user, req.params.publicId, false)));
 router.delete('/attachments/:publicId', h((req) => files.remove(req.user, req.params.publicId, body(req))));
+// item 226: "Change file" = the right file in place of a wrong one (multipart "file" + "reason"); the right is checked before any byte
+router.post('/attachments/:publicId/replace', receiveIf((req) => files.editable(req.user, req.params.publicId)), h((req) => files.replace(req.user, req.params.publicId, req.file, body(req))));
 
 // --- item 191: big files in parts (the last step is the normal upload route with header X-Upload-Id) ----
 const rawPart = express.raw({ type: 'application/octet-stream', limit: chunks.CHUNK_BYTES + 1024 });

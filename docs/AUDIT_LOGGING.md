@@ -227,6 +227,7 @@ No new event. A refused weekend / holiday date is a 400 (api_request_logs); the 
 | `SUPPORT.REPLIED` | a reply (support team -> the person, the person -> the support team) | after: reply id, by (support / reporter), short text, status; replies are append-only rows in `support_replies` |
 | `SUPPORT.STATUS_CHANGED` | In progress / Resolved (support team) or opened again (the person, within 7 days) | before / after status, note, reopened; the other side is told |
 | `WHATS_NEW.SHOWN` | item 223: the What's new window was shown (at most once a day) | day, version |
+| `ATTACHMENT.DELETED` + `ATTACHMENT.UPLOADED` | item 226: a wrong file deleted or changed ("Change file") by its uploader, the task's manager or admin | reason; before = old name, size, sha256, purpose, delivery, uploader; after = `as` (own / manager / admin), `replaced_by` + `new_name` (old file), `replaces` + `replaces_name` (new file) |
 | `DATA.REPORT_VIEWED` | the support team lists every issue or opens someone's issue | data_access_logs: resource `support_tickets` / `support_ticket` |
 | `DATA.ATTACHMENT_DOWNLOADED` | a screenshot is opened / downloaded | data_access_logs: resource `support_file` |
 | `SECURITY.SCOPE_VIOLATION` | someone opens another person's issue (404) | resource `support_ticket` |

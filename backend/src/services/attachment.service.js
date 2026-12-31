@@ -286,9 +286,13 @@ async function list(user, target, q = {}) {
   const canShare = a.creative && await rbac.allows(user, 'attachment.share_with_pmt', a.task ? wrs.taskScope(a.wr, a.task) : wrs.scopeOf(a.wr)); // B-37
   // item 207: a team project seen from My Team: the output of the tasks shows only its name (no open / download)
   const nameOnly = (r) => Boolean(a.peek && r.task_id && r.purpose !== 'change_reference');
+  // item 226: may this person delete / change the file (own file; an artist's file for the task's manager; admin)
+  const rights = new Map();
+  const canEdit = new Map();
+  if (!a.peek) for (const r of items) canEdit.set(Number(r.id), Boolean(await editRight(user, r, a.wr, null, rights)));
   return { canReupload: canReupload && !a.peek, canShare: canShare && !a.peek, links: a.peek ? [] : await submittedLinks(user, a, q), items: items.map(({ storage_key: _k, ...r }) => ({ ...r, shared_with_pmt: Boolean(r.shared_with_pmt),
     ...(nameOnly(r) ? { name_only: true, downloadPath: null } : { downloadPath: `/attachments/${r.public_id}/download` }),
-    missing: missing.has(Number(r.id)),
+    missing: missing.has(Number(r.id)), can_edit: !nameOnly(r) && Boolean(canEdit.get(Number(r.id))),
     pins: (pins[Number(r.id)] || {}).pins || 0, openPins: (pins[Number(r.id)] || {}).openPins || 0,
     ...(hide && r.uploader_side === 'artist' ? { uploaded_by: null, uploaded_by_name: 'Creative team' } : {}) })) };
 }
@@ -454,22 +458,118 @@ async function share(user, publicId, on) {
   });
 }
 
+/*
+ * item 226 (user 2026-12-31 "galat file upload kar dete hai ... delete kar sake ya change file option ... reason dena padega"):
+ * who may delete or change (replace) a file, at any step (also after approval / completion: "hamesha"):
+ *   - the person who uploaded it (requester, artist, manager, lead): their own files only;
+ *   - an artist's file on a task: also the manager / lead / head who manages that task;
+ *   - admin (attachment.delete): any file.
+ * A reason is always needed. Nothing is hard-deleted: the old row gets deleted_at + the reason and stays in the logs.
+ * Returns 'own' | 'manager' | 'admin' | null.
+ */
+const MGR_ROLES = new Set(['MANAGER', 'CREATIVE_LEAD', 'CREATIVE_HEAD']);
+async function editRight(user, att, wr, t, cache = new Map()) {
+  if (att.uploaded_by && Number(att.uploaded_by) === Number(user.id)) return 'own';
+  if (!cache.has('admin')) cache.set('admin', rbac.allows(user, 'attachment.delete', wrs.scopeOf(wr), t));
+  if (await cache.get('admin')) return 'admin';
+  if (att.uploader_side !== 'artist' || !att.task_id) return null;
+  const k = `task${att.task_id}`;
+  if (!cache.has(k)) {
+    cache.set(k, (async () => {
+      const task = await one('SELECT * FROM tasks WHERE id = ? AND deleted_at IS NULL', [att.task_id], t);
+      if (!task) return false;
+      try { const g = await rbac.authorize(user, 'attachment.upload', wrs.taskScope(wr, task), { t }); return MGR_ROLES.has(g.role_code); } catch { return false; }
+    })());
+  }
+  return (await cache.get(k)) ? 'manager' : null;
+}
+async function editable(user, publicId, t) {
+  const { att, a } = await load(user, publicId, 'attachment.view', t);
+  const right = a.peek ? null : await editRight(user, att, a.wr, t);
+  if (!right) {
+    throw E.forbidden('Only the person who uploaded this file, the manager of the task (for a team file) or an admin can delete or change it', {
+      code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'attachment.delete', resourceType: 'attachment', resourceId: att.id });
+  }
+  return { att, a, right };
+}
+// the people working on it get a bell (user: "kaam karne wale log"): requester's file -> managers (+ artists of that task);
+// artist's file -> managers (+ the artist when somebody else changed it); manager's file -> the task's artists; a file the
+// requester sees (shared) and that the creative side changed -> the requester too
+async function tellChange(t, user, a, att, right, title) {
+  const task = att.task_id ? await one('SELECT * FROM tasks WHERE id = ?', [att.task_id], t) : null;
+  const side = att.uploader_side;
+  const to = new Set(side === 'pmt' ? ['manager', 'artist'] : side === 'artist' ? ['manager', ...(right === 'own' ? [] : ['artist'])] : ['artist', 'manager']);
+  if (side !== 'pmt' && att.shared_with_pmt) to.add('pmt');
+  if (a.wr.status === 'DRAFT') return; // item 144: not sent yet = nobody is told
+  if (att.purpose === 'submission' && !att.submission_id) return; // still in the "Submit work" window: not delivered, nobody is told
+  await notify.tell(t, { user, workRequest: a.wr, task, to: [...to], eventCode: 'ATTACHMENT.DELETED', version: `x${att.id}`, title });
+}
+const reasonOf = (b) => { checker('request').str(b.reason, 'reason', { required: true, max: 200 }).done(); return String(b.reason).trim(); };
+
 async function remove(user, publicId, b = {}) {
-  checker('request').str(b.reason, 'reason', { required: true, max: 255 }).done();
+  const reason = reasonOf(b);
   return tx(async (t) => {
-    const { att, a } = await load(user, publicId, 'attachment.view', t);
-    let ok = false;
-    try { await rbac.authorize(user, 'attachment.delete', wrs.scopeOf(a.wr), { t }); ok = true; } catch (_) { /* fall back to own file */ }
-    if (!ok && !(Number(att.uploaded_by) === Number(user.id) && !att.submission_id)) {
-      throw E.forbidden('Only the uploader (or an admin) can delete this file; files of a submission are kept', {
-        code: 'SECURITY.PERMISSION_DENIED', permissionCode: 'attachment.delete', resourceType: 'attachment', resourceId: att.id });
+    const { att, a, right } = await editable(user, publicId, t);
+    // a delivery keeps at least one file or its link: the last one is changed, not deleted
+    if (att.submission_id) {
+      const [{ n }] = await select('SELECT COUNT(*) AS n FROM attachments WHERE submission_id = ? AND id <> ? AND deleted_at IS NULL', [att.submission_id, att.id], t);
+      const s = await one(`SELECT ${linkSql()} AS link FROM submissions s JOIN tasks t ON t.id = s.task_id JOIN task_revisions r ON r.id = s.revision_id WHERE s.id = ?`, [att.submission_id], t);
+      if (!Number(n) && !(s && s.link)) throw E.conflict('This is the only file of this delivery. Use "Change file" to put the right file instead.', 'LAST_FILE');
     }
-    await exec('UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, delete_reason = ? WHERE id = ?', [user.id, String(b.reason).trim(), att.id], t);
+    await exec('UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, delete_reason = ? WHERE id = ?', [user.id, reason, att.id], t);
     await audit.logEvent('ATTACHMENT.DELETED', { roleCode: a.grant.role_code, entityType: 'attachment', entityId: att.id, entityPublicId: att.public_id,
-      entityLabel: att.original_name, workRequestId: att.work_request_id, taskId: att.task_id, divisionId: a.wr.handling_division_id,
-      reason: String(b.reason).trim(), before: { name: att.original_name, size: att.size_bytes, sha256: att.checksum_sha256 } }, t);
+      entityLabel: att.original_name, workRequestId: att.work_request_id, taskId: att.task_id, divisionId: a.wr.handling_division_id, reason,
+      before: { name: att.original_name, size: att.size_bytes, sha256: att.checksum_sha256, purpose: att.purpose, submission_id: att.submission_id || null,
+        uploaded_by: att.uploaded_by, uploader_side: att.uploader_side }, after: { deleted: true, as: right } }, t);
+    await tellChange(t, user, a, att, right, `File removed by ${user.name}: ${att.original_name.slice(0, 80)} (reason: ${reason.slice(0, 80)})`);
     return { id: att.id, deleted: true };
   });
 }
 
-module.exports = { PREVIEW, MIME, load, upload, reupload, onDisk, list, download, share, remove, uploadLimits, tmpDir, blocked, SNIFF, checkFile, sendFile, storedPath, safeName, unlinkQuiet };
+// item 226: "Change file": the right file takes the place of the wrong one (same task, delivery, change, sharing). The stored
+// file of a row never changes (DB trigger), so the new file is a new row and the old row is soft-deleted with the reason.
+async function replace(user, publicId, file, b = {}) {
+  let finalPath = null;
+  try {
+    const reason = reasonOf(b);
+    if (!/^[0-9a-f-]{36}$/i.test(String(publicId))) throw E.notFound('Attachment');
+    const pre = await one('SELECT work_request_id, task_id FROM attachments WHERE public_id = ? AND tenant_id = ? AND deleted_at IS NULL', [publicId, user.tenantId]);
+    if (!pre) throw E.notFound('Attachment');
+    const { ext, checksum } = await checkFile(user, file, { workRequestId: Number(pre.work_request_id), taskId: pre.task_id ? Number(pre.task_id) : undefined });
+    return await tx(async (t) => {
+      const { att, a, right } = await editable(user, publicId, t);
+      const side = a.side === 'admin' ? 'admin' : a.creative ? a.side : 'pmt';
+      const newId = crypto.randomUUID();
+      const now = new Date();
+      const key = path.posix.join(`t${user.tenantId}`, `wr${a.wr.id}`, String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), `${newId}.${ext}`);
+      finalPath = path.join(env.uploadDir, key);
+      await fsp.mkdir(path.dirname(finalPath), { recursive: true });
+      await fsp.rename(file.path, finalPath).catch(async () => { await fsp.copyFile(file.path, finalPath); await unlinkQuiet(file.path); });
+      const row = {
+        tenant_id: user.tenantId, public_id: newId, work_request_id: att.work_request_id, task_id: att.task_id, revision_id: att.revision_id,
+        submission_id: att.submission_id, change_request_id: att.change_request_id, comment_id: att.comment_id, purpose: att.purpose,
+        original_name: safeName(file.originalname), storage_driver: 'local', storage_key: key, mime_type: MIME[ext] || 'application/octet-stream',
+        size_bytes: file.size, checksum_sha256: checksum, upload_status: 'UPLOADED', uploaded_by: user.id, uploader_side: side === 'admin' ? att.uploader_side : side,
+        shared_with_pmt: att.shared_with_pmt ? 1 : 0, shared_with_pmt_at: att.shared_with_pmt_at, shared_by: att.shared_by,
+      };
+      const id = await insert('attachments', row, t);
+      await exec('UPDATE attachments SET deleted_at = UTC_TIMESTAMP(3), deleted_by = ?, delete_reason = ? WHERE id = ?', [user.id, `Changed: ${reason}`.slice(0, 255), att.id], t);
+      const common = { roleCode: a.grant.role_code, workRequestId: att.work_request_id, taskId: att.task_id, divisionId: a.wr.handling_division_id, reason };
+      await audit.logEvent('ATTACHMENT.DELETED', { ...common, entityType: 'attachment', entityId: att.id, entityPublicId: att.public_id, entityLabel: att.original_name,
+        before: { name: att.original_name, size: att.size_bytes, sha256: att.checksum_sha256, purpose: att.purpose, submission_id: att.submission_id || null,
+          uploaded_by: att.uploaded_by, uploader_side: att.uploader_side }, after: { replaced_by: newId, new_name: row.original_name, as: right } }, t);
+      await audit.logEvent('ATTACHMENT.UPLOADED', { ...common, scopeType: a.grant.scope_type, scopeId: a.grant.scope_id, entityType: 'attachment', entityId: id,
+        entityPublicId: newId, entityLabel: row.original_name,
+        after: { purpose: row.purpose, name: row.original_name, size: row.size_bytes, mime: row.mime_type, sha256: checksum, submission_id: row.submission_id || null,
+          replaces: att.public_id, replaces_name: att.original_name, as: right, ...(file.uploadSessionId ? { in_parts: true, upload_session_id: file.uploadSessionId } : {}) } }, t);
+      await tellChange(t, user, a, att, right, `File changed by ${user.name}: ${att.original_name.slice(0, 60)} -> ${row.original_name.slice(0, 60)} (reason: ${reason.slice(0, 60)})`);
+      return { id, publicId: newId, name: row.original_name, size: row.size_bytes, replaced: att.public_id, downloadPath: `/attachments/${newId}/download` };
+    });
+  } catch (e) {
+    await unlinkQuiet(finalPath);
+    await unlinkQuiet(file && file.path);
+    throw e;
+  }
+}
+
+module.exports = { PREVIEW, MIME, load, upload, reupload, onDisk, list, download, share, remove, replace, editable, uploadLimits, tmpDir, blocked, SNIFF, checkFile, sendFile, storedPath, safeName, unlinkQuiet };
